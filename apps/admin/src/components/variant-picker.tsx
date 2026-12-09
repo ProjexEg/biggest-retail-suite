@@ -103,3 +103,6 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
     </div>
   );
 }
+
+import { createContext as __cc } from 'react';
+export const BusyContext = __cc<boolean>(false);

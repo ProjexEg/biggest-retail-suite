@@ -1,7 +1,8 @@
 'use client';
 
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
-import VariantPicker from './variant-picker';
+import VariantPicker, { BusyContext } from './variant-picker';
+import { useContext } from 'react';
 import {
   ArrowDownToLine, Boxes, Check, Clock3, Plus, RefreshCw, ShieldCheck,
   Truck, Users, Wallet, X,
@@ -19,7 +20,8 @@ export function Panel({ title, sub, tools, children }: { title: string; sub?: st
   return <section className="data-panel"><div className="panel-heading"><div><b>{title}</b>{sub && <small>{sub}</small>}</div>{tools}</div>{children}</section>;
 }
 export function Table({ headers, rows, empty = 'لا توجد بيانات مسجلة حتى الآن' }: { headers: string[]; rows: ReactNode[][]; empty?: string }) {
-  return <div className="table-scroll"><table className="pro-table"><thead><tr>{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{rows.length ? rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell ?? '—'}</td>)}</tr>) : <tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>;
+  const loading = useContext(BusyContext);
+  return <div className="table-scroll"><table className="pro-table"><thead><tr>{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{rows.length ? rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex} data-label={headers[cellIndex]}>{cell ?? '—'}</td>)}</tr>) : loading ? <tr><td colSpan={headers.length}><div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div></td></tr> : <tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>;
 }
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="form-field"><span>{label}</span>{children}</label>;

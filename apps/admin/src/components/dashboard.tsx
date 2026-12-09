@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, ReactNode, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import JsBarcode from 'jsbarcode';
 import QRCode from 'qrcode';
@@ -20,7 +20,7 @@ import OverviewPanel from './overview-panel';
 import OrdersPanel from './orders-panel';
 import NotificationBell from './notification-bell';
 import { AuditPanel, CashboxLedger, BackupRunsPanel, CustomersPanel, ExpensesTable, QuarantinePanel, SyncConflictsPanel, IntakeTable, ModelsPager, ReturnsTable, SalesPanel, ShiftsPanel, StockTable, TransfersTable, QuotasTable, AttendanceEventsTable, PermissionGrantsTable, SettingsVersionsTable } from './server-panels';
-import VariantPicker, { DbContext } from './variant-picker';
+import VariantPicker, { DbContext, BusyContext } from './variant-picker';
 import { fetchAllPages } from '../lib/table-utils';
 import AttendanceOpsPanel from './attendance-ops-panel';
 import ReportsPanel from './reports-panel';
@@ -200,7 +200,7 @@ export default function Dashboard(){
   if(!profile)return <div className="auth-stage"><motion.div className="auth-card auth-card-wide" initial={{opacity:0,y:12}} animate={{opacity:1,y:0}}><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">BIGGEST · RETAIL OPERATIONS</span><h1>تسجيل الدخول</h1><p>ادخل إلى مساحة إدارة الشركة والفروع.</p><form onSubmit={signIn} className="auth-form"><label>البريد الإلكتروني<input required type="email" value={login.email} onChange={e=>setLogin({...login,email:e.target.value})} placeholder="name@company.com" autoComplete="username"/></label><label>كلمة المرور<input required type="password" value={login.password} onChange={e=>setLogin({...login,password:e.target.value})} placeholder="••••••••••" autoComplete="current-password"/></label>{loginError&&<div className="inline-error">{loginError}</div>}<button className="primary-action" disabled={loginBusy}>{loginBusy?'جارٍ التحقق…':'دخول آمن'} <ArrowLeft size={16}/></button></form><small>لا يوجد تسجيل ذاتي أو رسائل تفعيل. يتم إنشاء أول سوبر أدمن يدويًا، والحسابات التالية من لوحة الإدارة.</small></motion.div></div>;
 
   const meta=titleMap[currentModule];
-  return <DbContext.Provider value={{db,companyId:profile.company_id}}><div className="admin-shell" dir="rtl">
+  return <DbContext.Provider value={{db,companyId:profile.company_id}}><BusyContext.Provider value={busy}><div className="admin-shell" dir="rtl">
     <aside className={`admin-sidebar ${mobileOpen?'expanded':''}`}><div className="admin-brand"><img src="/brand/brand-mark.png" alt="BIGGEST"/><div><b>BIGGEST</b><small>RETAIL CONTROL CENTER</small></div><button className="sidebar-close" onClick={()=>setMobileOpen(false)}><X size={17}/></button></div>
       <div className="sidebar-company"><span>مساحة العمل</span><b>{profile.full_name}</b><small>{profile.role==='super_admin'?'سوبر أدمن':profile.role==='admin'?'مدير النظام':profile.role==='branch_manager'?'مدير فرع':profile.role==='stock_keeper'?'أمين مخزن':profile.role==='accountant'?'محاسب':'موظف'}</small></div>
       <nav className="admin-nav">{groups.map(group=><section key={group}><small className="nav-group-title">{group}</small>{allowed.filter(item=>item.group===group).map(item=><button key={item.key} className={`admin-nav-item ${currentModule===item.key?'active':''}`} onClick={()=>go(item.key)}><item.icon size={17}/><span>{item.label}</span>{currentModule===item.key&&<i/>}</button>)}</section>)}</nav>
@@ -241,12 +241,12 @@ export default function Dashboard(){
       {busy&&<div className="loading-line"><span/> جارٍ تحميل البيانات أو تنفيذ العملية…</div>}
       <div className="page-footer"><span>BIGGEST RETAIL CONTROL CENTER</span><span>جميع المبالغ مخزنة بالقروش · {profile.company_id.slice(0,8)}…</span></div>
       </div></main>
-  </div></DbContext.Provider>;
+  </div></BusyContext.Provider></DbContext.Provider>;
 }
 function friendlyApiError(result:any,fallback:string){const code=String(result?.error||'');const map:Record<string,string>={FORBIDDEN:'لا تملك صلاحية تنفيذ هذا الإجراء. اطلب من مدير النظام منحك الصلاحية من «الصلاحيات والتصاريح».',AUTH_REQUIRED:'انتهت جلسة الدخول. سجّل الدخول من جديد.',INVALID_SESSION:'انتهت جلسة الدخول. سجّل الدخول من جديد.',MODEL_NOT_FOUND:'المنتج غير موجود أو تم حذفه بالفعل.',RATE_LIMITED:'عدد المحاولات كبير. انتظر دقيقة ثم أعد المحاولة.'};return map[code]||(typeof result?.message==='string'&&/\p{L}/u.test(result.message)?result.message:fallback)}
 function normalizeEgypt(value:string){let d=value.replace(/[٠-٩]/g,x=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(x))).replace(/[۰-۹]/g,x=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(x))).replace(/\D/g,'');if(d.startsWith('0020'))d=d.slice(4);else if(d.startsWith('20')&&d.length>11)d=d.slice(2);if(d.startsWith('0'))d=d.slice(1);return '+20'+d;}
 function Panel({children,title,sub,tools}:{children:any;title:string;sub?:string;tools?:any}){return <section className="data-panel"><div className="panel-heading"><div><b>{title}</b>{sub&&<small>{sub}</small>}</div>{tools}</div>{children}</section>}
-function Table({headers,rows,empty='لا توجد بيانات مسجلة حتى الآن'}:{headers:string[];rows:any[][];empty?:string}){return <div className="table-scroll"><table className="pro-table"><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.length?rows.map((row,i)=><tr key={i}>{row.map((cell,j)=><td key={j}>{typeof cell==='number'?cell.toLocaleString('ar-EG'):(cell??'—')}</td>)}</tr>):<tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>}
+function Table({headers,rows,empty='لا توجد بيانات مسجلة حتى الآن'}:{headers:string[];rows:any[][];empty?:string}){const loading=useContext(BusyContext);return <div className="table-scroll"><table className="pro-table"><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.length?rows.map((row,i)=><tr key={i}>{row.map((cell,j)=><td key={j} data-label={headers[j]}>{typeof cell==='number'?cell.toLocaleString('ar-EG'):(cell??'—')}</td>)}</tr>):loading?<tr><td colSpan={headers.length}><div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div></td></tr>:<tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>}
 function SearchBar({value,onChange,placeholder='ابحث في السجلات…'}:{value:string;onChange:(v:string)=>void;placeholder?:string}){return <label className="table-search"><Search size={16}/><input value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder}/></label>}
 function FormField({label,children}:{label:string;children:any}){return <label className="form-field"><span>{label}</span>{children}</label>}
 function Modal({children,onClose,title}:{children:any;onClose:()=>void;title:string}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><div className="form-modal"><button className="modal-close" onClick={onClose}><X size={18}/></button><h2>{title}</h2>{children}</div></div>}
