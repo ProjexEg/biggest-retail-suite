@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Search, SlidersHorizontal } from 'lucide-react';
 import { useCatalog } from '@/lib/use-catalog';
 import { ProductCard } from './product-card';
+import { normalizeArabic } from '@/lib/catalog';
 import type { Product, StoreCategory } from '@/lib/catalog';
 
 export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق ملابس رجالي بمقاسات كبيرة من BIGGEST.', initialCategory = '', initialQuery = '', mode = 'all', initial }: { title?: string; subtitle?: string; initialCategory?: string; initialQuery?: string; mode?: 'all'|'new'; initial?: { products: Product[]; categories: StoreCategory[]; live: boolean } }) {
@@ -18,7 +19,8 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
   const sizeOptions = Array.from(new Set(products.flatMap(product => product.variants.map(variant => variant.size).filter(Boolean)))).sort((a,b) => a.localeCompare(b, 'en', {numeric:true}));
   const colorOptions = Array.from(new Set(products.flatMap(product => product.variants.map(variant => variant.color).filter(Boolean)))).sort((a,b) => a.localeCompare(b, 'ar'));
   const visible = useMemo(() => {
-    let rows = products.filter(p => `${p.name} ${p.code} ${p.category}`.toLowerCase().includes(query.toLowerCase()));
+    const needle = normalizeArabic(query);
+    let rows = needle ? products.filter(p => normalizeArabic(`${p.name} ${p.code} ${p.category} ${(p.variants||[]).map(v=>v.color).join(' ')}`).includes(needle)) : products.slice();
     if (category && category !== 'الكل') rows = rows.filter(p => p.category === category || p.categorySlug === category);
     if (selectedSize) rows = rows.filter(p => p.variants.some(variant => variant.size === selectedSize));
     if (selectedColor) rows = rows.filter(p => p.variants.some(variant => variant.color === selectedColor));

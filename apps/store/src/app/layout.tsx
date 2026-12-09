@@ -13,7 +13,7 @@ function themeCss(theme: Record<string, unknown> | undefined) {
   return decl.length ? `:root{${decl.join(';')}}` : '';
 }
 const safeVerification = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{10,100}$/.test(value) ? value : undefined;
-const safePixelId = (value: unknown) => typeof value === 'string' && /^\d{8,20}$/.test(value) ? value : undefined;
+const safePixelId = (value: unknown) => { const id = typeof value === 'string' ? value.trim() : ''; return /^\d{15,16}$/.test(id) ? id : undefined; };
 
 const WEEKDAY_SCHEMA: Record<string, string> = {
   sunday: 'https://schema.org/Sunday', monday: 'https://schema.org/Monday',

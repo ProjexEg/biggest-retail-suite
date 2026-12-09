@@ -168,10 +168,44 @@ async function authorizedStorefrontEditor(c: any, settingKey: string) {
   return { db, user: authData.user, profile };
 }
 
+const AUTH_MESSAGES: Record<string, string> = {
+  AUTH_REQUIRED: 'سجّل الدخول من جديد ثم أعد المحاولة.',
+  INVALID_SESSION: 'انتهت جلسة الدخول. سجّل الدخول من جديد.',
+  FORBIDDEN: 'لا تملك صلاحية هذا الإجراء على الكتالوج. اطلب من مدير النظام منحك الصلاحية من «الصلاحيات والتصاريح».',
+};
 function authFailure(c: any, code: string | undefined) {
   const status = code === 'FORBIDDEN' ? 403 : 401;
-  return c.json(jsonError(code || 'AUTH_REQUIRED', status), status);
+  const key = code || 'AUTH_REQUIRED';
+  return c.json(jsonError(key, status, AUTH_MESSAGES[key]), status);
 }
+
+// Delete a product. Children rows (images, variants, provenance) are removed first; when the product is
+// already part of stock or sales history the delete is refused by the database and the product is archived instead.
+app.delete('/v1/admin/models/:modelId', async c => {
+  const auth = await authorizedStorefrontEditor(c, 'catalog');
+  if ('error' in auth) return authFailure(c, auth.error);
+  const modelId = c.req.param('modelId');
+  const { data: model } = await auth.db.from('models').select('id,code,name').eq('id', modelId).eq('company_id', auth.profile.company_id).maybeSingle();
+  if (!model) return c.json(jsonError('MODEL_NOT_FOUND', 404, 'المنتج غير موجود أو تم حذفه بالفعل.'), 404);
+  const { data: images } = await auth.db.from('model_images').select('id,storage_key').eq('model_id', modelId);
+  const { error: variantError } = await auth.db.from('variants').delete().eq('model_id', modelId);
+  if (variantError) {
+    await auth.db.from('models').update({ active: false, published: false, featured: false }).eq('id', modelId).eq('company_id', auth.profile.company_id);
+    await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'model.archived', entity: 'model', entity_id: modelId, after_data: { code: model.code, reason: 'linked_history' } });
+    return c.json({ ok: true, archived: true, message: 'المنتج مرتبط بحركات مخزون أو مبيعات، فتمت أرشفته وإخفاؤه من المتجر بدل الحذف النهائي.' });
+  }
+  await auth.db.from('model_images').delete().eq('model_id', modelId);
+  const { error: modelError } = await auth.db.from('models').delete().eq('id', modelId).eq('company_id', auth.profile.company_id);
+  if (modelError) return c.json(jsonError('DELETE_FAILED', 422, 'تعذر حذف المنتج. أعد المحاولة أو أبلغ مدير النظام.'), 422);
+  if (c.env.PRODUCT_MEDIA && Array.isArray(images)) {
+    for (const image of images) {
+      const key = String(image?.storage_key || '');
+      if (key && !key.startsWith('http')) await c.env.PRODUCT_MEDIA.delete(key).catch(() => undefined);
+    }
+  }
+  await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'model.deleted', entity: 'model', entity_id: modelId, before_data: { code: model.code, name: model.name } });
+  return c.json({ ok: true, deleted: true, message: 'تم حذف المنتج نهائيًا.' });
+});
 
 // ---------------------------------------------------------------------------------------------
 // Product import: fetch a public product page, return a normalised DRAFT, then record provenance on finalize.
