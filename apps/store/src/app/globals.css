@@ -93,3 +93,6 @@ html,body{overflow-x:hidden}
   .filters-backdrop{display:block;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:110}
   .catalog-filters.open .filters-done{display:block;position:fixed;bottom:0;inset-inline:0;z-index:130;padding:16px;background:#191d19;color:#fff;border:0;font:inherit;font-size:14px}
 }
+
+.checkout-form .field-error{color:#b3261e;font-size:9px;line-height:1.6;margin-top:-2px}
+.checkout-form input[aria-invalid="true"],.checkout-form textarea[aria-invalid="true"]{border-color:#b3261e;outline-color:#b3261e}
