@@ -8,7 +8,7 @@ import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowRightLeft, ArrowUpFromLine, BarChart3, Boxes, CalendarClock,
   Check, ChevronDown, CircleHelp, ClipboardCheck, Clock3, Command, FileBarChart, FileText, Filter, Gauge,
   LayoutDashboard, LogOut, Menu, Package, Plus, RefreshCw, Search, Settings, ShieldCheck, ShoppingBag,
-  ShoppingCart, Store, Truck, Users, Wallet, Wifi, WifiOff, X
+  ShoppingCart, Store, Trash2, Truck, Users, Wallet, Wifi, WifiOff, X
 } from 'lucide-react';
 import { getSupabase, getSupabaseConfigStatus } from '@/lib/supabase';
 import {
@@ -305,7 +305,7 @@ function Models({rows,categories,busy,showCreate,form,setForm,onSave,onClose,onU
     <Panel title="كتالوج الملابس الرجالي الكبيرة" sub={`${rows.length.toLocaleString('ar-EG')} موديل محمّل · لا يظهر المنتج على المتجر قبل نشره`} tools={<span className="soft-tag">MEN · BIG & TALL</span>}>
       <Table headers={['كود الموديل','اسم الموديل','الفئة','السعر','المتغيرات','صور المنتج','ظهور المتجر / إجراءات']} rows={rows.map(r=>[
         <b className="code-text" key={`code-${r.id}`}>{r.code}</b>,r.name,r.categories?.name||'—',fmt(Number(r.base_price_minor)),r.variants?.length||0,
-        <div className="model-images" key={`images-${r.id}`}>{(r.model_images||[]).map((image:any)=><div className="model-image-thumb" key={image.id}>{mediaBase?<img src={`${mediaBase}/${String(image.storage_key||'').replace(/^\/+/, '')}`} alt={image.alt||r.name} loading="lazy"/>:<span>صورة</span>}{canEdit&&<button type="button" title="حذف الصورة" aria-label="حذف الصورة" onClick={()=>{if(window.confirm('حذف صورة المنتج نهائيًا؟'))onDeleteImage(r.id,image.id)}}><X size={12}/></button>}</div>)}{!r.model_images?.length&&<span className="muted">لا توجد صور</span>}</div>,
+        <div className="model-images" key={`images-${r.id}`}>{(r.model_images||[]).map((image:any)=><div className="model-image-thumb" key={image.id}>{mediaBase?<img src={`${mediaBase}/${String(image.storage_key||'').replace(/^\/+/, '')}`} alt={image.alt||r.name} loading="lazy"/>:<span>صورة</span>}{canEdit&&<button type="button" title="حذف الصورة" aria-label="حذف الصورة" onClick={()=>{if(window.confirm('حذف صورة المنتج نهائيًا؟'))onDeleteImage(r.id,image.id)}}><Trash2 size={11}/></button>}</div>)}{!r.model_images?.length&&<span className="muted">لا توجد صور</span>}</div>,
         <div className="model-row-actions" key={`actions-${r.id}`}><span className={`state ${r.published&&r.active?'green':'grey'}`}>{!r.active?'موقوف':r.published?'منشور':'مسودة'}</span>{canEdit?<><button type="button" className="secondary-action" onClick={()=>startEdit(r)}>تعديل المنتج وSEO</button><label className="upload-control">رفع صورة<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)onUploadImage(r.id,file);e.currentTarget.value=''}}/></label><button type="button" className="danger-action" onClick={()=>{if(window.confirm(`حذف المنتج ${r.code} نهائيًا؟ سيختفي من المتجر ولا يمكن التراجع.`))onDelete(r)}}>حذف المنتج</button></>:<small className="muted">للعرض فقط · لا تملك صلاحية تعديل الكتالوج</small>}</div>
       ])}/>
     </Panel>

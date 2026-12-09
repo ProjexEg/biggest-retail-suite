@@ -177,3 +177,6 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
   .pro-table td .model-images{justify-content:flex-end;flex-wrap:wrap}
   .pro-table td .model-row-actions{width:100%}
 }
+
+.model-image-thumb button{border:1px solid #d9ded8!important;background:#f5f6f3!important;color:#5d6b62!important}
+.model-image-thumb button:hover{background:#fdf3f2!important;color:#a33c34!important;border-color:#e3c9c5!important}
