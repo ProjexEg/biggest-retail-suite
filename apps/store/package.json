@@ -1,0 +1,26 @@
+{
+  "name": "@suite/store",
+  "version": "2.5.0",
+  "private": true,
+  "scripts": {
+    "dev": "node ../../scripts/sync-brand-assets.mjs && next dev -p 3001",
+    "build": "node ../../scripts/sync-brand-assets.mjs && next build",
+    "start": "next start -p 3001",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "next": "^15.5.29",
+    "react": "19.1.10",
+    "react-dom": "19.1.10",
+    "lucide-react": "^0.468.0",
+    "framer-motion": "^12.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.8.3",
+    "tailwindcss": "^4.1.0",
+    "@tailwindcss/postcss": "^4.1.0"
+  }
+}

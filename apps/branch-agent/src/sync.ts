@@ -1,0 +1,148 @@
+import { db } from './db.js';
+import { runBootstrap, readProgress } from './bootstrap.js';
+
+const api = process.env.CLOUD_API_URL?.replace(/\/$/, '');
+const deviceId = process.env.BRANCH_DEVICE_ID;
+const branchId = process.env.BRANCH_ID;
+const token = process.env.BRANCH_DEVICE_TOKEN;
+let running = false;
+
+function setState(key: string, value: string) {
+  db.prepare("insert into sync_state(key,value) values(?,?) on conflict(key) do update set value=excluded.value").run(key, value);
+}
+function getState(key: string) {
+  return (db.prepare('select value from sync_state where key=?').get(key) as any)?.value as string | undefined;
+}
+function requestOptions(extra: RequestInit = {}): RequestInit {
+  return { ...extra, signal: AbortSignal.timeout(25_000), headers: { 'content-type': 'application/json', 'x-device-token': token || '', ...(extra.headers || {}) } };
+}
+async function jsonRequest(url: string, options: RequestInit = {}) {
+  const response = await fetch(url, requestOptions(options));
+  const body = await response.json().catch(() => ({})) as any;
+  if (!response.ok) throw Object.assign(new Error(body.message || body.error || `HTTP ${response.status}`), { status: response.status, body });
+  return body;
+}
+
+async function bootstrap() {
+  if (getState('bootstrapped') === '1') return;
+  await runBootstrap({
+    db, deviceId: deviceId!, branchId: branchId!,
+    request: (path, init) => jsonRequest(`${api}${path}`, init?.body === undefined ? { method: init?.method } : { method: init?.method || 'POST', body: JSON.stringify(init.body) }),
+    unsynced: unsyncedNetSales,
+    onProgress: (p) => setState('bootstrap_progress', JSON.stringify(p)),
+  });
+  const done = readProgress(db).received;
+  console.log(`[sync] branch bootstrap completed and verified: ${done.models} models, ${done.variants} variants, ${done.customers} customers, ${done.quotas} offline quotas`);
+}
+
+function recordFailedEvents(events: any[], error: Error) {
+  const now = Date.now();
+  const update = db.prepare(`update outbox set status=case when attempts+1>=10 then 'blocked' else 'failed' end,
+    attempts=attempts+1,last_error=?,next_attempt_at=? where id=?`);
+  const tx = db.transaction(() => {
+    for (const event of events) {
+      const current = db.prepare('select attempts from outbox where id=?').get(event.id) as any;
+      const attempts = Number(current?.attempts || 0) + 1;
+      const delay = Math.min(600, 5 * Math.pow(2, Math.min(7, attempts)));
+      update.run(error.message.slice(0,500),new Date(now+delay*1000).toISOString(),event.id);
+    }
+  });
+  tx();
+}
+
+async function pushPending() {
+  const events = db.prepare(`select id,event_type,payload,created_at from outbox
+    where status in ('pending','failed') and (next_attempt_at is null or next_attempt_at<=?) order by created_at limit 100`)
+    .all(new Date().toISOString()) as any[];
+  if (!events.length) return;
+  try {
+    await jsonRequest(`${api}/v1/sync/push`, {
+      method: 'POST',
+      body: JSON.stringify({ deviceId, branchId, events: events.map((e) => ({ id:e.id,type:e.event_type,payload:JSON.parse(e.payload),createdAt:e.created_at })) }),
+    });
+    const mark = db.prepare("update outbox set status='synced',last_error=null,next_attempt_at=null where id=?");
+    const tx = db.transaction(() => events.forEach((event) => mark.run(event.id)));
+    tx();
+  } catch (error) {
+    recordFailedEvents(events,error as Error);
+    throw error;
+  }
+}
+
+// Net quantity per variant that was sold/returned locally but is NOT yet confirmed by the server. A quota pulled from the cloud does
+// not include these yet, so they must be subtracted or the branch could oversell right after a pull.
+function unsyncedNetSales(): Map<string, number> {
+  const net = new Map<string, number>();
+  const rows = db.prepare("select event_type,payload from outbox where status in ('pending','failed','blocked') and event_type in ('sale.posted','return.posted')").all() as any[];
+  for (const row of rows) {
+    let payload: any; try { payload = JSON.parse(row.payload); } catch { continue; }
+    const sign = row.event_type === 'sale.posted' ? 1 : -1;
+    for (const line of payload.lines || []) net.set(line.variantId, (net.get(line.variantId) || 0) + sign * Number(line.quantity || 0));
+  }
+  return net;
+}
+
+function applyChanges(changes: any[], locationId: string) {
+  const product = db.prepare(`insert into products(id,model_code,name,price_minor,active,updated_at) values(?,?,?,?,?,?)
+    on conflict(id) do update set model_code=excluded.model_code,name=excluded.name,price_minor=excluded.price_minor,active=excluded.active,updated_at=excluded.updated_at`);
+  const variant = db.prepare(`insert into variants(id,product_id,sku,size,color,barcode,active) values(?,?,?,?,?,?,?)
+    on conflict(id) do update set product_id=excluded.product_id,sku=excluded.sku,size=excluded.size,color=excluded.color,barcode=excluded.barcode,active=excluded.active`);
+  const stock = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota) values(?,?,?,0,?)
+    on conflict(variant_id,location_id) do update set on_hand=excluded.on_hand,offline_quota=excluded.offline_quota`);
+  const customer = db.prepare(`insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)
+    on conflict(phone_normalized) do update set name=case when excluded.updated_at>=customers.updated_at then excluded.name else customers.name end,updated_at=max(customers.updated_at,excluded.updated_at)`);
+  const unsynced = unsyncedNetSales();
+  for (const change of changes) {
+    const p = change.payload || {};
+    if (change.entity === 'models') {
+      if (change.operation === 'DELETE') db.prepare('update products set active=0,updated_at=? where id=?').run(new Date().toISOString(),change.entity_id);
+      else product.run(p.id,p.code,p.name,Number(p.base_price_minor||0),p.active?1:0,p.created_at||new Date().toISOString());
+    } else if (change.entity === 'variants') {
+      if (change.operation === 'DELETE') db.prepare('update variants set active=0 where id=?').run(change.entity_id);
+      else variant.run(p.id,p.model_id,p.sku,p.size,p.color_name,p.barcode||null,p.active?1:0);
+    } else if (change.entity === 'branch_offline_quotas') {
+      if (change.operation === 'DELETE' || (p.valid_until && new Date(p.valid_until).getTime()<=Date.now())) stock.run(p.variant_id,locationId,0,0);
+      else { const remaining=Math.max(0,Number(p.allocated||0)-Number(p.consumed||0)-(unsynced.get(p.variant_id)||0)); stock.run(p.variant_id,locationId,remaining,remaining); }
+    } else if (change.entity === 'customers') {
+      // a customer merged into another one (migration 0028) disappears from the branch list; its phone resolves to the survivor
+      if (change.operation === 'DELETE' || p.merged_into) db.prepare('delete from customers where id=?').run(change.entity_id);
+      else customer.run(p.id,p.name,p.phone_normalized,p.phone_last4,p.updated_at||new Date().toISOString());
+    }
+  }
+}
+
+async function pullChanges() {
+  const locationId = (db.prepare("select value from meta where key='branch_location_id'").get() as any)?.value;
+  if (!locationId) throw new Error('Branch location is not provisioned');
+  // drain the whole backlog (500 changes per request) instead of one batch per 15-second cycle
+  for (let batch = 0; batch < 200; batch++) {
+    const cursor = Number(getState('cursor') || 0);
+    const result = await jsonRequest(`${api}/v1/sync/pull?deviceId=${encodeURIComponent(deviceId!)}&cursor=${cursor}`, { headers: { 'x-device-token': token || '' } });
+    const changes = result.changes || [];
+    db.transaction(() => {
+      applyChanges(changes, locationId);
+      if (result.nextCursor !== undefined) setState('cursor', String(result.nextCursor));
+    })();
+    if (changes.length < 500) return;
+  }
+}
+
+async function syncOnce() {
+  if (running || !api || !deviceId || !branchId || !token) return;
+  running = true;
+  try {
+    await bootstrap();
+    await pushPending();
+    await pullChanges();
+    setState('last_success',new Date().toISOString());
+  } catch (error) {
+    console.error('[sync]',(error as Error).message);
+    setState('last_error',(error as Error).message.slice(0,500));
+    setState('last_attempt',new Date().toISOString());
+  } finally { running = false; }
+}
+
+export function startSync() {
+  void syncOnce();
+  setInterval(() => { void syncOnce(); },15_000);
+}

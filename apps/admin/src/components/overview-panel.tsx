@@ -1,0 +1,138 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Boxes, CalendarClock, ClipboardCheck, FileText, RefreshCw, ShoppingBag, TrendingUp, Users, Wallet, Wifi } from 'lucide-react';
+
+const money = (minor: unknown) => new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 0 }).format(Number(minor || 0) / 100);
+const num = (n: unknown) => Number(n || 0).toLocaleString('ar-EG');
+const cairoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
+const shift = (iso: string, days: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
+const monthStart = (iso: string) => `${iso.slice(0, 8)}01`;
+
+const ORDER_LABELS: Record<string, string> = { pending: 'جديد', confirmed: 'مؤكد', preparing: 'قيد التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم', cancelled: 'ملغي' };
+type Preset = 'today' | '7d' | '30d' | 'month' | 'custom';
+
+function SalesChart({ series }: { series: { date: string; total: number; count: number }[] }) {
+  const max = Math.max(1, ...series.map((s) => Number(s.total)));
+  const w = 720; const h = 190; const pad = 24; const bar = Math.max(2, (w - pad * 2) / Math.max(1, series.length) - 3);
+  const every = Math.ceil(series.length / 8);
+  return (
+    <svg viewBox={`0 0 ${w} ${h + 26}`} className="ov-chart" role="img" aria-label="المبيعات اليومية خلال الفترة المحددة">
+      <line x1={pad} y1={h} x2={w - pad} y2={h} stroke="currentColor" opacity=".15" />
+      {series.map((s, i) => {
+        const bh = (Number(s.total) / max) * (h - 18);
+        const x = pad + i * ((w - pad * 2) / series.length);
+        return (
+          <g key={s.date}>
+            <rect x={x} y={h - bh} width={bar} height={Math.max(bh, Number(s.total) > 0 ? 2 : 0)} rx="2" fill="#2f6b4a"><title>{`${s.date} — ${money(s.total)} — ${s.count} فاتورة`}</title></rect>
+            {i % every === 0 && <text x={x + bar / 2} y={h + 16} textAnchor="middle" fontSize="9" fill="currentColor" opacity=".55">{s.date.slice(5)}</text>}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+export default function OverviewPanel({ db, role, onNavigate }: { db: any; role: string; onNavigate: (key: string) => void }) {
+  const today = useMemo(cairoToday, []);
+  const [preset, setPreset] = useState<Preset>('30d');
+  const [from, setFrom] = useState(shift(today, -29));
+  const [to, setTo] = useState(today);
+  const [branch, setBranch] = useState('');
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const canPickBranch = ['super_admin', 'admin', 'accountant'].includes(role);
+
+  useEffect(() => {
+    if (!db || !canPickBranch) return;
+    db.from('branches').select('id,name').eq('active', true).order('name').then((r: any) => { if (!r.error) setBranches(r.data || []); });
+  }, [db, canPickBranch]);
+
+  function choose(p: Preset) {
+    setPreset(p);
+    if (p === 'today') { setFrom(today); setTo(today); }
+    if (p === '7d') { setFrom(shift(today, -6)); setTo(today); }
+    if (p === '30d') { setFrom(shift(today, -29)); setTo(today); }
+    if (p === 'month') { setFrom(monthStart(today)); setTo(today); }
+  }
+
+  const load = useCallback(async () => {
+    if (!db) return;
+    setLoading(true); setError('');
+    const { data: res, error: e } = await db.rpc('admin_overview_stats', { p_from: from, p_to: to, p_branch: branch || null });
+    if (e) { setError(e.message.includes('RANGE_TOO_LARGE') ? 'الفترة طويلة جدًا (الحد الأقصى ٤٠٠ يوم).' : e.message.includes('INVALID_RANGE') ? 'تاريخ البداية يجب ألا يكون بعد تاريخ النهاية.' : e.message); setData(null); }
+    else setData(res);
+    setLoading(false);
+  }, [db, from, to, branch]);
+  useEffect(() => { void load(); }, [load]);
+
+  const s = data?.sales; const online = data?.online; const stock = data?.stock; const pending = data?.pending;
+  const cards = data ? [
+    { label: 'صافي المبيعات', value: money(s.net_minor), cap: `إجمالي ${money(s.total_minor)} − مرتجعات ${money(s.returns_minor)}`, icon: Wallet },
+    { label: 'عدد الفواتير', value: num(s.count), cap: `متوسط الفاتورة ${money(s.avg_ticket_minor)}`, icon: FileText },
+    { label: 'ربح تقديري', value: money(data.profit.estimated_minor), cap: Number(data.profit.cost_coverage_pct) < 100 ? `تكلفة مسجلة لـ ${num(data.profit.cost_coverage_pct)}٪ من البنود فقط` : 'من تكلفة الموديلات المسجلة', icon: TrendingUp },
+    { label: 'المصروفات', value: money(data.expenses_minor), cap: 'مصروفات الفترة', icon: Wallet },
+    ...(branch ? [] : [
+      { label: 'الطلبات الإلكترونية', value: money(online.revenue_minor), cap: `${num(Object.values(online.by_status || {}).reduce((a: number, b: any) => a + Number(b), 0))} طلب · المدفوع المؤكد ${money(online.paid_minor)}`, icon: ShoppingBag },
+    ]),
+    { label: 'قطع في المخزون', value: num(stock.units), cap: `${num(stock.out_of_stock_rows)} صنف نافد · ${num(stock.low_stock_rows)} منخفض`, icon: Boxes },
+    { label: 'عملاء جدد', value: num(data.customers_new), cap: 'سجلوا خلال الفترة', icon: Users },
+    { label: 'حضور اليوم', value: num(data.attendance_today.events), cap: `${num(data.attendance_today.red)} حالة حمراء`, icon: CalendarClock },
+  ] : [];
+
+  return (
+    <>
+      <div className="ov-filters">
+        <div className="ov-presets" role="group" aria-label="الفترة">
+          {([['today', 'اليوم'], ['7d', '٧ أيام'], ['30d', '٣٠ يومًا'], ['month', 'هذا الشهر'], ['custom', 'مخصص']] as [Preset, string][]).map(([k, label]) => <button key={k} type="button" className={preset === k ? 'active' : ''} onClick={() => choose(k)}>{label}</button>)}
+        </div>
+        <label className="srv-filter"><span>من</span><input type="date" value={from} max={to} onChange={(e) => { setPreset('custom'); setFrom(e.target.value); }} /></label>
+        <label className="srv-filter"><span>إلى</span><input type="date" value={to} min={from} max={today} onChange={(e) => { setPreset('custom'); setTo(e.target.value); }} /></label>
+        {canPickBranch && <label className="srv-filter"><span>الفرع</span><select value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">كل الفروع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
+        <button type="button" className="secondary-action" onClick={load} disabled={loading}><RefreshCw size={14} /> تحديث</button>
+      </div>
+
+      {error && <div className="inline-error" role="alert">{error}</div>}
+
+      {data && (pending.approvals > 0 || pending.sync > 0 || stock.out_of_stock_rows > 0 || online.awaiting_payment > 0) && (
+        <div className="ov-alerts">
+          {pending.approvals > 0 && <button type="button" onClick={() => onNavigate('approvals')}><ClipboardCheck size={15} /> {num(pending.approvals)} طلب موافقة معلق</button>}
+          {pending.sync > 0 && <button type="button" onClick={() => onNavigate('quotas')}><Wifi size={15} /> {num(pending.sync)} عملية فرع لم تُزامَن بعد</button>}
+          {stock.out_of_stock_rows > 0 && <button type="button" onClick={() => onNavigate('stock')}><AlertTriangle size={15} /> {num(stock.out_of_stock_rows)} صنف/مقاس نافد في المواقع</button>}
+          {!branch && online.awaiting_payment > 0 && <button type="button" onClick={() => onNavigate('orders')}><ShoppingBag size={15} /> {num(online.awaiting_payment)} طلب إلكتروني بانتظار تحقق الدفع</button>}
+        </div>
+      )}
+
+      <div className="stat-grid ov-grid">
+        {loading && !data ? Array.from({ length: 8 }).map((_, i) => <div className="metric-card ov-skeleton" key={i} />) : cards.map((c) => (
+          <div className="metric-card" key={c.label}><div className="metric-top"><span>{c.label}</span><i><c.icon size={18} /></i></div><b>{c.value}</b><small>{c.cap}</small></div>
+        ))}
+      </div>
+
+      {data && (
+        <>
+          <section className="data-panel ov-block"><div className="panel-heading"><div><b>المبيعات اليومية</b><small>كل يوم من الفترة المحددة، بتوقيت القاهرة</small></div></div><div className="ov-chart-box"><SalesChart series={data.series} /></div></section>
+          <div className="overview-grid">
+            <section className="data-panel"><div className="panel-heading"><div><b>أداء الفروع</b><small>مبيعات الفترة لكل فرع نشط</small></div></div>
+              <div className="table-scroll srv-table"><table className="pro-table"><thead><tr><th>الفرع</th><th>الفواتير</th><th>المبيعات</th></tr></thead><tbody>
+                {data.by_branch.map((b: any) => <tr key={b.branch_id}><td data-label="الفرع">{b.name}</td><td data-label="الفواتير">{num(b.count)}</td><td data-label="المبيعات"><b>{money(b.total)}</b></td></tr>)}
+              </tbody></table>{data.by_branch.length === 0 && <div className="empty-row"><b>لا توجد فروع نشطة</b></div>}</div>
+            </section>
+            <section className="data-panel"><div className="panel-heading"><div><b>الأكثر مبيعًا</b><small>أعلى ٥ موديلات بالإيراد</small></div></div>
+              <div className="table-scroll srv-table"><table className="pro-table"><thead><tr><th>الموديل</th><th>القطع</th><th>الإيراد</th></tr></thead><tbody>
+                {data.top_models.map((m: any) => <tr key={m.code}><td data-label="الموديل">{m.model} <span className="code-text">{m.code}</span></td><td data-label="القطع">{num(m.qty)}</td><td data-label="الإيراد"><b>{money(m.revenue)}</b></td></tr>)}
+              </tbody></table>{data.top_models.length === 0 && <div className="empty-row"><b>لا توجد مبيعات في الفترة</b></div>}</div>
+            </section>
+          </div>
+          {!branch && Object.keys(online.by_status || {}).length > 0 && (
+            <section className="data-panel ov-block"><div className="panel-heading"><div><b>الطلبات الإلكترونية حسب الحالة</b><small>طلبات أُنشئت خلال الفترة</small></div><button type="button" className="table-action" onClick={() => onNavigate('orders')}>فتح الطلبات</button></div>
+              <div className="ov-status-row">{Object.entries(online.by_status).map(([k, v]) => <span key={k} className="state grey">{ORDER_LABELS[k] || k}: {num(v)}</span>)}</div>
+            </section>
+          )}
+        </>
+      )}
+    </>
+  );
+}

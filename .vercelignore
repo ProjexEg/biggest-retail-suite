@@ -1,0 +1,7 @@
+.env.local
+apps/*/.env.local
+node_modules
+.next
+dist
+release
+.vercel

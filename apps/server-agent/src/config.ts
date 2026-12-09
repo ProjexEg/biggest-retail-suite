@@ -1,0 +1,120 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+/**
+ * Server Agent settings. Precedence: server-config.json (edited from the built-in UI) > .env / environment > defaults.
+ * The file lives in a per-machine config folder that is NOT inside the program folder, so upgrades never overwrite it.
+ */
+export type ServerConfig = {
+  dataDir: string;
+  backupDir: string;
+  port: number;
+  timezone: string;
+  localDatabaseUrl: string;
+  pgDumpPath: string;
+  backupEncryptionKey: string;
+  apiToken: string;
+  /** optional second copy of every backup (external drive / synced folder) */
+  offsiteDir: string;
+  /** cloud API that records backup results in backup_runs so admins are alerted when a backup fails or stops */
+  cloudApiUrl: string;
+  cloudReportToken: string;
+  keepDaily: number;
+  keepWeekly: number;
+  keepMonthly: number;
+  dailyCron: string;
+  weeklyCron: string;
+  monthlyCron: string;
+  adminPasswordHash: string;
+};
+
+export function configDirectory(): string {
+  if (process.env.SERVER_CONFIG_DIR) return path.resolve(process.env.SERVER_CONFIG_DIR);
+  if (process.platform === 'win32') return path.join(process.env.PROGRAMDATA || path.join(os.homedir(), 'AppData', 'Local'), 'BIGGEST', 'server-agent');
+  return path.join(os.homedir(), '.biggest-server-agent');
+}
+export const configFile = () => path.join(configDirectory(), 'server-config.json');
+
+function defaults(): ServerConfig {
+  const dataDir = path.resolve(process.env.SERVER_DATA_DIR || path.join(configDirectory(), 'data'));
+  return {
+    dataDir,
+    backupDir: path.resolve(process.env.SERVER_BACKUP_DIR || path.join(dataDir, 'backups')),
+    port: Number(process.env.SERVER_AGENT_PORT || 4399),
+    timezone: process.env.SERVER_TIMEZONE || 'Africa/Cairo',
+    localDatabaseUrl: process.env.LOCAL_DATABASE_URL || '',
+    pgDumpPath: (process.env.PG_DUMP_PATH || '').trim().replace(/^(["'])(.*)\1$/, '$2'),
+    backupEncryptionKey: process.env.BACKUP_ENCRYPTION_KEY || '',
+    apiToken: process.env.SERVER_API_TOKEN || '',
+    offsiteDir: process.env.SERVER_OFFSITE_DIR ? path.resolve(process.env.SERVER_OFFSITE_DIR) : '',
+    cloudApiUrl: (process.env.CLOUD_API_URL || '').replace(/\/$/, ''),
+    cloudReportToken: process.env.BACKUP_REPORT_TOKEN || '',
+    keepDaily: 7, keepWeekly: 4, keepMonthly: 12,
+    dailyCron: '15 2 * * *', weeklyCron: '10 3 * * 0', monthlyCron: '20 4 1 * *',
+    adminPasswordHash: '',
+  };
+}
+
+export function loadConfig(): ServerConfig {
+  const base = defaults();
+  try {
+    const stored = JSON.parse(fs.readFileSync(configFile(), 'utf8')) as Partial<ServerConfig>;
+    return { ...base, ...Object.fromEntries(Object.entries(stored).filter(([, v]) => v !== undefined && v !== null)) } as ServerConfig;
+  } catch { return base; }
+}
+
+export function saveConfig(config: ServerConfig): void {
+  fs.mkdirSync(configDirectory(), { recursive: true });
+  const tmp = `${configFile()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(config, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, configFile());
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16);
+  return `scrypt$${salt.toString('hex')}$${crypto.scryptSync(password, salt, 32).toString('hex')}`;
+}
+export function verifyPassword(password: string, stored: string): boolean {
+  const [scheme, saltHex, hashHex] = stored.split('$');
+  if (scheme !== 'scrypt' || !saltHex || !hashHex) return false;
+  const expected = Buffer.from(hashHex, 'hex');
+  const actual = crypto.scryptSync(password, Buffer.from(saltHex, 'hex'), expected.length);
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+const CRON = /^(\S+\s+){4}\S+$/;
+/** Validates and normalises an edited configuration. Throws a Arabic message for the first problem. */
+export function validateConfig(input: Record<string, unknown>, current: ServerConfig): ServerConfig {
+  const text = (key: keyof ServerConfig, max = 500) => { const v = input[key]; return typeof v === 'string' ? v.trim().slice(0, max) : String(current[key] ?? ''); };
+  const int = (key: keyof ServerConfig, min: number, max: number, label: string) => { const n = Number(input[key] ?? current[key]); if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${label} يجب أن يكون رقمًا صحيحًا بين ${min} و${max}.`); return n; };
+  const next: ServerConfig = { ...current };
+  next.dataDir = path.resolve(text('dataDir') || current.dataDir);
+  next.backupDir = path.resolve(text('backupDir') || path.join(next.dataDir, 'backups'));
+  next.port = int('port', 1024, 65535, 'المنفذ');
+  next.timezone = text('timezone', 80) || 'Africa/Cairo';
+  try { new Intl.DateTimeFormat('en', { timeZone: next.timezone }); } catch { throw new Error('المنطقة الزمنية غير صحيحة (مثال: Africa/Cairo).'); }
+  next.localDatabaseUrl = text('localDatabaseUrl', 1000);
+  if (next.localDatabaseUrl && !/^postgres(ql)?:\/\//i.test(next.localDatabaseUrl)) throw new Error('رابط قاعدة البيانات يجب أن يبدأ بـ postgresql://');
+  next.pgDumpPath = text('pgDumpPath', 1000);
+  next.keepDaily = int('keepDaily', 1, 365, 'عدد النسخ اليومية');
+  next.keepWeekly = int('keepWeekly', 1, 104, 'عدد النسخ الأسبوعية');
+  next.keepMonthly = int('keepMonthly', 1, 120, 'عدد النسخ الشهرية');
+  for (const key of ['dailyCron', 'weeklyCron', 'monthlyCron'] as const) { next[key] = text(key, 60) || current[key]; if (!CRON.test(next[key])) throw new Error('صيغة جدول التشغيل غير صحيحة (5 حقول مثل 15 2 * * *).'); }
+  // Secrets: an empty value keeps the stored one; a non-empty value replaces it.
+  const key = typeof input.backupEncryptionKey === 'string' ? input.backupEncryptionKey.trim() : '';
+  if (key) { if (key.length < 32) throw new Error('مفتاح تشفير النسخ يجب ألا يقل عن 32 حرفًا.'); next.backupEncryptionKey = key; }
+  const offsite = text('offsiteDir');
+  next.offsiteDir = offsite ? path.resolve(offsite) : '';
+  if (next.offsiteDir && path.resolve(next.offsiteDir) === path.resolve(next.backupDir)) throw new Error('مكان النسخة الخارجية يجب أن يختلف عن مكان النسخ الأساسي.');
+  next.cloudApiUrl = text('cloudApiUrl', 300).replace(/\/$/, '');
+  if (next.cloudApiUrl && !/^https?:\/\//i.test(next.cloudApiUrl)) throw new Error('رابط الـ API السحابي يجب أن يبدأ بـ https://');
+  const report = typeof input.cloudReportToken === 'string' ? input.cloudReportToken.trim() : '';
+  if (report) { if (report.length < 32) throw new Error('رمز إبلاغ السحابة يجب ألا يقل عن 32 حرفًا.'); next.cloudReportToken = report; }
+  const token = typeof input.apiToken === 'string' ? input.apiToken.trim() : '';
+  if (token) { if (token.length < 32) throw new Error('رمز الـ API يجب ألا يقل عن 32 حرفًا.'); next.apiToken = token; }
+  return next;
+}
+
+export const randomSecret = () => crypto.randomBytes(32).toString('hex');

@@ -1,0 +1,193 @@
+import { readProgress } from './bootstrap.js';
+import 'dotenv/config';
+import express from 'express';
+import helmet from 'helmet';
+import crypto from 'node:crypto';
+import { z } from 'zod';
+import { db, addOutbox, getBranchLocationId } from './db.js';
+import { createSale, createReturn } from './sales.js';
+import { startSync } from './sync.js';
+import { startLocalBackup } from './backup.js';
+
+const app = express();
+app.disable('x-powered-by');
+app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(express.json({ limit: '256kb' }));
+const token = process.env.BRANCH_LOCAL_TOKEN || '';
+if (process.env.NODE_ENV === 'production' && token.length < 32) {
+  console.error('BRANCH_LOCAL_TOKEN must contain at least 32 characters before production use');
+  process.exit(1);
+}
+app.use((req, res, next) => {
+  if (req.path === '/health') return next();
+  if (!token || !req.get('x-branch-token') || !safeEqual(req.get('x-branch-token')!, token)) return res.status(401).json({ error: 'UNAUTHORIZED' });
+  next();
+});
+function safeEqual(a: string, b: string) {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+function normalizePhone(value: string) {
+  let digits = value.replace(/[٠-٩]/g, (x) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(x))).replace(/[۰-۹]/g, (x) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(x))).replace(/\D/g, '');
+  if (digits.startsWith('0020')) digits = digits.slice(4);
+  else if (digits.startsWith('20') && digits.length > 11) digits = digits.slice(2);
+  if (digits.startsWith('0')) digits = digits.slice(1);
+  return `+20${digits}`;
+}
+function getTodayStart() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); }
+
+app.get('/health', (_req, res) => res.json({
+  ok: true,
+  local: true,
+  deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured',
+  pending: (db.prepare("select count(*) n from outbox where status in ('pending','failed')").get() as any).n,
+  lastSync: (db.prepare("select value from sync_state where key='last_success'").get() as any)?.value || null,
+  locationConfigured: !!process.env.BRANCH_LOCATION_ID,
+  bootstrapped: (db.prepare("select value from sync_state where key='bootstrapped'").get() as any)?.value === '1',
+  bootstrap: readProgress(db),
+  lastError: (db.prepare("select value from sync_state where key='last_error'").get() as any)?.value || null,
+}));
+
+app.get('/v1/summary', (_req, res) => {
+  const start = getTodayStart();
+  const today = db.prepare('select count(*) invoices, coalesce(sum(total_minor),0) total_minor from sales where occurred_at>=? and training=0').get(start) as any;
+  const pending = db.prepare("select count(*) n from outbox where status in ('pending','failed')").get() as any;
+  const failed = db.prepare("select count(*) n from outbox where status='failed'").get() as any;
+  const shift = db.prepare('select id,opened_at,opening_cash_minor from shifts where closed_at is null order by opened_at desc limit 1').get() || null;
+  res.json({ today, pending: Number(pending.n), failed: Number(failed.n), shift, deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured' });
+});
+
+app.get('/v1/catalog/search', (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 80);
+  if (!q) return res.json([]);
+  const like = `%${q}%`;
+  const rows = db.prepare(`
+    select p.id,p.model_code,p.name,p.price_minor,v.id variant_id,v.sku,v.size,v.color,v.barcode,
+      coalesce(b.on_hand,0) on_hand,coalesce(b.reserved,0) reserved,
+      max(0,coalesce(b.on_hand,0)-coalesce(b.reserved,0)) available
+    from products p join variants v on v.product_id=p.id
+    left join stock_balances b on b.variant_id=v.id and b.location_id=?
+    where p.active=1 and v.active=1 and (p.name like ? or p.model_code like ? or v.sku like ? or v.barcode=?)
+    order by case when v.barcode=? then 0 when v.sku=? then 1 else 2 end, p.name limit 40
+  `).all(getBranchLocationId(), like, like, like, q, q, q);
+  res.json(rows);
+});
+
+app.get('/v1/customers/search', (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 80);
+  if (!q) return res.json([]);
+  const phone = normalizePhone(q);
+  const rows = db.prepare('select id,name,phone_normalized,phone_last4,updated_at from customers where name like ? or phone_normalized like ? or phone_last4 like ? order by updated_at desc limit 15')
+    .all(`%${q}%`, `%${phone.replace('+', '')}%`, `%${q.replace(/\D/g, '')}%`);
+  res.json(rows);
+});
+
+app.post('/v1/sales', (req, res) => {
+  const schema = z.object({
+    invoiceNo: z.string().min(5).max(40), customerId: z.string().uuid().optional(),
+    lines: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(50), unitPriceMinor: z.number().int().nonnegative() })).min(1).max(100),
+    paidMinor: z.number().int().nonnegative(),
+    payments: z.array(z.object({ method: z.enum(['cash','card','instapay','wallet','other']), amountMinor: z.number().int().nonnegative(), reference: z.string().max(100).optional() })).min(1).max(10).optional(),
+    training: z.boolean().optional(),
+  }).strict();
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_SALE', details: parsed.error.flatten() });
+  if (!parsed.data.training && !db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_REQUIRED', message: 'يجب فتح وردية قبل تسجيل البيع.' });
+  try { return res.status(201).json(createSale(parsed.data)); }
+  catch (error) { return res.status(409).json({ error: (error as Error).message }); }
+});
+
+app.get('/v1/sales', (req, res) => {
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));
+  const rows = db.prepare('select id,invoice_no,total_minor,paid_minor,status,training,occurred_at from sales order by occurred_at desc limit ?').all(limit);
+  res.json(rows);
+});
+
+app.get('/v1/sales/:id/receipt', (req, res) => {
+  const sale = db.prepare('select * from sales where id=?').get(req.params.id) as any;
+  if (!sale) return res.sendStatus(404);
+  const customer = sale.customer_id ? db.prepare('select name,phone_last4 from customers where id=?').get(sale.customer_id) : null;
+  const lines = db.prepare('select sl.quantity,sl.unit_price_minor,v.id as variant_id,v.sku,v.size,v.color,p.name from sale_lines sl join variants v on v.id=sl.variant_id join products p on p.id=v.product_id where sl.sale_id=?').all(sale.id);
+  const payments = db.prepare('select method,amount_minor,reference from sale_payments where sale_id=?').all(sale.id);
+  res.json({ ...sale, customer, lines, payments });
+});
+
+app.post('/v1/returns', (req, res) => {
+  const schema = z.object({ saleId: z.string().uuid(), documentNo: z.string().min(4).max(40), reason: z.string().min(3).max(300), lines: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(50) })).min(1).max(100) }).strict();
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_RETURN', details: parsed.error.flatten() });
+  try { return res.status(201).json(createReturn(parsed.data)); }
+  catch (error) { return res.status(409).json({ error: (error as Error).message }); }
+});
+
+app.post('/v1/customers', (req, res) => {
+  const parsed = z.object({ name: z.string().trim().min(2).max(120), phone: z.string().min(8).max(30) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_CUSTOMER' });
+  const phoneNormalized = normalizePhone(parsed.data.phone);
+  if (phoneNormalized.replace(/\D/g, '').length < 11 || phoneNormalized.replace(/\D/g, '').length > 13) return res.status(400).json({ error: 'INVALID_PHONE' });
+  const existing = db.prepare('select id,name,phone_last4 from customers where phone_normalized=?').get(phoneNormalized) as any;
+  if (existing) return res.status(200).json({ ...existing, existing: true });
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  try {
+    const create = db.transaction(() => {
+      db.prepare('insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)').run(id, parsed.data.name, phoneNormalized, phoneNormalized.slice(-4), now);
+      addOutbox('customer.upsert', { id, name: parsed.data.name, phoneNormalized, updatedAt: now });
+    });
+    create();
+    return res.status(201).json({ id, name: parsed.data.name, phone_last4: phoneNormalized.slice(-4), existing: false });
+  } catch { return res.status(409).json({ error: 'CUSTOMER_EXISTS' }); }
+});
+
+app.get('/v1/shifts/current', (_req, res) => {
+  const shift = db.prepare('select * from shifts where closed_at is null order by opened_at desc limit 1').get();
+  res.json(shift || null);
+});
+app.post('/v1/shifts/open', (req, res) => {
+  const cashierId = process.env.BRANCH_CASHIER_ID;
+  if (!cashierId) return res.status(503).json({ error: 'BRANCH_CASHIER_ID_NOT_CONFIGURED' });
+  const parsed = z.object({ openingCashMinor: z.number().int().nonnegative().max(100000000) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_OPENING_CASH' });
+  if (db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_ALREADY_OPEN' });
+  const id = crypto.randomUUID(); const openedAt = new Date().toISOString();
+  db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor) values(?,?,?,?)').run(id,cashierId,openedAt,parsed.data.openingCashMinor);
+  addOutbox('shift.opened',{shiftId:id,cashierId,deviceId:process.env.BRANCH_DEVICE_ID||'device-local',openedAt,openingCashMinor:parsed.data.openingCashMinor});
+  res.status(201).json({ id, openedAt, openingCashMinor: parsed.data.openingCashMinor });
+});
+app.post('/v1/shifts/close', (req, res) => {
+  const parsed = z.object({ actualCashMinor: z.number().int().nonnegative().max(100000000) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_ACTUAL_CASH' });
+  const shift = db.prepare('select * from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
+  if (!shift) return res.status(409).json({ error: 'NO_OPEN_SHIFT' });
+  const cashSales = db.prepare("select coalesce(sum(p.amount_minor),0) total from sale_payments p join sales s on s.id=p.sale_id where p.method='cash' and s.training=0 and s.occurred_at>=?").get(shift.opened_at) as any;
+  const expected = Number(shift.opening_cash_minor) + Number(cashSales.total);
+  const variance = parsed.data.actualCashMinor - expected;
+  const closedAt = new Date().toISOString();
+  db.prepare('update shifts set closed_at=?,expected_cash_minor=?,actual_cash_minor=?,variance_minor=? where id=?').run(closedAt,expected,parsed.data.actualCashMinor,variance,shift.id);
+  addOutbox('shift.closed',{shiftId:shift.id,closedAt,expectedCashMinor:expected,actualCashMinor:parsed.data.actualCashMinor,varianceMinor:variance});
+  res.json({ id: shift.id, expectedCashMinor: expected, actualCashMinor: parsed.data.actualCashMinor, varianceMinor: variance, closedAt });
+});
+
+app.post('/v1/attendance', (req, res) => {
+  const employeeId = process.env.BRANCH_ATTENDANCE_EMPLOYEE_ID;
+  if (!employeeId) return res.status(503).json({ error: 'BRANCH_ATTENDANCE_EMPLOYEE_ID_NOT_CONFIGURED' });
+  const parsed = z.object({ eventType: z.enum(['clock_in','clock_out']), reason: z.string().max(200).optional() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_ATTENDANCE_EVENT' });
+  const last = db.prepare('select event_type from attendance where employee_id=? order by occurred_at desc limit 1').get(employeeId) as any;
+  if (parsed.data.eventType === 'clock_in' && last?.event_type === 'clock_in') return res.status(409).json({ error: 'ALREADY_CLOCKED_IN' });
+  if (parsed.data.eventType === 'clock_out' && (!last || last.event_type === 'clock_out')) return res.status(409).json({ error: 'NOT_CLOCKED_IN' });
+  const id = crypto.randomUUID(); const occurredAt = new Date().toISOString();
+  db.prepare('insert into attendance(id,employee_id,event_type,occurred_at,clock_source,points,reason) values(?,?,?,?,?,?,?)').run(id,employeeId,parsed.data.eventType,occurredAt,'branch-pos',0,parsed.data.reason||null);
+  addOutbox('attendance.recorded',{eventId:id,employeeId,eventType:parsed.data.eventType,occurredAt,clockSource:'branch-pos',reason:parsed.data.reason||null});
+  res.status(201).json({ id, eventType: parsed.data.eventType, occurredAt });
+});
+
+app.get('/v1/sync/outbox', (_req, res) => res.json(db.prepare("select * from outbox where status in ('pending','failed') order by created_at limit 100").all()));
+
+const port = Number(process.env.BRANCH_PORT || 4317);
+app.listen(port, '127.0.0.1', () => {
+  console.log(`Branch Agent listening on 127.0.0.1:${port}`);
+  startSync();
+  startLocalBackup();
+});

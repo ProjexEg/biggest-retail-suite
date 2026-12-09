@@ -1,0 +1,66 @@
+export type Variant = {
+  id: string;
+  sku: string;
+  size: string;
+  color: string;
+  colorCode?: string;
+  available?: number;
+  priceMinor?: number;
+};
+
+export type Product = {
+  id: string;
+  slug: string;
+  code: string;
+  name: string;
+  category: string;
+  categorySlug: string;
+  categoryDescription?: string;
+  priceMinor: number;
+  compareAtMinor?: number;
+  description: string;
+  images: string[];
+  badge?: string;
+  featured?: boolean;
+  isNewArrival?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  seoTitle?: string;
+  seoDescription?: string;
+  variants: Variant[];
+};
+
+export type StoreCategory = { slug: string; name: string; description?: string; imageUrl?: string; updatedAt?: string };
+export type CartLine = { product: Product; variant: Variant; quantity: number };
+export const money = (minor: number) => new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 0 }).format(minor / 100);
+export const slugify = (value: string) => value.trim().toLocaleLowerCase('ar').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+
+export function normalizeProducts(data: unknown): Product[] {
+  if (!Array.isArray(data)) return [];
+  return data.map((item: any) => ({
+    id: String(item.id || ''), slug: String(item.slug || item.code || item.id || ''),
+    code: String(item.code || ''), name: String(item.name || ''),
+    category: String(item.category || 'ملابس رجالي بمقاسات كبيرة'), categorySlug: String(item.categorySlug || ''),
+    categoryDescription: String(item.categoryDescription || ''),
+    priceMinor: Number(item.priceMinor || 0),
+    compareAtMinor: item.compareAtMinor == null ? undefined : Number(item.compareAtMinor),
+    description: String(item.description || ''),
+    images: Array.isArray(item.images) ? item.images.filter((value: unknown) => typeof value === 'string' && /^https:\/\//i.test(value)) : [],
+    badge: typeof item.badge === 'string' ? item.badge : undefined,
+    featured: Boolean(item.featured), isNewArrival: Boolean(item.isNewArrival),
+    createdAt: typeof item.createdAt === 'string' ? item.createdAt : undefined,
+    updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : undefined,
+    seoTitle: typeof item.seoTitle === 'string' ? item.seoTitle : undefined,
+    seoDescription: typeof item.seoDescription === 'string' ? item.seoDescription : undefined,
+    variants: Array.isArray(item.variants) ? item.variants.map((v: any) => ({
+      id: String(v.id || ''), sku: String(v.sku || ''), size: String(v.size || ''),
+      color: String(v.color || ''), colorCode: typeof v.colorCode === 'string' ? v.colorCode : undefined,
+      available: Number(v.available ?? 0), priceMinor: v.priceMinor == null ? undefined : Number(v.priceMinor),
+    })) : [],
+  })).filter((product: Product) => product.id && product.name && product.slug && product.images.length > 0 && product.variants.length > 0);
+}
+
+export function normalizeCategories(data: unknown): StoreCategory[] {
+  if (!Array.isArray(data)) return [];
+  return data.map((item: any) => ({ slug: String(item.slug || ''), name: String(item.name || ''), description: String(item.description || ''), imageUrl: typeof item.imageUrl === 'string' && item.imageUrl.startsWith('https://') ? item.imageUrl : '', updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : undefined })).filter((item: StoreCategory) => item.slug && item.name);
+}

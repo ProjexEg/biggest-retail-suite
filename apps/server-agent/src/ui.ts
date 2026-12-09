@@ -1,0 +1,106 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import express, { type NextFunction, type Request, type Response, type Router } from 'express';
+import { configFile, hashPassword, loadConfig, randomSecret, saveConfig, validateConfig, verifyPassword, type ServerConfig } from './config.js';
+
+/** Built-in management UI for the local server: status, backups, settings and logs. Bound to 127.0.0.1 only. */
+type Deps = {
+  config: ServerConfig;
+  health: () => Promise<unknown>;
+  listBackups: () => unknown[];
+  runBackup: (label: 'daily' | 'weekly' | 'monthly') => Promise<unknown>;
+  verifyBackup: (file: string) => Promise<unknown>;
+  restoreBackup: (input: { file: string; targetUrl: string; confirm?: string; dryRun?: boolean; allowLive?: boolean }) => Promise<unknown>;
+  testDatabase: (url: string) => Promise<string>;
+  logs: () => string[];
+  restart: () => void;
+};
+
+const sessions = new Map<string, number>();
+const SESSION_MS = 8 * 60 * 60 * 1000;
+const attempts = new Map<string, { count: number; until: number }>();
+
+function cookie(req: Request, name: string): string {
+  for (const part of String(req.headers.cookie || '').split(';')) { const [k, ...v] = part.trim().split('='); if (k === name) return decodeURIComponent(v.join('=')); }
+  return '';
+}
+
+export function uiRouter(deps: Deps): Router {
+  const router = express.Router();
+  const uiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../ui');
+  const mask = (c: ServerConfig) => ({ ...c, backupEncryptionKey: c.backupEncryptionKey ? '••••••••' : '', apiToken: c.apiToken ? '••••••••' : '', cloudReportToken: c.cloudReportToken ? '••••••••' : '', adminPasswordHash: undefined, hasPassword: Boolean(c.adminPasswordHash) });
+
+  router.get('/', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.sendFile(path.join(uiDir, 'index.html')); });
+
+  const limited = (req: Request, res: Response): boolean => {
+    const key = req.ip || 'local'; const a = attempts.get(key);
+    if (a && a.until > Date.now()) { res.status(429).json({ error: 'محاولات كثيرة. انتظر دقيقة ثم أعد المحاولة.' }); return true; }
+    return false;
+  };
+  const failed = (req: Request) => { const key = req.ip || 'local'; const a = attempts.get(key) || { count: 0, until: 0 }; a.count += 1; if (a.count >= 5) { a.until = Date.now() + 60_000; a.count = 0; } attempts.set(key, a); };
+
+  router.post('/ui/api/login', express.json({ limit: '4kb' }), (req, res) => {
+    if (limited(req, res)) return;
+    const fresh = loadConfig();
+    const password = String(req.body?.password || '');
+    if (!fresh.adminPasswordHash) {
+      if (password.length < 8) return res.status(422).json({ error: 'كلمة مرور المسؤول يجب ألا تقل عن 8 أحرف.' });
+      fresh.adminPasswordHash = hashPassword(password); saveConfig(fresh); deps.config.adminPasswordHash = fresh.adminPasswordHash;
+    } else if (!verifyPassword(password, fresh.adminPasswordHash)) { failed(req); return res.status(401).json({ error: 'كلمة المرور غير صحيحة.' }); }
+    const token = crypto.randomBytes(32).toString('hex'); sessions.set(token, Date.now() + SESSION_MS);
+    res.setHeader('Set-Cookie', `sa_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}`);
+    res.json({ ok: true, firstRun: !deps.config.adminPasswordHash });
+  });
+
+  const auth = (req: Request, res: Response, next: NextFunction) => {
+    const token = cookie(req, 'sa_session'); const exp = sessions.get(token);
+    if (!exp || exp < Date.now()) { sessions.delete(token); return res.status(401).json({ error: 'UNAUTHENTICATED' }); }
+    next();
+  };
+  router.get('/ui/api/session', (req, res) => { const exp = sessions.get(cookie(req, 'sa_session')); res.json({ authenticated: Boolean(exp && exp > Date.now()), needsPassword: !loadConfig().adminPasswordHash }); });
+  router.post('/ui/api/logout', (req, res) => { sessions.delete(cookie(req, 'sa_session')); res.setHeader('Set-Cookie', 'sa_session=; Max-Age=0; Path=/'); res.json({ ok: true }); });
+
+  router.get('/ui/api/state', auth, async (_req, res) => {
+    res.json({ config: mask(loadConfig()), runningConfigFile: configFile(), health: await deps.health(), backups: deps.listBackups() });
+  });
+  router.get('/ui/api/logs', auth, (_req, res) => res.json({ lines: deps.logs() }));
+  router.post('/ui/api/generate-secret', auth, (_req, res) => res.json({ secret: randomSecret() }));
+
+  router.put('/ui/api/config', auth, express.json({ limit: '32kb' }), (req, res) => {
+    try {
+      const current = loadConfig();
+      const next = validateConfig(req.body || {}, current);
+      const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+      if (newPassword) {
+        if (newPassword.length < 8) throw new Error('كلمة المرور الجديدة يجب ألا تقل عن 8 أحرف.');
+        if (!verifyPassword(String(req.body?.currentPassword || ''), current.adminPasswordHash)) throw new Error('كلمة المرور الحالية غير صحيحة.');
+        next.adminPasswordHash = hashPassword(newPassword);
+      }
+      fs.mkdirSync(next.dataDir, { recursive: true }); fs.mkdirSync(next.backupDir, { recursive: true });
+      saveConfig(next);
+      res.json({ ok: true, restartRequired: true, config: mask(next) });
+    } catch (e) { res.status(422).json({ error: e instanceof Error ? e.message : 'تعذر حفظ الإعدادات.' }); }
+  });
+
+  router.post('/ui/api/backup', auth, express.json({ limit: '2kb' }), async (req, res) => {
+    const label = req.body?.label;
+    if (!['daily', 'weekly', 'monthly'].includes(label)) return res.status(400).json({ error: 'نوع النسخة غير صحيح.' });
+    try { res.json({ ok: true, ...(await deps.runBackup(label)) as object }); } catch (e) { res.status(503).json({ error: e instanceof Error ? e.message : 'فشلت النسخة الاحتياطية.' }); }
+  });
+  router.post('/ui/api/verify', auth, express.json({ limit: '2kb' }), async (req, res) => {
+    try { res.json({ ok: true, ...(await deps.verifyBackup(String(req.body?.file || ''))) as object }); } catch (e) { res.status(422).json({ error: e instanceof Error ? e.message : 'فشل التحقق.' }); }
+  });
+  router.post('/ui/api/restore', auth, express.json({ limit: '4kb' }), async (req, res) => {
+    try {
+      const body = req.body || {};
+      res.json({ ok: true, ...(await deps.restoreBackup({ file: String(body.file || ''), targetUrl: String(body.targetUrl || ''), confirm: typeof body.confirm === 'string' ? body.confirm : undefined, dryRun: body.dryRun === true, allowLive: body.allowLive === true })) as object });
+    } catch (e) { res.status(422).json({ error: e instanceof Error ? e.message : 'فشلت الاستعادة.' }); }
+  });
+  router.post('/ui/api/test-db', auth, express.json({ limit: '4kb' }), async (req, res) => {
+    try { res.json({ ok: true, message: await deps.testDatabase(String(req.body?.url || loadConfig().localDatabaseUrl)) }); } catch (e) { res.status(422).json({ error: e instanceof Error ? e.message : 'فشل الاتصال.' }); }
+  });
+  router.post('/ui/api/restart', auth, (_req, res) => { res.json({ ok: true }); setTimeout(deps.restart, 300); });
+  return router;
+}

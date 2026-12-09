@@ -1,0 +1,41 @@
+import Link from 'next/link';
+import type { Metadata } from 'next';
+import { getServerStorefront } from '@/lib/store-api';
+export async function generateMetadata(): Promise<Metadata> {
+  const { config } = await getServerStorefront();
+  const brand = config.brand?.name || 'BIGGEST';
+  return { title: `دليل المقاسات الرجالي الكبيرة | ${brand}`, description: 'دليل قياسات ملابس الرجال الكبيرة بالسنتيمتر. قارن قياسات الصدر والوسط والطول قبل اختيار المقاس.', alternates: { canonical: '/size-guide' } };
+}
+const TIPS: [string, string][] = [
+  ['الصدر', 'قِس حول أعرض جزء من الصدر مع إبقاء الشريط أفقيًا وغير مشدود.'],
+  ['الوسط', 'قِس حول أضيق جزء من الوسط أو عند موضع البنطلون الذي تفضله.'],
+  ['الأكتاف', 'من حافة الكتف إلى الحافة الأخرى عبر الظهر.'],
+  ['الطول', 'من أعلى الكتف حتى الطول الذي تفضله للقميص أو التيشيرت.'],
+];
+
+export default async function SizeGuidePage() {
+  const { config } = await getServerStorefront();
+  const guide = config.size_guide || {};
+  const sizes = Array.isArray(guide.sizes) ? guide.sizes.filter((size: unknown): size is string => typeof size === 'string' && size.trim().length > 0) : [];
+  const rows = Array.isArray(guide.rows) ? guide.rows : [];
+  return (
+    <main className="content-page size-guide-page" dir="rtl">
+      <div className="content-title"><span className="fashion-kicker">BIG & TALL FIT GUIDE</span><h1>دليل المقاسات الكبيرة</h1><p>اختر مقاسك بثقة قبل الطلب. القياسات بوحدة {guide.unit || 'cm'}.</p></div>
+      <div className="size-guide-card">
+        <div className="size-guide-head"><b>جدول المقاسات</b><small>القياسات بـ {guide.unit || 'cm'}</small></div>
+        {rows.length > 0 ? (
+          <div className="size-table-scroll"><table><thead><tr>{Object.keys(rows[0]).map((key) => <th key={key}>{key}</th>)}</tr></thead><tbody>{rows.map((row: Record<string, unknown>, index: number) => <tr key={index}>{Object.values(row).map((value, i) => <td key={i}>{String(value)}</td>)}</tr>)}</tbody></table></div>
+        ) : sizes.length > 0 ? (
+          <div className="big-size-chips">{sizes.map((size: string) => <span key={size}>{size}</span>)}</div>
+        ) : <div className="catalog-empty">لم يُنشر جدول المقاسات بعد. تواصل معنا وسنساعدك في اختيار المقاس المناسب قبل الطلب.</div>}
+        <p>{guide.note || 'القياسات تقريبية وقد تختلف قليلًا حسب القصّة. إذا كنت بين مقاسين فاختر الأكبر لراحة أفضل.'}</p>
+      </div>
+      <section className="how-to-measure">
+        <h2>كيف تقيس نفسك؟</h2>
+        <ol>{TIPS.map(([title, text]) => <li key={title}><b>{title}</b><span>{text}</span></li>)}</ol>
+        <p>استخدم شريط قياس مرنًا فوق ملابس خفيفة، وقِس نفسك أمام مرآة أو بمساعدة شخص آخر. لو احتجت مساعدة في اختيار المقاس <Link href="/contact">تواصل معنا</Link> أو <Link href="/branches">زر أقرب فرع</Link> لتجربة القطعة.</p>
+        <div className="policy-actions"><Link href="/shop" className="fashion-button dark">تسوّق الآن</Link><Link href="/shipping-returns" className="fashion-button">الاستبدال والاسترجاع</Link></div>
+      </section>
+    </main>
+  );
+}

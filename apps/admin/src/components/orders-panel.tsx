@@ -1,0 +1,206 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, MessageCircle, RefreshCw, X } from 'lucide-react';
+import ServerTable, { Col, FilterDef } from './data-table';
+
+const money = (minor: unknown) => new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 2 }).format(Number(minor || 0) / 100);
+const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+
+export const ORDER_STATUS: Record<string, string> = { pending: 'جديد — بانتظار التأكيد', confirmed: 'مؤكد', preparing: 'قيد التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم', cancelled: 'ملغي' };
+export const PAYMENT_STATUS: Record<string, string> = { unpaid: 'غير مدفوع', awaiting_verification: 'بانتظار التحقق', paid: 'مدفوع (تم التحقق)', failed: 'فشل الدفع', refunded: 'تم الاسترداد' };
+export const SHIPPING_STATUS: Record<string, string> = { not_shipped: 'لم يُشحن', preparing: 'قيد التجهيز', shipped: 'في الطريق', delivered: 'تم التسليم', returned: 'مرتجع' };
+const PAY_METHODS: Record<string, string> = { cash_on_delivery: 'الدفع عند الاستلام', instapay: 'إنستاباي', vodafone_cash: 'فودافون كاش', bank_transfer: 'تحويل بنكي', other: 'أخرى' };
+
+const NEXT_STATUS: Record<string, string[]> = { pending: ['confirmed', 'cancelled'], confirmed: ['preparing', 'cancelled'], preparing: ['shipped', 'cancelled'], shipped: ['fulfilled'], fulfilled: [], cancelled: [] };
+const NEXT_PAYMENT: Record<string, string[]> = { unpaid: ['awaiting_verification', 'paid', 'failed'], awaiting_verification: ['paid', 'failed', 'unpaid'], failed: ['unpaid', 'awaiting_verification'], paid: ['refunded'], refunded: [] };
+const ACTION_LABEL: Record<string, string> = { confirmed: 'تأكيد الطلب وحجز المخزون', preparing: 'بدء التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم (خصم المخزون)', cancelled: 'إلغاء الطلب' };
+
+const tone = (kind: 'status' | 'payment', v: string) => {
+  if (kind === 'status') return v === 'fulfilled' ? 'green' : v === 'cancelled' ? 'red' : v === 'pending' ? 'amber' : 'grey';
+  return v === 'paid' ? 'green' : v === 'failed' ? 'red' : v === 'awaiting_verification' ? 'amber' : 'grey';
+};
+const Badge = ({ kind, value, labels }: { kind: 'status' | 'payment'; value: string; labels: Record<string, string> }) => <span className={`state ${tone(kind, value)}`}>{labels[value] || value}</span>;
+
+const errorText = (message: string) => {
+  const m = message || '';
+  const map: [string, string][] = [
+    ['REFUND_PAYMENT_FIRST', 'الطلب مدفوع: سجّل الاسترداد أولًا ثم ألغِ الطلب.'], ['PAYMENT_EVIDENCE_REQUIRED', 'أدخل مرجع التحويل أو ملاحظة التحقق (٣ أحرف على الأقل).'],
+    ['INVALID_PAYMENT_TRANSITION', 'لا يمكن الانتقال لهذه الحالة من الحالة الحالية.'], ['ORDER_CANCELLED', 'الطلب ملغي.'], ['INVALID_ORDER_TRANSITION', 'الانتقال غير مسموح من حالة الطلب الحالية.'],
+    ['FORBIDDEN', 'ليست لديك صلاحية لهذا الإجراء.'], ['ORDER_RESERVATION_EXPIRED', 'انتهى حجز المخزون لهذا الطلب. استخدم «إعادة حجز المخزون».'],
+    ['NOTE_REQUIRED', 'اكتب ملاحظة قصيرة.'],
+  ];
+  const hit = map.find(([k]) => m.includes(k));
+  if (m.includes('ORDER_LINES_UNAVAILABLE')) return `نفدت كمية بعض البنود: ${m.split('ORDER_LINES_UNAVAILABLE:')[1]?.trim() || ''}. تواصل مع العميل لاستبدال المقاس/اللون أو الإلغاء.`;
+  return hit ? hit[1] : m;
+};
+
+const waLink = (phone: string | undefined, name: string, orderNo: string) => {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  const intl = digits.startsWith('20') ? digits : digits.startsWith('0') ? `20${digits.slice(1)}` : digits;
+  const text = `مرحبًا ${name}، بخصوص طلبك رقم ${orderNo} من BIGGEST. نرجو تأكيد بيانات الطلب والعنوان.`;
+  return `https://wa.me/${intl}?text=${encodeURIComponent(text)}`;
+};
+
+function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string; role: string; onClose: () => void; onChanged: () => void }) {
+  const [order, setOrder] = useState<any>(null);
+  const [reservations, setReservations] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [ok, setOk] = useState('');
+  const [cancelReason, setCancelReason] = useState('');
+  const [payTarget, setPayTarget] = useState('');
+  const [payMethod, setPayMethod] = useState('instapay');
+  const [payRef, setPayRef] = useState('');
+  const [payNote, setPayNote] = useState('');
+  const [note, setNote] = useState('');
+  const [needsReserve, setNeedsReserve] = useState(false);
+  const canMove = ['super_admin', 'admin'].includes(role);
+  const canPay = ['super_admin', 'admin', 'accountant'].includes(role);
+  const canNote = canMove || canPay || role === 'branch_manager';
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const res = await db.from('online_orders').select('id,order_no,status,payment_status,payment_method,payment_reference,payment_verified_at,shipping_status,subtotal_minor,total_minor,created_at,source,source_campaign,reserved_until,customers(name,phone_normalized,phone_last4,governorate,address),online_order_lines(quantity,unit_price_minor,variants(id,sku,size,color_name,models(name))),online_order_events(id,kind,from_value,to_value,note,created_at,profiles:profiles!online_order_events_actor_id_fkey(full_name))').eq('id', id).maybeSingle();
+    if (res.error) setError(res.error.message); else setOrder(res.data);
+    const rs = await db.from('stock_reservations').select('variant_id,status,expires_at,quantity').eq('order_id', id);
+    setReservations(rs.error ? [] : rs.data || []);
+    setLoading(false);
+  }, [db, id]);
+  useEffect(() => { void load(); }, [load]);
+
+  async function run(label: string, fn: () => Promise<any>, after?: () => void) {
+    setBusy(true); setError(''); setOk('');
+    try {
+      const res = await fn();
+      if (res?.error) throw new Error(res.error.message);
+      setOk(label); after?.(); await load(); onChanged();
+    } catch (e: any) {
+      const msg = String(e?.message || e);
+      setNeedsReserve(msg.includes('ORDER_RESERVATION_EXPIRED'));
+      setError(errorText(msg));
+    } finally { setBusy(false); }
+  }
+
+  const move = (to: string) => {
+    if (to === 'cancelled') {
+      if (cancelReason.trim().length < 3) { setError('اكتب سبب الإلغاء (٣ أحرف على الأقل).'); return; }
+      return run('تم إلغاء الطلب وتحرير الحجز', async () => {
+        const n = await db.rpc('add_order_note', { p_order: id, p_note: `سبب الإلغاء: ${cancelReason.trim()}` });
+        if (n.error) return n;
+        return db.rpc('transition_online_order', { p_order: id, p_status: 'cancelled' });
+      }, () => setCancelReason(''));
+    }
+    if (to === 'fulfilled' && order.payment_status !== 'paid' && !window.confirm('الدفع غير مؤكد بعد (قد يكون دفعًا عند الاستلام). هل تريد تسجيل التسليم وخصم المخزون؟')) return;
+    return run(`تم تحديث الحالة: ${ORDER_STATUS[to]}`, () => db.rpc('transition_online_order', { p_order: id, p_status: to }));
+  };
+
+  const customer = order?.customers;
+  const wa = customer ? waLink(customer.phone_normalized, customer.name, order.order_no) : '';
+  const nextPay = order ? NEXT_PAYMENT[order.payment_status] || [] : [];
+
+  return (
+    <div className="drawer-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label="تفاصيل الطلب">
+        <header className="drawer-head"><div><small>طلب إلكتروني</small><h2>{order?.order_no || '…'}</h2></div><button type="button" className="modal-close static" onClick={onClose} aria-label="إغلاق"><X size={16} /></button></header>
+        {loading && !order && <div className="loading-line"><span />جارٍ التحميل…</div>}
+        {order && (
+          <div className="drawer-body">
+            {error && <div className="inline-error" role="alert">{error}</div>}
+            {ok && <div className="notice success">{ok}</div>}
+            {needsReserve && canMove && <button type="button" className="secondary-action" disabled={busy} onClick={() => run('أُعيد حجز المخزون', () => db.rpc('re_reserve_online_order', { p_order: id }), () => setNeedsReserve(false))}><RefreshCw size={14} /> إعادة حجز المخزون</button>}
+
+            <div className="drawer-states">
+              <Badge kind="status" value={order.status} labels={ORDER_STATUS} />
+              <Badge kind="payment" value={order.payment_status} labels={PAYMENT_STATUS} />
+              <span className="state grey">{SHIPPING_STATUS[order.shipping_status] || order.shipping_status}</span>
+            </div>
+
+            <section className="drawer-section"><h3>العميل</h3>
+              <dl className="kv"><dt>الاسم</dt><dd>{customer?.name || '—'}</dd><dt>الهاتف</dt><dd dir="ltr">{customer?.phone_normalized || '—'}</dd><dt>المحافظة</dt><dd>{customer?.governorate || '—'}</dd><dt>العنوان</dt><dd>{customer?.address || '—'}</dd></dl>
+              {wa && <><a className="secondary-action" href={wa} target="_blank" rel="noreferrer"><MessageCircle size={14} /> فتح محادثة واتساب للتأكيد</a>
+                <p className="form-hint">فتح واتساب أو إرسال رسالة لا يغيّر حالة الدفع. الدفع يُسجَّل «مدفوع» فقط بعد تحقق فعلي من مستخدم مخوّل.</p></>}
+            </section>
+
+            <section className="drawer-section"><h3>البنود</h3>
+              <div className="table-scroll srv-table"><table className="pro-table"><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الحجز</th></tr></thead><tbody>
+                {(order.online_order_lines || []).map((l: any, i: number) => {
+                  const r = reservations.filter((x) => x.variant_id === l.variants?.id && x.status === 'active' && new Date(x.expires_at) > new Date());
+                  return <tr key={i}><td data-label="الصنف">{l.variants?.models?.name} <span className="code-text">{l.variants?.sku}</span><br /><small>{l.variants?.color_name} · {l.variants?.size}</small></td><td data-label="الكمية">{l.quantity}</td><td data-label="السعر">{money(l.unit_price_minor)}</td>
+                    <td data-label="الحجز">{r.length ? <span className="state green">محجوز</span> : ['cancelled', 'fulfilled'].includes(order.status) ? '—' : <span className="state amber">غير محجوز</span>}</td></tr>;
+                })}
+              </tbody></table></div>
+              <dl className="kv"><dt>الإجمالي</dt><dd><b>{money(order.total_minor)}</b></dd><dt>المصدر</dt><dd>{order.source || '—'}{order.source_campaign ? ` · ${order.source_campaign}` : ''}</dd><dt>أُنشئ</dt><dd>{when(order.created_at)}</dd></dl>
+            </section>
+
+            {canMove && (NEXT_STATUS[order.status] || []).length > 0 && (
+              <section className="drawer-section"><h3>حالة الطلب</h3>
+                {(NEXT_STATUS[order.status] || []).includes('cancelled') && <label className="form-field"><span>سبب الإلغاء (مطلوب عند الإلغاء)</span><input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="مثال: العميل ألغى عبر واتساب" /></label>}
+                <div className="drawer-actions">{(NEXT_STATUS[order.status] || []).map((to) => <button key={to} type="button" disabled={busy} className={to === 'cancelled' ? 'table-action danger' : 'primary-action compact'} onClick={() => move(to)}>{ACTION_LABEL[to]}</button>)}</div>
+                {order.payment_status === 'paid' && (NEXT_STATUS[order.status] || []).includes('cancelled') && <p className="form-hint"><AlertTriangle size={12} /> الطلب مدفوع: لا يمكن إلغاؤه قبل تسجيل الاسترداد.</p>}
+              </section>
+            )}
+
+            {canPay && nextPay.length > 0 && (
+              <section className="drawer-section"><h3>الدفع</h3>
+                <div className="form-grid">
+                  <label className="form-field"><span>الحالة الجديدة</span><select value={payTarget} onChange={(e) => setPayTarget(e.target.value)}><option value="">اختر…</option>{nextPay.map((s) => <option key={s} value={s}>{PAYMENT_STATUS[s]}</option>)}</select></label>
+                  <label className="form-field"><span>طريقة الدفع</span><select value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>{Object.entries(PAY_METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+                  <label className="form-field"><span>مرجع التحويل / رقم العملية</span><input value={payRef} onChange={(e) => setPayRef(e.target.value)} dir="ltr" /></label>
+                  <label className="form-field"><span>ملاحظة التحقق</span><input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="تم مطابقة التحويل مع كشف الحساب" /></label>
+                </div>
+                <button type="button" className="primary-action compact" disabled={busy || !payTarget} onClick={() => run(`تم تحديث حالة الدفع: ${PAYMENT_STATUS[payTarget]}`, () => db.rpc('set_order_payment_status', { p_order: id, p_status: payTarget, p_method: payMethod, p_reference: payRef.trim() || null, p_note: payNote.trim() || null }), () => { setPayTarget(''); setPayRef(''); setPayNote(''); })}>حفظ حالة الدفع</button>
+                {order.payment_verified_at && <p className="form-hint">آخر تحقق: {when(order.payment_verified_at)} · المرجع: {order.payment_reference || '—'}</p>}
+              </section>
+            )}
+
+            <section className="drawer-section"><h3>سجل الطلب</h3>
+              {canNote && <div className="inline-form"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة داخلية…" /><button type="button" className="table-action" disabled={busy || note.trim().length < 2} onClick={() => run('أُضيفت الملاحظة', () => db.rpc('add_order_note', { p_order: id, p_note: note }), () => setNote(''))}>إضافة</button></div>}
+              <ol className="timeline">
+                {[...(order.online_order_events || [])].sort((a: any, b: any) => +new Date(b.created_at) - +new Date(a.created_at)).map((e: any) => (
+                  <li key={e.id}><b>{e.kind === 'created' ? 'إنشاء الطلب' : e.kind === 'status' ? `الحالة: ${ORDER_STATUS[e.from_value] || e.from_value} ← ${ORDER_STATUS[e.to_value] || e.to_value}` : e.kind === 'payment' ? `الدفع: ${PAYMENT_STATUS[e.from_value] || e.from_value} ← ${PAYMENT_STATUS[e.to_value] || e.to_value}` : e.kind === 'shipping' ? `الشحن: ${SHIPPING_STATUS[e.to_value] || e.to_value}` : 'ملاحظة'}</b>
+                    {e.note && <small>{e.note}</small>}<em>{when(e.created_at)}{e.profiles?.full_name ? ` · ${e.profiles.full_name}` : ''}</em></li>
+                ))}
+              </ol>
+            </section>
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+export default function OrdersPanel({ db, companyId, role }: { db: any; companyId: string; role: string }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const options = (m: Record<string, string>) => Object.entries(m).map(([value, label]) => ({ value, label }));
+  const filters: FilterDef[] = [
+    { key: 'status', label: 'حالة الطلب', kind: 'select', column: 'status', options: options(ORDER_STATUS) },
+    { key: 'payment', label: 'حالة الدفع', kind: 'select', column: 'payment_status', options: options(PAYMENT_STATUS) },
+    { key: 'shipping', label: 'الشحن', kind: 'select', column: 'shipping_status', options: options(SHIPPING_STATUS) },
+    { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'created_at' },
+    { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'created_at' },
+  ];
+  const columns: Col[] = [
+    { key: 'no', header: 'رقم الطلب', sort: 'order_no', render: (r) => <span className="code-text">{r.order_no}</span>, exportValue: (r) => r.order_no },
+    { key: 'cust', header: 'العميل', render: (r) => r.customers ? `${r.customers.name} · ${r.customers.phone_last4}` : '—', exportValue: (r) => r.customers?.name },
+    { key: 'gov', header: 'المحافظة', render: (r) => r.customers?.governorate || '—', exportValue: (r) => r.customers?.governorate },
+    { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <Badge kind="status" value={r.status} labels={ORDER_STATUS} />, exportValue: (r) => ORDER_STATUS[r.status] },
+    { key: 'pay', header: 'الدفع', sort: 'payment_status', render: (r) => <Badge kind="payment" value={r.payment_status} labels={PAYMENT_STATUS} />, exportValue: (r) => PAYMENT_STATUS[r.payment_status] },
+    { key: 'ship', header: 'الشحن', render: (r) => SHIPPING_STATUS[r.shipping_status] || r.shipping_status, exportValue: (r) => SHIPPING_STATUS[r.shipping_status] },
+    { key: 'total', header: 'الإجمالي', sort: 'total_minor', render: (r) => <b>{money(r.total_minor)}</b>, exportValue: (r) => Number(r.total_minor) / 100 },
+    { key: 'created', header: 'التاريخ', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
+  ];
+  return (
+    <section className="data-panel">
+      <div className="panel-heading"><div><b>الطلبات الإلكترونية</b><small>اضغط على أي طلب لعرض التفاصيل وإدارة الحالة والدفع</small></div></div>
+      <ServerTable db={db} table="online_orders" select="id,order_no,status,payment_status,shipping_status,total_minor,created_at,customers(name,phone_last4,governorate)"
+        base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['order_no']} searchPlaceholder="رقم الطلب…"
+        defaultSort={{ column: 'created_at', asc: false }} onRowClick={(r) => setOpenId(r.id)} refreshKey={refresh} exportName="online-orders"
+        canExport={['super_admin', 'admin', 'accountant'].includes(role)} emptyTitle="لا توجد طلبات إلكترونية" emptyHint="ستظهر هنا الطلبات القادمة من المتجر." />
+      {openId && <OrderDrawer db={db} id={openId} role={role} onClose={() => setOpenId(null)} onChanged={() => setRefresh((n) => n + 1)} />}
+    </section>
+  );
+}

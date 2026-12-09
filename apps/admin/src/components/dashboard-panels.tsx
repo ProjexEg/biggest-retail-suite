@@ -1,0 +1,137 @@
+'use client';
+
+import type { Dispatch, ReactNode, SetStateAction } from 'react';
+import VariantPicker from './variant-picker';
+import {
+  ArrowDownToLine, Boxes, Check, Clock3, Plus, RefreshCw, ShieldCheck,
+  Truck, Users, Wallet, X,
+} from 'lucide-react';
+
+ type Setter<T> = Dispatch<SetStateAction<T>>;
+ type LocationOption = { id: string; name: string; kind?: string };
+ type VariantOption = { id: string; sku: string; size?: string; color_name?: string; models?: { name?: string; code?: string } | null };
+
+const money = (minor: unknown) => new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 2 }).format(Number(minor || 0) / 100);
+const date = (value: unknown) => value ? new Date(String(value)).toLocaleString('ar-EG') : '—';
+const text = (value: unknown, fallback = '—') => value == null || value === '' ? fallback : String(value);
+
+export function Panel({ title, sub, tools, children }: { title: string; sub?: string; tools?: ReactNode; children: ReactNode }) {
+  return <section className="data-panel"><div className="panel-heading"><div><b>{title}</b>{sub && <small>{sub}</small>}</div>{tools}</div>{children}</section>;
+}
+export function Table({ headers, rows, empty = 'لا توجد بيانات مسجلة حتى الآن' }: { headers: string[]; rows: ReactNode[][]; empty?: string }) {
+  return <div className="table-scroll"><table className="pro-table"><thead><tr>{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{rows.length ? rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell ?? '—'}</td>)}</tr>) : <tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>;
+}
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="form-field"><span>{label}</span>{children}</label>;
+}
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="form-modal" role="dialog" aria-modal="true" aria-label={title}><button type="button" className="modal-close" onClick={onClose} aria-label="إغلاق"><X size={18}/></button><span className="eyebrow">RECORD MANAGEMENT</span><h2>{title}</h2>{children}</div></div>;
+}
+export function Status({ value }: { value: unknown }) {
+  const status = text(value, 'غير محدد');
+  const positive = ['posted', 'received', 'delivered', 'active', 'approved', 'closed', 'completed'].includes(status.toLowerCase());
+  return <span className={`state ${positive ? 'green' : 'grey'}`}>{status}</span>;
+}
+export function SelectOptions({ options, value, onChange, placeholder }: { options: { id: string; label: string }[]; value: string; onChange: (value: string) => void; placeholder: string }) {
+  return <select value={value} onChange={(event) => onChange(event.target.value)}><option value="">{placeholder}</option>{options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select>;
+}
+
+export type IntakeForm = { location: string; documentNo: string; variant: string; quantity: string; reason: string };
+export function Intake({ table, rows, locations, variants, form, setForm, showCreate, onClose, onSave }: {
+  table?: ReactNode; rows: any[]; locations: LocationOption[]; variants: VariantOption[]; form: IntakeForm; setForm: Setter<IntakeForm>; showCreate: boolean; onClose: () => void; onSave: () => void;
+}) {
+  const Tbl = (props: any) => (table ?? <Tbl {...props} />);
+  return <>
+    <Panel title="مستندات إدخال البضاعة" sub="سجل استلام البضاعة إلى مخازن الشركة مع الاحتفاظ برقم المستند والحركة"><Tbl headers={['رقم المستند','الموقع','الحالة','الأصناف','تاريخ الإنشاء']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.locations?.name), <Status value={row.status}/>, (row.stock_intake_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
+    {showCreate && <Modal title="إنشاء مستند إدخال بضاعة" onClose={onClose}><div className="form-grid">
+      <Field label="المخزن المستلم"><SelectOptions options={locations.map((item) => ({ id: item.id, label: item.name }))} value={form.location} onChange={(location) => setForm((current) => ({ ...current, location }))} placeholder="اختر المخزن"/></Field>
+      <Field label="الصنف / المقاس / اللون"><VariantPicker value={form.variant} onChange={(variant) => setForm((current) => ({ ...current, variant }))} placeholder="ابحث بالـ SKU أو الباركود أو اسم الموديل"/></Field>
+      <Field label="الكمية"><input type="number" min="1" step="1" value={form.quantity} onChange={(event) => setForm((current) => ({ ...current, quantity: event.target.value }))}/></Field>
+      <Field label="رقم المستند (اختياري)"><input value={form.documentNo} onChange={(event) => setForm((current) => ({ ...current, documentNo: event.target.value }))} placeholder="يتم إنشاؤه تلقائيًا عند تركه فارغًا"/></Field>
+      <Field label="ملاحظات"><textarea value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field>
+    </div><p className="form-hint">سيتم ترحيل المستند عبر دالة قاعدة البيانات وتسجيل الحركة في دفتر المخزون.</p><button type="button" className="primary-action" disabled={!form.location || !form.variant || Number(form.quantity) < 1} onClick={onSave}>ترحيل مستند الإدخال <ArrowDownToLine size={16}/></button></Modal>}
+  </>;
+}
+
+export type StockForm = { location: string; variant: string; quantityDelta: string; documentNo: string; reason: string };
+export function Stock({ table, rows, locations, variants, form, setForm, showCreate, onClose, onSave }: {
+  table?: ReactNode; rows: any[]; locations: LocationOption[]; variants: VariantOption[]; form: StockForm; setForm: Setter<StockForm>; showCreate: boolean; onClose: () => void; onSave: () => void;
+}) {
+  const Tbl = (props: any) => (table ?? <Tbl {...props} />);
+  const delta = Number(form.quantityDelta);
+  const validDelta = Number.isInteger(delta) && delta !== 0 && form.reason.trim().length >= 3;
+  return <>
+    <Panel title="أرصدة المخزون" sub="الرصيد الفعلي والمحجوز والمتاح حسب كل متغير وموقع"><Tbl headers={['الموقع','SKU','الموديل','المقاس / اللون','الرصيد الفعلي','المحجوز','المتاح']} rows={rows.map((row) => [text(row.locations?.name), <b className="code-text">{text(row.variants?.sku)}</b>, text(row.variants?.models?.name), `${text(row.variants?.size)} / ${text(row.variants?.color_name)}`, Number(row.on_hand || 0), Number(row.reserved || 0), <b>{Number(row.available_quantity ?? (Number(row.on_hand || 0) - Number(row.reserved || 0)))}</b>])}/></Panel>
+    {showCreate && <Modal title="تسوية مخزون بمستند معتمد" onClose={onClose}><div className="form-grid">
+      <Field label="المخزن"><SelectOptions options={locations.map((item) => ({ id: item.id, label: item.name }))} value={form.location} onChange={(location) => setForm((current) => ({ ...current, location }))} placeholder="اختر المخزن"/></Field>
+      <Field label="الصنف / المقاس / اللون"><VariantPicker value={form.variant} onChange={(variant) => setForm((current) => ({ ...current, variant }))} placeholder="ابحث بالـ SKU أو الباركود أو اسم الموديل"/></Field>
+      <Field label="فرق الكمية (+ إضافة / − خصم)"><input type="number" step="1" value={form.quantityDelta} onChange={(event) => setForm((current) => ({ ...current, quantityDelta: event.target.value }))} placeholder="مثال: 5 أو -2"/></Field>
+      <Field label="رقم المستند"><input value={form.documentNo} onChange={(event) => setForm((current) => ({ ...current, documentNo: event.target.value }))}/></Field>
+      <Field label="سبب التسوية (إلزامي)"><textarea required value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field>
+    </div><p className="form-hint">لا يمكن خصم كمية محجوزة أو إنشاء تسوية بلا سبب. ستُسجل العملية في دفتر المخزون.</p><button type="button" className="primary-action" disabled={!form.location || !form.variant || !validDelta} onClick={onSave}>ترحيل التسوية <Check size={16}/></button></Modal>}
+  </>;
+}
+
+export type CustomerForm = { name: string; phone: string; governorate: string };
+export type TransferForm = { from: string; to: string; documentNo: string; variant: string; quantity: string };
+export function Transfers({ tableFactory, rows, locations, variants, form, setForm, showCreate, onClose, onApprove, onSave, onDispatch, onReceive }: {
+  tableFactory?: (h: { onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void }) => ReactNode; rows: any[]; locations: LocationOption[]; variants: VariantOption[]; form: TransferForm; setForm: Setter<TransferForm>; showCreate: boolean; onClose: () => void; onApprove: (id: string) => void; onSave: () => void; onDispatch: (id: string) => void; onReceive: (row: any) => void;
+}) {
+  const Tbl = (props: any) => (tableFactory ? tableFactory({ onApprove, onDispatch, onReceive }) : <Tbl {...props} />);
+  return <><Panel title="التحويلات بين المخازن والفروع" sub="مسار التحويل: مسودة ثم اعتماد ثم إرسال ثم استلام"><Tbl headers={['المستند','من','إلى','الحالة','الأصناف','الإجراءات']} rows={rows.map((row) => {
+    const status = String(row.status || '').toLowerCase();
+    const receiveLines = (row.transfer_lines || []).map((line: any) => ({ variantId: line.variant_id, quantity: Math.max(0, Number(line.quantity_sent || 0) - Number(line.quantity_received || 0)) })).filter((line: any) => line.quantity > 0);
+    return [<b className="code-text">{text(row.document_no)}</b>, text(row.from?.name), text(row.to?.name), <Status value={row.status}/>, (row.transfer_lines || []).length,
+      <div className="model-row-actions">{status === 'draft' && <button type="button" className="secondary-action" onClick={() => onApprove(row.id)}>اعتماد</button>}{['approved', 'preparing'].includes(status) && <button type="button" className="secondary-action" onClick={() => onDispatch(row.id)}>إرسال</button>}{['in_transit', 'partially_received'].includes(status) && <button type="button" className="secondary-action" disabled={!receiveLines.length} onClick={() => onReceive({ ...row, receiveLines })}>تسجيل الاستلام</button>}</div>];
+  })}/></Panel>
+    {showCreate && <Modal title="إنشاء تحويل مخزني" onClose={onClose}><div className="form-grid"><Field label="المخزن المرسل"><SelectOptions options={locations.map((item) => ({ id: item.id, label: item.name }))} value={form.from} onChange={(from) => setForm((current) => ({ ...current, from }))} placeholder="اختر المصدر"/></Field><Field label="المخزن المستلم"><SelectOptions options={locations.map((item) => ({ id: item.id, label: item.name }))} value={form.to} onChange={(to) => setForm((current) => ({ ...current, to }))} placeholder="اختر الوجهة"/></Field><Field label="الصنف"><VariantPicker value={form.variant} onChange={(variant) => setForm((current) => ({ ...current, variant }))} placeholder="ابحث بالـ SKU أو الباركود أو اسم الموديل"/></Field><Field label="الكمية"><input type="number" min="1" value={form.quantity} onChange={(event) => setForm((current) => ({ ...current, quantity: event.target.value }))}/></Field><Field label="رقم المستند"><input value={form.documentNo} onChange={(event) => setForm((current) => ({ ...current, documentNo: event.target.value }))}/></Field></div><button type="button" className="primary-action" disabled={!form.from || !form.to || form.from === form.to || !form.variant || Number(form.quantity) < 1} onClick={onSave}>حفظ التحويل كمسودة <Truck size={16}/></button></Modal>}
+  </>;
+}
+
+export type ReturnForm = { saleId: string; documentNo: string; reason: string; variant: string; quantity: string };
+export function Returns({ table, rows, form, setForm, showCreate, sales, variants, onClose, onSave }: { table?: ReactNode; rows: any[]; form: ReturnForm; setForm: Setter<ReturnForm>; showCreate: boolean; sales: any[]; variants: VariantOption[]; db: any; onClose: () => void; onSave: () => void }) {
+  const Tbl = (props: any) => (table ?? <Tbl {...props} />);
+  return <><Panel title="المرتجعات والاستبدال" sub="كل مرتجع مرتبط بفاتورة أصلية مع حركة مخزون عكسية"><Tbl headers={['رقم المستند','الفرع','الفاتورة الأصلية','السبب','القطع','التاريخ']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.branches?.name), text(row.original_sale_id), text(row.reason), (row.return_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
+    {showCreate && <Modal title="تسجيل مرتجع على فاتورة أصلية" onClose={onClose}><div className="form-grid"><Field label="معرف الفاتورة الأصلية"><input value={form.saleId} onChange={(event) => setForm((current) => ({ ...current, saleId: event.target.value }))} placeholder="معرف الفاتورة من قاعدة البيانات"/></Field><Field label="المتغير المرتجع"><VariantPicker value={form.variant} onChange={(variant) => setForm((current) => ({ ...current, variant }))} placeholder="ابحث بالـ SKU أو الباركود أو اسم الموديل"/></Field><Field label="الكمية"><input type="number" min="1" value={form.quantity} onChange={(event) => setForm((current) => ({ ...current, quantity: event.target.value }))}/></Field><Field label="رقم المستند"><input value={form.documentNo} onChange={(event) => setForm((current) => ({ ...current, documentNo: event.target.value }))}/></Field><Field label="سبب المرتجع"><textarea value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field></div><p className="form-hint">يجب إدخال معرف فاتورة أصلية صالح، ويتحقق الخادم من الكمية التي تم بيعها ولم تُرجع سابقًا.</p><button type="button" className="primary-action" disabled={!form.saleId.trim() || !form.variant || Number(form.quantity) < 1 || !form.reason.trim()} onClick={onSave}>تسجيل المرتجع <RefreshCw size={16}/></button></Modal>}
+  </>;
+}
+
+export type BranchForm = { code: string; name: string };
+export type StaffForm = { email: string; fullName: string; password: string; role: string; branchId: string };
+export function Branches({ rows, employees, branches, currentRole, busy, showCreate, form, setForm, staffForm, setStaffForm, onClose, onSave, onInvite }: {
+  rows: any[]; employees: any[]; branches: any[]; currentRole: string; busy: boolean; showCreate: boolean; form: BranchForm; setForm: Setter<BranchForm>; staffForm: StaffForm; setStaffForm: Setter<StaffForm>; onClose: () => void; onSave: () => void; onInvite: () => void;
+}) {
+  return <><Panel title="الفروع" sub="إدارة الفروع النشطة وأكوادها"><Table headers={['كود الفرع','اسم الفرع','الحالة','عدد الموظفين']} rows={rows.map((row) => [<b className="code-text">{text(row.code)}</b>, row.name, <Status value={row.active ? 'active' : 'inactive'}/>, employees.filter((employee) => employee.branch_id === row.id).length])}/></Panel><Panel title="الموظفون والحسابات" sub="يتم إنشاء الحسابات من الإدارة دون إرسال رسائل تفعيل"><Table headers={['اسم الموظف','الدور','الفرع','الحالة']} rows={employees.map((employee) => [employee.full_name, employee.role, branches.find((branch) => branch.id === employee.branch_id)?.name || '—', <Status value={employee.active ? 'active' : 'inactive'}/>])}/></Panel>
+    {showCreate && <Modal title="إدارة الفروع وحسابات الموظفين" onClose={onClose}><div className="form-grid"><Field label="كود الفرع الجديد"><input value={form.code} onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))}/></Field><Field label="اسم الفرع الجديد"><input value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}/></Field></div><button type="button" className="secondary-action" disabled={busy || !form.code.trim() || !form.name.trim()} onClick={onSave}>إنشاء الفرع <Plus size={15}/></button><hr/><h3>إنشاء حساب موظف</h3><div className="form-grid"><Field label="الاسم الكامل"><input value={staffForm.fullName} onChange={(event) => setStaffForm((current) => ({ ...current, fullName: event.target.value }))}/></Field><Field label="البريد الإلكتروني"><input type="email" value={staffForm.email} onChange={(event) => setStaffForm((current) => ({ ...current, email: event.target.value }))}/></Field><Field label="كلمة المرور المؤقتة"><input type="password" minLength={10} value={staffForm.password} onChange={(event) => setStaffForm((current) => ({ ...current, password: event.target.value }))}/></Field><Field label="الدور"><select value={staffForm.role} onChange={(event) => setStaffForm((current) => ({ ...current, role: event.target.value }))}><option value="cashier">كاشير</option><option value="stock_keeper">مسؤول مخزون</option><option value="branch_manager">مدير فرع</option><option value="admin">مدير نظام</option></select></Field><Field label="الفرع"><SelectOptions options={branches.map((branch) => ({ id: branch.id, label: branch.name }))} value={staffForm.branchId} onChange={(branchId) => setStaffForm((current) => ({ ...current, branchId }))} placeholder="اختر الفرع"/></Field></div><p className="form-hint">الدور الأعلى من صلاحية منشئ الحساب يجب أن يُرفض من الخادم. لا يتم إنشاء سوبر أدمن من هذه الشاشة.</p><button type="button" className="primary-action" disabled={busy || !staffForm.fullName.trim() || !staffForm.email.trim() || staffForm.password.length < 10} onClick={onInvite}>إنشاء حساب الموظف <Users size={16}/></button><small className="muted">صلاحية المنشئ الحالية: {currentRole}</small></Modal>}
+  </>;
+}
+
+export type QuotaForm = { branch: string; variant: string; quantity: string; days: string };
+export function Quotas({ table, rows, branches, variants, form, setForm, showCreate, busy, onClose, onSave }: { table?: ReactNode; rows: any[]; branches: any[]; variants: VariantOption[]; form: QuotaForm; setForm: Setter<QuotaForm>; showCreate: boolean; busy: boolean; onClose: () => void; onSave: () => void }) {
+  return <><Panel title="حصص البيع دون اتصال" sub="تخصيص كميات محدودة لأجهزة الفروع قبل انقطاع الشبكة">{table ?? <Table headers={['الفرع','الصنف','المخصص','المستهلك','المتبقي','صالح حتى','الإصدار']} rows={rows.map((row) => [text(row.branches?.name), `${text(row.variants?.sku)} · ${text(row.variants?.size)}`, Number(row.allocated || 0), Number(row.consumed || 0), Math.max(0, Number(row.allocated || 0) - Number(row.consumed || 0)), date(row.valid_until), row.version])}/>}</Panel>
+    {showCreate && <Modal title="تخصيص حصة فرع" onClose={onClose}><div className="form-grid"><Field label="الفرع"><SelectOptions options={branches.map((branch) => ({ id: branch.id, label: branch.name }))} value={form.branch} onChange={(branch) => setForm((current) => ({ ...current, branch }))} placeholder="اختر الفرع"/></Field><Field label="المتغير"><VariantPicker value={form.variant} onChange={(variant) => setForm((current) => ({ ...current, variant }))} placeholder="ابحث بالـ SKU أو الباركود أو اسم الموديل"/></Field><Field label="الكمية"><input type="number" min="1" value={form.quantity} onChange={(event) => setForm((current) => ({ ...current, quantity: event.target.value }))}/></Field><Field label="مدة الصلاحية بالأيام"><input type="number" min="1" max="30" value={form.days} onChange={(event) => setForm((current) => ({ ...current, days: event.target.value }))}/></Field></div><button type="button" className="primary-action" disabled={busy || !form.branch || !form.variant || Number(form.quantity) < 1} onClick={onSave}>تخصيص الحصة <Boxes size={16}/></button></Modal>}
+  </>;
+}
+
+export type AttendanceForm = { employee: string; event: string; source: string; reason: string };
+export function Attendance({ table, rows, employees, form, setForm, showCreate, onClose, onSave }: { table?: ReactNode; rows: any[]; employees: any[]; form: AttendanceForm; setForm: Setter<AttendanceForm>; showCreate: boolean; db: any; onClose: () => void; onSave: () => void }) {
+  return <><Panel title="الحضور والانصراف" sub="سجل زمني للأحداث مع مصدر التسجيل وسبب التعديل">{table ?? <Table headers={['الموظف','الفرع','الحدث','النقاط','مصدر التسجيل','السبب','التاريخ']} rows={rows.map((row) => [text(row.profiles?.full_name || row.employee_id), text(row.branches?.name), row.event_type === 'clock_in' ? 'حضور' : row.event_type === 'clock_out' ? 'انصراف' : text(row.event_type), Number(row.points || 0), text(row.clock_source), text(row.reason), date(row.occurred_at)])}/>}</Panel>
+    {showCreate && <Modal title="تسجيل حدث حضور" onClose={onClose}><div className="form-grid"><Field label="الموظف"><SelectOptions options={employees.map((employee) => ({ id: employee.id, label: `${employee.full_name} · ${employee.role}` }))} value={form.employee} onChange={(employee) => setForm((current) => ({ ...current, employee }))} placeholder="اختر الموظف"/></Field><Field label="نوع الحدث"><select value={form.event} onChange={(event) => setForm((current) => ({ ...current, event: event.target.value }))}><option value="clock_in">تسجيل حضور</option><option value="clock_out">تسجيل انصراف</option></select></Field><Field label="مصدر التسجيل"><input value={form.source} onChange={(event) => setForm((current) => ({ ...current, source: event.target.value }))}/></Field><Field label="سبب / ملاحظة"><textarea value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field></div><button type="button" className="primary-action" disabled={!form.employee} onClick={onSave}>تسجيل الحدث <Clock3 size={16}/></button></Modal>}
+  </>;
+}
+
+export type ExpenseForm = { branch: string; cashbox: string; category: string; amount: string; description: string };
+export function Finance({ table, rows, branches, cashboxes, form, setForm, showCreate, busy, onClose, onSave }: { table?: ReactNode; rows: any[]; branches: any[]; cashboxes: any[]; form: ExpenseForm; setForm: Setter<ExpenseForm>; showCreate: boolean; busy: boolean; onClose: () => void; onSave: () => void }) {
+  const Tbl = (props: any) => (table ?? <Tbl {...props} />);
+  return <><Panel title="المصروفات والخزائن" sub="سجل المصروفات التشغيلية وتأثيرها على الخزينة عند تحديدها"><Tbl headers={['الفرع','التصنيف','القيمة','البيان','التاريخ']} rows={rows.map((row) => [text(row.branches?.name), row.category, money(row.amount_minor), text(row.description), date(row.created_at)])}/></Panel>
+    {showCreate && <Modal title="تسجيل مصروف" onClose={onClose}><div className="form-grid"><Field label="الفرع"><SelectOptions options={branches.map((branch) => ({ id: branch.id, label: branch.name }))} value={form.branch} onChange={(branch) => setForm((current) => ({ ...current, branch }))} placeholder="بدون تحديد فرع"/></Field><Field label="الخزينة (اختياري)"><SelectOptions options={cashboxes.filter((box) => !form.branch || box.branch_id === form.branch).map((box) => ({ id: box.id, label: box.name }))} value={form.cashbox} onChange={(cashbox) => setForm((current) => ({ ...current, cashbox }))} placeholder="لا تخصم من خزينة"/></Field><Field label="التصنيف"><input value={form.category} onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}/></Field><Field label="القيمة بالجنيه"><input type="number" min="0.01" step="0.01" value={form.amount} onChange={(event) => setForm((current) => ({ ...current, amount: event.target.value }))}/></Field><Field label="البيان"><textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}/></Field></div><button type="button" className="primary-action" disabled={busy || Number(form.amount) <= 0 || !form.category.trim()} onClick={onSave}>تسجيل المصروف <Wallet size={16}/></button></Modal>}
+  </>;
+}
+
+export type PermissionForm = { permission: string; scope: string; reason: string };
+export function Permissions({ table, rows, profile, form, setForm, showCreate, onClose, onRequest, onDecision }: { table?: ReactNode; rows: any[]; profile: { role: string }; form: PermissionForm; setForm: Setter<PermissionForm>; showCreate: boolean; onClose: () => void; onRequest: () => void; onDecision: (id: string, approve: boolean) => void }) {
+  return <><Panel title="الصلاحيات والتصاريح المؤقتة" sub="طلبات الصلاحية مع سجل الموافقة ومدة الاستخدام">{table ?? <><Table headers={['الصلاحية','النطاق','الحالة','السبب','مقدم الطلب','المعتمد','الاستخدامات المتبقية','تنتهي']} rows={rows.map((row) => [row.permission, row.scope, <Status value={row.status}/>, text(row.reason), text(row.requester?.full_name), text(row.approver?.full_name), row.remaining_uses, date(row.expires_at)])}/>{rows.filter((row) => row.status === 'pending').map((row) => <div className="model-row-actions" key={row.id}><span>{row.permission} · {row.requester?.full_name}</span><button type="button" className="secondary-action" onClick={() => onDecision(row.id, true)}>موافقة</button><button type="button" className="secondary-action" onClick={() => onDecision(row.id, false)}>رفض</button></div>)}</>}</Panel>
+    {showCreate && <Modal title="طلب تصريح مؤقت" onClose={onClose}><div className="form-grid"><Field label="الصلاحية"><select value={form.permission} onChange={(event) => setForm((current) => ({ ...current, permission: event.target.value }))}><option value="settings.change">تعديل الإعدادات</option><option value="catalog.manage">إدارة الكتالوج</option><option value="inventory.adjust">تسوية المخزون</option><option value="finance.manage">إدارة المالية</option><option value="staff.manage">إدارة الموظفين</option></select></Field><Field label="النطاق"><select value={form.scope} onChange={(event) => setForm((current) => ({ ...current, scope: event.target.value }))}><option value="company">الشركة</option><option value="branch">الفرع</option></select></Field><Field label="سبب الطلب"><textarea value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field></div><button type="button" className="primary-action" disabled={!form.reason.trim()} onClick={onRequest}>إرسال الطلب <ShieldCheck size={16}/></button></Modal>}
+  </>;
+}
+

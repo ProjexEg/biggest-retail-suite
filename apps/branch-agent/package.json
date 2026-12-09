@@ -1,0 +1,56 @@
+{
+  "name": "@suite/branch-agent",
+  "version": "2.5.0",
+  "private": true,
+  "type": "module",
+  "main": "main.cjs",
+  "scripts": {
+    "dev": "node ../../scripts/sync-brand-assets.mjs && node scripts/dev.cjs",
+    "build": "node ../../scripts/sync-brand-assets.mjs && tsc -p tsconfig.json",
+    "start": "electron .",
+    "repair:electron": "node ./node_modules/electron/install.js",
+    "rebuild:native": "electron-builder install-app-deps",
+    "package:win": "node scripts/package-win.cjs",
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "test": "tsx --test src/*.test.ts"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.10.0",
+    "electron": "^37.2.0",
+    "express": "^5.1.0",
+    "helmet": "^8.1.0",
+    "node-cron": "^4.2.1",
+    "zod": "^3.25.0",
+    "@suite/domain": "workspace:*",
+    "dotenv": "^16.6.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/express": "^5.0.3",
+    "@types/node": "^22.15.0",
+    "electron-builder": "^26.0.12",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  },
+  "build": {
+    "appId": "com.retailsuite.branch",
+    "productName": "Retail Suite Branch",
+    "files": [
+      "dist/**/*",
+      "ui/**/*",
+      "assets/**/*",
+      "main.cjs",
+      "preload.cjs",
+      "preload-settings.cjs",
+      "settings.cjs"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

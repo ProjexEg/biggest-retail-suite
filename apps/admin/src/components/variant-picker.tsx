@@ -1,0 +1,105 @@
+'use client';
+
+// Server-searched product-variant picker. Replaces <select> lists that were pre-loaded with `.limit(1000)` and therefore could not reach
+// variant #1001+ of a 20,000-variant catalogue. Search runs in the database (SKU, barcode, model name/code) and results are paged on demand.
+// A barcode scanner (keyboard wedge) can type a code and press Enter: an exact SKU / barcode match is selected immediately.
+
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { Search, X } from 'lucide-react';
+import { safeSearch } from '../lib/table-utils';
+
+export const DbContext = createContext<{ db: any; companyId: string } | null>(null);
+
+type VariantRow = { id: string; sku: string; size?: string; color_name?: string; barcode?: string | null; models?: { name?: string; code?: string } | null };
+const PAGE = 20;
+const SELECT = 'id,sku,size,color_name,barcode,models!inner(name,code,company_id)';
+export const variantLabel = (v: VariantRow) => [v.sku, v.models?.name || v.models?.code, v.size, v.color_name].filter(Boolean).join(' · ');
+
+export async function searchVariants(db: any, companyId: string, term: string, from: number, size = PAGE): Promise<{ rows: VariantRow[]; more: boolean }> {
+  const q = safeSearch(term);
+  const base = () => db.from('variants').select(SELECT).eq('active', true).eq('models.company_id', companyId);
+  const take = size + 1;
+  if (!q) {
+    const { data, error } = await base().order('sku').order('id').range(from, from + take - 1);
+    if (error) throw new Error(error.message);
+    return { rows: (data || []).slice(0, size), more: (data || []).length > size };
+  }
+  // two server-side queries (own columns / model columns) — merged and de-duplicated; paging offsets apply to each
+  const [own, byModel] = await Promise.all([
+    base().or(`sku.ilike.%${q}%,barcode.ilike.%${q}%`).order('sku').order('id').range(from, from + take - 1),
+    base().or(`name.ilike.%${q}%,code.ilike.%${q}%`, { referencedTable: 'models' }).order('sku').order('id').range(from, from + take - 1),
+  ]);
+  if (own.error) throw new Error(own.error.message);
+  if (byModel.error) throw new Error(byModel.error.message);
+  const seen = new Set<string>(); const merged: VariantRow[] = [];
+  for (const row of [...(own.data || []), ...(byModel.data || [])] as VariantRow[]) if (!seen.has(row.id)) { seen.add(row.id); merged.push(row); }
+  merged.sort((a, b) => a.sku.localeCompare(b.sku));
+  return { rows: merged.slice(0, size), more: (own.data || []).length > size || (byModel.data || []).length > size || merged.length > size };
+}
+
+export default function VariantPicker({ value, onChange, placeholder = 'ابحث بالـ SKU أو الباركود أو اسم الموديل' }: { value: string; onChange: (id: string, row?: VariantRow) => void; placeholder?: string }) {
+  const ctx = useContext(DbContext);
+  const [term, setTerm] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [rows, setRows] = useState<VariantRow[]>([]);
+  const [more, setMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState<VariantRow | null>(null);
+  const req = useRef(0);
+
+  useEffect(() => { const t = window.setTimeout(() => setDebounced(term), 300); return () => window.clearTimeout(t); }, [term]);
+  useEffect(() => {
+    if (!open || !ctx?.db) return;
+    const id = ++req.current; setLoading(true); setError('');
+    searchVariants(ctx.db, ctx.companyId, debounced, 0)
+      .then((r) => { if (id === req.current) { setRows(r.rows); setMore(r.more); } })
+      .catch((e) => { if (id === req.current) { setError(e.message || 'تعذر البحث'); setRows([]); } })
+      .finally(() => { if (id === req.current) setLoading(false); });
+  }, [open, debounced, ctx]);
+  useEffect(() => { if (!value) setChosen(null); }, [value]);
+
+  async function loadMore() {
+    if (!ctx?.db) return;
+    const id = ++req.current; setLoading(true);
+    try { const r = await searchVariants(ctx.db, ctx.companyId, debounced, rows.length); if (id === req.current) { setRows((p) => [...p, ...r.rows.filter((x) => !p.some((y) => y.id === x.id))]); setMore(r.more); } }
+    catch (e: any) { setError(e.message || 'تعذر تحميل المزيد'); }
+    finally { if (id === req.current) setLoading(false); }
+  }
+  function pick(row: VariantRow) { setChosen(row); onChange(row.id, row); setOpen(false); setTerm(''); }
+  async function onEnter() {
+    const code = term.trim(); if (!code || !ctx?.db) return;
+    const { data } = await ctx.db.from('variants').select(SELECT).eq('active', true).eq('models.company_id', ctx.companyId).or(`barcode.eq.${safeSearch(code)},sku.eq.${safeSearch(code)}`).limit(2);
+    if (data?.length === 1) pick(data[0]);
+  }
+
+  return (
+    <div className="variant-picker" style={{ position: 'relative' }}>
+      {chosen || value ? (
+        <div className="variant-picked" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <span dir="auto" style={{ flex: 1 }}>{chosen ? variantLabel(chosen) : value}</span>
+          <button type="button" className="table-action" onClick={() => { setChosen(null); onChange(''); }} aria-label="تغيير الصنف"><X size={13} /></button>
+        </div>
+      ) : (
+        <>
+          <label className="table-search"><Search size={14} />
+            <input value={term} placeholder={placeholder} aria-label="بحث عن صنف" dir="auto" autoComplete="off"
+              onFocus={() => setOpen(true)} onChange={(e) => { setTerm(e.target.value); setOpen(true); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void onEnter(); } if (e.key === 'Escape') setOpen(false); }} />
+          </label>
+          {open && (
+            <div className="variant-results" role="listbox" style={{ position: 'absolute', insetInline: 0, top: '100%', zIndex: 40, maxHeight: 260, overflow: 'auto', background: '#fff', border: '1px solid #e1e7e1', borderRadius: 8, boxShadow: '0 8px 24px #0002' }}>
+              {error && <div className="inline-error" role="alert">{error}</div>}
+              {rows.map((r) => <button type="button" role="option" key={r.id} className="table-action" style={{ display: 'block', width: '100%', textAlign: 'start', borderRadius: 0 }} onClick={() => pick(r)}><span dir="auto">{variantLabel(r)}</span></button>)}
+              {!loading && !error && rows.length === 0 && <div className="empty-row"><small>لا توجد أصناف مطابقة</small></div>}
+              {loading && <div className="loading-line"><span />جارٍ البحث…</div>}
+              {more && !loading && <button type="button" className="table-action" style={{ width: '100%' }} onClick={() => void loadMore()}>تحميل المزيد</button>}
+              <button type="button" className="table-action" style={{ width: '100%' }} onClick={() => setOpen(false)}>إغلاق</button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

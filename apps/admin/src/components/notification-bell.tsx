@@ -1,0 +1,124 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Archive, Bell, Check, CheckCheck, RotateCcw } from 'lucide-react';
+
+type Item = {
+  id: string; kind: string; severity: 'info' | 'warning' | 'critical'; title: string; body: string | null;
+  entity: string | null; entity_id: string | null; link_module: string | null; created_at: string; read_at: string | null; archived_at: string | null;
+};
+type Tab = 'all' | 'unread' | 'archived';
+
+const CHECK_ROLES = ['super_admin', 'admin', 'stock_keeper', 'branch_manager'];
+const when = (v: string) => new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(v));
+
+export default function NotificationBell({ db, role, validModules, onNavigate }: {
+  db: any; role: string; validModules: string[]; onNavigate: (moduleKey: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<Tab>('all');
+  const [items, setItems] = useState<Item[]>([]);
+  const [unread, setUnread] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+
+  const refreshCount = useCallback(async () => {
+    if (!db) return;
+    const { data, error: e } = await db.rpc('unread_notification_count');
+    if (!e && typeof data === 'number') setUnread(data);
+  }, [db]);
+
+  const refreshList = useCallback(async () => {
+    if (!db) return;
+    setLoading(true); setError('');
+    const { data, error: e } = await db.rpc('my_notifications', { p_limit: 40, p_offset: 0, p_unread_only: tab === 'unread', p_archived: tab === 'archived' });
+    if (e) setError(e.message); else setItems(data || []);
+    setLoading(false);
+  }, [db, tab]);
+
+  // periodic server-side checks (stock, stale devices, backups, waiting orders, open attendance) at most once an hour per browser
+  useEffect(() => {
+    if (!db || !CHECK_ROLES.includes(role)) { void refreshCount(); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const last = Number(window.sessionStorage.getItem('biggest.checks') || 0);
+        if (Date.now() - last > 3_600_000) { await db.rpc('run_system_checks'); window.sessionStorage.setItem('biggest.checks', String(Date.now())); }
+      } catch { /* checks are best-effort */ }
+      if (!cancelled) void refreshCount();
+    })();
+    return () => { cancelled = true; };
+  }, [db, role, refreshCount]);
+
+  // live updates when Realtime is available, plus a 45-second poll as the fallback
+  useEffect(() => {
+    if (!db) return;
+    let channel: any = null;
+    try {
+      channel = db.channel('notifications-feed').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, () => { void refreshCount(); if (open) void refreshList(); }).subscribe();
+    } catch { /* realtime not enabled: polling covers it */ }
+    const timer = window.setInterval(() => { void refreshCount(); }, 45_000);
+    return () => { window.clearInterval(timer); if (channel) { try { db.removeChannel(channel); } catch { /* ignore */ } } };
+  }, [db, open, refreshCount, refreshList]);
+
+  useEffect(() => { if (open) void refreshList(); }, [open, tab, refreshList]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+  }, [open]);
+
+  async function markRead(ids: string[] | null) {
+    const { error: e } = await db.rpc('mark_notifications_read', { p_ids: ids });
+    if (e) setError(e.message);
+    await Promise.all([refreshCount(), refreshList()]);
+  }
+  async function archive(id: string, restore = false) {
+    const { error: e } = await db.rpc('archive_notifications', { p_ids: [id], p_restore: restore });
+    if (e) setError(e.message);
+    await Promise.all([refreshCount(), refreshList()]);
+  }
+  async function openItem(item: Item) {
+    if (!item.read_at) await db.rpc('mark_notifications_read', { p_ids: [item.id] });
+    void refreshCount();
+    if (item.link_module && validModules.includes(item.link_module)) { setOpen(false); onNavigate(item.link_module); } else void refreshList();
+  }
+
+  return (
+    <div className="notif-wrap" ref={box}>
+      <button type="button" className="top-icon notif-button" aria-label={`الإشعارات${unread ? ` — ${unread} غير مقروءة` : ''}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <Bell size={18} />{unread > 0 && <span className="notif-badge">{unread > 99 ? '99+' : unread.toLocaleString('ar-EG')}</span>}
+      </button>
+      {open && (
+        <div className="notif-panel" role="dialog" aria-label="الإشعارات">
+          <div className="notif-head"><b>الإشعارات</b>
+            <button type="button" className="table-action" onClick={() => markRead(null)} disabled={unread === 0}><CheckCheck size={13} /> تحديد الكل كمقروء</button>
+          </div>
+          <div className="notif-tabs">
+            {([['all', 'الكل'], ['unread', 'غير المقروءة'], ['archived', 'الأرشيف']] as [Tab, string][]).map(([k, label]) => <button key={k} type="button" className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{label}</button>)}
+          </div>
+          {error && <div className="inline-error">{error}</div>}
+          <div className="notif-list">
+            {loading && items.length === 0 && <div className="loading-line"><span />جارٍ التحميل…</div>}
+            {!loading && items.length === 0 && <div className="empty-row"><b>لا توجد إشعارات</b><small>ستظهر هنا الطلبات والموافقات وتنبيهات المخزون والحضور.</small></div>}
+            {items.map((n) => (
+              <article key={n.id} className={`notif-item ${n.read_at ? '' : 'unread'} ${n.severity}`}>
+                <button type="button" className="notif-main" onClick={() => openItem(n)}>
+                  <span className={`notif-dot ${n.severity}`} aria-hidden />
+                  <span><b>{n.title}</b>{n.body && <small>{n.body}</small>}<em>{when(n.created_at)}</em></span>
+                </button>
+                <span className="notif-actions">
+                  {!n.read_at && <button type="button" title="تحديد كمقروء" onClick={() => markRead([n.id])}><Check size={14} /></button>}
+                  {tab === 'archived' ? <button type="button" title="استعادة" onClick={() => archive(n.id, true)}><RotateCcw size={14} /></button> : <button type="button" title="أرشفة" onClick={() => archive(n.id)}><Archive size={14} /></button>}
+                </span>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

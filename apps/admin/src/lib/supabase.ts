@@ -1,0 +1,44 @@
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+
+let client: SupabaseClient | null = null;
+let clientFingerprint = '';
+
+export type SupabaseConfigStatus = {
+  ready: boolean;
+  reason?: 'missing-url' | 'missing-key' | 'invalid-url' | 'invalid-key';
+  url?: string;
+};
+
+export function getSupabaseConfigStatus(): SupabaseConfigStatus {
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  const key = (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
+  if (!url) return { ready: false, reason: 'missing-url' };
+  if (!key) return { ready: false, reason: 'missing-key', url };
+  if (/service_role|sb_secret_/i.test(key)) return { ready: false, reason: 'invalid-key', url };
+  try {
+    const parsed = new URL(url);
+    if (!['https:', 'http:'].includes(parsed.protocol) || !parsed.hostname) return { ready: false, reason: 'invalid-url' };
+  } catch {
+    return { ready: false, reason: 'invalid-url' };
+  }
+  return { ready: true, url };
+}
+
+export function getSupabase(): SupabaseClient | null {
+  const config = getSupabaseConfigStatus();
+  if (!config.ready || !config.url) return null;
+  const key = (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
+  const fingerprint = `${config.url}|${key}`;
+  if (!client || fingerprint !== clientFingerprint) {
+    client = createClient(config.url, key, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+      },
+      global: { headers: { 'X-Client-Info': 'biggest-admin/2.4.0' } },
+    });
+    clientFingerprint = fingerprint;
+  }
+  return client;
+}

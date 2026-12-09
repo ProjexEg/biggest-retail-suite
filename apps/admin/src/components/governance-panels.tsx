@@ -1,0 +1,515 @@
+'use client';
+
+import { cairoNextDay, cairoStartOfDay, fetchAllPages, safeSearch } from '../lib/table-utils';
+import ServerTable, { type Col, type FilterDef } from './data-table';
+import { PermissionGrantsTable, AttendanceEventsTable } from './server-panels';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+
+/**
+ * Governance panels: approvals, role/permission matrix, sensitive-action levels, staff, attendance administration,
+ * governed settings registry, feature switches and device registration.
+ * Every action goes through a SECURITY DEFINER RPC (supabase/migrations 0021/0022); the UI never writes tables directly.
+ */
+
+type Db = any;
+type Profile = { id: string; company_id: string; branch_id: string | null; full_name: string; role: string };
+type Props = { db: Db; profile: Profile; notify: (m: string) => void };
+
+const ROLES = ['super_admin', 'admin', 'branch_manager', 'stock_keeper', 'accountant', 'cashier'] as const;
+const ROLE_LABEL: Record<string, string> = {
+  super_admin: 'سوبر أدمن', admin: 'مدير النظام', branch_manager: 'مدير فرع', stock_keeper: 'أمين مخزن', accountant: 'محاسب', cashier: 'كاشير',
+};
+const LEVEL_LABEL: Record<string, string> = { free: 'حر (بدون موافقة)', grant_required: 'يتطلب تصريحًا', super_admin: 'للسوبر أدمن فقط' };
+const COLORS: Record<string, string> = { green: 'أخضر', blue: 'أزرق', red: 'أحمر', yellow: 'أصفر', orange: 'برتقالي', grey: 'رمادي' };
+const COLOR_HEX: Record<string, string> = { green: '#16a34a', blue: '#2563eb', red: '#dc2626', yellow: '#ca8a04', orange: '#ea580c', grey: '#6b7280' };
+const RULE_LABEL: Record<string, string> = {
+  clock_in_on_time: 'حضور في الموعد', clock_in_early: 'حضور مبكر', clock_in_late: 'حضور متأخر',
+  clock_out_on_time: 'انصراف في الموعد', clock_out_overtime: 'انصراف بعد الموعد (إضافي)', clock_out_early: 'انصراف مبكر', absence: 'غياب',
+};
+const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+
+const ERRORS: Record<string, string> = {
+  FORBIDDEN: 'ليست لديك صلاحية لهذه العملية.',
+  SUPER_ADMIN_REQUIRED: 'هذه العملية للسوبر أدمن فقط.',
+  GRANT_REQUIRED: 'هذه العملية الحساسة تحتاج تصريحًا من السوبر أدمن. أرسل طلب تصريح من تبويب الموافقات ثم أعد المحاولة.',
+  INVALID_GRACE: 'مدة السماح يجب أن تكون بين 0 و180 دقيقة.',
+  INVALID_NAME: 'الاسم قصير جدًا.',
+  INVALID_POINTS: 'النقاط يجب أن تكون بين -50 و50.',
+  LAST_SUPER_ADMIN: 'لا يمكن إزالة آخر سوبر أدمن في النظام.',
+  MONTH_CLOSED: 'هذا الشهر مغلق؛ التعديلات تسجل كتصحيحات.',
+};
+function explain(e: unknown): string {
+  const msg = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as any).message) : String(e);
+  for (const key of Object.keys(ERRORS)) if (msg.includes(key)) return ERRORS[key];
+  return msg || 'تعذر تنفيذ العملية.';
+}
+
+function Box({ title, sub, tools, children }: { title: string; sub?: string; tools?: ReactNode; children: ReactNode }) {
+  return <section className="data-panel"><div className="panel-heading"><div><b>{title}</b>{sub && <small>{sub}</small>}</div>{tools}</div>{children}</section>;
+}
+function Grid({ headers, rows, empty = 'لا توجد بيانات' }: { headers: string[]; rows: ReactNode[][]; empty?: string }) {
+  return <div className="table-scroll"><table className="pro-table"><thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+    <tbody>{rows.length ? rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>) : <tr><td colSpan={headers.length}>{empty}</td></tr>}</tbody></table></div>;
+}
+function useAction(notify: (m: string) => void) {
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const run = useCallback(async (fn: () => Promise<any>, ok: string, after?: () => void | Promise<void>) => {
+    setBusy(true); setErr('');
+    try {
+      const res = await fn();
+      if (res?.error) throw res.error;
+      notify(ok);
+      if (after) await after();
+    } catch (e) { setErr(explain(e)); } finally { setBusy(false); }
+  }, [notify]);
+  return { err, busy, run, setErr };
+}
+const ErrorLine = ({ text }: { text: string }) => text ? <div className="notice error" role="alert">{text}</div> : null;
+function Tabs({ tabs, value, onChange }: { tabs: [string, string][]; value: string; onChange: (v: string) => void }) {
+  return <div className="tab-row" role="tablist" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
+    {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={value === k} className={value === k ? "primary-action" : "secondary-action"} onClick={() => onChange(k)}>{l}</button>)}
+  </div>;
+}
+const fdate = (v: unknown) => v ? new Date(String(v)).toLocaleString('ar-EG') : '—';
+
+/* ============================== Approvals + roles + sensitive levels ============================== */
+export function ApprovalsPanel({ db, profile, notify }: Props) {
+  const [tab, setTab] = useState('inbox');
+  const isSuper = profile.role === 'super_admin';
+  return <>
+    <Tabs value={tab} onChange={setTab} tabs={[['inbox', 'صندوق الموافقات'], ['roles', 'مصفوفة الصلاحيات'], ['levels', 'مستويات العمليات الحساسة']]} />
+    {tab === 'inbox' && <Inbox db={db} profile={profile} notify={notify} />}
+    {tab === 'roles' && <Roles db={db} isSuper={isSuper} notify={notify} />}
+    {tab === 'levels' && <Levels db={db} isSuper={isSuper} notify={notify} />}
+  </>;
+}
+
+function Inbox({ db, profile, notify }: Props) {
+  const [rows, setRows] = useState<any[]>([]);
+  const [form, setForm] = useState({ permission: '', scope: '', reason: '' });
+  const [mins, setMins] = useState('30');
+  const [uses, setUses] = useState('1');
+  const { err, busy, run } = useAction(notify);
+  const isSuper = profile.role === 'super_admin';
+  const load = useCallback(async () => {
+    try {
+      const pendingRows = await fetchAllPages<any>((from, to) => db.from('permission_grants').select('id,permission,scope,status,reason,remaining_uses,expires_at,created_at,requested_by').eq('company_id', profile.company_id).eq('status', 'pending').order('created_at', { ascending: false }).order('id').range(from, to));
+      setRows(pendingRows); setTick((n) => n + 1);
+    } catch (e: any) { notify(e.message || 'تعذر تحميل الطلبات المعلقة'); }
+  }, [db, profile.company_id]);
+  useEffect(() => { void load(); }, [load]);
+  const [tick, setTick] = useState(0);
+  const pending = rows.filter((r) => r.status === 'pending');
+  return <>
+    {isSuper && <Box title={`طلبات بانتظار القرار (${pending.length})`} sub="الموافقة تنشئ تصريحًا لمدة واستخدامات محددة، ثم ينتهي تلقائيًا.">
+      <div className="form-grid" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+        <label className="form-field"><span>مدة التصريح (دقيقة)</span><input type="number" min={1} max={1440} value={mins} onChange={(e) => setMins(e.target.value)} /></label>
+        <label className="form-field"><span>عدد الاستخدامات</span><input type="number" min={1} max={20} value={uses} onChange={(e) => setUses(e.target.value)} /></label>
+      </div>
+      <Grid headers={['الصلاحية', 'النطاق', 'السبب', 'تاريخ الطلب', 'قرار']} empty="لا توجد طلبات معلقة"
+        rows={pending.map((r) => [r.permission, r.scope, r.reason, fdate(r.created_at), <span key={r.id} style={{ display: 'flex', gap: 6 }}>
+          <button className="primary-action" disabled={busy} onClick={() => run(() => db.rpc('decide_permission', { p_grant: r.id, p_approve: true, p_minutes: Math.max(1, Number(mins) || 30), p_uses: Math.max(1, Number(uses) || 1) }), 'تمت الموافقة', load)}>موافقة</button>
+          <button className="secondary-action" disabled={busy} onClick={() => run(() => db.rpc('decide_permission', { p_grant: r.id, p_approve: false, p_minutes: 1, p_uses: 1 }), 'تم الرفض', load)}>رفض</button></span>])} />
+    </Box>}
+    <Box title="طلب تصريح جديد" sub="للعمليات التي يحددها السوبر أدمن كـ «تتطلب تصريحًا».">
+      <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void run(() => db.rpc('request_permission', { p_permission: form.permission.trim(), p_scope: form.scope.trim(), p_reason: form.reason.trim() }), 'تم إرسال الطلب', async () => { setForm({ permission: '', scope: '', reason: '' }); await load(); }); }}>
+        <label className="form-field"><span>مفتاح العملية (مثال: inventory.policy)</span><input required value={form.permission} onChange={(e) => setForm({ ...form, permission: e.target.value })} /></label>
+        <label className="form-field"><span>النطاق</span><input required value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })} /></label>
+        <label className="form-field"><span>السبب</span><input required minLength={5} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></label>
+        <button className="primary-action" disabled={busy}>إرسال الطلب</button>
+      </form>
+      <ErrorLine text={err} />
+    </Box>
+    <Box title="سجل التصاريح">
+      <PermissionGrantsTable db={db} companyId={profile.company_id} refreshKey={tick} canDecide={false} onDecision={() => undefined} />
+    </Box>
+  </>;
+}
+
+function Roles({ db, isSuper, notify }: { db: Db; isSuper: boolean; notify: (m: string) => void }) {
+  const [rows, setRows] = useState<any[]>([]);
+  const { err, busy, run } = useAction(notify);
+  const load = useCallback(async () => { try { setRows(await fetchAllPages<any>((from, to) => db.from('role_permissions').select('role,permission,allowed').order('role').order('permission').range(from, to))); } catch (e: any) { notify(e.message || 'تعذر تحميل مصفوفة الصلاحيات'); } }, [db]);
+  useEffect(() => { void load(); }, [load]);
+  const perms: string[] = [...new Set<string>(rows.map((r) => String(r.permission)))].sort();
+  const allowed = (role: string, perm: string) => rows.find((r) => r.role === role && r.permission === perm)?.allowed === true;
+  return <Box title="مصفوفة الصلاحيات حسب الدور" sub={isSuper ? 'اضغط على الخلية لتفعيل أو إيقاف الصلاحية. التغيير يُسجل في سجل النشاط.' : 'عرض فقط — التعديل للسوبر أدمن.'}>
+    <ErrorLine text={err} />
+    <div className="table-scroll"><table className="pro-table"><thead><tr><th>الصلاحية</th>{ROLES.map((r) => <th key={r}>{ROLE_LABEL[r]}</th>)}</tr></thead>
+      <tbody>{perms.length ? perms.map((p) => <tr key={p}><td dir="ltr">{p}</td>{ROLES.map((role) => {
+        const on = allowed(role, p); const locked = !isSuper || role === 'super_admin';
+        return <td key={role}><input type="checkbox" aria-label={`${ROLE_LABEL[role]} ${p}`} checked={on} disabled={locked || busy}
+          onChange={() => run(() => db.rpc('set_role_permission', { p_role: role, p_permission: p, p_allowed: !on }), 'تم تحديث الصلاحية', load)} /></td>;
+      })}</tr>) : <tr><td colSpan={ROLES.length + 1}>لا توجد صلاحيات معرفة.</td></tr>}</tbody></table></div>
+  </Box>;
+}
+
+function Levels({ db, isSuper, notify }: { db: Db; isSuper: boolean; notify: (m: string) => void }) {
+  const [rows, setRows] = useState<any[]>([]);
+  const { err, busy, run } = useAction(notify);
+  const load = useCallback(async () => { const r = await db.from('sensitive_actions').select('action_key,level,description').order('action_key'); setRows(r.data || []); }, [db]);
+  useEffect(() => { void load(); }, [load]);
+  return <Box title="مستوى كل عملية حساسة" sub="حر: يعمل المدير مباشرة · يتطلب تصريحًا: موافقة لمرة واحدة · سوبر أدمن: لا يستطيع المدير إطلاقًا.">
+    <ErrorLine text={err} />
+    <Grid headers={['العملية', 'الوصف', 'المستوى']} rows={rows.map((r) => [<span dir="ltr" key="k">{r.action_key}</span>, r.description,
+      <select key="l" value={r.level} disabled={!isSuper || busy} onChange={(e) => run(() => db.rpc('set_sensitive_action_level', { p_action: r.action_key, p_level: e.target.value }), 'تم تغيير المستوى', load)}>
+        {Object.entries(LEVEL_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>])} />
+  </Box>;
+}
+
+/* ============================== Staff + attendance administration ============================== */
+export function TeamAdminPanel({ db, profile, notify }: Props) {
+  const [tab, setTab] = useState('staff');
+  return <>
+    <Tabs value={tab} onChange={setTab} tabs={[['staff', 'الموظفون والأدوار'], ['schedules', 'المواعيد والورديات'], ['rules', 'قواعد الألوان والنقاط'], ['absence', 'الغياب والتصحيح'], ['report', 'تقرير الحضور الشهري']]} />
+    {tab === 'staff' && <Staff db={db} profile={profile} notify={notify} />}
+    {tab === 'schedules' && <Schedules db={db} notify={notify} />}
+    {tab === 'rules' && <Rules db={db} notify={notify} />}
+    {tab === 'absence' && <Absence db={db} profile={profile} notify={notify} />}
+    {tab === 'report' && <MonthReport db={db} profile={profile} notify={notify} />}
+  </>;
+}
+
+function Staff({ db, profile, notify }: Props) {
+  const [branches, setBranches] = useState<any[]>([]);
+  const [edit, setEdit] = useState<any | null>(null);
+  const [tick, setTick] = useState(0);
+  const { err, busy, run } = useAction(notify);
+  const load = useCallback(async () => {
+    try { setBranches(await fetchAllPages<any>((from, to) => db.from('branches').select('id,name').eq('company_id', profile.company_id).order('name').order('id').range(from, to))); } catch (e: any) { notify(e.message || 'تعذر تحميل الفروع'); }
+    setTick((n) => n + 1);
+  }, [db, profile.company_id, notify]);
+  useEffect(() => { void load(); }, [load]);
+  const bn = (id: string | null) => branches.find((b) => b.id === id)?.name || '—';
+  return <Box title="الموظفون" sub="تغيير الدور أو الفرع أو إيقاف الحساب عملية حساسة تخضع لمستوى الحوكمة.">
+    <ErrorLine text={err} />
+    <ServerTable db={db} table="profiles" select="id,full_name,role,branch_id,active" base={[['company_id', 'eq', profile.company_id]]} refreshKey={tick}
+      searchColumns={['full_name']} searchPlaceholder="اسم الموظف…" defaultSort={{ column: 'full_name', asc: true }} exportName="staff" canExport emptyTitle="لا يوجد موظفون"
+      columns={[
+        { key: 'n', header: 'الاسم', sort: 'full_name', render: (r: any) => r.full_name, exportValue: (r: any) => r.full_name },
+        { key: 'r', header: 'الدور', sort: 'role', render: (r: any) => ROLE_LABEL[r.role] || r.role, exportValue: (r: any) => ROLE_LABEL[r.role] || r.role },
+        { key: 'b', header: 'الفرع', render: (r: any) => bn(r.branch_id), exportValue: (r: any) => bn(r.branch_id) },
+        { key: 's', header: 'الحالة', sort: 'active', render: (r: any) => (r.active ? 'نشط' : 'موقوف'), exportValue: (r: any) => (r.active ? 'نشط' : 'موقوف') },
+        { key: 'a', header: '', render: (r: any) => <button className="secondary-action" onClick={() => setEdit({ ...r })}>تعديل</button> },
+      ] as Col[]}
+      filters={[
+        { key: 'role', label: 'الدور', kind: 'select', column: 'role', options: ROLES.map((r: string) => ({ value: r, label: ROLE_LABEL[r] || r })) },
+        { key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches.map((x) => ({ value: x.id, label: x.name })) },
+        { key: 'st', label: 'الحالة', kind: 'select', column: 'active', options: [{ value: 'true', label: 'نشط' }, { value: 'false', label: 'موقوف' }], apply: (q: any, v: string) => q.eq('active', v === 'true') },
+      ] as FilterDef[]} />
+    {edit && <div className="form-grid" style={{ marginTop: 16, display: 'grid', gap: 12 }}>
+      <label className="form-field"><span>الاسم</span><input value={edit.full_name} onChange={(e) => setEdit({ ...edit, full_name: e.target.value })} /></label>
+      <label className="form-field"><span>الدور</span><select value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value })}>{ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></label>
+      <label className="form-field"><span>الفرع</span><select value={edit.branch_id || ''} onChange={(e) => setEdit({ ...edit, branch_id: e.target.value || null })}><option value="">بدون فرع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+      <label className="form-field"><span><input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> الحساب نشط</span></label>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button className="primary-action" disabled={busy} onClick={() => run(() => db.rpc('update_staff_profile', { p_user: edit.id, p_full_name: edit.full_name.trim(), p_role: edit.role, p_branch: edit.branch_id, p_active: edit.active }), 'تم حفظ بيانات الموظف', async () => { setEdit(null); await load(); })}>حفظ</button>
+        <button className="secondary-action" onClick={() => setEdit(null)}>إلغاء</button>
+      </div>
+    </div>}
+  </Box>;
+}
+
+function Schedules({ db, notify }: { db: Db; notify: (m: string) => void }) {
+  const [shifts, setShifts] = useState<any[]>([]);
+  const [branches, setBranches] = useState<any[]>([]);
+  const [staff, setStaff] = useState<any[]>([]);
+  const [f, setF] = useState({ id: '', branch: '', name: '', start: '09:00', end: '17:00', grace: '10', early: '10', active: true });
+  const [emp, setEmp] = useState('');
+  const [days, setDays] = useState<Record<number, { off: boolean; schedule: string }>>({});
+  const { err, busy, run } = useAction(notify);
+  const load = useCallback(async () => {
+    const all = <T,>(table: string, cols: string, order: string, filter?: (q: any) => any) => fetchAllPages<T>((from, to) => { let q = db.from(table).select(cols); if (filter) q = filter(q); return q.order(order).order('id').range(from, to); });
+    let s: any[]; let b: any[]; let p: any[];
+    try { [s, b, p] = await Promise.all([all<any>('attendance_schedules', 'id,branch_id,name,start_time,end_time,grace_minutes,early_leave_grace_minutes,active', 'name'), all<any>('branches', 'id,name', 'name'), all<any>('profiles', 'id,full_name', 'full_name', (q) => q.eq('active', true))]); }
+    catch (e: any) { notify(e.message || 'تعذر تحميل المواعيد'); return; }
+    setShifts(s); setBranches(b); setStaff(p);
+  }, [db]);
+  useEffect(() => { void load(); }, [load]);
+  const saveShift = () => run(() => db.rpc('save_shift_template', { p_id: f.id || null, p_branch: f.branch || null, p_name: f.name.trim(), p_start: f.start, p_end: f.end, p_grace: Number(f.grace), p_early_grace: Number(f.early), p_active: f.active }), 'تم حفظ الوردية', async () => { setF({ ...f, id: '', name: '' }); await load(); });
+  const saveSchedule = () => run(() => db.rpc('set_employee_schedule', { p_employee: emp, p_days: DAYS.map((_, i) => ({ weekday: i, off_day: days[i]?.off ?? false, schedule_id: days[i]?.off ? null : (days[i]?.schedule || null) })) }), 'تم حفظ جدول الموظف');
+  return <>
+    <Box title="قوالب الورديات" sub="موعد الحضور والانصراف ومدة السماح لكل فرع.">
+      <ErrorLine text={err} />
+      <Grid headers={['الوردية', 'الفرع', 'من', 'إلى', 'سماح حضور', 'سماح انصراف', 'الحالة', '']} rows={shifts.map((s) => [s.name, branches.find((b) => b.id === s.branch_id)?.name || 'كل الفروع', String(s.start_time).slice(0, 5), String(s.end_time).slice(0, 5), `${s.grace_minutes} د`, `${s.early_leave_grace_minutes} د`, s.active ? 'نشطة' : 'موقوفة',
+        <button key={s.id} className="secondary-action" onClick={() => setF({ id: s.id, branch: s.branch_id || '', name: s.name, start: String(s.start_time).slice(0, 5), end: String(s.end_time).slice(0, 5), grace: String(s.grace_minutes), early: String(s.early_leave_grace_minutes), active: s.active })}>تعديل</button>])} />
+      <div className="form-grid" style={{ marginTop: 16, display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))' }}>
+        <label className="form-field"><span>الاسم</span><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+        <label className="form-field"><span>الفرع</span><select value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value })}><option value="">كل الفروع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+        <label className="form-field"><span>بداية</span><input type="time" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
+        <label className="form-field"><span>نهاية</span><input type="time" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
+        <label className="form-field"><span>سماح الحضور (د)</span><input type="number" min={0} max={180} value={f.grace} onChange={(e) => setF({ ...f, grace: e.target.value })} /></label>
+        <label className="form-field"><span>سماح الانصراف (د)</span><input type="number" min={0} max={180} value={f.early} onChange={(e) => setF({ ...f, early: e.target.value })} /></label>
+        <label className="form-field"><span><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> نشطة</span></label>
+        <button className="primary-action" disabled={busy || f.name.trim().length < 2} onClick={saveShift}>{f.id ? 'تحديث الوردية' : 'إضافة وردية'}</button>
+      </div>
+    </Box>
+    <Box title="الجدول الأسبوعي للموظف" sub="اختر وردية لكل يوم أو حدده كإجازة.">
+      <label className="form-field"><span>الموظف</span><select value={emp} onChange={(e) => setEmp(e.target.value)}><option value="">اختر…</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></label>
+      {emp && <><Grid headers={['اليوم', 'إجازة', 'الوردية']} rows={DAYS.map((d, i) => [d,
+        <input key="o" type="checkbox" checked={days[i]?.off ?? false} onChange={(e) => setDays({ ...days, [i]: { off: e.target.checked, schedule: days[i]?.schedule || '' } })} />,
+        <select key="s" disabled={days[i]?.off} value={days[i]?.schedule || ''} onChange={(e) => setDays({ ...days, [i]: { off: false, schedule: e.target.value } })}><option value="">—</option>{shifts.filter((s) => s.active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>])} />
+        <button className="primary-action" disabled={busy} onClick={saveSchedule} style={{ marginTop: 12 }}>حفظ الجدول</button></>}
+    </Box>
+  </>;
+}
+
+function Rules({ db, notify }: { db: Db; notify: (m: string) => void }) {
+  const [rows, setRows] = useState<any[]>([]);
+  const { err, busy, run } = useAction(notify);
+  const load = useCallback(async () => {
+    const all = await fetchAllPages<any>((from, to) => db.from('attendance_point_rules').select('id,rule_key,color,points,active,version').order('version', { ascending: false }).order('id').range(from, to));
+    const latest = new Map<string, any>();
+    for (const x of all) if (!latest.has(x.rule_key)) latest.set(x.rule_key, x);
+    setRows(Object.keys(RULE_LABEL).map((k) => latest.get(k) || { rule_key: k, color: 'grey', points: 0, active: true, version: 0 }));
+  }, [db]);
+  useEffect(() => { void load(); }, [load]);
+  const upd = (k: string, patch: any) => setRows(rows.map((r) => r.rule_key === k ? { ...r, ...patch } : r));
+  return <Box title="قواعد الألوان والنقاط" sub="تُحفظ كل نسخة كتاريخ؛ المطبق دائمًا آخر نسخة. التعديل لا يغير الأحداث القديمة.">
+    <ErrorLine text={err} />
+    <Grid headers={['القاعدة', 'اللون', 'النقاط', 'مفعلة', '']} rows={rows.map((r) => [RULE_LABEL[r.rule_key],
+      <span key="c" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><i style={{ width: 12, height: 12, borderRadius: 6, background: COLOR_HEX[r.color], display: 'inline-block' }} />
+        <select value={r.color} onChange={(e) => upd(r.rule_key, { color: e.target.value })}>{Object.entries(COLORS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></span>,
+      <input key="p" type="number" step="0.5" min={-50} max={50} value={r.points} onChange={(e) => upd(r.rule_key, { points: e.target.value })} style={{ width: 90 }} />,
+      <input key="a" type="checkbox" checked={r.active} onChange={(e) => upd(r.rule_key, { active: e.target.checked })} />,
+      <button key="s" className="primary-action" disabled={busy} onClick={() => run(() => db.rpc('save_attendance_rule', { p_rule_key: r.rule_key, p_color: r.color, p_points: Number(r.points), p_active: r.active }), 'تم حفظ القاعدة', load)}>حفظ</button>])} />
+  </Box>;
+}
+
+const EVENT_KIND: Record<string, string> = { clock_in: 'حضور', clock_out: 'انصراف', correction: 'تصحيح' };
+/** Finds an attendance event by employee name and/or Cairo day — searched in the database, so any event of any date is reachable. */
+function EventPicker({ db, companyId, value, onChange }: { db: Db; companyId: string; value: string; onChange: (id: string) => void }) {
+  const [name, setName] = useState('');
+  const [day, setDay] = useState('');
+  const [rows, setRows] = useState<any[]>([]);
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const req = useRef(0);
+  const PAGE = 25;
+  const fetchPage = useCallback(async (from: number) => {
+    let q = db.from('attendance_events').select('id,event_type,occurred_at,points,profiles:profiles!attendance_events_employee_id_fkey!inner(full_name)').eq('company_id', companyId);
+    const term = safeSearch(name);
+    if (term) q = q.ilike('profiles.full_name', `%${term}%`);
+    if (day) q = q.gte('occurred_at', cairoStartOfDay(day)).lt('occurred_at', cairoNextDay(day));
+    const r = await q.order('occurred_at', { ascending: false }).order('id').range(from, from + PAGE);
+    if (r.error) throw new Error(r.error.message);
+    return r.data || [];
+  }, [db, companyId, name, day]);
+  useEffect(() => {
+    const id = ++req.current; setBusy(true); setError('');
+    const t = window.setTimeout(() => { fetchPage(0).then((d) => { if (id === req.current) { setRows(d.slice(0, PAGE)); setMore(d.length > PAGE); } }).catch((e) => { if (id === req.current) setError(e.message); }).finally(() => { if (id === req.current) setBusy(false); }); }, 300);
+    return () => window.clearTimeout(t);
+  }, [fetchPage]);
+  const loadMore = async () => { const id = ++req.current; setBusy(true); try { const d = await fetchPage(rows.length); if (id === req.current) { setRows((p) => [...p, ...d.slice(0, PAGE)]); setMore(d.length > PAGE); } } catch (e: any) { setError(e.message); } finally { setBusy(false); } };
+  return <div style={{ display: 'grid', gap: 8 }}>
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم الموظف…" aria-label="اسم الموظف" />
+      <input type="date" value={day} onChange={(e) => setDay(e.target.value)} aria-label="تاريخ الحدث" />
+    </div>
+    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="الحدث">
+      <option value="">{busy ? 'جارٍ البحث…' : rows.length ? 'اختر حدثًا…' : 'لا توجد أحداث مطابقة'}</option>
+      {rows.map((e) => <option key={e.id} value={e.id}>{e.profiles?.full_name} · {EVENT_KIND[e.event_type] || e.event_type} · {fdate(e.occurred_at)} ({e.points})</option>)}
+    </select>
+    {error && <small role="alert" className="inline-error">{error}</small>}
+    {more && <button type="button" className="secondary-action" disabled={busy} onClick={() => void loadMore()}>تحميل المزيد</button>}
+  </div>;
+}
+
+function Absence({ db, profile, notify }: Props) {
+  const [staff, setStaff] = useState<any[]>([]);
+  const [a, setA] = useState({ emp: '', date: new Date().toISOString().slice(0, 10), kind: 'unexcused', reason: '' });
+  const [c, setC] = useState({ event: '', delta: '0', reason: '' });
+  const [m, setM] = useState({ year: String(new Date().getFullYear()), month: String(new Date().getMonth() + 1) });
+  const { err, busy, run } = useAction(notify);
+  useEffect(() => {
+    void (async () => {
+      try { setStaff(await fetchAllPages<any>((from, to) => db.from('profiles').select('id,full_name').eq('company_id', profile.company_id).eq('active', true).order('full_name').order('id').range(from, to))); } catch (e: any) { notify(e.message || 'تعذر تحميل الموظفين'); }
+    })();
+  }, [db, profile.company_id]);
+  return <>
+    <ErrorLine text={err} />
+    <Box title="تسجيل غياب" sub="الغياب سجل مستقل بنقاطه حسب قاعدة «غياب».">
+      <div className="form-grid" style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))' }}>
+        <label className="form-field"><span>الموظف</span><select value={a.emp} onChange={(e) => setA({ ...a, emp: e.target.value })}><option value="">اختر…</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></label>
+        <label className="form-field"><span>التاريخ</span><input type="date" value={a.date} onChange={(e) => setA({ ...a, date: e.target.value })} /></label>
+        <label className="form-field"><span>النوع</span><select value={a.kind} onChange={(e) => setA({ ...a, kind: e.target.value })}><option value="unexcused">بدون عذر</option><option value="excused">بعذر</option></select></label>
+        <label className="form-field"><span>السبب</span><input value={a.reason} onChange={(e) => setA({ ...a, reason: e.target.value })} /></label>
+        <button className="primary-action" disabled={busy || !a.emp || a.reason.trim().length < 3} onClick={() => run(() => db.rpc('mark_absence', { p_employee: a.emp, p_date: a.date, p_kind: a.kind, p_reason: a.reason.trim() }), 'تم تسجيل الغياب')}>تسجيل</button>
+      </div>
+    </Box>
+    <Box title="تصحيح نقاط حدث" sub="الأحداث لا تُعدل ولا تُحذف؛ التصحيح يضاف كفرق نقاط مع سبب، ويتطلب تصريحًا إن كان الشهر مغلقًا.">
+      <div className="form-grid" style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))' }}>
+        <div className="form-field"><span>الحدث</span><EventPicker db={db} companyId={profile.company_id} value={c.event} onChange={(id) => setC({ ...c, event: id })} /></div>
+        <label className="form-field"><span>فرق النقاط</span><input type="number" step="0.5" value={c.delta} onChange={(e) => setC({ ...c, delta: e.target.value })} /></label>
+        <label className="form-field"><span>السبب</span><input value={c.reason} onChange={(e) => setC({ ...c, reason: e.target.value })} /></label>
+        <button className="primary-action" disabled={busy || !c.event || c.reason.trim().length < 3} onClick={() => run(() => db.rpc('correct_attendance', { p_event: c.event, p_points_delta: Number(c.delta), p_reason: c.reason.trim() }), 'تم تسجيل التصحيح')}>تطبيق</button>
+      </div>
+    </Box>
+    <Box title="إغلاق شهر" sub="بعد الإغلاق تُسجَّل أي إضافات لاحقة على أنها «بعد الإغلاق» دون تغيير أرقام الشهر.">
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'end' }}>
+        <label className="form-field"><span>السنة</span><input type="number" value={m.year} onChange={(e) => setM({ ...m, year: e.target.value })} /></label>
+        <label className="form-field"><span>الشهر</span><input type="number" min={1} max={12} value={m.month} onChange={(e) => setM({ ...m, month: e.target.value })} /></label>
+        <button className="primary-action" disabled={busy} onClick={() => { if (window.confirm('إغلاق الشهر لا يمكن التراجع عنه. متابعة؟')) void run(() => db.rpc('close_attendance_month', { p_year: Number(m.year), p_month: Number(m.month) }), 'تم إغلاق الشهر'); }}>إغلاق الشهر</button>
+      </div>
+    </Box>
+  </>;
+}
+
+function MonthReport({ db, profile, notify }: Props) {
+  const now = new Date();
+  const [q, setQ] = useState({ year: String(now.getFullYear()), month: String(now.getMonth() + 1), branch: '', cumulative: false });
+  const [branches, setBranches] = useState<any[]>([]);
+  const [rows, setRows] = useState<any[]>([]);
+  const { err, busy, run } = useAction(notify);
+  useEffect(() => { void db.from('branches').select('id,name').eq('company_id', profile.company_id).then((r: any) => setBranches(r.data || [])); }, [db, profile.company_id]);
+  const go = () => run(async () => {
+    const r = await db.rpc('attendance_month_report', { p_year: Number(q.year), p_month: Number(q.month), p_branch: q.branch || null, p_cumulative: q.cumulative });
+    if (!r.error) setRows(r.data || []);
+    return r;
+  }, 'تم تحميل التقرير');
+  return <Box title="تقرير الحضور" sub="شهري أو تراكمي حتى نهاية الشهر المحدد. مدير الفرع يرى فرعه فقط.">
+    <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'end', marginBottom: 12 }}>
+      <label className="form-field"><span>السنة</span><input type="number" value={q.year} onChange={(e) => setQ({ ...q, year: e.target.value })} /></label>
+      <label className="form-field"><span>الشهر</span><input type="number" min={1} max={12} value={q.month} onChange={(e) => setQ({ ...q, month: e.target.value })} /></label>
+      <label className="form-field"><span>الفرع</span><select value={q.branch} onChange={(e) => setQ({ ...q, branch: e.target.value })}><option value="">الكل</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+      <label className="form-field"><span><input type="checkbox" checked={q.cumulative} onChange={(e) => setQ({ ...q, cumulative: e.target.checked })} /> تراكمي</span></label>
+      <button className="primary-action" disabled={busy} onClick={go}>عرض التقرير</button>
+    </div>
+    <ErrorLine text={err} />
+    <Grid headers={['الموظف', 'أخضر', 'أزرق', 'أحمر', 'غياب', 'النقاط', 'بعد الإغلاق']}
+      rows={rows.map((r) => [r.full_name, <b key="g" style={{ color: COLOR_HEX.green }}>{r.green_count}</b>, <b key="b" style={{ color: COLOR_HEX.blue }}>{r.blue_count}</b>, <b key="r" style={{ color: COLOR_HEX.red }}>{r.red_count}</b>, r.absence_count, Number(r.points).toFixed(1), r.after_close_count])}
+      empty="اضغط «عرض التقرير»." />
+  </Box>;
+}
+
+/* ============================== System: settings registry, inventory policy, switches, devices ============================== */
+export function SystemAdminPanel({ db, profile, notify }: Props) {
+  const [tab, setTab] = useState('settings');
+  return <>
+    <Tabs value={tab} onChange={setTab} tabs={[['settings', 'سجل الإعدادات'], ['inventory', 'سياسة مخزون المتجر'], ['flags', 'مفاتيح التشغيل والطوارئ'], ['devices', 'أجهزة الفروع']]} />
+    {tab === 'settings' && <SettingsRegistry db={db} notify={notify} />}
+    {tab === 'inventory' && <InventoryPolicy db={db} profile={profile} notify={notify} />}
+    {tab === 'flags' && <Flags db={db} isSuper={profile.role === 'super_admin'} notify={notify} />}
+    {tab === 'devices' && <Devices db={db} profile={profile} notify={notify} />}
+  </>;
+}
+
+function SettingsRegistry({ db, notify }: { db: Db; notify: (m: string) => void }) {
+  const [defs, setDefs] = useState<any[]>([]);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const { err, busy, run } = useAction(notify);
+  const load = useCallback(async () => {
+    const d = await db.from('setting_definitions').select('key,label,value_type,min_value,max_value,default_value').order('key');
+    const list = d.data || [];
+    const out: Record<string, string> = {};
+    await Promise.all(list.map(async (x: any) => { const r = await db.rpc('get_setting', { p_key: x.key }); out[x.key] = JSON.stringify(r.data ?? x.default_value); }));
+    setDefs(list); setValues(out);
+  }, [db]);
+  useEffect(() => { void load(); }, [load]);
+  function parse(def: any, raw: string): unknown {
+    const text = raw.trim();
+    if (def.value_type === 'number') { const n = Number(text); if (!Number.isFinite(n)) throw new Error('قيمة رقمية غير صحيحة'); return n; }
+    if (def.value_type === 'boolean') return text === 'true';
+    if (def.value_type === 'text') { try { const v = JSON.parse(text); return typeof v === 'string' ? v : text; } catch { return text; } }
+    return JSON.parse(text);
+  }
+  return <Box title="الإعدادات المحكومة" sub="كل إعداد له حدود دنيا وعليا ونسخة مسجلة. لا توجد قيم مكتوبة داخل الكود.">
+    <ErrorLine text={err} />
+    <Grid headers={['الإعداد', 'النوع', 'الحدود', 'القيمة', '']} rows={defs.map((d) => [<span key="l">{d.label}<br /><small dir="ltr">{d.key}</small></span>, d.value_type, d.min_value != null || d.max_value != null ? `${d.min_value ?? '—'} → ${d.max_value ?? '—'}` : '—',
+      d.value_type === 'boolean'
+        ? <select key="v" value={values[d.key] === 'true' ? 'true' : 'false'} onChange={(e) => setValues({ ...values, [d.key]: e.target.value })}><option value="true">مفعل</option><option value="false">متوقف</option></select>
+        : <input key="v" dir="ltr" value={values[d.key] ?? ''} onChange={(e) => setValues({ ...values, [d.key]: e.target.value })} />,
+      <button key="s" className="primary-action" disabled={busy} onClick={() => run(async () => { const v = parse(d, values[d.key] ?? ''); return db.rpc('set_setting', { p_key: d.key, p_value: v }); }, 'تم حفظ الإعداد', load)}>حفظ</button>])} empty="لا توجد إعدادات معرفة." />
+  </Box>;
+}
+
+function InventoryPolicy({ db, profile, notify }: Props) {
+  const [locs, setLocs] = useState<any[]>([]);
+  const [p, setP] = useState({ mode: '1', included: [] as string[], safety: '0', hide: true, preorder: false });
+  const { err, busy, run } = useAction(notify);
+  useEffect(() => {
+    void (async () => {
+      const [l, s] = await Promise.all([db.from('locations').select('id,name,kind').eq('company_id', profile.company_id).eq('active', true).order('name'), db.from('inventory_policy').select('mode,included_locations,safety_stock,hide_unavailable,allow_preorder').eq('company_id', profile.company_id).maybeSingle()]);
+      setLocs(l.data || []);
+      if (s.data) setP({ mode: String(s.data.mode ?? 1), included: s.data.included_locations || [], safety: String(s.data.safety_stock ?? 0), hide: s.data.hide_unavailable ?? true, preorder: s.data.allow_preorder ?? false });
+    })();
+  }, [db, profile.company_id]);
+  const toggle = (id: string) => setP({ ...p, included: p.mode === '4' ? [id] : p.included.includes(id) ? p.included.filter((x) => x !== id) : [...p.included, id] });
+  return <Box title="سياسة المخزون المعروض في المتجر" sub="اختر المواقع التي يُحسب منها الرصيد المتاح للمتجر، وحد الأمان، وسلوك نفاد المقاس. التغيير يتبع مستوى الحوكمة.">
+    <ErrorLine text={err} />
+    <div className="form-grid" style={{ display: 'grid', gap: 12 }}>
+      <label className="form-field"><span>وضع الحساب</span><select value={p.mode} onChange={(e) => setP({ ...p, mode: e.target.value })}><option value="1">المخزن الرئيسي فقط</option><option value="2">مواقع محددة</option><option value="3">كل المواقع</option><option value="4">موقع واحد مخصص للمتجر</option></select></label>
+      {(p.mode === '2' || p.mode === '4') && <fieldset><legend>المواقع المشمولة</legend>{locs.map((l) => <label key={l.id} style={{ display: 'block' }}><input type="checkbox" checked={p.included.includes(l.id)} onChange={() => toggle(l.id)} /> {l.name}</label>)}</fieldset>}
+      <label className="form-field"><span>مخزون الأمان (قطع تُخصم من المعروض)</span><input type="number" min={0} max={100} value={p.safety} onChange={(e) => setP({ ...p, safety: e.target.value })} /></label>
+      <label className="form-field"><span><input type="checkbox" checked={p.hide} onChange={(e) => setP({ ...p, hide: e.target.checked })} /> إخفاء المقاسات النافدة</span></label>
+      <label className="form-field"><span><input type="checkbox" checked={p.preorder} onChange={(e) => setP({ ...p, preorder: e.target.checked })} /> السماح بالطلب المسبق</span></label>
+      <button className="primary-action" disabled={busy} onClick={() => run(() => db.rpc('set_inventory_policy', { p_mode: Number(p.mode), p_included: p.mode === '2' || p.mode === '4' ? p.included : [], p_safety: Number(p.safety), p_hide: p.hide, p_preorder: p.preorder }), 'تم حفظ سياسة المخزون')}>حفظ السياسة</button>
+    </div>
+  </Box>;
+}
+
+function Flags({ db, isSuper, notify }: { db: Db; isSuper: boolean; notify: (m: string) => void }) {
+  const [rows, setRows] = useState<any[]>([]);
+  const { err, busy, run } = useAction(notify);
+  const load = useCallback(async () => { const r = await db.from('feature_flags').select('key,enabled,version,updated_at').order('key'); setRows(r.data || []); }, [db]);
+  useEffect(() => { void load(); }, [load]);
+  return <Box title="مفاتيح التشغيل" sub={isSuper ? 'إيقاف أي ميزة فورًا عند الطوارئ. كل تغيير يُسجل.' : 'عرض فقط — التعديل للسوبر أدمن.'}>
+    <ErrorLine text={err} />
+    <Grid headers={['المفتاح', 'الحالة', 'النسخة', 'آخر تحديث', '']} rows={rows.map((r) => [<span dir="ltr" key="k">{r.key}</span>, r.enabled ? 'مفعل' : 'متوقف', r.version, fdate(r.updated_at),
+      <button key="t" className="secondary-action" disabled={!isSuper || busy} onClick={() => run(() => db.rpc('set_feature_flag', { p_key: r.key, p_enabled: !r.enabled }), 'تم تغيير المفتاح', load)}>{r.enabled ? 'إيقاف' : 'تفعيل'}</button>])} empty="لا توجد مفاتيح." />
+  </Box>;
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function randomToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function Devices({ db, profile, notify }: Props) {
+  const [branches, setBranches] = useState<any[]>([]);
+  const [f, setF] = useState({ deviceId: '', branch: '' });
+  const [issued, setIssued] = useState('');
+  const [tick, setTick] = useState(0);
+  const { err, busy, run } = useAction(notify);
+  const load = useCallback(async () => {
+    try { setBranches(await fetchAllPages<any>((from, to) => db.from('branches').select('id,name').eq('company_id', profile.company_id).order('name').order('id').range(from, to))); } catch (e: any) { notify(e.message || 'تعذر تحميل الفروع'); }
+    setTick((n) => n + 1);
+  }, [db, profile.company_id, notify]);
+  useEffect(() => { void load(); }, [load]);
+  const register = () => run(async () => {
+    const token = randomToken();
+    const res = await db.rpc('register_sync_device', { p_device_id: f.deviceId.trim(), p_branch: f.branch, p_token_hash: await sha256Hex(token) });
+    if (!res.error) setIssued(token);
+    return res;
+  }, 'تم تسجيل الجهاز', load);
+  return <Box title="أجهزة الفروع (المزامنة)" sub="الرمز السري يظهر مرة واحدة فقط ويُخزن في القاعدة كبصمة SHA-256؛ لا يمكن استرجاعه لاحقًا.">
+    <ErrorLine text={err} />
+    <ServerTable db={db} table="sync_devices_safe" select="id,branch_id,last_cursor,last_seen_at,active" base={[['company_id', 'eq', profile.company_id]]}
+      refreshKey={tick} exportName="sync-devices" canExport emptyTitle="لا توجد أجهزة مسجلة." searchColumns={['id']} searchPlaceholder="معرف الجهاز…" defaultSort={{ column: 'last_seen_at', asc: false }}
+      columns={[
+        { key: 'id', header: 'الجهاز', sort: 'id', render: (r: any) => <span dir="ltr">{r.id}</span>, exportValue: (r: any) => r.id },
+        { key: 'branch', header: 'الفرع', render: (r: any) => branches.find((x) => x.id === r.branch_id)?.name || '—', exportValue: (r: any) => branches.find((x) => x.id === r.branch_id)?.name },
+        { key: 'seen', header: 'آخر مزامنة', sort: 'last_seen_at', render: (r: any) => fdate(r.last_seen_at), exportValue: (r: any) => r.last_seen_at },
+        { key: 'cur', header: 'المؤشر', sort: 'last_cursor', render: (r: any) => r.last_cursor ?? 0, exportValue: (r: any) => r.last_cursor },
+        { key: 'st', header: 'الحالة', sort: 'active', render: (r: any) => (r.active ? 'نشط' : 'ملغى'), exportValue: (r: any) => (r.active ? 'نشط' : 'ملغى') },
+        { key: 'act', header: '', render: (r: any) => r.active ? <button className="secondary-action" disabled={busy} onClick={() => { if (window.confirm('سيتوقف هذا الجهاز عن المزامنة فورًا. متابعة؟')) void run(() => db.rpc('revoke_sync_device', { p_device_id: r.id }), 'تم إلغاء الجهاز', load); }}>إلغاء</button> : null },
+      ] as Col[]}
+      filters={[
+        { key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches.map((x) => ({ value: x.id, label: x.name })) },
+        { key: 'st', label: 'الحالة', kind: 'select', column: 'active', options: [{ value: 'true', label: 'نشط' }, { value: 'false', label: 'ملغى' }], apply: (q: any, v: string) => q.eq('active', v === 'true') },
+        { key: 'from', label: 'آخر مزامنة من', kind: 'date_from', column: 'last_seen_at' }, { key: 'to', label: 'آخر مزامنة إلى', kind: 'date_to', column: 'last_seen_at' },
+      ] as FilterDef[]} />
+    <div className="form-grid" style={{ marginTop: 16, display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))' }}>
+      <label className="form-field"><span>معرف الجهاز</span><input dir="ltr" value={f.deviceId} onChange={(e) => setF({ ...f, deviceId: e.target.value })} placeholder="pos-cairo-01" /></label>
+      <label className="form-field"><span>الفرع</span><select value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value })}><option value="">اختر…</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+      <button className="primary-action" disabled={busy || !f.branch || f.deviceId.trim().length < 3} onClick={register}>تسجيل جهاز جديد</button>
+    </div>
+    {issued && <div className="notice success" role="status"><b>الرمز السري للجهاز (انسخه الآن):</b><br /><code dir="ltr" style={{ wordBreak: 'break-all' }}>{issued}</code><br /><button className="secondary-action" onClick={() => setIssued('')}>أخفِ الرمز</button></div>}
+  </Box>;
+}

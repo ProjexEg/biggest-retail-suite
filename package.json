@@ -1,0 +1,41 @@
+{
+  "name": "retail-operations-suite",
+  "version": "2.9.0",
+  "private": true,
+  "packageManager": "pnpm@10.20.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @suite/admin --filter @suite/store --filter @suite/api dev",
+    "dev:admin": "pnpm --filter @suite/admin dev",
+    "dev:store": "pnpm --filter @suite/store dev",
+    "dev:api": "pnpm --filter @suite/api dev",
+    "dev:branch": "pnpm --filter @suite/branch-agent dev",
+    "dev:server": "pnpm --filter @suite/server-agent dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "db:push": "supabase db push --remote",
+    "db:reset": "supabase db reset",
+    "setup:admin-env": "powershell -ExecutionPolicy Bypass -File scripts/setup-admin-env.ps1",
+    "verify:release": "node scripts/verify-release.mjs",
+    "brand:sync": "node scripts/sync-brand-assets.mjs",
+    "test:db": "node scripts/test-db.mjs",
+    "seed:demo:generate": "node scripts/generate-demo-seed.mjs",
+    "seed:demo:users": "node scripts/create-demo-users.mjs",
+    "db:bundle": "node scripts/build-sql-bundle.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "tsx": "^4.19.4",
+    "vitest": "^3.2.4",
+    "supabase": "3.4.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@swc/core",
+      "better-sqlite3",
+      "electron",
+      "esbuild",
+      "sharp"
+    ]
+  }
+}

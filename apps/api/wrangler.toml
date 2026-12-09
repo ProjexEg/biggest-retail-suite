@@ -1,0 +1,10 @@
+name = "retail-suite-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+[vars]
+APP_ENV = "development"
+
+[[r2_buckets]]
+binding = "PRODUCT_MEDIA"
+bucket_name = "biggest-product-media"

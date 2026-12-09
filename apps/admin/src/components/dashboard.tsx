@@ -1,0 +1,319 @@
+'use client';
+
+import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
+import JsBarcode from 'jsbarcode';
+import QRCode from 'qrcode';
+import {
+  Activity, ArrowDownToLine, ArrowLeft, ArrowRightLeft, ArrowUpFromLine, BarChart3, Boxes, CalendarClock,
+  Check, ChevronDown, CircleHelp, ClipboardCheck, Clock3, Command, FileBarChart, FileText, Filter, Gauge,
+  LayoutDashboard, LogOut, Menu, Package, Plus, RefreshCw, Search, Settings, ShieldCheck, ShoppingBag,
+  ShoppingCart, Store, Truck, Users, Wallet, Wifi, WifiOff, X
+} from 'lucide-react';
+import { getSupabase, getSupabaseConfigStatus } from '@/lib/supabase';
+import {
+  Attendance, Branches, Finance, Intake, Permissions,
+  Quotas, Returns, Stock, Transfers,
+} from './dashboard-panels';
+import { ApprovalsPanel, SystemAdminPanel, TeamAdminPanel } from './governance-panels';
+import OverviewPanel from './overview-panel';
+import OrdersPanel from './orders-panel';
+import NotificationBell from './notification-bell';
+import { AuditPanel, CashboxLedger, BackupRunsPanel, CustomersPanel, ExpensesTable, QuarantinePanel, SyncConflictsPanel, IntakeTable, ModelsPager, ReturnsTable, SalesPanel, ShiftsPanel, StockTable, TransfersTable, QuotasTable, AttendanceEventsTable, PermissionGrantsTable, SettingsVersionsTable } from './server-panels';
+import VariantPicker, { DbContext } from './variant-picker';
+import { fetchAllPages } from '../lib/table-utils';
+import AttendanceOpsPanel from './attendance-ops-panel';
+import ReportsPanel from './reports-panel';
+
+type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
+type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'sales'|'returns'|'orders'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops';
+type NavItem = { key:ModuleKey; label:string; icon:any; group:string; roles?:string[] };
+const nav:NavItem[] = [
+  {key:'overview',label:'نظرة عامة',icon:LayoutDashboard,group:'الرئيسية'},
+  {key:'models',label:'الموديلات والمنتجات',icon:Package,group:'التجارة والمخزون'},
+  {key:'labels',label:'طباعة QR والباركود',icon:Command,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
+  {key:'intake',label:'إدخال البضاعة',icon:ArrowDownToLine,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
+  {key:'stock',label:'المخازن والأرصدة',icon:Boxes,group:'التجارة والمخزون'},
+  {key:'transfers',label:'التحويلات',icon:Truck,group:'التجارة والمخزون'},
+  {key:'sales',label:'الفواتير والمبيعات',icon:ShoppingCart,group:'المبيعات والعملاء'},
+  {key:'returns',label:'المرتجعات والاستبدال',icon:RefreshCw,group:'المبيعات والعملاء'},
+  {key:'orders',label:'الطلبات الإلكترونية',icon:ShoppingBag,group:'المبيعات والعملاء'},
+  {key:'customers',label:'العملاء',icon:Users,group:'المبيعات والعملاء'},
+  {key:'branches',label:'الفروع والموظفون',icon:Store,group:'الفريق والمالية',roles:['super_admin','admin']},
+  {key:'quotas',label:'تجهيز أجهزة الفروع',icon:Boxes,group:'الفريق والمالية',roles:['super_admin','admin','stock_keeper']},
+  {key:'attendance',label:'الحضور والنقاط',icon:CalendarClock,group:'الفريق والمالية'},
+  {key:'shifts',label:'ورديات الكاشير',icon:Clock3,group:'الفريق والمالية'},
+  {key:'finance',label:'الخزائن والمصروفات',icon:Wallet,group:'الفريق والمالية'},
+  {key:'reports',label:'التقارير',icon:FileBarChart,group:'الإدارة والتقارير'},
+  {key:'permissions',label:'الصلاحيات والتصاريح',icon:ShieldCheck,group:'الإدارة والتقارير'},
+  {key:'audit',label:'سجل النشاط',icon:ClipboardCheck,group:'الإدارة والتقارير'},
+  {key:'settings',label:'الإعدادات',icon:Settings,group:'الإدارة والتقارير'},
+  {key:'approvals',label:'الموافقات والصلاحيات',icon:ShieldCheck,group:'الحوكمة',roles:['super_admin','admin','branch_manager','stock_keeper','accountant']},
+  {key:'team_admin',label:'الموظفون والحضور (إدارة)',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin','branch_manager']},
+  {key:'attendance_ops',label:'إجازات وعطلات واعتراضات',icon:CalendarClock,group:'الحوكمة'},
+  {key:'system_admin',label:'إعدادات النظام المتقدمة',icon:Settings,group:'الحوكمة',roles:['super_admin','admin']},
+];
+const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
+ overview:{title:'نظرة عامة على النشاط',description:'مؤشرات الفروع والمبيعات والمخزون من قاعدة البيانات المركزية.',code:'BUSINESS OVERVIEW'},
+ models:{title:'الموديلات والمنتجات',description:'إدارة الموديلات والأكواد والمقاسات والألوان والأسعار.',code:'PRODUCT CATALOG'},
+ labels:{title:'ملصقات المنتجات',description:'إنشاء ملصقات SKU قابلة للطباعة مع QR وCode 128 لكل مقاس ولون.',code:'SKU LABEL STUDIO'},
+ intake:{title:'إدخال البضاعة',description:'تسجيل الكميات الفعلية في المخزن بمستند حركة واضح.',code:'STOCK INTAKE'},
+ stock:{title:'المخازن والأرصدة',description:'الأرصدة المحسوبة من دفتر حركات المخزون، وليست أرقامًا قابلة للتعديل مباشرة.',code:'INVENTORY'},
+ transfers:{title:'التحويلات بين المواقع',description:'إنشاء التحويل واعتماده وإرساله واستلامه كليًا أو جزئيًا.',code:'STOCK TRANSFERS'},
+ sales:{title:'الفواتير والمبيعات',description:'سجل الفواتير المرحلة من الفروع مع تتبع حالة المزامنة.',code:'SALES'},
+ returns:{title:'المرتجعات والاستبدال',description:'إرجاع القطع على فاتورة أصلية مع تسجيل حركة مخزون عكسية.',code:'RETURNS'},
+ orders:{title:'الطلبات الإلكترونية',description:'طلبات الموقع وحجوزات المخزون ومتابعة التأكيد والتجهيز.',code:'ONLINE ORDERS'},
+ customers:{title:'ملفات العملاء',description:'ملف موحد يعتمد رقم الهاتف بعد تطبيعه لتقليل التكرار.',code:'CUSTOMER RELATIONSHIP'},
+ branches:{title:'الفروع والموظفون',description:'الفروع والأجهزة والمستخدمون وأدوار الوصول.',code:'BRANCHES & TEAM'},
+ quotas:{title:'تجهيز مخزون الفروع دون اتصال',description:'تحديد كمية آمنة لكل جهاز فرع ومدة صلاحية البيع دون إنترنت.',code:'OFFLINE PROVISIONING'},
+ attendance:{title:'الحضور والانصراف',description:'أحداث الحضور واحتساب النقاط وفق قواعد الجدول.',code:'ATTENDANCE'},
+ shifts:{title:'ورديات الكاشير',description:'رصيد افتتاحي ومبيعات نقدية وإغلاق ومراجعة الفروقات.',code:'CASHIER SHIFTS'},
+ finance:{title:'الخزائن والمصروفات',description:'متابعة الخزائن والحركات المالية والمصروفات المسجلة.',code:'CASH & EXPENSES'},
+ reports:{title:'التقارير والتحليلات',description:'تقارير حقيقية حسب الفترة والفرع والصنف من البيانات المسجلة.',code:'REPORTING'},
+ permissions:{title:'طلبات التصريح',description:'الموافقات الحساسة لمرة واحدة مع وقت انتهاء وعدد استخدامات.',code:'ACCESS GOVERNANCE'},
+ audit:{title:'سجل النشاط',description:'أثر تدقيقي للعمليات المهمة قبل وبعد التغيير.',code:'AUDIT TRAIL'},
+ approvals:{title:'الموافقات والصلاحيات',description:'صندوق التصاريح ومصفوفة الصلاحيات ومستويات العمليات الحساسة.',code:'APPROVALS & ROLES'},
+ team_admin:{title:'إدارة الموظفين والحضور',description:'الأدوار والورديات والجداول وقواعد الألوان والنقاط وتقرير الحضور.',code:'TEAM & ATTENDANCE ADMIN'},
+ attendance_ops:{title:'الإجازات والعطلات والاعتراضات',description:'طلبات الإجازة والإذن، اعتراضات الحضور، العطلات الرسمية، الغياب التلقائي وقواعد النقاط حسب النطاق.',code:'ATTENDANCE OPERATIONS'},
+ system_admin:{title:'إعدادات النظام المتقدمة',description:'سجل الإعدادات وسياسة المخزون ومفاتيح التشغيل وأجهزة الفروع.',code:'SYSTEM ADMIN'},
+ settings:{title:'إعدادات النظام',description:'إعدادات الشركة والسياسات وقوالب الأكواد والفواتير.',code:'SYSTEM SETTINGS'},
+};
+const fmt=(minor:number)=>new Intl.NumberFormat('ar-EG',{style:'currency',currency:'EGP',maximumFractionDigits:0}).format((minor||0)/100);
+const date=(value:string)=>value?new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
+const friendlySupabaseAuthError=(message:string,status?:number)=>{
+  const value=message.toLowerCase();
+  if(value.includes('invalid api key')||value.includes('no api key')||value.includes('apikey')) return 'مفتاح Supabase غير صحيح. تأكد أن Project URL ومفتاح Publishable من نفس المشروع، وانسخ المفتاح كاملًا دون مسافات.';
+  if(value.includes('failed to fetch')||value.includes('network request failed')||value.includes('fetch failed')) return 'تعذر الاتصال بـ Supabase. افحص الإنترنت وDNS، ثم افتح رابط المشروع من المتصفح للتأكد أنه متاح.';
+  if(value.includes('redirect')&&(value.includes('not allowed')||value.includes('invalid'))) return 'رابط العودة غير مسموح. أضف رابط http://localhost:3000/auth/callback داخل Authentication → URL Configuration → Redirect URLs.';
+  if(value.includes('database error saving new user')||value.includes('database error creating new user')) return 'Supabase Auth فشل في حفظ المستخدم داخل قاعدة البيانات. راجع Authentication → Logs وتأكد من عدم وجود Trigger قديم يفشل عند إنشاء مستخدم.';
+  if(status===500||value.includes('database error querying schema')||value.includes('unexpected_failure')) return 'خطأ داخلي 500 من Supabase Auth أثناء قراءة بيانات المستخدم. السبب المعتاد: حساب أُنشئ بـ SQL وفيه أعمدة token فارغة (NULL). طبّق migration 0026 (يصلح ذلك تلقائيًا)، وإن كان الحساب ديمو فشغّل supabase/seed/demo-auth-repair.sql، ثم أعد المحاولة، وراجع Logs → Auth لمعرفة السبب الدقيق.';
+  if(value.includes('email not confirmed')) return 'يجب تأكيد البريد الإلكتروني من الرسالة المرسلة إليك أولًا.';
+  return message;
+};
+
+export default function Dashboard(){
+  const [db,setDb]=useState<any>(null);const [profile,setProfile]=useState<Profile|null>(null);const [authReady,setAuthReady]=useState(false);const [login,setLogin]=useState({email:'',password:''});const [loginBusy,setLoginBusy]=useState(false);const [loginError,setLoginError]=useState('');const [profileSetupRequired,setProfileSetupRequired]=useState(false);const [profileSetupError,setProfileSetupError]=useState('');
+  const [version,setVersion]=useState(0);const [modelPage,setModelPage]=useState(1);const [modelSearch,setModelSearch]=useState('');const [modelCount,setModelCount]=useState(0);const modelQ=useRef({page:1,search:''});modelQ.current={page:modelPage,search:modelSearch};const [active,setActive]=useState<ModuleKey>('overview');const [mobileOpen,setMobileOpen]=useState(false);const [search,setSearch]=useState('');const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [success,setSuccess]=useState('');const [rows,setRows]=useState<any[]>([]);const [locations,setLocations]=useState<any[]>([]);const [variants,setVariants]=useState<any[]>([]);const [categories,setCategories]=useState<any[]>([]);const [branches,setBranches]=useState<any[]>([]);const [employees,setEmployees]=useState<any[]>([]);const [cashboxes,setCashboxes]=useState<any[]>([]);const [overview,setOverview]=useState({sales:0,invoices:0,models:0,customers:0,orders:0,stockUnits:0,pendingSync:0});
+  const [modelForm,setModelForm]=useState({code:'',name:'',price:'',category:'',description:'',sizes:'2XL,3XL,4XL,5XL,6XL,7XL,8XL',colors:'أسود,كحلي,أبيض,رمادي'});
+  const [intakeForm,setIntakeForm]=useState({location:'',documentNo:'',variant:'',quantity:'1',reason:''});
+  const [transferForm,setTransferForm]=useState({from:'',to:'',documentNo:'',variant:'',quantity:'1'});
+  const [customerForm,setCustomerForm]=useState({name:'',phone:'',governorate:''});
+  const [returnForm,setReturnForm]=useState({saleId:'',documentNo:'',reason:'استرجاع بناءً على طلب العميل',variant:'',quantity:'1'});
+  const [permissionForm,setPermissionForm]=useState({permission:'settings.change',scope:'company',reason:''});
+  const [attendanceForm,setAttendanceForm]=useState({employee:'',event:'clock_in',source:'admin-web',reason:''});
+  const [quotaForm,setQuotaForm]=useState({branch:'',variant:'',quantity:'1',days:'7'});
+  const [adjustmentForm,setAdjustmentForm]=useState({location:'',variant:'',quantityDelta:'',documentNo:'',reason:''});
+  const [branchForm,setBranchForm]=useState({code:'',name:''});const [codeTemplate,setCodeTemplate]=useState<any>(null);const [codeAliases,setCodeAliases]=useState<any[]>([]);const [templateForm,setTemplateForm]=useState({separator:'-',modelLength:'4',modelKind:'numeric',colorLength:'2',colorKind:'numeric',sizeLength:'3',sizeKind:'alphanumeric',checkDigit:false,grant:''});
+  const [staffForm,setStaffForm]=useState({email:'',fullName:'',password:'',role:'cashier',branchId:''});
+  const [expenseForm,setExpenseForm]=useState({branch:'',cashbox:'',category:'مصروفات تشغيلية',amount:'',description:''});
+  const [showCreate,setShowCreate]=useState(false);const [filters,setFilters]=useState('all');
+
+  useEffect(()=>{
+    const client=getSupabase();setDb(client);if(!client){setAuthReady(true);return;}
+    let disposed=false;let lastLoadedUser='';
+    const loadFromSession=(session:any)=>{
+      if(disposed)return;
+      if(!session?.user){lastLoadedUser='';setProfile(null);setAuthReady(true);return;}
+      if(lastLoadedUser===session.user.id)return;
+      lastLoadedUser=session.user.id;
+      window.setTimeout(()=>{if(!disposed)void loadProfile(client,session.user);},0);
+    };
+    client.auth.getSession().then(({data,error}:any)=>{
+      if(error)throw error;
+      loadFromSession(data.session);
+    }).catch((error:any)=>{if(!disposed){setLoginError(`تعذر استعادة جلسة الدخول: ${friendlySupabaseAuthError(error?.message||'')}`);setAuthReady(true);}});
+    const {data:{subscription}}=client.auth.onAuthStateChange((_event: string, session: any)=>loadFromSession(session));
+    return()=>{disposed=true;subscription.unsubscribe();};
+  },[]);
+  async function loadProfile(client:any,user:any){
+    const userId=String(user?.id||'');
+    if(!userId){setProfile(null);setAuthReady(true);return;}
+    const result=await client.from('profiles').select('id,company_id,branch_id,full_name,role').eq('id',userId).eq('active',true).maybeSingle();
+    if(result.error){
+      const detail=String(result.error.message||'');
+      setLoginError(detail.toLowerCase().includes('permission denied')?'صلاحيات قراءة profiles غير مكتملة. شغّل Migration 0015 على مشروع Supabase الصحيح ثم سجّل الدخول مجددًا.':`تعذر تحميل ملف الإدارة: ${detail}`);
+      setProfile(null);setAuthReady(true);return;
+    }
+    if(!result.data){
+      setProfileSetupRequired(true);
+      setProfileSetupError('الحساب موجود في Supabase Auth، لكن لا يوجد له سجل موظف في public.profiles. أضف سجل الملف من SQL المرفق أو اطلب من السوبر أدمن إنشاء حسابك.');
+      setProfile(null);setAuthReady(true);return;
+    }
+    setProfileSetupRequired(false);setProfileSetupError('');setLoginError('');setProfile(result.data);setAuthReady(true);
+  }
+  const loadData=useCallback(async()=>{
+    if(!db||!profile)return;setBusy(true);setError('');setVersion(v=>v+1);
+    try{
+      const jobs:Record<ModuleKey,()=>Promise<any>>={
+        overview:async()=>{const [sales,models,customers,orders,stock]=await Promise.all([db.from('sales').select('id,total_minor,status').eq('company_id',profile.company_id).eq('training',false).order('occurred_at',{ascending:false}).limit(200),db.from('models').select('id').eq('company_id',profile.company_id).eq('active',true),db.from('customers').select('id').eq('company_id',profile.company_id),db.from('online_orders').select('id').eq('company_id',profile.company_id),db.from('inventory_balances').select('on_hand').eq('company_id',profile.company_id)]);const sum=(sales.data||[]).reduce((n:number,x:any)=>n+Number(x.total_minor||0),0);setOverview({sales:sum,invoices:sales.data?.length||0,models:models.data?.length||0,customers:customers.data?.length||0,orders:orders.data?.length||0,stockUnits:(stock.data||[]).reduce((n:number,x:any)=>n+Number(x.on_hand||0),0),pendingSync:0});return {data:sales.data||[],error:sales.error||models.error||customers.error||orders.error||stock.error};},
+        labels:()=>db.from('variants').select('id,sku,size,color_name,barcode,models(name,code)').eq('active',true).limit(1000),
+        models:()=>{let q=db.from('models').select('id,code,name,slug,category_id,description,base_price_minor,compare_at_minor,seo_title,seo_description,published,featured,is_new_arrival,audience,fit_segment,cost_minor,active,created_at,categories(name),variants(id,sku,size,color_name,active,barcode,template_version),model_images(id,storage_key,sort_order)',{count:'exact'}).eq('company_id',profile.company_id);const s=modelQ.current.search;if(s)q=q.or(`name.ilike.%${s}%,code.ilike.%${s}%`);const from=(modelQ.current.page-1)*24;return q.order('created_at',{ascending:false}).range(from,from+23)},
+        intake:()=>db.from('stock_intakes').select('id,document_no,status,created_at,locations(name),stock_intake_lines(quantity,variants(sku,size,color_name))').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(200),
+        stock:()=>db.from('inventory_balances').select('location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants(sku,size,color_name,models(name,code))').eq('company_id',profile.company_id).order('on_hand',{ascending:true}).limit(5000),
+        transfers:()=>db.from('transfers').select('id,document_no,status,created_at,from:locations!transfers_from_location_fkey(name),to:locations!transfers_to_location_fkey(name),transfer_lines(variant_id,quantity_sent,quantity_received,variants(sku,size,color_name))').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(250),
+        sales:()=>db.from('sales').select('id,invoice_no,total_minor,paid_minor,status,occurred_at,branches(name),customers(name,phone_last4),sale_lines(quantity,unit_price_minor,variants(sku,size,color_name,models(name)))').eq('company_id',profile.company_id).eq('training',false).order('occurred_at',{ascending:false}).limit(300),
+        returns:()=>db.from('returns').select('id,document_no,reason,created_at,branches(name),original_sale_id,return_lines(quantity,refund_minor,variants(sku))').order('created_at',{ascending:false}).limit(200),
+        orders:()=>db.from('online_orders').select('id,order_no,status,source,source_campaign,total_minor,created_at,customers(name,phone_last4,governorate),online_order_lines(quantity,unit_price_minor,variants(sku,size,color_name,models(name)))').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(250),
+        customers:()=>db.from('customers').select('id,name,phone_normalized,phone_last4,governorate,source,tags,created_at').eq('company_id',profile.company_id).order('updated_at',{ascending:false}).limit(500),
+        branches:()=>db.from('branches').select('id,code,name,active').eq('company_id',profile.company_id).order('name'),
+        quotas:()=>db.from('branch_offline_quotas').select('id,branch_id,variant_id,allocated,consumed,valid_until,version,branches(name),variants(sku,size,color_name,models(name))').order('valid_until',{ascending:false}).limit(2000),
+        attendance:()=>db.from('attendance_events').select('id,employee_id,event_type,occurred_at,clock_source,points,reason,profiles:profiles!attendance_events_employee_id_fkey(full_name),branches(name)').eq('company_id',profile.company_id).order('occurred_at',{ascending:false}).limit(300),
+        shifts:()=>db.from('cash_shifts').select('id,cashier_id,opened_at,closed_at,opening_cash_minor,actual_cash_minor,variance_minor,profiles(full_name),branches(name)').order('opened_at',{ascending:false}).limit(200),
+        finance:()=>db.from('expenses').select('id,category,amount_minor,description,created_at,branches(name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(250),
+        reports:()=>db.from('sales').select('id,total_minor,occurred_at,branch_id').eq('company_id',profile.company_id).eq('training',false).order('occurred_at',{ascending:false}).limit(1000),
+        permissions:()=>db.from('permission_grants').select('id,permission,scope,status,reason,remaining_uses,expires_at,created_at,requester:profiles!permission_grants_requested_by_fkey(full_name),approver:profiles!permission_grants_approved_by_fkey(full_name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(250),
+        audit:()=>db.from('audit_logs').select('id,action,entity,entity_id,created_at,profiles(full_name),before_data,after_data').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(300),
+        approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:async()=>({data:[]}),system_admin:async()=>({data:[]}),
+        settings:()=>db.from('settings_versions').select('id,key,value,version,change_level,created_at,profiles(full_name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(300),
+      };
+      const serverDriven=['quotas','attendance','permissions','settings','overview','sales','orders','customers','audit','attendance_ops','stock','transfers','finance','shifts','returns','reports','intake'];const result=serverDriven.includes(active)?{data:[],error:null}:await jobs[active]();if(result.error)throw new Error(result.error.message);setRows(result.data||[]);if(active==='models')setModelCount(result.count??0);
+      const [loc,branchRes,cashboxRes,staffAll,categoryRes]=await Promise.all([db.from('locations').select('id,name,kind').eq('company_id',profile.company_id).eq('active',true),db.from('branches').select('id,name,code,active').eq('company_id',profile.company_id),db.from('cashboxes').select('id,name,branch_id').eq('company_id',profile.company_id).eq('active',true),fetchAllPages<any>((from,to)=>db.from('profiles').select('id,full_name,role,branch_id,active').eq('company_id',profile.company_id).order('full_name').order('id').range(from,to)),db.from('categories').select('id,name').eq('company_id',profile.company_id).eq('active',true).order('name')]);
+      setLocations(loc.data||[]);setCategories(categoryRes.data||[]);setBranches(branchRes.data||[]);setCashboxes(cashboxRes.data||[]);setEmployees(staffAll);const {data:template}=await db.from('code_templates').select('id,version,separator,parts,check_digit,created_at').eq('company_id',profile.company_id).eq('active',true).maybeSingle();setCodeTemplate(template||null);if(template){const {data:aliases}=await db.from('code_value_aliases').select('id,value_key,value_code,label,color_hex,active,used').eq('template_id',template.id).order('value_key').order('value_code');setCodeAliases(aliases||[]);const byKey=(key:string)=>template.parts?.find((part:any)=>part.key===key)||{};setTemplateForm(current=>({...current,separator:template.separator||'-',modelLength:String(byKey('model').length||4),modelKind:byKey('model').kind||'numeric',colorLength:String(byKey('color').length||2),colorKind:byKey('color').kind||'numeric',sizeLength:String(byKey('size').length||3),sizeKind:byKey('size').kind||'alphanumeric',checkDigit:!!template.check_digit}));}else setCodeAliases([]);
+    }catch(e){setError(e instanceof Error?e.message:'تعذر تحميل البيانات.');setRows([])}finally{setBusy(false)}
+  },[db,profile,active]);
+  useEffect(()=>{void loadData()},[loadData]);
+  useEffect(()=>{if(active==='models')void loadData()},[modelPage,modelSearch]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function signIn(e:FormEvent){
+    e.preventDefault();if(!db)return;setLoginBusy(true);setLoginError('');
+    try{const {error}=await db.auth.signInWithPassword({email:login.email.trim(),password:login.password});if(error){const message=error.message||'';setLoginError(message.toLowerCase().includes('invalid login')?'البريد الإلكتروني أو كلمة المرور غير صحيحة.':`تعذر تسجيل الدخول: ${friendlySupabaseAuthError(message,(error as any).status)}`);}}
+    catch(error){setLoginError(error instanceof Error?error.message:'تعذر الاتصال بخدمة Supabase. راجع الرابط ومفتاح النشر واتصال الإنترنت.');}
+    finally{setLoginBusy(false);}
+  }
+  // Public self-registration is intentionally disabled. The first owner is provisioned
+  // through the database setup SQL; subsequent users are created by authorized admins.
+    async function signOut(){await db?.auth.signOut();setProfile(null);setRows([])}
+  function notify(message:string){setSuccess(message);window.setTimeout(()=>setSuccess(''),4200)}
+  async function runMutation(action:()=>Promise<any>,message:string){setBusy(true);setError('');try{const result=await action();if(result?.error)throw new Error(result.error.message||result.error);notify(message);setShowCreate(false);await loadData()}catch(e){setError(e instanceof Error?e.message:'تعذر تنفيذ العملية.')}finally{setBusy(false)}}
+  const filtered=useMemo(()=>rows.filter((row:any)=>JSON.stringify(row).toLowerCase().includes(search.toLowerCase())),[rows,search]);
+  const allowed=nav.filter(item=>!item.roles||item.roles.includes(profile?.role||''));
+  const groups=[...new Set(allowed.map(x=>x.group))];
+
+  if(!authReady)return <div className="auth-stage"><div className="auth-card"><div className="auth-spinner"/>جارٍ التحقق من الجلسة…</div></div>;
+  if(!db){const config=getSupabaseConfigStatus();return <div className="auth-stage"><div className="auth-card config-card"><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">ADMIN CONSOLE · CONNECTION SETUP</span><h1>إعداد اتصال لوحة الإدارة</h1><p>لم يتمكن التطبيق من قراءة إعدادات Supabase. أنشئ الملف <b>apps/admin/.env.local</b> بجوار package.json داخل مجلد تطبيق الإدارة، ثم أعد تشغيل خادم التطوير.</p><div className="env-snippet"><div><b>Project URL</b><code>NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co</code></div><div><b>Publishable key</b><code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...</code></div><small>يمكن استخدام NEXT_PUBLIC_SUPABASE_ANON_KEY بدل PUBLISHABLE_KEY للمشاريع القديمة.</small></div><div className="inline-error">{config.reason==='missing-url'?'رابط المشروع غير موجود. انسخه من Supabase → Project Settings → API.':config.reason==='missing-key'?'مفتاح النشر غير موجود. استخدم Publishable key أو anon public key.':config.reason==='invalid-key'?'تم إدخال مفتاح سري (Secret / Service Role). استخدم Publishable أو anon public فقط.':'رابط Supabase غير صحيح؛ تأكد أنه يبدأ بـ https:// وينتهي بـ supabase.co.'}</div><small>لا تضع SUPABASE_SERVICE_ROLE_KEY أو أي Secret Key في هذا الملف أو داخل المتصفح.</small></div></div>}
+  if(profileSetupRequired&&!profile){return <div className="auth-stage"><motion.div className="auth-card auth-card-wide" initial={{opacity:0,y:12}} animate={{opacity:1,y:0}}><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">ACCOUNT SETUP REQUIRED</span><h1>الحساب غير مرتبط بملف موظف</h1><p>تم تسجيل الدخول إلى Supabase Auth، لكن لا يوجد سجل مطابق في public.profiles.</p><div className="inline-error">{profileSetupError||'اطلب من السوبر أدمن إنشاء حسابك من لوحة الإدارة.'}</div><p>إذا كان هذا أول سوبر أدمن، نفّذ ملف <b>docs/CREATE-FIRST-SUPER-ADMIN.sql</b> من Supabase SQL Editor بعد إنشاء مستخدم Auth يدويًا دون إرسال بريد.</p><button className="auth-switch" type="button" onClick={async()=>{await db?.auth.signOut();setProfileSetupRequired(false);setProfileSetupError('');setProfile(null);setLoginError('');setAuthReady(true)}}>تسجيل الخروج والعودة للدخول</button></motion.div></div>}
+  if(!profile)return <div className="auth-stage"><motion.div className="auth-card auth-card-wide" initial={{opacity:0,y:12}} animate={{opacity:1,y:0}}><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">BIGGEST · RETAIL OPERATIONS</span><h1>تسجيل الدخول</h1><p>ادخل إلى مساحة إدارة الشركة والفروع.</p><form onSubmit={signIn} className="auth-form"><label>البريد الإلكتروني<input required type="email" value={login.email} onChange={e=>setLogin({...login,email:e.target.value})} placeholder="name@company.com" autoComplete="username"/></label><label>كلمة المرور<input required type="password" value={login.password} onChange={e=>setLogin({...login,password:e.target.value})} placeholder="••••••••••" autoComplete="current-password"/></label>{loginError&&<div className="inline-error">{loginError}</div>}<button className="primary-action" disabled={loginBusy}>{loginBusy?'جارٍ التحقق…':'دخول آمن'} <ArrowLeft size={16}/></button></form><small>لا يوجد تسجيل ذاتي أو رسائل تفعيل. يتم إنشاء أول سوبر أدمن يدويًا، والحسابات التالية من لوحة الإدارة.</small></motion.div></div>;
+
+  const meta=titleMap[active];
+  return <DbContext.Provider value={{db,companyId:profile.company_id}}><div className="admin-shell" dir="rtl">
+    <aside className={`admin-sidebar ${mobileOpen?'expanded':''}`}><div className="admin-brand"><img src="/brand/brand-mark.png" alt="BIGGEST"/><div><b>BIGGEST</b><small>RETAIL CONTROL CENTER</small></div><button className="sidebar-close" onClick={()=>setMobileOpen(false)}><X size={17}/></button></div>
+      <div className="sidebar-company"><span>مساحة العمل</span><b>{profile.full_name}</b><small>{profile.role==='super_admin'?'سوبر أدمن':profile.role==='admin'?'مدير النظام':profile.role==='branch_manager'?'مدير فرع':profile.role==='stock_keeper'?'أمين مخزن':profile.role==='accountant'?'محاسب':'موظف'}</small></div>
+      <nav className="admin-nav">{groups.map(group=><section key={group}><small className="nav-group-title">{group}</small>{allowed.filter(item=>item.group===group).map(item=><button key={item.key} className={`admin-nav-item ${active===item.key?'active':''}`} onClick={()=>{setActive(item.key);setMobileOpen(false);setSearch('');setShowCreate(false)}}><item.icon size={17}/><span>{item.label}</span>{active===item.key&&<i/>}</button>)}</section>)}</nav>
+      <div className="sidebar-bottom"><div className="local-status"><span className="status-dot"/><div><b>اتصال قاعدة البيانات</b><small>جلسة مصادقة نشطة</small></div></div><button className="signout-button" onClick={signOut}><LogOut size={16}/> تسجيل الخروج</button></div>
+    </aside>
+    {mobileOpen&&<button className="mobile-scrim" onClick={()=>setMobileOpen(false)} aria-label="إغلاق القائمة"/>}
+    <main className="admin-main"><header className="admin-topbar"><div className="topbar-left"><button className="mobile-nav-toggle" onClick={()=>setMobileOpen(true)}><Menu size={20}/></button><div className="breadcrumbs">BIGGEST <span>/</span> {meta.title}</div></div><div className="topbar-right"><span className="secure-label"><Wifi size={14}/> اتصال آمن</span><NotificationBell db={db} role={profile.role} validModules={allowed.map(x=>x.key)} onNavigate={(k)=>{setActive(k as ModuleKey);setShowCreate(false)}}/><div className="user-chip"><span>{profile.full_name.slice(0,1)}</span><div><b>{profile.full_name}</b><small>{profile.role.replace('_',' ')}</small></div><ChevronDown size={14}/></div></div></header>
+      <div className="admin-content"><div className="page-intro"><div><div className="eyebrow">{meta.code}</div><h1>{meta.title}</h1><p>{meta.description}</p></div><div className="intro-actions"><div className="last-updated"><span className="status-dot"/> اتصال مباشر بقاعدة البيانات</div>{['models','intake','stock','transfers','permissions','attendance','quotas','finance','branches','settings'].includes(active)&&<button className="primary-action compact" onClick={()=>setShowCreate(v=>!v)}><Plus size={16}/> إجراء جديد</button>}</div></div>
+      {error&&<div className="notice error"><X size={16}/>{error}<button onClick={()=>setError('')}><X size={14}/></button></div>}{success&&<div className="notice success"><Check size={16}/>{success}</div>}
+      {active==='overview'&&<OverviewPanel db={db} role={profile.role} onNavigate={(k)=>setActive(k as ModuleKey)}/>}
+      {active==='labels'&&<Labels variants={variants}/> }
+      {active==='models'&&<ModelsPager page={modelPage} setPage={setModelPage} search={modelSearch} setSearch={setModelSearch} count={modelCount} size={24} busy={busy}/>}
+      {active==='models'&&<Models rows={filtered} categories={categories} busy={busy} showCreate={showCreate} form={modelForm} setForm={setModelForm} onClose={()=>setShowCreate(false)} onUploadImage={(modelId,file)=>runMutation(async()=>{if(file.size>6*1024*1024)throw new Error('حجم الصورة أكبر من 6 ميجابايت.');const {data}=await db.auth.getSession();const formData=new FormData();formData.append('file',file);const response=await fetch(`${process.env.NEXT_PUBLIC_API_URL||'http://localhost:8787'}/v1/admin/models/${modelId}/images`,{method:'POST',headers:{Authorization:`Bearer ${data.session?.access_token||''}`},body:formData});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.message||result.error||'تعذر رفع صورة المنتج.');return result},'تم رفع صورة المنتج إلى تخزين الصور.')} onDeleteImage={(modelId,imageId)=>runMutation(async()=>{const {data}=await db.auth.getSession();const response=await fetch(`${process.env.NEXT_PUBLIC_API_URL||'http://localhost:8787'}/v1/admin/models/${modelId}/images/${imageId}`,{method:'DELETE',headers:{Authorization:`Bearer ${data.session?.access_token||''}`}});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.message||result.error||'تعذر حذف صورة المنتج.');return result},'تم حذف صورة المنتج من التخزين.')} onEdit={(modelId,values)=>runMutation(async()=>{const {data}=await db.auth.getSession();const response=await fetch(`${process.env.NEXT_PUBLIC_API_URL||'http://localhost:8787'}/v1/admin/models/${modelId}`,{method:'PATCH',headers:{'Content-Type':'application/json',Authorization:`Bearer ${data.session?.access_token||''}`},body:JSON.stringify(values)});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.message||result.error||'تعذر تحديث المنتج.');return result},'تم تحديث بيانات المنتج وSEO وحالة النشر.')} onSave={()=>runMutation(async()=>{const price=Math.round(Number(modelForm.price)*100);if(!modelForm.code.trim()||!modelForm.name.trim()||!Number.isFinite(price)||price<0)throw new Error('راجعي كود الموديل والاسم والسعر.');const sizes=[...new Set(modelForm.sizes.split(',').map(x=>x.trim().toUpperCase()).filter(Boolean))];const colors=[...new Set(modelForm.colors.split(',').map(x=>x.trim()).filter(Boolean))];if(!sizes.length||!colors.length)throw new Error('أضيفي مقاسًا ولونًا واحدًا على الأقل.');if(sizes.length*colors.length>500)throw new Error('عدد المتغيرات يتجاوز 500.');const variants=sizes.flatMap(size=>colors.map(colorName=>({size,colorName})));const {data,error}=await db.rpc('create_model_with_variants',{p_code:modelForm.code.trim().toUpperCase(),p_name:modelForm.name.trim(),p_price_minor:price,p_description:modelForm.description||null,p_category:modelForm.category||null,p_variants:variants});if(error)throw error;return data},'تم إنشاء الموديل ومتغيراته ذريًا باستخدام قالب الأكواد النشط.')} />}
+      {active==='customers'&&<CustomersPanel db={db} companyId={profile.company_id} role={profile.role}/>}
+      {active==='intake'&&<Intake table={<IntakeTable db={db} companyId={profile.company_id} locations={locations} refreshKey={version} role={profile.role}/>} rows={filtered} locations={locations} variants={variants} form={intakeForm} setForm={setIntakeForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(async()=>{const {data,error}=await db.rpc('post_stock_intake',{p_location:intakeForm.location,p_document_no:intakeForm.documentNo||`IN-${Date.now()}`,p_lines:[{variantId:intakeForm.variant,quantity:Number(intakeForm.quantity)}],p_reason:intakeForm.reason||null});if(error)throw error;return data},'تم ترحيل مستند إدخال البضاعة وتحديث دفتر المخزون.')} />}
+      {active==='stock'&&<Stock table={<StockTable db={db} companyId={profile.company_id} locations={locations} refreshKey={version} role={profile.role}/>} rows={filtered} locations={locations} variants={variants} form={adjustmentForm} setForm={setAdjustmentForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('post_stock_adjustment',{p_location:adjustmentForm.location,p_document_no:adjustmentForm.documentNo||`ADJ-${Date.now()}`,p_reason:adjustmentForm.reason,p_lines:[{variantId:adjustmentForm.variant,quantityDelta:Number(adjustmentForm.quantityDelta)}]}),'تم ترحيل التسوية وتسجيل الأثر في دفتر المخزون.')} />}
+      {active==='transfers'&&<Transfers tableFactory={(h)=><TransfersTable db={db} companyId={profile.company_id} refreshKey={version} canAct={['super_admin','admin','stock_keeper','branch_manager'].includes(profile.role)} {...h}/>} rows={filtered} locations={locations} variants={variants} form={transferForm} setForm={setTransferForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onApprove={id=>runMutation(()=>db.rpc('approve_stock_transfer',{p_transfer:id}),'تم اعتماد التحويل بعد التحقق من الرصيد المتاح.')} onSave={()=>runMutation(async()=>{const {data,error}=await db.rpc('create_stock_transfer',{p_from:transferForm.from,p_to:transferForm.to,p_document_no:transferForm.documentNo||`TR-${Date.now()}`,p_lines:[{variantId:transferForm.variant,quantity:Number(transferForm.quantity)}]});if(error)throw error;return data},'تم إنشاء التحويل كمسودة.')} onDispatch={id=>runMutation(()=>db.rpc('dispatch_stock_transfer',{p_transfer:id}),'تم إرسال التحويل وخصم الكمية من الموقع المرسل.')} onReceive={row=>runMutation(()=>db.rpc('receive_stock_transfer',{p_transfer:row.id,p_lines:row.receiveLines||[]}),'تم تسجيل الاستلام وتحديث مخزون الموقع المستلم.')} />}
+      {active==='sales'&&<SalesPanel db={db} companyId={profile.company_id} role={profile.role}/>}
+      {active==='returns'&&<Returns table={<ReturnsTable db={db} refreshKey={version} role={profile.role}/>} rows={filtered} form={returnForm} setForm={setReturnForm} showCreate={showCreate} sales={rows} variants={variants} db={db} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(async()=>{const {data,error}=await db.rpc('post_sale_return',{p_sale:returnForm.saleId,p_document_no:returnForm.documentNo||`RT-${Date.now()}`,p_reason:returnForm.reason,p_lines:[{variantId:returnForm.variant,quantity:Number(returnForm.quantity)}]});if(error)throw error;return data},'تم تسجيل المرتجع وحركة المخزون العكسية.')} />}
+      {active==='orders'&&<OrdersPanel db={db} companyId={profile.company_id} role={profile.role}/>}
+      {active==='branches'&&<Branches rows={filtered} employees={employees} branches={branches} currentRole={profile.role} busy={busy} showCreate={showCreate} form={branchForm} setForm={setBranchForm} staffForm={staffForm} setStaffForm={setStaffForm} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('create_company_branch',{p_code:branchForm.code,p_name:branchForm.name}),'تم إنشاء الفرع ومخزن الفرع الافتراضي.')} onInvite={()=>runMutation(async()=>{const {data}=await db.auth.getSession();const response=await fetch(`${process.env.NEXT_PUBLIC_API_URL||'http://localhost:8787'}/v1/admin/staff/create`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${data.session?.access_token||''}`},body:JSON.stringify({email:staffForm.email,fullName:staffForm.fullName,password:staffForm.password,role:staffForm.role,branchId:staffForm.branchId||null})});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.message||result.error||'تعذر إنشاء حساب الموظف.');setStaffForm({email:'',fullName:'',password:'',role:'cashier',branchId:''});return result},'تم إنشاء الحساب وتأكيد البريد دون إرسال أي رسالة.')} />}
+      {active==='quotas'&&<Quotas table={<QuotasTable db={db} branches={branches} refreshKey={version}/>} rows={filtered} branches={branches} variants={variants} form={quotaForm} setForm={setQuotaForm} showCreate={showCreate} busy={busy} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>{const days=Math.min(30,Math.max(1,Number(quotaForm.days)||7));return db.rpc('provision_branch_offline_quota',{p_branch:quotaForm.branch,p_lines:[{variantId:quotaForm.variant,quantity:Number(quotaForm.quantity)}],p_valid_until:new Date(Date.now()+days*86400000).toISOString()})},'تم تخصيص حصة البيع دون اتصال للفرع.')} />}
+      {active==='quotas'&&<SyncConflictsPanel db={db} role={profile.role}/>}
+      {active==='quotas'&&<QuarantinePanel db={db} role={profile.role}/>}
+      {active==='quotas'&&<BackupRunsPanel db={db} role={profile.role}/>}
+      {active==='attendance'&&<Attendance table={<AttendanceEventsTable db={db} companyId={profile.company_id} branches={branches} refreshKey={version}/>} rows={filtered} employees={employees} form={attendanceForm} setForm={setAttendanceForm} showCreate={showCreate} db={db} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('record_attendance',{p_employee:attendanceForm.employee,p_event_type:attendanceForm.event,p_occurred_at:new Date().toISOString(),p_clock_source:attendanceForm.source,p_reason:attendanceForm.reason||null}),'تم تسجيل حدث الحضور.')} />}
+      {active==='shifts'&&<ShiftsPanel db={db} role={profile.role}/>}
+      {active==='finance'&&<Finance table={<ExpensesTable db={db} companyId={profile.company_id} refreshKey={version} branches={branches} role={profile.role}/>} rows={filtered} branches={branches} cashboxes={cashboxes} form={expenseForm} setForm={setExpenseForm} showCreate={showCreate} busy={busy} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('create_expense',{p_branch:expenseForm.branch||null,p_cashbox:expenseForm.cashbox||null,p_category:expenseForm.category,p_amount_minor:Math.round(Number(expenseForm.amount)*100),p_description:expenseForm.description}), 'تم تسجيل المصروف؛ وتم خصمه من الخزنة المحددة إذا تم اختيارها.')} />}
+      {active==='finance'&&<CashboxLedger db={db} refreshKey={version} role={profile.role}/>}
+      {active==='reports'&&<ReportsPanel db={db} role={profile.role}/>}
+      {active==='permissions'&&<Permissions table={<PermissionGrantsTable db={db} companyId={profile.company_id} refreshKey={version} canDecide={profile.role==='super_admin'} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')}/>} rows={filtered} profile={profile} form={permissionForm} setForm={setPermissionForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onRequest={()=>runMutation(()=>db.rpc('request_permission',{p_permission:permissionForm.permission,p_scope:permissionForm.scope,p_reason:permissionForm.reason}),'تم إرسال طلب التصريح للسوبر أدمن.')} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} />}
+      {active==='audit'&&<AuditPanel db={db} companyId={profile.company_id} role={profile.role}/>}
+      {active==='approvals'&&<ApprovalsPanel db={db} profile={profile} notify={notify}/>}
+      {active==='team_admin'&&<TeamAdminPanel db={db} profile={profile} notify={notify}/>}
+      {active==='attendance_ops'&&<AttendanceOpsPanel db={db} profile={profile}/>}
+      {active==='system_admin'&&<SystemAdminPanel db={db} profile={profile} notify={notify}/>}
+      {active==='settings'&&<SettingsPanel table={<SettingsVersionsTable db={db} companyId={profile.company_id} refreshKey={version}/>} rows={filtered} template={codeTemplate} aliases={codeAliases} form={templateForm} setForm={setTemplateForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('create_code_template_version',{p_separator:templateForm.separator,p_parts:[{key:'model',label:'الموديل',kind:templateForm.modelKind,length:Number(templateForm.modelLength)},{key:'color',label:'اللون',kind:templateForm.colorKind,length:Number(templateForm.colorLength)},{key:'size',label:'المقاس',kind:templateForm.sizeKind,length:Number(templateForm.sizeLength)}],p_check_digit:templateForm.checkDigit,p_grant:templateForm.grant||null}),'تم إنشاء إصدار جديد من قالب الأكواد. راجعي طلب التصريح إذا تم تغيير بنية مستخدمة سابقًا.')} />}
+      {busy&&<div className="loading-line"><span/> جارٍ تحميل البيانات أو تنفيذ العملية…</div>}
+      <div className="page-footer"><span>BIGGEST RETAIL CONTROL CENTER</span><span>جميع المبالغ مخزنة بالقروش · {profile.company_id.slice(0,8)}…</span></div>
+      </div></main>
+  </div></DbContext.Provider>;
+}
+function normalizeEgypt(value:string){let d=value.replace(/[٠-٩]/g,x=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(x))).replace(/[۰-۹]/g,x=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(x))).replace(/\D/g,'');if(d.startsWith('0020'))d=d.slice(4);else if(d.startsWith('20')&&d.length>11)d=d.slice(2);if(d.startsWith('0'))d=d.slice(1);return '+20'+d;}
+function Panel({children,title,sub,tools}:{children:any;title:string;sub?:string;tools?:any}){return <section className="data-panel"><div className="panel-heading"><div><b>{title}</b>{sub&&<small>{sub}</small>}</div>{tools}</div>{children}</section>}
+function Table({headers,rows,empty='لا توجد بيانات مسجلة حتى الآن'}:{headers:string[];rows:any[][];empty?:string}){return <div className="table-scroll"><table className="pro-table"><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.length?rows.map((row,i)=><tr key={i}>{row.map((cell,j)=><td key={j}>{cell??'—'}</td>)}</tr>):<tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>}
+function SearchBar({value,onChange,placeholder='ابحث في السجلات…'}:{value:string;onChange:(v:string)=>void;placeholder?:string}){return <label className="table-search"><Search size={16}/><input value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder}/></label>}
+function FormField({label,children}:{label:string;children:any}){return <label className="form-field"><span>{label}</span>{children}</label>}
+function Modal({children,onClose,title}:{children:any;onClose:()=>void;title:string}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><div className="form-modal"><button className="modal-close" onClick={onClose}><X size={18}/></button><span className="eyebrow">NEW RECORD</span><h2>{title}</h2>{children}</div></div>}
+function Labels(_props:{variants?:any[]}) {
+  const [variantId,setVariantId]=useState('');
+  const [selected,setSelected]=useState<any|null>(null);
+  const [count,setCount]=useState('1');
+  const [paper,setPaper]=useState('50x30');
+  const amount=Math.min(100,Math.max(1,Number(count)||1));
+  return <>
+    <Panel title="استوديو ملصقات SKU" sub="الملصق يحمل كود القطعة نفسه في QR وCode 128، ويظل قابلًا للقراءة دون اتصال.">
+      <div className="label-toolbar">
+        <div className="form-field"><span>الصنف / المقاس / اللون</span><VariantPicker value={variantId} onChange={(id,row)=>{setVariantId(id);setSelected(id?row||null:null);}}/></div>
+        <label>عدد الملصقات<input type="number" min="1" max="100" value={count} onChange={e=>setCount(e.target.value)}/></label>
+        <label>مقاس الملصق<select value={paper} onChange={e=>setPaper(e.target.value)}><option value="50x30">50 × 30 مم</option><option value="40x25">40 × 25 مم</option></select></label>
+        <button className="primary-action" disabled={!selected} onClick={()=>window.print()}>طباعة الملصقات <ArrowLeft size={16}/></button>
+      </div>
+      <p className="form-hint">استخدمي سكانر 2D لقراءة QR أو سكانر خطي لقراءة Code 128. اختبري أول ورقة على الطابعة الفعلية واضبطي الهوامش على «بدون» قبل طباعة كمية كبيرة.</p>
+    </Panel>
+    {selected&&<section className={`label-print-area paper-${paper}`} aria-label="معاينة الملصقات">{Array.from({length:amount},(_,index)=><ProductLabel key={`${selected.id}-${index}`} sku={selected.sku} name={selected.models?.name||selected.models?.code||'BIGGEST'} size={selected.size} color={selected.color_name}/>)}</section>}
+  </>;
+}
+function ProductLabel({sku,name,size,color}:{sku:string;name:string;size:string;color:string}) {
+  const qr=useRef<HTMLCanvasElement>(null);
+  const barcode=useRef<SVGSVGElement>(null);
+  const [invalid,setInvalid]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    if(qr.current) void QRCode.toCanvas(qr.current,sku,{width:96,margin:1,errorCorrectionLevel:'M',color:{dark:'#14251d',light:'#ffffff'}}).catch(()=>{if(active)setInvalid(true)});
+    if(barcode.current) {
+      try { JsBarcode(barcode.current,sku,{format:'CODE128',displayValue:false,margin:0,width:1.25,height:28,lineColor:'#14251d'}); }
+      catch { if(active)setInvalid(true); }
+    }
+    return ()=>{active=false};
+  },[sku]);
+  return <article className="product-label"><div className="label-copy"><b>BIGGEST</b><strong>{name}</strong><small>{color} · {size}</small><svg ref={barcode} className="label-barcode"/><code>{sku}</code></div><div className="label-qr-wrap">{invalid?<span>تحقق من الكود</span>:<canvas ref={qr} aria-label={`QR ${sku}`}/>}</div></article>;
+}
+
+function Models({rows,categories,busy,showCreate,form,setForm,onSave,onClose,onUploadImage,onDeleteImage,onEdit}:{rows:any[];categories:any[];busy:boolean;showCreate:boolean;form:any;setForm:any;onSave:()=>void;onClose:()=>void;onUploadImage:(modelId:string,file:File)=>void;onDeleteImage:(modelId:string,imageId:string)=>void;onEdit:(modelId:string,values:any)=>void}){
+  const mediaBase=(process.env.NEXT_PUBLIC_R2_PUBLIC_URL||'').replace(/\/$/,'');
+  const [editing,setEditing]=useState<any>(null);
+  const [editForm,setEditForm]=useState<any>({});
+  function startEdit(row:any){setEditing(row);setEditForm({name:row.name||'',slug:row.slug||'',description:row.description||'',category_id:row.category_id||'',base_price_minor:String(Number(row.base_price_minor||0)/100),compare_at_minor:row.compare_at_minor==null?'':String(Number(row.compare_at_minor)/100),seo_title:row.seo_title||'',seo_description:row.seo_description||'',published:!!row.published,featured:!!row.featured,is_new_arrival:!!row.is_new_arrival,active:!!row.active});}
+  function submitEdit(){
+    const price=Math.round(Number(editForm.base_price_minor)*100);
+    const compare=editForm.compare_at_minor===''?null:Math.round(Number(editForm.compare_at_minor)*100);
+    if(!editForm.name.trim()||!Number.isFinite(price)||price<0) { window.alert('تحقق من اسم المنتج والسعر.'); return; }
+    if(compare!==null&&(!Number.isFinite(compare)||compare<price)){window.alert('السعر قبل الخصم يجب أن يكون مساويًا أو أكبر من سعر البيع.');return;}
+    if(editForm.published&&(!editing?.model_images?.length||!editing?.variants?.length)){window.alert('لا يمكن نشر منتج دون صورة ومتغيرات مقاس/لون.');return;}if(editForm.published&&String(editForm.description||'').trim().length<30){window.alert('أضف وصفًا واضحًا للمنتج لا يقل عن 30 حرفًا قبل النشر.');return;}
+    const slug=String(editForm.slug||'').trim().toLowerCase();
+    if(!slug||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)){window.alert('الرابط المختصر يجب أن يتكون من حروف إنجليزية صغيرة وأرقام وشرطات فقط.');return;}
+    onEdit(editing.id,{name:editForm.name.trim(),slug,description:editForm.description||null,category_id:editForm.category_id||null,base_price_minor:price,compare_at_minor:compare,seo_title:editForm.seo_title||null,seo_description:editForm.seo_description||null,published:!!editForm.published,featured:!!editForm.featured,is_new_arrival:!!editForm.is_new_arrival,active:!!editForm.active});
+    setEditing(null);
+  }
+  return <>
+    <Panel title="كتالوج الملابس الرجالي الكبيرة" sub={`${rows.length} موديل محمّل · لا يظهر المنتج على المتجر قبل نشره`} tools={<span className="soft-tag">MEN · BIG & TALL</span>}>
+      <Table headers={['كود الموديل','اسم الموديل','الفئة','السعر','المتغيرات','صور المنتج','ظهور المتجر / إجراءات']} rows={rows.map(r=>[
+        <b className="code-text" key={`code-${r.id}`}>{r.code}</b>,r.name,r.categories?.name||'—',fmt(Number(r.base_price_minor)),r.variants?.length||0,
+        <div className="model-images" key={`images-${r.id}`}>{(r.model_images||[]).map((image:any)=><div className="model-image-thumb" key={image.id}>{mediaBase?<img src={`${mediaBase}/${image.storage_key}`} alt={image.alt||r.name} loading="lazy"/>:<span>صورة</span>}<button type="button" title="حذف الصورة" aria-label="حذف الصورة" onClick={()=>{if(window.confirm('حذف صورة المنتج نهائيًا؟'))onDeleteImage(r.id,image.id)}}><X size={12}/></button></div>)}{!r.model_images?.length&&<span className="muted">لا توجد صور</span>}</div>,
+        <div className="model-row-actions" key={`actions-${r.id}`}><span className={`state ${r.published&&r.active?'green':'grey'}`}>{!r.active?'موقوف':r.published?'منشور':'مسودة'}</span><button type="button" className="secondary-action" onClick={()=>startEdit(r)}>تعديل المنتج وSEO</button><label className="upload-control">رفع صورة<input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)onUploadImage(r.id,file);e.currentTarget.value=''}}/></label></div>
+      ])}/>
+    </Panel>
+    {showCreate&&<Modal title="إنشاء موديل ملابس رجالي بمقاس كبير" onClose={onClose}><div className="form-grid"><FormField label="كود الموديل"><input value={form.code} onChange={e=>setForm({...form,code:e.target.value})} placeholder="BG-0142"/></FormField><FormField label="اسم الموديل"><input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="اسم المنتج"/></FormField><FormField label="سعر البيع بالجنيه"><input type="number" min="0" value={form.price} onChange={e=>setForm({...form,price:e.target.value})}/></FormField><FormField label="تصنيف الملابس الرجالي"><select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}><option value="">بدون تصنيف</option>{categories.map(category=><option key={category.id} value={category.id}>{category.name}</option>)}</select></FormField><FormField label="المقاسات مفصولة بفاصلة"><input value={form.sizes} onChange={e=>setForm({...form,sizes:e.target.value})}/></FormField><FormField label="الألوان مفصولة بفاصلة"><input value={form.colors} onChange={e=>setForm({...form,colors:e.target.value})}/></FormField><FormField label="وصف المنتج"><textarea value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/></FormField></div><p className="form-hint">هذا الموديل يُنشأ كملابس رجالي Big & Tall. سيبقى مسودة حتى ترفع الصور وتراجع تفاصيل المنتج وتنشره من شاشة التعديل.</p><button className="primary-action" disabled={busy} onClick={onSave}>إنشاء الموديل والمتغيرات <ArrowLeft size={16}/></button></Modal>}
+    {editing&&<Modal title="تعديل المنتج ومعلومات محركات البحث" onClose={()=>setEditing(null)}><div className="form-grid">
+      <FormField label="اسم المنتج"><input value={editForm.name} onChange={e=>setEditForm({...editForm,name:e.target.value})}/></FormField>
+      <FormField label="الرابط المختصر (Slug)"><input dir="ltr" value={editForm.slug} onChange={e=>setEditForm({...editForm,slug:e.target.value})}/></FormField>
+      <FormField label="السعر الحالي بالجنيه"><input type="number" min="0" value={editForm.base_price_minor} onChange={e=>setEditForm({...editForm,base_price_minor:e.target.value})}/></FormField>
+      <FormField label="السعر قبل الخصم بالجنيه"><input type="number" min="0" value={editForm.compare_at_minor} onChange={e=>setEditForm({...editForm,compare_at_minor:e.target.value})}/></FormField>
+      <FormField label="التصنيف"><select value={editForm.category_id} onChange={e=>setEditForm({...editForm,category_id:e.target.value})}><option value="">بدون تصنيف</option>{categories.map(category=><option key={category.id} value={category.id}>{category.name}</option>)}</select></FormField>
+      <FormField label="عنوان SEO"><input maxLength={70} value={editForm.seo_title} onChange={e=>setEditForm({...editForm,seo_title:e.target.value})}/></FormField>
+      <FormField label="وصف SEO"><textarea maxLength={170} value={editForm.seo_description} onChange={e=>setEditForm({...editForm,seo_description:e.target.value})}/></FormField>
+      <FormField label="وصف المنتج"><textarea value={editForm.description} onChange={e=>setEditForm({...editForm,description:e.target.value})}/></FormField>
+    </div><div className="form-grid"><label className="template-check"><input type="checkbox" checked={editForm.published} onChange={e=>setEditForm({...editForm,published:e.target.checked})}/> نشر المنتج على المتجر</label><label className="template-check"><input type="checkbox" checked={editForm.featured} onChange={e=>setEditForm({...editForm,featured:e.target.checked})}/> منتج مميز في الرئيسية</label><label className="template-check"><input type="checkbox" checked={editForm.is_new_arrival} onChange={e=>setEditForm({...editForm,is_new_arrival:e.target.checked})}/> وصل حديثًا</label><label className="template-check"><input type="checkbox" checked={editForm.active} onChange={e=>setEditForm({...editForm,active:e.target.checked})}/> المنتج نشط</label></div><p className="form-hint">تأكد أن الصور حقيقية وواضحة، والوصف يصف المنتج فعلًا، وأن السعر والخصم والمقاسات مطابقة للمخزون. لا تضف مراجعات أو تقييمات غير حقيقية.</p><button className="primary-action" disabled={busy} onClick={submitEdit}>حفظ بيانات المنتج <ArrowLeft size={16}/></button></Modal>}
+  </>;
+}
+function SettingsPanel({table,rows,template,aliases,form,setForm,showCreate,onSave,onClose}:{table?:ReactNode;rows:any[];template:any;aliases:any[];form:any;setForm:any;showCreate:boolean;onSave:()=>void;onClose:()=>void}){return <><Panel title="إدارة بيانات البراند والمتجر الإلكتروني" sub="تحرير محتوى الموقع والفروع ووسائل التواصل والسياسات وSEO والصلاحيات حسب مجموعة البيانات."><div className="settings-action-card"><span><b>إعدادات المتجر والبراند</b><small>صفحة مستقلة لإدارة الاسم والشعار والصفحة الرئيسية والفروع وروابط التواصل والمحتوى.</small></span><a className="primary-action" href="/storefront">فتح إدارة المتجر <ArrowLeft size={15}/></a></div></Panel><Panel title="إعدادات الشركة وإصداراتها" sub="سجل الإعدادات الحساسة وإصدارات قوالب تكوين أكواد الموديلات والـ SKU"><div className="template-summary"><div><span className="eyebrow">ACTIVE SKU TEMPLATE</span><h3>{template?`الإصدار ${template.version}`:'لا يوجد قالب نشط'}</h3><p>{template?`الفاصل: ${template.separator===' '? 'مسافة':template.separator} · ${template.parts?.map((p:any)=>`${p.label} (${p.length})`).join(' / ')}`:'أنشئي قالبًا قبل إضافة موديلات جديدة.'}</p></div><span className="state green">{template?'نشط':'غير مهيأ'}</span></div><Table headers={['نوع القيمة','الكود','الاسم','الحالة','استُخدم']} rows={aliases.map(a=>[a.value_key==='color'?'لون':a.value_key==='size'?'مقاس':a.value_key,a.value_code,a.label,<span className={`state ${a.active?'green':'grey'}`}>{a.active?'نشط':'موقوف'}</span>,a.used?'نعم':'لا'])}/></Panel><Panel title="سجل إعدادات النظام" sub="كل إصدار محفوظ لتسهيل المراجعة">{table??<Table headers={['المفتاح','القيمة','الإصدار','مستوى الحماية','أنشأه','التاريخ']} rows={rows.map(r=>[r.key,JSON.stringify(r.value),r.version,r.change_level,r.profiles?.full_name,date(r.created_at)])}/>}</Panel>{showCreate&&<Modal title="إنشاء إصدار قالب أكواد" onClose={onClose}><div className="form-stack"><FormField label="الفاصل بين الأجزاء"><input maxLength={3} value={form.separator} onChange={e=>setForm({...form,separator:e.target.value})}/></FormField>{(['model','color','size'] as const).map((key)=>{const labels:any={model:'الموديل',color:'اللون',size:'المقاس'};const lengthKey=key+'Length' as keyof typeof form;const kindKey=key+'Kind' as keyof typeof form;return <div className="template-part" key={key}><b>{labels[key]}</b><FormField label="نوع القيمة"><select value={String(form[kindKey])} onChange={e=>setForm({...form,[kindKey]:e.target.value})}>{(key==='model'?[{value:'numeric',label:'أرقام'},{value:'alphanumeric',label:'حروف وأرقام'}]:[{value:'numeric',label:'أرقام'},{value:'alpha',label:'حروف'},{value:'alphanumeric',label:'حروف وأرقام'}]).map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></FormField><FormField label="أقصى طول"><input type="number" min="1" max="12" value={String(form[lengthKey])} onChange={e=>setForm({...form,[lengthKey]:e.target.value})}/></FormField></div>})}<FormField label="معرف تصريح السوبر أدمن (عند تغيير بنية مستخدمة)"><input value={form.grant} onChange={e=>setForm({...form,grant:e.target.value})} placeholder="اتركيه فارغًا ما لم يطلب النظام تصريحًا"/></FormField><label className="template-check"><input type="checkbox" checked={!!form.checkDigit} onChange={e=>setForm({...form,checkDigit:e.target.checked})}/> إضافة رقم تحقق في نهاية كود SKU</label></div><p className="form-hint">القوالب إصدارية ولا يتم تعديل إصدار سابق. قالب توليد المنتجات الحالي يدعم أجزاء الموديل واللون والمقاس. إذا كان هناك متغيرات قائمة، فإن تغيير بنية القالب يتطلب تصريحًا حساسًا لمرة واحدة.</p><button className="primary-action" onClick={onSave}>حفظ إصدار جديد <ArrowLeft size={16}/></button></Modal>}</>}

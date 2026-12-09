@@ -1,0 +1,909 @@
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { z } from 'zod';
+import { createClient } from '@supabase/supabase-js';
+import { assertSafeImportUrl, parseProductHtml, parseShopifyProduct, sniffImage, type ImportedProduct } from './product-import';
+
+type Env = {
+  SUPABASE_URL: string;
+  SUPABASE_SECRET_KEY?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  ADMIN_ORIGIN?: string;
+  STORE_ORIGIN?: string;
+  DEVICE_TOKEN_SECRET?: string;
+  STORE_COMPANY_ID?: string;
+  STORE_LOCATION_ID?: string;
+  STORE_WHATSAPP_NUMBER?: string;
+  BACKUP_REPORT_TOKEN?: string;
+  R2_PUBLIC_URL?: string;
+  STORE_MAX_ORDER_ITEMS?: string;
+  PRODUCT_MEDIA?: { put: (key: string, value: ArrayBuffer, options?: any) => Promise<unknown>; delete: (key: string) => Promise<void> };
+};
+const app = new Hono<{ Bindings: Env }>();
+const requestTimes = new Map<string, number[]>();
+const ALLOWED_ORIGINS = (env: Env) => [env.ADMIN_ORIGIN, env.STORE_ORIGIN, 'http://localhost:3000', 'http://localhost:3001'].filter(Boolean);
+const dbFor = (env: Env) => {
+  const secret = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!env.SUPABASE_URL || !secret) throw new Error('SUPABASE_SERVER_SECRET_MISSING');
+  return createClient(env.SUPABASE_URL, secret, { auth: { persistSession: false, autoRefreshToken: false } });
+};
+
+// The key must be the SECRET (service role) key. A publishable/anon key reads nothing and shows up as "permission denied".
+function keyProblem(env: Env): string | null {
+  const key = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '';
+  if (!key) return 'المفتاح السري غير مضبوط (SUPABASE_SECRET_KEY).';
+  if (key.startsWith('sb_publishable_')) return 'المفتاح المضبوط هو Publishable (عام). ضع المفتاح السري sb_secret_… من Project Settings ← API Keys.';
+  if (key.split('.').length === 3) {
+    try { const role = JSON.parse(atob(key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role; if (role !== 'service_role') return `هذا المفتاح من نوع ${role}. المطلوب service_role (المفتاح السري).`; } catch { /* opaque key */ }
+  }
+  return null;
+}
+const withHint = (message: string, env: Env) => /permission denied/i.test(message) ? `${message} — ${keyProblem(env) || 'طبّق Migration 0026 (صلاحيات service_role) من SQL Editor.'}` : message;
+// The store company is STORE_COMPANY_ID, or (when unset) the only company in the database (BIGGEST is a single-company system).
+const storeCompanyCache = new Map<string, string>();
+async function resolveStoreCompany(env: Env): Promise<{ id: string } | { error: string; message: string }> {
+  if (env.STORE_COMPANY_ID) return { id: env.STORE_COMPANY_ID };
+  const key = String(env.SUPABASE_URL);
+  const cached = storeCompanyCache.get(key);
+  if (cached) return { id: cached };
+  try {
+    const { data, error } = await dbFor(env).from('companies').select('id').limit(2);
+    if (error) { console.error('[store] company lookup failed', error.message); return { error: 'STORE_COMPANY_LOOKUP_FAILED', message: 'تعذر قراءة جدول الشركات: ' + error.message }; }
+    if (!data || data.length !== 1) return { error: 'STORE_NOT_CONFIGURED', message: `حدد STORE_COMPANY_ID في إعدادات الـ API (وُجد ${data?.length ?? 0} شركة).` };
+    storeCompanyCache.set(key, data[0].id);
+    return { id: data[0].id };
+  } catch (e) {
+    console.error('[store] company lookup threw', e instanceof Error ? e.message : e);
+    return { error: 'SUPABASE_NOT_CONFIGURED', message: 'تحقق من SUPABASE_URL والمفتاح السري في .dev.vars.' };
+  }
+}
+// storage_key may be an R2 object key, an https URL (linked external image) or a store-relative /demo-media/ path (demo data only).
+function resolveImageUrl(base: string, key: string) {
+  if (/^https:\/\/[^\s]+$/.test(key)) return key;
+  if (/^\/demo-media\/[A-Za-z0-9/_.-]+$/.test(key)) return key;
+  return base ? `${base}/${key}` : '';
+}
+
+function publicMediaBase(value?: string) {
+  try {
+    const parsed = new URL(value || '');
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash) return '';
+    return parsed.origin + parsed.pathname.replace(/\/$/, '');
+  } catch { return ''; }
+}
+const jsonError = (code: string, status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 426 | 429 | 500 | 503, message?: string) => ({ error: code, ...(message ? { message } : {}) });
+
+async function sha256Hex(value: string) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(bytes)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function constantTimeEqual(a: string, b: string) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+function normalizeDigits(value: string) {
+  const arabic = '٠١٢٣٤٥٦٧٨٩';
+  const eastern = '۰۱۲۳۴۵۶۷۸۹';
+  return value.replace(/[٠-٩]/g, x => String(arabic.indexOf(x))).replace(/[۰-۹]/g, x => String(eastern.indexOf(x))).replace(/\D/g, '');
+}
+function normalizeEgyptPhone(value: string) {
+  let digits = normalizeDigits(value);
+  if (digits.startsWith('0020')) digits = digits.slice(4);
+  else if (digits.startsWith('20') && digits.length > 10) digits = digits.slice(2);
+  if (digits.startsWith('0')) digits = digits.slice(1);
+  return `+20${digits}`;
+}
+function hitRateLimit(key: string, max = 6, windowMs = 60_000) {
+  const now = Date.now();
+  const current = (requestTimes.get(key) || []).filter(t => now - t < windowMs);
+  if (current.length >= max) return false;
+  current.push(now);
+  requestTimes.set(key, current);
+  if (requestTimes.size > 5000) requestTimes.clear();
+  return true;
+}
+
+async function fetchAllRows<T = any>(queryFactory: () => any, pageSize = 1000, maximum = 50_000): Promise<T[]> {
+  const rows: T[] = [];
+  for (let offset = 0; offset < maximum; offset += pageSize) {
+    const { data, error } = await queryFactory().range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    const page = (data || []) as T[];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return rows;
+}
+
+app.use('*', cors({
+  origin: (origin, c) => origin && ALLOWED_ORIGINS(c.env).includes(origin) ? origin : 'null',
+  allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowHeaders: ['Content-Type', 'Authorization', 'X-Device-Token', 'Idempotency-Key'],
+  exposeHeaders: ['X-Request-Id'],
+  maxAge: 86400,
+}));
+app.use('*', async (c, next) => {
+  const requestId = crypto.randomUUID();
+  c.header('X-Request-Id', requestId);
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  c.header('Cache-Control', c.req.method === 'GET' && ['/v1/store/catalog', '/v1/storefront/public'].includes(c.req.path) ? 'public, max-age=15, s-maxage=15, stale-while-revalidate=15' : 'no-store');
+  await next();
+});
+
+app.get('/health', c => c.json({ ok: true, service: 'retail-suite-api', time: new Date().toISOString() }));
+
+
+async function authorizedCompanyAdmin(c: any) {
+  const authorization = c.req.header('Authorization') || '';
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  if (!match) return { error: 'AUTH_REQUIRED' as const };
+  const db = dbFor(c.env);
+  const { data: authData, error: authError } = await db.auth.getUser(match[1]);
+  if (authError || !authData.user) return { error: 'INVALID_SESSION' as const };
+  const { data: profile, error: profileError } = await db.from('profiles')
+    .select('id,company_id,branch_id,full_name,role,active')
+    .eq('id', authData.user.id).eq('active', true).maybeSingle();
+  if (profileError || !profile || !['super_admin','admin'].includes(profile.role)) return { error: 'FORBIDDEN' as const };
+  const typedProfile = profile as { id: string; company_id: string; branch_id: string | null; full_name: string; role: string; active: boolean };
+  return { db, user: authData.user, profile: typedProfile };
+}
+
+async function authorizedStorefrontEditor(c: any, settingKey: string) {
+  const authorization = c.req.header('Authorization') || '';
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  if (!match) return { error: 'AUTH_REQUIRED' as const };
+  const db = dbFor(c.env);
+  const { data: authData, error: authError } = await db.auth.getUser(match[1]);
+  if (authError || !authData.user) return { error: 'INVALID_SESSION' as const };
+  const { data: profile, error: profileError } = await db.from('profiles')
+    .select('id,company_id,branch_id,full_name,role,active')
+    .eq('id', authData.user.id).eq('active', true).maybeSingle();
+  if (profileError || !profile) return { error: 'FORBIDDEN' as const };
+  // Single source of truth: the database decides (super admin | admin with permission and 'free' level | time-boxed grant).
+  const { data: allowed, error: allowError } = await db.rpc('can_edit_storefront_setting_for', { p_user: profile.id, p_company: profile.company_id, p_key: settingKey });
+  if (allowError || allowed !== true) return { error: 'FORBIDDEN' as const };
+  return { db, user: authData.user, profile };
+}
+
+function authFailure(c: any, code: string | undefined) {
+  const status = code === 'FORBIDDEN' ? 403 : 401;
+  return c.json(jsonError(code || 'AUTH_REQUIRED', status), status);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Product import: fetch a public product page, return a normalised DRAFT, then record provenance on finalize.
+// ---------------------------------------------------------------------------------------------
+async function safeFetch(rawUrl: string, opts: { maxBytes: number; accept: string; timeoutMs?: number }) {
+  let url = assertSafeImportUrl(rawUrl);
+  for (let hop = 0; hop < 4; hop++) {
+    const res = await fetch(url.toString(), { redirect: 'manual', headers: { Accept: opts.accept, 'User-Agent': 'BIGGEST-Product-Importer/1.0 (+admin initiated)' }, signal: AbortSignal.timeout(opts.timeoutMs ?? 8000) });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      if (!location) throw new Error('BAD_REDIRECT');
+      url = assertSafeImportUrl(new URL(location, url).toString());
+      continue;
+    }
+    if (!res.ok) throw new Error(`UPSTREAM_${res.status}`);
+    const declared = Number(res.headers.get('content-length') || 0);
+    if (declared > opts.maxBytes) throw new Error('RESPONSE_TOO_LARGE');
+    const reader = res.body?.getReader();
+    if (!reader) throw new Error('EMPTY_RESPONSE');
+    const chunks: Uint8Array[] = []; let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > opts.maxBytes) { await reader.cancel(); throw new Error('RESPONSE_TOO_LARGE'); }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total); let o = 0;
+    for (const ch of chunks) { bytes.set(ch, o); o += ch.length; }
+    return { bytes, contentType: (res.headers.get('content-type') || '').toLowerCase(), finalUrl: url.toString() };
+  }
+  throw new Error('TOO_MANY_REDIRECTS');
+}
+
+app.post('/v1/admin/import/preview', async c => {
+  const auth = await authorizedStorefrontEditor(c, 'catalog');
+  if ('error' in auth) return authFailure(c, auth.error);
+  if (!hitRateLimit(`import:${auth.profile.id}`, 10, 60_000)) return c.json(jsonError('RATE_LIMITED', 429), 429);
+  const body = await c.req.json().catch(() => ({}));
+  let target: URL;
+  try { target = assertSafeImportUrl(String(body.url || '')); } catch (e: any) { return c.json(jsonError('INVALID_IMPORT_URL', 422, 'الرابط غير صالح: يجب أن يكون HTTPS عامًا.'), 422); }
+  try {
+    let product: ImportedProduct | null = null;
+    // Shopify-style stores expose structured JSON; try it first, then fall back to the page markup.
+    if (/\/products\/[^/]+$/.test(target.pathname)) {
+      try {
+        const j = await safeFetch(`${target.origin}${target.pathname}.json`, { maxBytes: 1_000_000, accept: 'application/json', timeoutMs: 6000 });
+        product = parseShopifyProduct(JSON.parse(new TextDecoder().decode(j.bytes)), target.toString());
+      } catch { product = null; }
+    }
+    if (!product) {
+      const page = await safeFetch(target.toString(), { maxBytes: 2_000_000, accept: 'text/html,application/xhtml+xml' });
+      if (!page.contentType.includes('html')) return c.json(jsonError('NOT_A_WEB_PAGE', 422, 'الرابط لا يشير إلى صفحة ويب.'), 422);
+      product = parseProductHtml(new TextDecoder().decode(page.bytes), page.finalUrl);
+    }
+    if (!product) return c.json(jsonError('NO_PRODUCT_DATA_FOUND', 422, 'لم نجد بيانات منتج منظمة في هذه الصفحة. أدخل البيانات يدويًا.'), 422);
+    return c.json({ ok: true, product, notice: 'تأكد من امتلاكك حق استخدام النص والصور قبل الحفظ. يُحفظ المنتج كمسودة غير منشورة.' });
+  } catch (e: any) {
+    const code = String(e?.message || 'FETCH_FAILED');
+    return c.json(jsonError('IMPORT_FETCH_FAILED', 422, `تعذر جلب الصفحة (${code}).`), 422);
+  }
+});
+
+const finalizeSchema = z.object({
+  modelId: z.string().uuid(),
+  sourceUrl: z.string().url().max(2000),
+  sourceTitle: z.string().max(200).optional(),
+  rightsBasis: z.enum(['own_product', 'supplier_permission', 'licensed', 'public_domain']),
+  rightsNote: z.string().max(500).optional(),
+  imagesMode: z.enum(['none', 'copy', 'link']),
+  images: z.array(z.string().url().max(1000)).max(8).default([]),
+});
+
+app.post('/v1/admin/import/finalize', async c => {
+  const auth = await authorizedStorefrontEditor(c, 'catalog');
+  if ('error' in auth) return authFailure(c, auth.error);
+  const parsed = finalizeSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json(jsonError('INVALID_IMPORT_RECORD', 422), 422);
+  const input = parsed.data;
+  let source: URL;
+  try { source = assertSafeImportUrl(input.sourceUrl); } catch { return c.json(jsonError('INVALID_IMPORT_URL', 422), 422); }
+  const { data: model } = await auth.db.from('models').select('id,name,published').eq('id', input.modelId).eq('company_id', auth.profile.company_id).maybeSingle();
+  if (!model) return c.json(jsonError('MODEL_NOT_FOUND', 404), 404);
+  if (model.published) return c.json(jsonError('MODEL_ALREADY_PUBLISHED', 409, 'الاستيراد يُسجَّل على مسودات غير منشورة فقط.'), 409);
+  const publicBase = publicMediaBase(c.env.R2_PUBLIC_URL);
+  if (input.imagesMode === 'copy' && (!c.env.PRODUCT_MEDIA || !publicBase)) return c.json(jsonError('PRODUCT_MEDIA_NOT_CONFIGURED', 503, 'تخزين الصور غير مهيأ. اختر ربط الصور أو بدون صور.'), 503);
+  const { data: last } = await auth.db.from('model_images').select('sort_order').eq('model_id', input.modelId).order('sort_order', { ascending: false }).limit(1);
+  let order = Number(last?.[0]?.sort_order ?? -1) + 1;
+  const stored: string[] = []; const skipped: string[] = [];
+  for (const imageUrl of input.imagesMode === 'none' ? [] : input.images) {
+    try {
+      assertSafeImportUrl(imageUrl);
+      if (input.imagesMode === 'link') {
+        const { error } = await auth.db.from('model_images').insert({ model_id: input.modelId, storage_key: imageUrl, alt: String(model.name).slice(0, 160), sort_order: order++, origin: 'external_link', source_url: imageUrl });
+        if (error) throw error; stored.push(imageUrl); continue;
+      }
+      const img = await safeFetch(imageUrl, { maxBytes: 6 * 1024 * 1024, accept: 'image/jpeg,image/png,image/webp' });
+      const kind = sniffImage(img.bytes);
+      if (!kind) throw new Error('NOT_AN_IMAGE');
+      const key = `${auth.profile.company_id}/${input.modelId}/${crypto.randomUUID()}.${kind === 'jpeg' ? 'jpg' : kind}`;
+      await c.env.PRODUCT_MEDIA!.put(key, img.bytes.buffer.slice(img.bytes.byteOffset, img.bytes.byteOffset + img.bytes.byteLength) as ArrayBuffer, { httpMetadata: { contentType: `image/${kind}`, cacheControl: 'public, max-age=31536000, immutable' } });
+      const { error } = await auth.db.from('model_images').insert({ model_id: input.modelId, storage_key: key, alt: String(model.name).slice(0, 160), sort_order: order++, origin: 'imported_copy', source_url: imageUrl });
+      if (error) { await c.env.PRODUCT_MEDIA!.delete(key).catch(() => undefined); throw error; }
+      stored.push(key);
+    } catch { skipped.push(imageUrl); }
+  }
+  const { error: sourceError } = await auth.db.from('product_sources').upsert({
+    company_id: auth.profile.company_id, model_id: input.modelId, source_url: source.toString(), source_host: source.hostname, source_title: input.sourceTitle || null,
+    rights_basis: input.rightsBasis, rights_note: input.rightsNote || null, rights_confirmed_by: auth.profile.id,
+    images_mode: input.imagesMode === 'copy' ? 'copied_to_storage' : input.imagesMode === 'link' ? 'linked_external' : 'none', raw: { storedImages: stored.length, skippedImages: skipped.length },
+  }, { onConflict: 'model_id' });
+  if (sourceError) return c.json(jsonError('SOURCE_RECORD_FAILED', 422), 422);
+  await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'model.imported', entity: 'model', entity_id: input.modelId, after_data: { sourceHost: source.hostname, rightsBasis: input.rightsBasis, images: stored.length, skipped: skipped.length } });
+  return c.json({ ok: true, storedImages: stored.length, skippedImages: skipped });
+});
+
+app.patch('/v1/admin/models/:modelId', async c => {
+  const auth = await authorizedStorefrontEditor(c, 'catalog');
+  if ('error' in auth) return authFailure(c, auth.error);
+  const schema = z.object({
+    name: z.string().trim().min(2).max(160),
+    slug: z.string().trim().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(180),
+    description: z.string().max(5000).nullable(),
+    category_id: z.string().uuid().nullable(),
+    base_price_minor: z.number().int().min(0).max(1000000000),
+    compare_at_minor: z.number().int().min(0).max(1000000000).nullable(),
+    seo_title: z.string().max(70).nullable(),
+    seo_description: z.string().max(170).nullable(),
+    published: z.boolean(), featured: z.boolean(), is_new_arrival: z.boolean(), active: z.boolean(),
+  }).strict();
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('INVALID_PRODUCT_DETAILS', 400, 'راجع بيانات المنتج والرابط والسعر وبيانات SEO.'), 400);
+  const value = parsed.data;
+  if (value.compare_at_minor !== null && value.compare_at_minor < value.base_price_minor) return c.json(jsonError('INVALID_COMPARE_PRICE', 400, 'السعر قبل الخصم يجب ألا يقل عن سعر البيع.'), 400);
+  if (value.base_price_minor < 1) return c.json(jsonError('INVALID_PRODUCT_PRICE', 422, 'سعر المنتج يجب أن يكون أكبر من صفر.'), 422);
+  if (value.published && (typeof value.description !== 'string' || value.description.trim().length < 30)) return c.json(jsonError('PRODUCT_DESCRIPTION_REQUIRED', 422, 'أضف وصفًا واضحًا للمنتج لا يقل عن 30 حرفًا قبل النشر.'), 422);
+  let category: any = null;
+  if (value.category_id) {
+    const { data, error } = await auth.db.from('categories').select('id,active,storefront_visible').eq('id', value.category_id).eq('company_id', auth.profile.company_id).maybeSingle();
+    if (error) return c.json(jsonError('CATEGORY_LOOKUP_FAILED', 503), 503);
+    category = data;
+    if (!category) return c.json(jsonError('INVALID_CATEGORY', 422, 'التصنيف غير تابع للشركة.'), 422);
+  }
+  const modelId = c.req.param('modelId');
+  const { data: model } = await auth.db.from('models').select('id').eq('id', modelId).eq('company_id', auth.profile.company_id).maybeSingle();
+  if (!model) return c.json(jsonError('MODEL_NOT_FOUND', 404), 404);
+  if (value.published) {
+    if (!value.category_id || !category?.active || !category?.storefront_visible) return c.json(jsonError('PRODUCT_CATEGORY_REQUIRED', 422, 'اختر تصنيفًا نشطًا وظاهرًا قبل نشر المنتج.'), 422);
+    const [{ count: imageCount, error: imageError }, { count: variantCount, error: variantError }] = await Promise.all([
+      auth.db.from('model_images').select('id', { count: 'exact', head: true }).eq('model_id', modelId),
+      auth.db.from('variants').select('id', { count: 'exact', head: true }).eq('model_id', modelId).eq('active', true),
+    ]);
+    if (imageError || variantError) return c.json(jsonError('PRODUCT_READINESS_CHECK_FAILED', 503), 503);
+    if (!imageCount || !variantCount) return c.json(jsonError('PRODUCT_NOT_READY', 422, 'أضف صورة واحدة ومتغير مقاس/لون نشطًا على الأقل قبل نشر المنتج.'), 422);
+  }
+  const { data, error } = await auth.db.from('models').update(value).eq('id', modelId).eq('company_id', auth.profile.company_id)
+    .select('id,code,name,slug,published,featured,is_new_arrival,base_price_minor,compare_at_minor').single();
+  if (error) return c.json(jsonError(error.code === '23505' ? 'PRODUCT_SLUG_EXISTS' : 'PRODUCT_UPDATE_FAILED', error.code === '23505' ? 409 : 422, error.code === '23505' ? 'هذا الرابط مستخدم لمنتج آخر.' : 'تعذر حفظ بيانات المنتج.'), error.code === '23505' ? 409 : 422);
+  await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'storefront.product_updated', entity: 'model', entity_id: modelId, after_data: value });
+  return c.json({ ok: true, model: data });
+});
+
+app.post('/v1/admin/categories', async c => {
+  const auth = await authorizedStorefrontEditor(c, 'catalog');
+  if ('error' in auth) return authFailure(c, auth.error);
+  const schema = z.object({ name: z.string().trim().min(2).max(100), slug: z.string().trim().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(140), description: z.string().max(1000).optional().default(''), cover_image_url: z.string().url().max(1000).refine(value => value.startsWith('https://'), 'HTTPS_REQUIRED').or(z.literal('')).optional().default(''), storefront_visible: z.boolean().default(true), sort_order: z.number().int().min(0).max(10000).default(100), active: z.boolean().default(true) }).strict();
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('INVALID_CATEGORY_DETAILS', 400, 'راجع اسم التصنيف والرابط والصورة.'), 400);
+  const { data, error } = await auth.db.from('categories').insert({ ...parsed.data, company_id: auth.profile.company_id }).select('id,name,slug,description,cover_image_url,storefront_visible,sort_order,active').single();
+  if (error) return c.json(jsonError(error.code === '23505' ? 'CATEGORY_SLUG_EXISTS' : 'CATEGORY_CREATE_FAILED', error.code === '23505' ? 409 : 422, error.code === '23505' ? 'رابط التصنيف مستخدم بالفعل.' : 'تعذر إنشاء التصنيف.'), error.code === '23505' ? 409 : 422);
+  await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'storefront.category_created', entity: 'category', entity_id: data.id, after_data: parsed.data });
+  return c.json({ ok: true, category: data }, 201);
+});
+
+app.patch('/v1/admin/categories/:categoryId', async c => {
+  const auth = await authorizedStorefrontEditor(c, 'catalog');
+  if ('error' in auth) return authFailure(c, auth.error);
+  const schema = z.object({ name: z.string().trim().min(2).max(100), slug: z.string().trim().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(140), description: z.string().max(1000).nullable(), cover_image_url: z.string().url().max(1000).refine(value => value.startsWith('https://'), 'HTTPS_REQUIRED').or(z.literal('')).nullable(), storefront_visible: z.boolean(), sort_order: z.number().int().min(0).max(10000), active: z.boolean() }).strict();
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('INVALID_CATEGORY_DETAILS', 400), 400);
+  const categoryId = c.req.param('categoryId');
+  const { data, error } = await auth.db.from('categories').update(parsed.data).eq('id', categoryId).eq('company_id', auth.profile.company_id)
+    .select('id,name,slug,description,cover_image_url,storefront_visible,sort_order,active').maybeSingle();
+  if (error) return c.json(jsonError(error.code === '23505' ? 'CATEGORY_SLUG_EXISTS' : 'CATEGORY_UPDATE_FAILED', error.code === '23505' ? 409 : 422, error.code === '23505' ? 'رابط التصنيف مستخدم بالفعل.' : 'تعذر تحديث التصنيف.'), error.code === '23505' ? 409 : 422);
+  if (!data) return c.json(jsonError('CATEGORY_NOT_FOUND', 404), 404);
+  await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'storefront.category_updated', entity: 'category', entity_id: categoryId, after_data: parsed.data });
+  return c.json({ ok: true, category: data });
+});
+
+app.post('/v1/admin/branches', async c => {
+  const auth = await authorizedCompanyAdmin(c);
+  if ('error' in auth) return authFailure(c, auth.error);
+  const schema = z.object({ code: z.string().trim().min(2).max(20), name: z.string().trim().min(2).max(100) }).strict();
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('INVALID_BRANCH_DETAILS', 400), 400);
+  const { data, error } = await auth.db.rpc('create_company_branch', { p_code: parsed.data.code, p_name: parsed.data.name });
+  if (error) return c.json(jsonError(error.message.includes('duplicate') ? 'BRANCH_CODE_EXISTS' : 'BRANCH_CREATE_FAILED', 422), 422);
+  return c.json({ ok: true, branchId: data }, 201);
+});
+
+app.patch('/v1/admin/branches/:branchId', async c => {
+  const auth = await authorizedStorefrontEditor(c, 'branches');
+  if ('error' in auth) return authFailure(c, auth.error);
+  const schema = z.object({ name: z.string().trim().min(2).max(100), active: z.boolean() }).strict();
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('INVALID_BRANCH_DETAILS', 400, 'راجع اسم الفرع وحالته.'), 400);
+  const branchId = c.req.param('branchId');
+  const { data: before, error: readError } = await auth.db.from('branches')
+    .select('id,code,name,active').eq('id', branchId).eq('company_id', auth.profile.company_id).maybeSingle();
+  if (readError) return c.json(jsonError('BRANCH_LOOKUP_FAILED', 503), 503);
+  if (!before) return c.json(jsonError('BRANCH_NOT_FOUND', 404, 'الفرع غير موجود داخل الشركة.'), 404);
+  const { data, error } = await auth.db.from('branches').update(parsed.data)
+    .eq('id', branchId).eq('company_id', auth.profile.company_id)
+    .select('id,code,name,active').single();
+  if (error) return c.json(jsonError('BRANCH_UPDATE_FAILED', 422, 'تعذر حفظ بيانات الفرع.'), 422);
+  await auth.db.from('audit_logs').insert({
+    company_id: auth.profile.company_id, actor_id: auth.profile.id,
+    action: 'branch.updated', entity: 'branch', entity_id: branchId,
+    before_data: before, after_data: data,
+  });
+  return c.json({ ok: true, branch: data });
+});
+
+app.post('/v1/admin/storefront/media', async c => {
+  const body = (await c.req.parseBody().catch(() => ({}))) as Record<string, string | File>;
+  const file = body.file;
+  const settingKey = String(body.settingKey || '');
+  if (!['brand', 'homepage', 'seo'].includes(settingKey)) return c.json(jsonError('INVALID_MEDIA_SCOPE', 400), 400);
+  const auth = await authorizedStorefrontEditor(c, settingKey);
+  if ('error' in auth) return authFailure(c, auth.error);
+  const publicBase = publicMediaBase(c.env.R2_PUBLIC_URL);
+  if (!c.env.PRODUCT_MEDIA || !publicBase) return c.json(jsonError('STOREFRONT_MEDIA_NOT_CONFIGURED', 503, 'تخزين صور المتجر غير مهيأ أو أن رابط الصور العام ليس HTTPS.'), 503);
+  if (!(file instanceof File)) return c.json(jsonError('IMAGE_REQUIRED', 400), 400);
+  if (file.size < 1 || file.size > 6 * 1024 * 1024) return c.json(jsonError('IMAGE_SIZE_INVALID', 413, 'حجم الصورة يجب ألا يتجاوز 6 ميجابايت.'), 413);
+  const mime = file.type.toLowerCase();
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) return c.json(jsonError('IMAGE_TYPE_NOT_ALLOWED', 415, 'الصيغ المسموحة JPG وPNG وWebP فقط.'), 415);
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  const jpeg = bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const png = bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+  const webp = bytes.length > 12 && String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP';
+  if (!(jpeg || png || webp)) return c.json(jsonError('IMAGE_CONTENT_INVALID', 415, 'محتوى الملف لا يطابق صيغة صورة مدعومة.'), 415);
+  const extension = mime === 'image/jpeg' ? 'jpg' : mime === 'image/png' ? 'png' : 'webp';
+  const storageKey = `${auth.profile.company_id}/storefront/${settingKey}/${crypto.randomUUID()}.${extension}`;
+  try {
+    await c.env.PRODUCT_MEDIA.put(storageKey, buffer, { httpMetadata: { contentType: mime, cacheControl: 'public, max-age=31536000, immutable' } });
+    const url = `${publicBase}/${storageKey}`;
+    await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'storefront.media_uploaded', entity: 'storefront_setting', entity_id: settingKey, after_data: { storageKey, url, mime, size: file.size } });
+    return c.json({ ok: true, url, storageKey }, 201);
+  } catch {
+    return c.json(jsonError('STOREFRONT_MEDIA_UPLOAD_FAILED', 503, 'تعذر رفع الصورة إلى التخزين. حاول مرة أخرى.'), 503);
+  }
+});
+
+app.post('/v1/admin/models/:modelId/images', async c => {
+  const auth = await authorizedStorefrontEditor(c, 'catalog');
+  if ('error' in auth) return authFailure(c, auth.error);
+  const publicBase = publicMediaBase(c.env.R2_PUBLIC_URL);
+  if (!c.env.PRODUCT_MEDIA || !publicBase) return c.json(jsonError('PRODUCT_MEDIA_NOT_CONFIGURED', 503, 'تخزين صور المنتجات غير مهيأ أو أن رابط الصور العام ليس HTTPS.'), 503);
+  const modelId = c.req.param('modelId');
+  const { data: model } = await auth.db.from('models').select('id,company_id,name').eq('id', modelId).eq('company_id', auth.profile.company_id).maybeSingle();
+  if (!model) return c.json(jsonError('MODEL_NOT_FOUND', 404), 404);
+  const body = (await c.req.parseBody().catch(() => ({}))) as Record<string, string | File>;
+  const file = body.file;
+  if (!(file instanceof File)) return c.json(jsonError('IMAGE_REQUIRED', 400), 400);
+  if (file.size < 1 || file.size > 6 * 1024 * 1024) return c.json(jsonError('IMAGE_SIZE_INVALID', 413, 'حجم الصورة يجب ألا يتجاوز 6 ميجابايت.'), 413);
+  const mime = file.type.toLowerCase();
+  if (!['image/jpeg','image/png','image/webp'].includes(mime)) return c.json(jsonError('IMAGE_TYPE_NOT_ALLOWED', 415, 'الصيغ المسموحة JPG وPNG وWebP فقط.'), 415);
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  const jpeg = bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const png = bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+  const webp = bytes.length > 12 && String.fromCharCode(...bytes.slice(0,4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8,12)) === 'WEBP';
+  if (!(jpeg || png || webp)) return c.json(jsonError('IMAGE_CONTENT_INVALID', 415, 'محتوى الملف لا يطابق صيغة صورة مدعومة.'), 415);
+  const extension = mime === 'image/jpeg' ? 'jpg' : mime === 'image/png' ? 'png' : 'webp';
+  const storageKey = `${auth.profile.company_id}/${modelId}/${crypto.randomUUID()}.${extension}`;
+  try {
+    await c.env.PRODUCT_MEDIA.put(storageKey, buffer, { httpMetadata: { contentType: mime, cacheControl: 'public, max-age=31536000, immutable' } });
+    const { data: currentImages } = await auth.db.from('model_images').select('sort_order').eq('model_id', modelId).order('sort_order', { ascending: false }).limit(1);
+    const { data: imageRow, error: insertError } = await auth.db.from('model_images').insert({ model_id: modelId, storage_key: storageKey, alt: `${model.name} - ${file.name.replace(/\.[^.]+$/, '')}`.slice(0, 160), sort_order: Number(currentImages?.[0]?.sort_order || 0) + 1 }).select('id,storage_key,sort_order').single();
+    if (insertError) {
+      await c.env.PRODUCT_MEDIA.delete(storageKey).catch(() => undefined);
+      return c.json(jsonError('IMAGE_RECORD_FAILED', 422), 422);
+    }
+    await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'model.image_uploaded', entity: 'model', entity_id: modelId, after_data: { imageId: imageRow.id, storageKey } });
+    return c.json({ ok: true, image: { ...imageRow, url: `${publicBase}/${storageKey}` } }, 201);
+  } catch {
+    return c.json(jsonError('IMAGE_UPLOAD_FAILED', 503, 'تعذر رفع الصورة إلى التخزين.'), 503);
+  }
+});
+
+app.delete('/v1/admin/models/:modelId/images/:imageId', async c => {
+  const auth = await authorizedStorefrontEditor(c, 'catalog');
+  if ('error' in auth) return authFailure(c, auth.error);
+  if (!c.env.PRODUCT_MEDIA) return c.json(jsonError('PRODUCT_MEDIA_NOT_CONFIGURED', 503), 503);
+  const modelId = c.req.param('modelId');
+  const imageId = c.req.param('imageId');
+  const { data: model } = await auth.db.from('models').select('id').eq('id', modelId).eq('company_id', auth.profile.company_id).maybeSingle();
+  if (!model) return c.json(jsonError('MODEL_NOT_FOUND', 404), 404);
+  const { data: imageRow } = await auth.db.from('model_images').select('id,storage_key').eq('id', imageId).eq('model_id', modelId).maybeSingle();
+  if (!imageRow) return c.json(jsonError('IMAGE_NOT_FOUND', 404), 404);
+  try { await c.env.PRODUCT_MEDIA.delete(imageRow.storage_key); } catch { return c.json(jsonError('IMAGE_DELETE_FAILED', 503), 503); }
+  const { error } = await auth.db.from('model_images').delete().eq('id', imageId).eq('model_id', modelId);
+  if (error) return c.json(jsonError('IMAGE_RECORD_DELETE_FAILED', 422), 422);
+  await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'model.image_deleted', entity: 'model', entity_id: modelId, before_data: { imageId, storageKey: imageRow.storage_key } });
+  return c.json({ ok: true });
+});
+
+app.post('/v1/admin/staff/create', async c => {
+  const auth = await authorizedCompanyAdmin(c);
+  if ('error' in auth) return authFailure(c, auth.error);
+  const schema = z.object({
+    email: z.string().trim().email().max(254),
+    fullName: z.string().trim().min(2).max(100),
+    password: z.string().min(10).max(128),
+    role: z.enum(['admin','branch_manager','stock_keeper','accountant','cashier']),
+    branchId: z.string().uuid().nullable().optional(),
+  }).strict();
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('INVALID_STAFF_DETAILS', 400, 'راجع الاسم والبريد وكلمة المرور والدور.'), 400);
+  if (parsed.data.role === 'admin' && auth.profile.role !== 'super_admin') return c.json(jsonError('ROLE_ESCALATION_FORBIDDEN', 403, 'إنشاء مدير نظام جديد متاح للسوبر أدمن فقط.'), 403);
+  const branchId = parsed.data.branchId || null;
+  if (!['accountant','admin'].includes(parsed.data.role) && !branchId) return c.json(jsonError('BRANCH_REQUIRED', 400, 'يجب تحديد الفرع لهذا الدور.'), 400);
+  if (branchId) {
+    const { data: branch, error: branchError } = await auth.db.from('branches').select('id').eq('id', branchId).eq('company_id', auth.profile.company_id).maybeSingle();
+    if (branchError || !branch) return c.json(jsonError('INVALID_BRANCH', 422, 'الفرع غير موجود داخل شركتك.'), 422);
+  }
+  const { data: created, error: createError } = await auth.db.auth.admin.createUser({
+    email: parsed.data.email.toLowerCase(),
+    password: parsed.data.password,
+    email_confirm: true,
+    user_metadata: { full_name: parsed.data.fullName },
+  });
+  const userId = created.user?.id;
+  if (createError || !userId) {
+    const message = createError?.message || 'تعذر إنشاء مستخدم Auth.';
+    const duplicate = /already|registered|exists/i.test(message);
+    return c.json(jsonError(duplicate ? 'ACCOUNT_ALREADY_EXISTS' : 'ACCOUNT_CREATE_FAILED', duplicate ? 409 : 422, duplicate ? 'هذا البريد مرتبط بحساب موجود بالفعل.' : message), duplicate ? 409 : 422);
+  }
+  const { error: profileError } = await auth.db.from('profiles').insert({
+    id: userId,
+    company_id: auth.profile.company_id,
+    branch_id: branchId,
+    full_name: parsed.data.fullName,
+    role: parsed.data.role,
+    active: true,
+  });
+  if (profileError) {
+    await auth.db.auth.admin.deleteUser(userId);
+    return c.json(jsonError('PROFILE_CREATE_FAILED', 422, profileError.message), 422);
+  }
+  await auth.db.from('audit_logs').insert({
+    company_id: auth.profile.company_id,
+    actor_id: auth.profile.id,
+    branch_id: branchId,
+    action: 'staff.created_without_email',
+    entity: 'profile',
+    entity_id: userId,
+    after_data: { email: parsed.data.email.toLowerCase(), fullName: parsed.data.fullName, role: parsed.data.role, emailConfirmed: true },
+  });
+  return c.json({ ok: true, userId, email: parsed.data.email.toLowerCase(), role: parsed.data.role, emailSent: false }, 201);
+});
+
+// Public diagnostics: says what is misconfigured without leaking secrets. Use it when the store shows 503.
+app.get('/v1/health', async c => {
+  const checks: Record<string, { ok: boolean; detail?: string }> = {};
+  const problem = keyProblem(c.env);
+  checks.supabase_key_type = { ok: !problem, detail: problem || 'service_role' };
+  checks.supabase_env = { ok: Boolean(c.env.SUPABASE_URL && (c.env.SUPABASE_SECRET_KEY || c.env.SUPABASE_SERVICE_ROLE_KEY)), detail: 'SUPABASE_URL + SUPABASE_SECRET_KEY' };
+  if (checks.supabase_env.ok) {
+    const company = await resolveStoreCompany(c.env);
+    checks.store_company = 'error' in company ? { ok: false, detail: company.message } : { ok: true, detail: company.id };
+    if ('id' in company) {
+      const db = dbFor(c.env);
+      const [policy, settings, models, locs] = await Promise.all([
+        db.from('inventory_policy').select('mode').eq('company_id', company.id).maybeSingle(),
+        db.from('storefront_settings').select('setting_key', { count: 'exact', head: true }).eq('company_id', company.id).eq('published', true),
+        db.from('models').select('id', { count: 'exact', head: true }).eq('company_id', company.id).eq('published', true).eq('active', true),
+        db.from('locations').select('id', { count: 'exact', head: true }).eq('company_id', company.id).eq('active', true),
+      ]);
+      checks.inventory_policy = policy.error ? { ok: false, detail: policy.error.message } : { ok: Boolean(policy.data), detail: policy.data ? `mode ${policy.data.mode}` : 'لا توجد سياسة مخزون' };
+      checks.storefront_settings = settings.error ? { ok: false, detail: settings.error.message + ' (طبّق migrations حتى 0024)' } : { ok: (settings.count ?? 0) > 0, detail: `${settings.count ?? 0} مجموعة منشورة` };
+      checks.published_models = models.error ? { ok: false, detail: models.error.message } : { ok: (models.count ?? 0) > 0, detail: `${models.count ?? 0} موديل منشور` };
+      checks.locations = locs.error ? { ok: false, detail: locs.error.message } : { ok: (locs.count ?? 0) > 0, detail: `${locs.count ?? 0} موقع مخزون` };
+    }
+  }
+  checks.media_storage = { ok: Boolean(c.env.PRODUCT_MEDIA && publicMediaBase(c.env.R2_PUBLIC_URL)), detail: 'اختياري محليًا؛ مطلوب لرفع الصور' };
+  const ok = ['supabase_env', 'supabase_key_type', 'store_company', 'inventory_policy', 'storefront_settings'].every(k => checks[k]?.ok);
+  return c.json({ ok, checks }, ok ? 200 : 503);
+});
+
+app.get('/v1/storefront/public', async c => {
+  const company = await resolveStoreCompany(c.env);
+  if ('error' in company) return c.json(jsonError(company.error, 503, company.message), 503);
+  const storeCompanyId = company.id;
+  try {
+    const db = dbFor(c.env);
+    const [{ data: settings, error: settingsError }, { data: branches, error: branchesError }] = await Promise.all([
+      db.from('storefront_settings').select('setting_key,value,version,updated_at').eq('company_id', storeCompanyId).eq('published', true),
+      db.from('branches').select('id,code,name').eq('company_id', storeCompanyId).eq('active', true).order('name'),
+    ]);
+    if (settingsError || branchesError) { console.error('[store] storefront config failed', settingsError?.message, branchesError?.message); return c.json(jsonError('STOREFRONT_CONFIG_UNAVAILABLE', 503, 'تعذر تحميل إعدادات المتجر: ' + withHint(String(settingsError?.message || branchesError?.message), c.env) + ' — تأكد من تطبيق كل migrations حتى 0028.'), 503); }
+    const config: Record<string, any> = {};
+    for (const item of settings || []) config[item.setting_key] = item.value;
+    const branchDetails = Array.isArray(config.branches?.items) ? config.branches.items : [];
+    const detailsByCode = new Map(branchDetails.filter((item: any) => item && typeof item.code === 'string').map((item: any) => [item.code, item]));
+    const publicBranches = config.branches?.showBranches === false ? [] : (branches || []).flatMap((branch: any) => {
+      const details: any = detailsByCode.get(branch.code);
+      if (!details || details.visible === false) return [];
+      return [{ ...branch, address: String(details.address || ''), phone: String(details.phone || ''), whatsapp_number: String(details.whatsappNumber || ''), maps_url: String(details.mapsUrl || ''), image_url: String(details.imageUrl || ''), opening_hours: details.openingHours || {} }];
+    });
+    return c.json({ ok: true, config, branches: publicBranches, version: Math.max(0, ...(settings || []).map((x: any) => Number(x.version || 0))), updatedAt: new Date().toISOString() });
+  } catch (e) {
+    console.error('[store] storefront config threw', e instanceof Error ? e.message : e);
+    return c.json(jsonError('STOREFRONT_CONFIG_UNAVAILABLE', 503, 'تعذر الاتصال بقاعدة البيانات. راجع SUPABASE_URL والمفتاح السري.'), 503);
+  }
+});
+
+app.get('/v1/store/catalog', async c => {
+  const company = await resolveStoreCompany(c.env);
+  if ('error' in company) return c.json(jsonError(company.error, 503, company.message), 503);
+  let db: ReturnType<typeof dbFor>;
+  try { db = dbFor(c.env); } catch { return c.json(jsonError('SUPABASE_NOT_CONFIGURED', 503, 'SUPABASE_URL أو المفتاح السري غير مضبوط في .dev.vars.'), 503); }
+  const companyId = company.id;
+  const { data: policy, error: policyError } = await db.from('inventory_policy')
+    .select('mode,included_locations,safety_stock,hide_unavailable,allow_preorder')
+    .eq('company_id', companyId).maybeSingle();
+  if (policyError) console.error('[store] inventory_policy failed', withHint(policyError.message, c.env));
+  if (policyError || !policy) return c.json(jsonError('INVENTORY_POLICY_NOT_CONFIGURED', 503, policyError ? 'تعذر قراءة سياسة المخزون: ' + withHint(policyError.message, c.env) : 'سياسة مخزون المتجر غير مهيأة. راجع إعدادات المخزون قبل نشر الكتالوج.'), 503);
+  let locationIds: string[] = [];
+  if (policy.mode === 1 || policy.mode === 3 || policy.mode === 2 || policy.mode === 4) {
+    let locationQuery = db.from('locations').select('id').eq('company_id', companyId).eq('active', true);
+    if (policy.mode === 1) locationQuery = locationQuery.eq('kind', 'main_warehouse');
+    if (policy.mode === 2) locationQuery = locationQuery.in('id', (policy.included_locations || []).filter((id: unknown) => typeof id === 'string'));
+    if (policy.mode === 4) {
+      const selected = c.env.STORE_LOCATION_ID || policy.included_locations?.[0];
+      if (!selected || (policy.included_locations?.length && !policy.included_locations.includes(selected))) {
+        return c.json(jsonError('STORE_LOCATION_NOT_CONFIGURED', 503, 'لم يتم تحديد الموقع الذي يمد المتجر بالمخزون.'), 503);
+      }
+      locationQuery = locationQuery.eq('id', selected);
+    }
+    const { data: locations, error: locationsError } = await locationQuery;
+    if (locationsError) return c.json(jsonError('INVENTORY_LOCATIONS_UNAVAILABLE', 503, 'تعذر التحقق من مواقع المخزون.'), 503);
+    locationIds = (locations || []).map((location: any) => location.id);
+  }
+  locationIds = [...new Set(locationIds)];
+  if (!locationIds.length) return c.json(jsonError('INVENTORY_LOCATIONS_NOT_CONFIGURED', 503, 'لا توجد مواقع مخزون نشطة مرتبطة بسياسة المتجر.'), 503);
+  let models: any[];
+  try {
+    models = await fetchAllRows(() => db.from('models')
+      .select('id,slug,code,name,description,base_price_minor,compare_at_minor,created_at,updated_at,featured,is_new_arrival,seo_title,seo_description,audience,fit_segment,categories(name,slug,description,cover_image_url,sort_order,active,storefront_visible,updated_at),model_images(id,storage_key,alt,sort_order),variants(id,sku,size,color_code,color_name,barcode,active)')
+      .eq('company_id', companyId).eq('active', true).eq('published', true).eq('audience', 'men').eq('fit_segment', 'big_tall').order('created_at', { ascending: false }));
+  } catch {
+    return c.json(jsonError('CATALOG_UNAVAILABLE', 500), 500);
+  }
+  const variants = (models || []).flatMap((model: any) => (model.variants || []).filter((v: any) => v.active));
+  const variantIds = variants.map((v: any) => v.id);
+  const stockByVariant = new Map<string, number>();
+  if (variantIds.length && locationIds.length) {
+    try {
+      const balances = await fetchAllRows<any>(() => db.from('inventory_balances')
+        .select('variant_id,location_id,available_quantity').eq('company_id', companyId)
+        .in('location_id', locationIds).in('variant_id', variantIds));
+      for (const balance of balances) stockByVariant.set(balance.variant_id, (stockByVariant.get(balance.variant_id) || 0) + Number(balance.available_quantity || 0));
+    } catch {
+      return c.json(jsonError('INVENTORY_UNAVAILABLE', 503), 503);
+    }
+  }
+  const base = publicMediaBase(c.env.R2_PUBLIC_URL);
+  const result = (models || []).map((model: any) => {
+    const images = [...(model.model_images || [])].sort((a: any, b: any) => a.sort_order - b.sort_order).map((x: any) => resolveImageUrl(base, String(x.storage_key || ''))).filter(Boolean);
+    const modelVariants = (model.variants || []).filter((v: any) => v.active).map((v: any) => ({
+      id: v.id, sku: v.sku, size: v.size, color: v.color_name, colorCode: v.color_code,
+      available: Math.max(0, (stockByVariant.get(v.id) || 0) - (policy?.safety_stock || 0)),
+    })).filter((v: any) => !policy?.hide_unavailable || v.available > 0);
+    return {
+      id: model.id, slug: model.slug || model.code?.toLowerCase(), code: model.code, name: model.name, category: model.categories?.name || 'ملابس رجالي', categorySlug: model.categories?.slug || '',
+      categoryDescription: model.categories?.description || '', priceMinor: Number(model.base_price_minor || 0), compareAtMinor: model.compare_at_minor == null ? undefined : Number(model.compare_at_minor), description: model.description || '', seoTitle: model.seo_title || undefined, seoDescription: model.seo_description || undefined, featured: !!model.featured, isNewArrival: !!model.is_new_arrival, createdAt: model.created_at, updatedAt: model.updated_at || model.created_at, images: images.filter(Boolean),
+      badge: model.is_new_arrival ? 'وصل حديثًا' : undefined,
+      variants: modelVariants,
+    };
+  }).filter((model: any) => model.variants.length && model.images.length);
+  let publicCategories: any[];
+  try {
+    publicCategories = await fetchAllRows<any>(() => db.from('categories')
+      .select('id,name,slug,description,cover_image_url,sort_order,updated_at')
+      .eq('company_id', companyId).eq('active', true).eq('storefront_visible', true)
+      .order('sort_order', { ascending: true }).order('name', { ascending: true }));
+  } catch {
+    return c.json(jsonError('CATALOG_CATEGORIES_UNAVAILABLE', 503, 'تعذر تحميل تصنيفات المتجر.'), 503);
+  }
+  const categories = publicCategories.map(category => ({
+    slug: category.slug, name: category.name, description: category.description || '',
+    imageUrl: category.cover_image_url || '', updatedAt: category.updated_at || null,
+  }));
+  return c.json({ version: Date.now(), products: result, categories, inventoryMode: policy?.mode || null, updatedAt: new Date().toISOString() });
+});
+
+app.post('/v1/store/orders', async c => {
+  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  if (!hitRateLimit(`store:${ip}`, 5, 60_000)) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. برجاء الانتظار قليلًا.'), 429);
+  const idempotencyKey = c.req.header('Idempotency-Key');
+  if (!idempotencyKey || !/^[0-9a-f-]{36}$/i.test(idempotencyKey)) return c.json(jsonError('IDEMPOTENCY_KEY_REQUIRED', 400), 400);
+  const orderCompany = await resolveStoreCompany(c.env);
+  if ('error' in orderCompany) return c.json(jsonError(orderCompany.error, 503, orderCompany.message), 503);
+  const schema = z.object({
+    customer: z.object({ name: z.string().trim().min(2).max(100), phone: z.string().min(8).max(30), address: z.string().trim().min(5).max(500), governorate: z.string().max(80).optional().default('') }),
+    items: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(10) })).min(1).max(Number(c.env.STORE_MAX_ORDER_ITEMS || 15)),
+    source: z.string().max(80).optional().default('direct'), campaign: z.string().max(120).optional(), website: z.string().max(0).optional(),
+  }).strict();
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('INVALID_ORDER', 400, 'راجع بيانات الطلب والكميات.'), 400);
+  if (parsed.data.website) return c.json(jsonError('ORDER_REJECTED', 400), 400);
+  const phone = normalizeEgyptPhone(parsed.data.customer.phone);
+  if (normalizeDigits(phone).length < 11 || normalizeDigits(phone).length > 13) return c.json(jsonError('INVALID_PHONE', 400, 'رقم الهاتف غير صحيح.'), 400);
+  const db = dbFor(c.env);
+  const items = parsed.data.items.map(item => ({ variantId: item.variantId, quantity: item.quantity }));
+  const { data, error } = await db.rpc('create_store_order', {
+    p_company: orderCompany.id,
+    p_location: c.env.STORE_LOCATION_ID || null,
+    p_customer_name: parsed.data.customer.name,
+    p_phone_normalized: phone,
+    p_address: parsed.data.customer.address,
+    p_governorate: parsed.data.customer.governorate,
+    p_items: items,
+    p_idempotency_key: idempotencyKey,
+    p_source: parsed.data.source,
+    p_campaign: parsed.data.campaign || null,
+  });
+  if (error) {
+    const message = error.message || '';
+    if (message.includes('INSUFFICIENT_STOCK')) return c.json(jsonError('INSUFFICIENT_STOCK', 409, 'بعض القطع لم تعد متاحة بالكمية المطلوبة.'), 409);
+    if (message.includes('UNKNOWN_VARIANT')) return c.json(jsonError('PRODUCT_NOT_FOUND', 409, 'أحد المنتجات لم يعد متاحًا.'), 409);
+    if (message.includes('IDEMPOTENCY_CONFLICT')) return c.json(jsonError('DUPLICATE_ORDER', 409, 'تم استلام هذا الطلب بالفعل.'), 409);
+    return c.json(jsonError('ORDER_FAILED', 422, 'تعذر تسجيل الطلب. حاول مرة أخرى.'), 422);
+  }
+  const order = Array.isArray(data) ? data[0] : data;
+  let whatsappUrl: string | undefined;
+  if (c.env.STORE_WHATSAPP_NUMBER) {
+    const text = `مرحبًا BIGGEST، أرسلت طلبًا جديدًا رقم ${order.order_no}. الاسم: ${parsed.data.customer.name}. الهاتف: ${parsed.data.customer.phone}. برجاء تأكيد الطلب.`;
+    whatsappUrl = `https://wa.me/${normalizeDigits(c.env.STORE_WHATSAPP_NUMBER)}?text=${encodeURIComponent(text)}`;
+  }
+  return c.json({ ok: true, orderId: order.id, orderNo: order.order_no, totalMinor: Number(order.total_minor), status: order.status, whatsappUrl }, 201);
+});
+
+// Guest order tracking: possession of both the order number and the normalized
+// customer phone is required. The endpoint returns no address or other PII.
+app.post('/v1/store/order-status', async c => {
+  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  if (!hitRateLimit(`order-track:${ip}`, 8, 60_000)) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.'), 429);
+  const trackCompany = await resolveStoreCompany(c.env);
+  if ('error' in trackCompany) return c.json(jsonError(trackCompany.error, 503, trackCompany.message), 503);
+  const schema = z.object({ orderNo: z.string().trim().min(6).max(40), phone: z.string().trim().min(8).max(30) }).strict();
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('INVALID_TRACKING_REQUEST', 400, 'أدخل رقم الطلب ورقم الموبايل بشكل صحيح.'), 400);
+  const phone = normalizeEgyptPhone(parsed.data.phone);
+  if (normalizeDigits(phone).length < 11 || normalizeDigits(phone).length > 13) return c.json(jsonError('INVALID_PHONE', 400, 'رقم الموبايل غير صحيح.'), 400);
+  const db = dbFor(c.env);
+  const { data, error } = await db.from('online_orders')
+    .select('id,order_no,status,total_minor,created_at,reserved_until,customers!inner(phone_normalized)')
+    .eq('company_id', trackCompany.id)
+    .eq('order_no', parsed.data.orderNo.trim().toUpperCase())
+    .eq('customers.phone_normalized', phone)
+    .maybeSingle();
+  if (error) return c.json(jsonError('TRACKING_UNAVAILABLE', 503, 'تعذر الوصول إلى بيانات الطلب الآن.'), 503);
+  if (!data) return c.json(jsonError('ORDER_NOT_FOUND', 404, 'لم يتم العثور على طلب يطابق رقم الطلب ورقم الموبايل.'), 404);
+  return c.json({ ok: true, orderNo: data.order_no, status: data.status, totalMinor: Number(data.total_minor), createdAt: data.created_at, reservedUntil: data.reserved_until });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Branch bootstrap (v2.10): resumable, keyset-paginated, verified.
+//   1. GET  /v1/sync/bootstrap/start     -> manifest: snapshot cursor + exact record counts (no data)
+//   2. GET  /v1/sync/bootstrap/page      -> one page of one entity, ordered by a unique key (never skips/duplicates rows)
+//   3. POST /v1/sync/bootstrap/complete  -> the agent confirms every page was stored; only now does the server move last_cursor
+// The snapshot cursor is read BEFORE any data page, so every change made while the download runs is replayed by /v1/sync/pull afterwards
+// (all branch-side writes are idempotent upserts). The legacy single-shot endpoint silently truncated at 2000/3000/10000/20000 rows and is retired.
+// ---------------------------------------------------------------------------------------------
+const BOOTSTRAP_PAGE_MAX = 1000;
+const BOOTSTRAP_ENTITIES = ['models', 'variants', 'customers', 'quotas'] as const;
+type BootstrapEntity = (typeof BOOTSTRAP_ENTITIES)[number];
+
+async function authorizedDevice(c: any, deviceId: string | undefined, branchId: string | undefined) {
+  const token = c.req.header('X-Device-Token') || '';
+  if (!deviceId || !branchId || !token) return { error: jsonError('BOOTSTRAP_PARAMETERS_REQUIRED', 400), status: 400 as const };
+  const db = dbFor(c.env);
+  const { data: device, error } = await db.from('sync_devices').select('id,company_id,branch_id,active,token_hash').eq('id', deviceId).maybeSingle();
+  if (error || !device || !device.active || device.branch_id !== branchId) return { error: jsonError('DEVICE_NOT_AUTHORIZED', 403), status: 403 as const };
+  if (!constantTimeEqual(await sha256Hex(token), device.token_hash)) return { error: jsonError('DEVICE_TOKEN_INVALID', 403), status: 403 as const };
+  return { db, device: device as { id: string; company_id: string; branch_id: string } };
+}
+
+app.get('/v1/sync/bootstrap', c => c.json(jsonError('BOOTSTRAP_PAGED_REQUIRED', 426, 'هذا الإصدار من برنامج الفرع قديم. حدّث البرنامج لإكمال تحميل البيانات كاملة.'), 426));
+
+app.get('/v1/sync/bootstrap/start', async c => {
+  const auth = await authorizedDevice(c, c.req.query('deviceId'), c.req.query('branchId'));
+  if ('error' in auth) return c.json(auth.error, auth.status);
+  const { db, device } = auth;
+  const branchId = device.branch_id;
+  // The snapshot cursor MUST be read first (see the note above).
+  const { data: cursorRows, error: cursorError } = await db.from('change_log').select('seq').eq('company_id', device.company_id).order('seq', { ascending: false }).limit(1);
+  if (cursorError) return c.json(jsonError('BOOTSTRAP_DATA_UNAVAILABLE', 503), 503);
+  const asOf = new Date().toISOString();
+  const [branch, location, models, variants, customers, quotas] = await Promise.all([
+    db.from('branches').select('id,code,name,active').eq('id', branchId).eq('company_id', device.company_id).single(),
+    db.from('locations').select('id,name').eq('branch_id', branchId).eq('company_id', device.company_id).eq('kind', 'branch').eq('active', true).limit(1).maybeSingle(),
+    db.from('models').select('id', { count: 'exact', head: true }).eq('company_id', device.company_id),
+    db.from('variants').select('id,models!inner(company_id)', { count: 'exact', head: true }).eq('models.company_id', device.company_id),
+    db.from('customers').select('id', { count: 'exact', head: true }).eq('company_id', device.company_id).is('merged_into', null),
+    db.from('branch_offline_quotas').select('variant_id', { count: 'exact', head: true }).eq('branch_id', branchId).gt('valid_until', asOf),
+  ]);
+  if (!branch.data || branch.error || models.error || variants.error || customers.error || quotas.error) return c.json(jsonError('BOOTSTRAP_DATA_UNAVAILABLE', 503), 503);
+  if (!location.data) return c.json(jsonError('BRANCH_LOCATION_NOT_CONFIGURED', 409), 409);
+  return c.json({
+    ok: true, branch: branch.data, location: location.data,
+    snapshotCursor: Number(cursorRows?.[0]?.seq || 0), asOf, pageMax: BOOTSTRAP_PAGE_MAX,
+    counts: { models: models.count ?? 0, variants: variants.count ?? 0, customers: customers.count ?? 0, quotas: quotas.count ?? 0 },
+  });
+});
+
+app.get('/v1/sync/bootstrap/page', async c => {
+  const auth = await authorizedDevice(c, c.req.query('deviceId'), c.req.query('branchId'));
+  if ('error' in auth) return c.json(auth.error, auth.status);
+  const { db, device } = auth;
+  const entity = c.req.query('entity') as BootstrapEntity;
+  if (!BOOTSTRAP_ENTITIES.includes(entity)) return c.json(jsonError('INVALID_BOOTSTRAP_ENTITY', 400), 400);
+  const after = c.req.query('after') || '';
+  if (after && !/^[0-9a-f-]{36}$/i.test(after)) return c.json(jsonError('INVALID_CURSOR', 400), 400);
+  const asOf = c.req.query('asOf') || new Date().toISOString();
+  if (Number.isNaN(Date.parse(asOf))) return c.json(jsonError('INVALID_CURSOR', 400), 400);
+  const limit = Math.max(1, Math.min(BOOTSTRAP_PAGE_MAX, Number(c.req.query('limit')) || 500));
+  // fetch one extra row to know whether another page exists without a second count query
+  let query: any; let keyColumn = 'id';
+  if (entity === 'models') {
+    query = db.from('models').select('id,code,name,base_price_minor,active,created_at').eq('company_id', device.company_id);
+  } else if (entity === 'variants') {
+    query = db.from('variants').select('id,model_id,sku,size,color_name,barcode,active,models!inner(company_id)').eq('models.company_id', device.company_id);
+  } else if (entity === 'customers') {
+    query = db.from('customers').select('id,name,phone_normalized,phone_last4,updated_at').eq('company_id', device.company_id).is('merged_into', null);
+  } else {
+    keyColumn = 'variant_id';
+    query = db.from('branch_offline_quotas').select('variant_id,allocated,consumed,valid_until,version').eq('branch_id', device.branch_id).gt('valid_until', asOf);
+  }
+  if (after) query = query.gt(keyColumn, after);
+  const { data, error } = await query.order(keyColumn, { ascending: true }).limit(limit + 1);
+  if (error) return c.json(jsonError('BOOTSTRAP_PAGE_FAILED', 503), 503);
+  const hasMore = (data?.length || 0) > limit;
+  const rows = (hasMore ? data!.slice(0, limit) : data || []).map((row: any) => { if (entity === 'variants') { const { models: _models, ...rest } = row; return rest; } return row; });
+  const items = entity === 'quotas'
+    ? rows.map((q: any) => ({ variantId: q.variant_id, quantity: Math.max(0, Number(q.allocated) - Number(q.consumed)), validUntil: q.valid_until, version: q.version }))
+    : rows;
+  const last = rows.at(-1) as any;
+  return c.json({ ok: true, entity, items, nextAfter: hasMore && last ? last[keyColumn] : null, done: !hasMore });
+});
+
+app.post('/v1/sync/bootstrap/complete', async c => {
+  const counts = z.object({ models: z.number().int().nonnegative(), variants: z.number().int().nonnegative(), customers: z.number().int().nonnegative(), quotas: z.number().int().nonnegative() });
+  const body = z.object({ deviceId: z.string().min(4).max(100), branchId: z.string().uuid(), snapshotCursor: z.number().int().nonnegative(), expected: counts, received: counts }).safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json(jsonError('INVALID_BOOTSTRAP_COMPLETION', 400), 400);
+  const auth = await authorizedDevice(c, body.data.deviceId, body.data.branchId);
+  if ('error' in auth) return c.json(auth.error, auth.status);
+  const { db, device } = auth;
+  const { expected, received } = body.data;
+  const mismatch = (Object.keys(expected) as Array<keyof typeof expected>).filter(key => expected[key] !== received[key]);
+  let changesSinceSnapshot = 0;
+  if (mismatch.length) {
+    // A difference is legitimate only if the data really changed while the download was running; those changes are replayed by /sync/pull.
+    const { count, error: driftError } = await db.from('change_log').select('seq', { count: 'exact', head: true })
+      .eq('company_id', device.company_id).gt('seq', body.data.snapshotCursor).in('entity', ['models', 'variants', 'customers', 'branch_offline_quotas']);
+    if (driftError) return c.json(jsonError('BOOTSTRAP_COMPLETION_FAILED', 503), 503);
+    changesSinceSnapshot = count ?? 0;
+    if (changesSinceSnapshot === 0) return c.json({ ...jsonError('BOOTSTRAP_COUNT_MISMATCH', 409, 'عدد السجلات المحمّلة لا يطابق عدد سجلات الخادم. سيُعاد التحميل من البداية.'), mismatch, expected, received }, 409);
+  }
+  const { error } = await db.from('sync_devices').update({ last_cursor: body.data.snapshotCursor, last_seen_at: new Date().toISOString() }).eq('id', body.data.deviceId);
+  if (error) return c.json(jsonError('BOOTSTRAP_COMPLETION_FAILED', 503), 503);
+  return c.json({ ok: true, changesSinceSnapshot });
+});
+
+// The local server agent reports every backup / restore test here so admins see failures and a stopped schedule in the dashboard.
+app.post('/v1/backup/report', async c => {
+  const expected = c.env.BACKUP_REPORT_TOKEN || '';
+  if (expected.length < 32) return c.json(jsonError('BACKUP_REPORTING_NOT_CONFIGURED', 503), 503);
+  if (!constantTimeEqual(await sha256Hex(c.req.header('X-Backup-Token') || ''), await sha256Hex(expected))) return c.json(jsonError('UNAUTHORIZED', 401), 401);
+  const schema = z.object({ status: z.enum(['ok', 'failed', 'restore_tested']), label: z.string().max(20).optional(), file: z.string().max(200).optional(), bytes: z.number().int().nonnegative().optional(), startedAt: z.string().datetime(), finishedAt: z.string().datetime().optional(), verified: z.boolean().optional(), error: z.string().max(1000).optional() });
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('INVALID_BACKUP_REPORT', 400), 400);
+  const r = parsed.data;
+  const { error } = await dbFor(c.env).from('backup_runs').insert({
+    started_at: r.startedAt, finished_at: r.finishedAt ?? new Date().toISOString(), status: r.status,
+    backup_path: r.file ? r.file.replace(/^.*[\\/]/, '') : null, bytes: r.bytes ?? null, error: r.error ? r.error.slice(0, 500) : null,
+    verified_restore_at: r.status === 'restore_tested' || r.verified ? new Date().toISOString() : null,
+  });
+  if (error) return c.json(jsonError('BACKUP_REPORT_REJECTED', 500), 500);
+  return c.json({ ok: true });
+});
+
+app.post('/v1/sync/push', async c => {
+  const token = c.req.header('X-Device-Token');
+  if (!token) return c.json(jsonError('DEVICE_TOKEN_REQUIRED', 401), 401);
+  const schema = z.object({ deviceId: z.string().min(4).max(100), branchId: z.string().uuid(), events: z.array(z.object({ id: z.string().uuid(), type: z.string().min(3).max(80), payload: z.unknown(), createdAt: z.string().datetime() })).max(100) });
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('INVALID_BATCH', 400), 400);
+  const db = dbFor(c.env);
+  const { data: device, error: deviceError } = await db.from('sync_devices').select('id,company_id,branch_id,active,token_hash').eq('id', parsed.data.deviceId).maybeSingle();
+  if (deviceError || !device || !device.active || device.branch_id !== parsed.data.branchId) return c.json(jsonError('DEVICE_NOT_AUTHORIZED', 403), 403);
+  if (!constantTimeEqual(await sha256Hex(token), device.token_hash)) return c.json(jsonError('DEVICE_TOKEN_INVALID', 403), 403);
+  const events = parsed.data.events.map(e => ({ id: e.id, company_id: device.company_id, branch_id: parsed.data.branchId, device_id: parsed.data.deviceId, event_type: e.type, payload: e.payload }));
+  const { data, error } = await db.rpc('ingest_outbox_batch', { events });
+  if (error) return c.json(jsonError('SYNC_REJECTED', 422), 422);
+  const { data: processed, error: processError } = await db.rpc('process_branch_outbox', { p_branch: parsed.data.branchId, p_device: parsed.data.deviceId });
+  if (processError) return c.json({ ...jsonError('SYNC_PROCESSING_FAILED', 422), accepted: data }, 422);
+  return c.json({ ok: true, result: data, processed, serverTime: new Date().toISOString() });
+});
+
+app.get('/v1/sync/pull', async c => {
+  const deviceId = c.req.query('deviceId');
+  const cursor = Number(c.req.query('cursor') || 0);
+  if (!deviceId || !Number.isSafeInteger(cursor) || cursor < 0) return c.json(jsonError('INVALID_CURSOR', 400), 400);
+  const db = dbFor(c.env);
+  const { data: device } = await db.from('sync_devices').select('company_id,branch_id,active,token_hash').eq('id', deviceId).maybeSingle();
+  if (!device?.active) return c.json(jsonError('DEVICE_NOT_AUTHORIZED', 403), 403);
+  const suppliedHash = await sha256Hex(c.req.header('X-Device-Token') || '');
+  if (!constantTimeEqual(suppliedHash, device.token_hash)) return c.json(jsonError('DEVICE_TOKEN_INVALID', 403), 403);
+  const { data, error } = await db.from('change_log').select('seq,entity,entity_id,operation,payload,created_at').eq('company_id', device.company_id).gt('seq', cursor).order('seq').limit(500);
+  if (error) return c.json(jsonError('SYNC_PULL_FAILED', 500), 500);
+  const nextCursor = data?.at(-1)?.seq ?? cursor;
+  await db.from('sync_devices').update({ last_cursor: nextCursor, last_seen_at: new Date().toISOString() }).eq('id', deviceId);
+  return c.json({ changes: data || [], nextCursor });
+});
+
+app.notFound(c => c.json(jsonError('NOT_FOUND', 404), 404));
+app.onError((error, c) => {
+  console.error(JSON.stringify({ level: 'error', message: error.message, path: c.req.path }));
+  return c.json(jsonError('INTERNAL_ERROR', 500), 500);
+});
+export default app;

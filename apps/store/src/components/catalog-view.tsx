@@ -1,0 +1,45 @@
+'use client';
+import { useMemo, useState } from 'react';
+import { Search, SlidersHorizontal } from 'lucide-react';
+import { useCatalog } from '@/lib/use-catalog';
+import { ProductCard } from './product-card';
+import type { Product, StoreCategory } from '@/lib/catalog';
+
+export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق ملابس رجالي بمقاسات كبيرة من BIGGEST.', initialCategory = '', initialQuery = '', mode = 'all', initial }: { title?: string; subtitle?: string; initialCategory?: string; initialQuery?: string; mode?: 'all'|'new'; initial?: { products: Product[]; categories: StoreCategory[]; live: boolean } }) {
+  const { products, categories, live, loading, error } = useCatalog(initial);
+  const [query, setQuery] = useState(initialQuery);
+  const [category, setCategory] = useState(initialCategory);
+  const [selectedSize, setSelectedSize] = useState('');
+  const [selectedColor, setSelectedColor] = useState('');
+  const [sort, setSort] = useState('featured');
+  const [minPrice, setMinPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
+  const categoryOptions = ['الكل', ...Array.from(new Set(categories.map(c => c.name)))];
+  const sizeOptions = Array.from(new Set(products.flatMap(product => product.variants.map(variant => variant.size).filter(Boolean)))).sort((a,b) => a.localeCompare(b, 'en', {numeric:true}));
+  const colorOptions = Array.from(new Set(products.flatMap(product => product.variants.map(variant => variant.color).filter(Boolean)))).sort((a,b) => a.localeCompare(b, 'ar'));
+  const visible = useMemo(() => {
+    let rows = products.filter(p => `${p.name} ${p.code} ${p.category}`.toLowerCase().includes(query.toLowerCase()));
+    if (category && category !== 'الكل') rows = rows.filter(p => p.category === category || p.categorySlug === category);
+    if (selectedSize) rows = rows.filter(p => p.variants.some(variant => variant.size === selectedSize));
+    if (selectedColor) rows = rows.filter(p => p.variants.some(variant => variant.color === selectedColor));
+    if (mode === 'new') rows = rows.filter(p => p.isNewArrival);
+    if (minPrice) rows = rows.filter(p => p.priceMinor >= Number(minPrice) * 100);
+    if (maxPrice) rows = rows.filter(p => p.priceMinor <= Number(maxPrice) * 100);
+    if (sort === 'price-low') rows = [...rows].sort((a,b) => a.priceMinor - b.priceMinor);
+    if (sort === 'price-high') rows = [...rows].sort((a,b) => b.priceMinor - a.priceMinor);
+    if (sort === 'name') rows = [...rows].sort((a,b) => a.name.localeCompare(b.name, 'ar'));
+    return rows;
+  }, [products, query, category, selectedSize, selectedColor, mode, minPrice, maxPrice, sort]);
+  return <main className="catalog-page" dir="rtl">
+    <div className="catalog-breadcrumb"><a href="/">الرئيسية</a><span>/</span><span>{title}</span></div>
+    <section className="catalog-heading"><div><span className="fashion-kicker">THE BIGGEST COLLECTION</span><h1>{title}</h1><p>{subtitle}</p></div><div className="catalog-heading-note"><b>{String(visible.length).padStart(2,'0')}</b><span>قطعة مختارة</span></div></section>
+    <div className="catalog-toolbar"><div className="catalog-search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث باسم القطعة أو كود الموديل"/></div><label className="catalog-select"><SlidersHorizontal size={16}/><select value={sort} onChange={e => setSort(e.target.value)}><option value="featured">ترتيب مقترح</option><option value="price-low">السعر: الأقل أولًا</option><option value="price-high">السعر: الأعلى أولًا</option><option value="name">الاسم</option></select></label></div>
+    <div className="catalog-layout"><aside className="catalog-filters"><h3>تصفية المنتجات</h3><div className="filter-group"><b>التصنيف</b>{categoryOptions.map(c => <button className={(category || 'الكل') === c ? 'active' : ''} key={c} onClick={() => setCategory(c === 'الكل' ? '' : c)}>{c}</button>)}</div>{sizeOptions.length > 0 && <div className="filter-group"><b>المقاس</b><div className="filter-pill-list">{sizeOptions.map(size => <button type="button" key={size} className={selectedSize === size ? 'filter-pill active' : 'filter-pill'} onClick={() => setSelectedSize(selectedSize === size ? '' : size)}>{size}</button>)}</div></div>}{colorOptions.length > 0 && <div className="filter-group"><b>اللون</b><div className="filter-pill-list">{colorOptions.map(color => <button type="button" key={color} className={selectedColor === color ? 'filter-pill active' : 'filter-pill'} onClick={() => setSelectedColor(selectedColor === color ? '' : color)}>{color}</button>)}</div></div>}<div className="filter-group"><b>السعر (جنيه)</b><div className="price-range"><input type="number" min="0" placeholder="من" value={minPrice} onChange={e => setMinPrice(e.target.value)}/><input type="number" min="0" placeholder="إلى" value={maxPrice} onChange={e => setMaxPrice(e.target.value)}/></div></div><button className="filter-reset" onClick={() => { setQuery(''); setCategory(''); setSelectedSize(''); setSelectedColor(''); setMinPrice(''); setMaxPrice(''); setSort('featured'); }}>مسح التصفية</button></aside>
+      <section className="catalog-results"><div className="catalog-results-top"><span>{visible.length} نتيجة</span><span className={live ? 'catalog-live' : 'catalog-preview'}>{live ? 'كتالوج BIG & TALL متصل' : 'تعذر الاتصال بالكتالوج'}</span></div>
+        {loading && <div className="catalog-loading">جارٍ تحديث الكتالوج…</div>}
+        {!live && error && <div className="catalog-notice">{error}</div>}
+        {visible.length ? <div className="fashion-product-grid">{visible.map((p,i) => <ProductCard key={p.id} product={p} index={i}/>)}</div> : <div className="catalog-empty"><Search size={28}/><b>لم نعثر على نتائج</b><p>غيّر كلمات البحث أو أزل بعض عوامل التصفية.</p><button onClick={() => { setQuery(''); setCategory(''); }}>عرض كل المنتجات</button></div>}
+      </section>
+    </div>
+  </main>;
+}

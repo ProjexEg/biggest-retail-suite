@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>إعدادات برنامج الفرع</title>
+<style>
+body{margin:0;font-family:"Segoe UI",Tahoma,sans-serif;background:#f4f6f3;color:#1b2a21;font-size:14px}header{background:#14241b;color:#fff;padding:14px 20px}main{max-width:820px;margin:0 auto;padding:18px}
+.card{background:#fff;border:1px solid #e3e9e3;border-radius:14px;padding:18px;margin-bottom:14px}h3{margin:0 0 12px;font-size:15px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+label{display:grid;gap:5px;font-weight:600;font-size:12px;color:#3d5246}label small{font-weight:400;color:#6a7c70}input{font:inherit;padding:9px 11px;border:1px solid #d3dcd5;border-radius:9px;width:100%;box-sizing:border-box}
+.row{display:flex;gap:8px}.row input{flex:1}button{font:inherit;border:1px solid #d3dcd5;background:#fff;border-radius:10px;padding:9px 16px;cursor:pointer}button.pri{background:#285b45;color:#fff;border-color:#285b45}
+.msg{padding:10px 14px;border-radius:10px;margin-bottom:12px;font-weight:600}.err{background:#fbe6e3;color:#b3392b}.ok{background:#e3f3e8;color:#23824a}.hide{display:none}
+</style></head><body>
+<header><b>إعدادات برنامج الفرع — للمسؤول فقط</b></header>
+<main><div id="msg"></div>
+<section id="gate" class="card"><h3 id="gateTitle">أدخل رمز المسؤول</h3><p id="gateHint" style="color:#6a7c70"></p>
+<label>رمز المسؤول (PIN)<input type="password" id="pin" autocomplete="off"></label><br><button class="pri" id="open">فتح الإعدادات</button></section>
+<form id="form" class="hide">
+<div class="card"><h3>أماكن الحفظ</h3><div class="grid">
+<label>مكان حفظ بيانات الفرع<div class="row"><input name="dataDir" dir="ltr"><button type="button" data-pick="dataDir">اختيار…</button></div><small>تُنقل قاعدة البيانات يدويًا عند تغيير المكان (انسخ الملف branch.sqlite).</small></label>
+<label>مكان النسخ الاحتياطية الثانوية<div class="row"><input name="backupDir" dir="ltr"><button type="button" data-pick="backupDir">اختيار…</button></div><small>يُفضَّل قرص آخر أو فلاش خارجي.</small></label>
+</div></div>
+<div class="card"><h3>الاتصال بالسحابة</h3><div class="grid">
+<label>رابط الـ API<input name="cloudApiUrl" dir="ltr" placeholder="https://api.example.com"></label>
+<label>معرّف الجهاز<input name="deviceId" dir="ltr" placeholder="pos-cairo-01"></label>
+<label>رمز الجهاز (من لوحة الإدارة ← أجهزة الفروع)<input name="deviceToken" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"></label>
+<label>معرّف الفرع (UUID)<input name="branchId" dir="ltr"></label>
+<label>معرّف موقع مخزون الفرع (UUID)<input name="locationId" dir="ltr"></label>
+</div></div>
+<div class="card"><h3>الجهاز</h3><div class="grid">
+<label>المنفذ المحلي<input name="port" type="number" min="1024" max="65535"></label>
+<label>مفتاح تشفير النسخ (32+ حرفًا)<input name="backupKey" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"></label>
+<label>رمز مسؤول جديد (اختياري، 6 أرقام/حروف فأكثر)<input name="newPin" type="password" autocomplete="new-password"></label>
+</div></div>
+<div class="row"><button class="pri">حفظ</button><button type="button" id="relaunch">حفظ وإعادة تشغيل البرنامج</button></div></form></main>
+<script>
+const $=s=>document.querySelector(s);let pin='',needsPin=true;
+const say=(t,k)=>{$('#msg').innerHTML=`<div class="msg ${k||'ok'}">${t}</div>`;setTimeout(()=>$('#msg').innerHTML='',6000)};
+async function init(){const r=await window.adminSettings.get('');needsPin=r.needsPin;if(needsPin){$('#gateTitle').textContent='إنشاء رمز المسؤول';$('#gateHint').textContent='أول مرة: اختر رمزًا (6 خانات فأكثر). لا يمكن فتح هذه الشاشة بدونه لاحقًا.';$('#open').textContent='حفظ الرمز وفتح الإعدادات'}}
+$('#open').onclick=async()=>{pin=$('#pin').value;if(pin.length<6)return say('الرمز يجب ألا يقل عن 6 خانات.','err');
+ if(needsPin){const r=await window.adminSettings.save('',{},pin);if(!r.ok)return say(r.error,'err');needsPin=false}
+ const r=await window.adminSettings.get(pin);if(!r.ok)return say(r.error||'رمز غير صحيح.','err');fill(r.settings);$('#gate').classList.add('hide');$('#form').classList.remove('hide')};
+function fill(s){for(const k of ['dataDir','backupDir','cloudApiUrl','deviceId','branchId','locationId','port'])$('#form').elements[k].value=s[k]??''}
+document.addEventListener('click',async e=>{const k=e.target.dataset?.pick;if(!k)return;const r=await window.adminSettings.pickFolder();if(r)$('#form').elements[k].value=r});
+async function save(relaunch){const f=$('#form').elements;const values={};for(const k of ['dataDir','backupDir','cloudApiUrl','deviceId','deviceToken','branchId','locationId','backupKey'])values[k]=f[k].value;values.port=Number(f.port.value);
+ const r=await window.adminSettings.save(pin,values,f.newPin.value||undefined);if(!r.ok)return say(r.error,'err');if(f.newPin.value)pin=f.newPin.value;f.newPin.value='';f.deviceToken.value='';f.backupKey.value='';
+ say(relaunch?'تم الحفظ، جارٍ إعادة التشغيل…':'تم الحفظ. أعد تشغيل البرنامج لتسري التغييرات.');if(relaunch)setTimeout(()=>window.adminSettings.relaunch(),800)}
+$('#form').onsubmit=e=>{e.preventDefault();save(false)};$('#relaunch').onclick=()=>save(true);init();
+</script></body></html>

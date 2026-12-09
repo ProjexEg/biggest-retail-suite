@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BIGGEST — السيرفر المحلي</title>
+<style>
+:root{--bg:#f4f6f3;--card:#fff;--ink:#1b2a21;--mut:#6a7c70;--line:#e3e9e3;--brand:#285b45;--gold:#b68d68;--bad:#b3392b;--ok:#23824a}
+*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",Tahoma,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+header{background:#14241b;color:#fff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+header b{font-size:16px;letter-spacing:.3px}header small{color:#b9c9be}
+main{max-width:1000px;margin:0 auto;padding:18px 14px 60px}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+nav button,.btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 16px;font:inherit;cursor:pointer}
+nav button.on,.btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}.btn.dan{color:var(--bad)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
+.card h3{margin:0 0 12px;font-size:15px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+label{display:grid;gap:5px;font-weight:600;font-size:12px;color:#3d5246}label small{font-weight:400;color:var(--mut)}
+input,select{font:inherit;padding:9px 11px;border:1px solid #d3dcd5;border-radius:9px;width:100%;background:#fff}input:focus{outline:2px solid #b68d6844;border-color:var(--gold)}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:6px 12px;font-size:13px}.kv span:nth-child(odd){color:var(--mut)}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:700}.pill.ok{background:#e3f3e8;color:var(--ok)}.pill.bad{background:#fbe6e3;color:var(--bad)}
+table{width:100%;border-collapse:collapse}th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:right;font-size:13px}th{color:var(--mut);font-weight:600}
+.msg{padding:10px 14px;border-radius:10px;margin-bottom:12px;font-weight:600}.msg.err{background:#fbe6e3;color:var(--bad)}.msg.ok{background:#e3f3e8;color:var(--ok)}
+pre{background:#111c15;color:#cfe3d5;padding:14px;border-radius:12px;max-height:420px;overflow:auto;direction:ltr;text-align:left;font-size:12px;white-space:pre-wrap}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.login{max-width:380px;margin:80px auto}.hide{display:none}
+</style>
+</head>
+<body>
+<header><div><b>BIGGEST — السيرفر المحلي</b><br><small>النسخ الاحتياطي والتصدير وإعدادات الجهاز</small></div><button class="btn hide" id="logout">خروج</button></header>
+<main>
+  <div id="msg"></div>
+  <section id="loginBox" class="card login hide"><h3 id="loginTitle">تسجيل دخول المسؤول</h3>
+    <label>كلمة المرور<input type="password" id="pw" autocomplete="current-password"></label>
+    <p id="loginHint" style="color:var(--mut)"></p><button class="btn pri" id="loginBtn" style="width:100%">دخول</button></section>
+  <div id="app" class="hide">
+    <nav id="tabs"><button data-t="status" class="on">الحالة</button><button data-t="backups">النسخ الاحتياطية</button><button data-t="settings">الإعدادات</button><button data-t="logs">السجل</button></nav>
+    <section data-p="status"><div class="card"><h3>حالة الجهاز</h3><div class="kv" id="statusKv"></div></div></section>
+    <section data-p="backups" class="hide"><div class="card"><h3>نسخة احتياطية الآن</h3><div class="row">
+      <button class="btn pri" data-b="daily">يومية</button><button class="btn" data-b="weekly">أسبوعية</button><button class="btn" data-b="monthly">شهرية</button></div></div>
+      <div class="card"><h3>النسخ الموجودة</h3><table><thead><tr><th>الملف</th><th>الحجم</th><th>التاريخ</th><th></th></tr></thead><tbody id="bkRows"></tbody></table></div>
+      <div class="card"><h3>استعادة نسخة</h3>
+        <p style="color:var(--mut);margin-top:0">الأفضل تجربة الاستعادة في قاعدة بيانات جديدة فارغة للتأكد أن النسخة صالحة. الكتابة فوق قاعدة التشغيل تأخذ نسخة أمان تلقائيًا أولًا، ويجب إيقاف الفروع قبلها.</p>
+        <div class="grid">
+          <label>النسخة<select id="rsFile"></select></label>
+          <label>رابط قاعدة بيانات الهدف<input id="rsTarget" dir="ltr" placeholder="postgresql://user:pass@127.0.0.1:5432/restore_test"></label>
+          <label>اكتب اسم قاعدة الهدف للتأكيد<input id="rsConfirm" dir="ltr"></label>
+        </div>
+        <div class="row" style="margin-top:12px"><label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="rsDry" style="width:auto" checked> فحص فقط (بدون كتابة)</label>
+          <label style="display:flex;gap:6px;align-items:center;font-weight:400;color:var(--bad)"><input type="checkbox" id="rsLive" style="width:auto"> السماح بالكتابة فوق قاعدة التشغيل</label>
+          <button class="btn pri" id="rsGo">تنفيذ</button></div></div></section>
+    <section data-p="settings" class="hide"><form id="form" class="card"><h3>الإعدادات</h3>
+      <p style="color:var(--mut);margin-top:0">تُحفظ في ملف على هذا الجهاز: <span id="cfgPath" dir="ltr"></span>. التغييرات تسري بعد إعادة التشغيل.</p>
+      <div class="grid">
+        <label>مكان حفظ البيانات<input name="dataDir" dir="ltr"><small>مثال: D:\RetailSuiteData</small></label>
+        <label>مكان حفظ النسخ الاحتياطية<input name="backupDir" dir="ltr"><small>يُفضَّل قرص مختلف أو خارجي</small></label>
+        <label>المنفذ (Port)<input name="port" type="number" min="1024" max="65535"></label>
+        <label>المنطقة الزمنية<input name="timezone" dir="ltr"></label>
+        <label style="grid-column:1/-1">رابط قاعدة البيانات المحلية (PostgreSQL)<input name="localDatabaseUrl" dir="ltr" placeholder="postgresql://user:pass@127.0.0.1:5432/retail_mirror"><div class="row"><button type="button" class="btn" id="testDb">اختبار الاتصال</button></div></label>
+        <label style="grid-column:1/-1">مسار pg_dump<input name="pgDumpPath" dir="ltr" placeholder="C:\Program Files\PostgreSQL\17\bin\pg_dump.exe"></label>
+        <label>مفتاح تشفير النسخ<input name="backupEncryptionKey" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"><small>32 حرفًا على الأقل. احفظه في مكان آمن: بدونه لا تُفتح النسخ.</small></label>
+        <label>رمز الـ API<input name="apiToken" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"></label>
+        <label>عدد النسخ اليومية المحفوظة<input name="keepDaily" type="number" min="1" max="365"></label>
+        <label>عدد النسخ الأسبوعية<input name="keepWeekly" type="number" min="1" max="104"></label>
+        <label>عدد النسخ الشهرية<input name="keepMonthly" type="number" min="1" max="120"></label>
+        <label style="grid-column:1/-1">مكان النسخة الخارجية (اختياري)<input name="offsiteDir" dir="ltr" placeholder="E:\\BIGGEST-Offsite"><small>نسخة ثانية من كل نسخة على قرص خارجي أو مجلد مزامَن. يجب أن يختلف عن مكان النسخ الأساسي.</small></label>
+        <label>رابط الـ API السحابي (للإبلاغ)<input name="cloudApiUrl" dir="ltr" placeholder="https://api.example.com"><small>يُبلَّغ منه نجاح/فشل كل نسخة لتظهر تنبيهات في لوحة الإدارة.</small></label>
+        <label>رمز إبلاغ السحابة<input name="cloudReportToken" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"><small>نفس قيمة BACKUP_REPORT_TOKEN في الـ API (32 حرفًا على الأقل).</small></label>
+        <label>جدول اليومية (cron)<input name="dailyCron" dir="ltr"></label>
+        <label>جدول الأسبوعية (cron)<input name="weeklyCron" dir="ltr"></label>
+        <label>جدول الشهرية (cron)<input name="monthlyCron" dir="ltr"></label>
+      </div>
+      <div class="row" style="margin:12px 0"><button type="button" class="btn" id="genKey">توليد مفتاح تشفير عشوائي</button><button type="button" class="btn" id="genTok">توليد رمز API عشوائي</button><button type="button" class="btn" id="genRep">توليد رمز إبلاغ السحابة</button></div>
+      <h3 style="margin-top:18px">كلمة مرور المسؤول</h3>
+      <div class="grid"><label>الحالية<input name="currentPassword" type="password" autocomplete="current-password"></label><label>الجديدة (8 أحرف فأكثر)<input name="newPassword" type="password" autocomplete="new-password"></label></div>
+      <div class="row" style="margin-top:16px"><button class="btn pri">حفظ الإعدادات</button><button type="button" class="btn dan" id="restart">إعادة تشغيل السيرفر</button></div></form></section>
+    <section data-p="logs" class="hide"><div class="card"><h3>آخر الأحداث</h3><pre id="logBox"></pre></div></section>
+  </div>
+</main>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const api=async(p,o={})=>{const r=await fetch(p,{...o,headers:{'Content-Type':'application/json'},body:o.body?JSON.stringify(o.body):undefined});const j=await r.json().catch(()=>({}));if(!r.ok){if(r.status===401&&p!=='/ui/api/login')showLogin();throw new Error(j.error||'تعذر تنفيذ الطلب')}return j};
+const say=(t,k='ok')=>{$('#msg').innerHTML=`<div class="msg ${k}">${t}</div>`;setTimeout(()=>$('#msg').innerHTML='',7000)};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const size=n=>n>1e9?(n/1e9).toFixed(1)+' GB':n>1e6?(n/1e6).toFixed(1)+' MB':(n/1e3).toFixed(0)+' KB';
+let state=null;
+function showLogin(needs){$('#app').classList.add('hide');$('#logout').classList.add('hide');$('#loginBox').classList.remove('hide');
+ if(needs!==undefined){$('#loginTitle').textContent=needs?'إنشاء كلمة مرور المسؤول':'تسجيل دخول المسؤول';$('#loginHint').textContent=needs?'أول تشغيل: اختر كلمة مرور قوية (8 أحرف على الأقل).':'';$('#loginBtn').textContent=needs?'حفظ ودخول':'دخول'}}
+async function boot(){const s=await fetch('/ui/api/session').then(r=>r.json());if(!s.authenticated)return showLogin(s.needsPassword);await load()}
+async function load(){state=await api('/ui/api/state');$('#loginBox').classList.add('hide');$('#app').classList.remove('hide');$('#logout').classList.remove('hide');render()}
+function render(){const h=state.health||{},c=state.config;
+ $('#statusKv').innerHTML=[['الاتصال بالقاعدة',h.databaseConfigured?(h.databaseOk?'<span class="pill ok">متصلة</span>':'<span class="pill bad">فشل الاتصال</span>'):'<span class="pill bad">غير مضبوطة</span>'],
+ ['أداة pg_dump',h.backupTool?.available?'<span class="pill ok">جاهزة</span>':'<span class="pill bad">'+esc(h.backupTool?.error||'غير متاحة')+'</span>'],
+ ['مكان البيانات','<span dir="ltr">'+esc(h.dataPath)+'</span>'],['مكان النسخ','<span dir="ltr">'+esc(h.backupPath)+'</span>'],
+ ['المساحة الحرة',size(h.freeDiskBytes||0)],['اسم الجهاز',esc(h.hostname)],['المنطقة الزمنية',esc(h.timezone)],
+ ['أداة pg_restore',h.restoreTool?.available?'<span class="pill ok">جاهزة</span>':'<span class="pill bad">'+esc(h.restoreTool?.error||'غير متاحة')+'</span>'],['نسخة خارجية',h.offsiteDir?'<span class="pill ok">'+esc(h.offsiteDir)+'</span>':'<span class="pill bad">غير مفعّلة</span>'],['الإبلاغ للسحابة',h.cloudReporting?'<span class="pill ok">مفعّل</span>':'<span class="pill bad">غير مفعّل — لن تصل تنبيهات النسخ للإدارة</span>'],['آخر نسخة',h.lastBackupAt?new Date(h.lastBackupAt).toLocaleString('ar-EG'):'<span class="pill bad">لا توجد</span>'],
+  ['مفتاح التشفير',c.backupEncryptionKey?'<span class="pill ok">مضبوط</span>':'<span class="pill bad">غير مضبوط — لن تعمل النسخ</span>'],
+ ['رمز الـ API',c.apiToken?'<span class="pill ok">مضبوط</span>':'<span class="pill bad">غير مضبوط</span>']].map(([a,b])=>`<span>${a}</span><span>${b}</span>`).join('');
+ $('#rsFile').innerHTML=state.backups.map(b=>`<option value="${esc(b.file)}">${esc(b.file)}</option>`).join('');
+ $('#bkRows').innerHTML=state.backups.length?state.backups.map(b=>`<tr><td dir="ltr">${esc(b.file)}</td><td>${size(b.bytes)}</td><td>${new Date(b.modifiedAt).toLocaleString('ar-EG')}</td><td><button class="btn" data-v="${esc(b.file)}">تحقق</button></td></tr>`).join(''):'<tr><td colspan="4">لا توجد نسخ بعد.</td></tr>';
+ $('#cfgPath').textContent=state.runningConfigFile;const f=$('#form');for(const k of ['dataDir','backupDir','offsiteDir','cloudApiUrl','port','timezone','localDatabaseUrl','pgDumpPath','keepDaily','keepWeekly','keepMonthly','dailyCron','weeklyCron','monthlyCron'])f.elements[k].value=c[k]??''}
+$('#loginBtn').onclick=async()=>{try{await api('/ui/api/login',{method:'POST',body:{password:$('#pw').value}});$('#pw').value='';await load()}catch(e){say(e.message,'err')}};
+$('#pw').addEventListener('keydown',e=>{if(e.key==='Enter')$('#loginBtn').click()});
+$('#logout').onclick=async()=>{await api('/ui/api/logout',{method:'POST'});boot()};
+$('#tabs').onclick=async e=>{const t=e.target.dataset.t;if(!t)return;$$('#tabs button').forEach(b=>b.classList.toggle('on',b===e.target));$$('[data-p]').forEach(s=>s.classList.toggle('hide',s.dataset.p!==t));if(t==='logs'){const l=await api('/ui/api/logs');$('#logBox').textContent=l.lines.join('\n')||'لا توجد أحداث.'}else await load()};
+document.addEventListener('click',async e=>{const b=e.target.dataset?.b,v=e.target.dataset?.v;
+ if(b){e.target.disabled=true;say('جارٍ إنشاء النسخة… قد يستغرق دقائق.');try{const r=await api('/ui/api/backup',{method:'POST',body:{label:b}});say('تمت النسخة: '+esc(r.file||''));await load()}catch(x){say(x.message,'err')}e.target.disabled=false}
+ if(v){try{await api('/ui/api/verify',{method:'POST',body:{file:v}});say('النسخة سليمة ويمكن فكّها.')}catch(x){say(x.message,'err')}}});
+$('#form').onsubmit=async e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.target).entries());for(const k of ['port','keepDaily','keepWeekly','keepMonthly'])body[k]=Number(body[k]);
+ try{const r=await api('/ui/api/config',{method:'PUT',body});say('تم الحفظ. أعد تشغيل السيرفر لتسري التغييرات.');e.target.elements.newPassword.value='';e.target.elements.currentPassword.value='';e.target.elements.backupEncryptionKey.value='';e.target.elements.apiToken.value='';e.target.elements.cloudReportToken.value='';await load()}catch(x){say(x.message,'err')}};
+$('#testDb').onclick=async()=>{try{const r=await api('/ui/api/test-db',{method:'POST',body:{url:$('#form').elements.localDatabaseUrl.value}});say(esc(r.message))}catch(x){say(x.message,'err')}};
+$('#genKey').onclick=async()=>{const r=await api('/ui/api/generate-secret',{method:'POST'});$('#form').elements.backupEncryptionKey.type='text';$('#form').elements.backupEncryptionKey.value=r.secret;say('انسخ المفتاح واحفظه في مكان آمن قبل الحفظ.')};
+$('#genRep').onclick=async()=>{const r=await api('/ui/api/generate-secret',{method:'POST'});$('#form').elements.cloudReportToken.type='text';$('#form').elements.cloudReportToken.value=r.secret;say('ضع نفس القيمة في BACKUP_REPORT_TOKEN بالـ API.')};
+$('#rsGo').onclick=async()=>{const dry=$('#rsDry').checked;if(!dry&&!confirm('ستُستعاد النسخة المحددة إلى قاعدة الهدف وتستبدل محتواها. هل أنت متأكد؟'))return;e=$('#rsGo');e.disabled=true;try{const r=await api('/ui/api/restore',{method:'POST',body:{file:$('#rsFile').value,targetUrl:$('#rsTarget').value,confirm:$('#rsConfirm').value,dryRun:dry,allowLive:$('#rsLive').checked}});say(dry?'النسخة صالحة: '+r.tocEntries+' عنصرًا قابلًا للاستعادة.':'تمت الاستعادة إلى '+esc(r.target)+' ('+r.publicTables+' جدولًا)'+(r.safetyBackup?' — نسخة الأمان: '+esc(r.safetyBackup):''))}catch(x){say(x.message,'err')}e.disabled=false};
+$('#genTok').onclick=async()=>{const r=await api('/ui/api/generate-secret',{method:'POST'});$('#form').elements.apiToken.type='text';$('#form').elements.apiToken.value=r.secret};
+$('#restart').onclick=async()=>{if(!confirm('سيُعاد تشغيل السيرفر الآن. إن لم يكن مثبتًا كخدمة فشغّله يدويًا من جديد. متابعة؟'))return;try{await api('/ui/api/restart',{method:'POST'});say('جارٍ إعادة التشغيل…');setTimeout(()=>location.reload(),4000)}catch(x){say(x.message,'err')}};
+boot();
+</script>
+</body></html>

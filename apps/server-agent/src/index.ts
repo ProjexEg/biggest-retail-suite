@@ -1,0 +1,460 @@
+import dotenv from 'dotenv';
+import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+import { promisify } from 'node:util';
+import { spawn } from 'node:child_process';
+import express, { type Request, type Response, type NextFunction } from 'express';
+import cron from 'node-cron';
+import XLSX from 'xlsx';
+import { Pool } from 'pg';
+import { loadConfig } from './config.js';
+import { uiRouter } from './ui.js';
+import { decryptEnvelope, encryptEnvelope } from './envelope.js';
+
+dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
+
+const gzip = promisify(zlib.gzip);
+const gunzip = promisify(zlib.gunzip);
+const cfg = loadConfig();
+if (cfg.pgDumpPath) process.env.PG_DUMP_PATH = cfg.pgDumpPath;
+const root = path.resolve(cfg.dataDir);
+const backupDir = path.resolve(cfg.backupDir || path.join(root, 'backups'));
+const archiveDir = path.join(root, 'archive');
+for (const directory of [root, backupDir, archiveDir]) fs.mkdirSync(directory, { recursive: true });
+
+const databaseUrl = cfg.localDatabaseUrl;
+const pool = databaseUrl ? new Pool({ connectionString: databaseUrl, max: 5, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 }) : null;
+const port = cfg.port;
+const backupSecret = cfg.backupEncryptionKey;
+const serverToken = cfg.apiToken;
+const timezone = cfg.timezone;
+
+// Missing secrets no longer stop the program: the management UI (http://127.0.0.1:PORT/) is where they are set.
+const setupIssues: string[] = [];
+if (serverToken.length < 32) setupIssues.push('رمز الـ API غير مضبوط أو أقصر من 32 حرفًا');
+if (backupSecret.length < 32) setupIssues.push('مفتاح تشفير النسخ غير مضبوط أو أقصر من 32 حرفًا');
+if (!pool) setupIssues.push('رابط قاعدة البيانات المحلية غير مضبوط');
+if (setupIssues.length) console.warn('[setup required] ' + setupIssues.join(' | ') + ' — افتح واجهة السيرفر لإكمال الإعداد.');
+
+const logBuffer: string[] = [];
+for (const level of ['log', 'warn', 'error'] as const) {
+  const original = console[level].bind(console);
+  console[level] = (...args: unknown[]) => {
+    logBuffer.push(`${new Date().toISOString()} ${level.toUpperCase()} ${args.map(a => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')}`);
+    if (logBuffer.length > 300) logBuffer.shift();
+    original(...args);
+  };
+}
+
+function safeTokenEqual(provided: string | undefined, expected: string): boolean {
+  if (!provided || !expected) return false;
+  const left = Buffer.from(provided);
+  const right = Buffer.from(expected);
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
+function requireServerToken(req: Request, res: Response, next: NextFunction) {
+  if (!safeTokenEqual(req.get('x-server-token'), serverToken)) return res.status(401).json({ error: 'UNAUTHORIZED' });
+  next();
+}
+
+function isFile(filePath: string): boolean {
+  try { return fs.statSync(filePath).isFile(); } catch { return false; }
+}
+
+function resolvePgDumpExecutable(): string {
+  const configured = (process.env.PG_DUMP_PATH || '').trim().replace(/^(["'])(.*)\1$/, '$2');
+  const executableNames = process.platform === 'win32' ? ['pg_dump.exe', 'pg_dump'] : ['pg_dump'];
+
+  if (configured) {
+    const hasPath = path.isAbsolute(configured) || configured.includes('/') || configured.includes('\\');
+    if (hasPath) {
+      if (isFile(configured)) return configured;
+      throw new Error(`لم يتم العثور على pg_dump في المسار المحدد بواسطة PG_DUMP_PATH: ${configured}. تحقق من وجود الملف وصلاحية الوصول إليه.`);
+    }
+    const names = process.platform === 'win32' && !/\.exe$/i.test(configured) ? [configured, `${configured}.exe`] : [configured];
+    for (const directory of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+      for (const name of names) {
+        const candidate = path.join(directory.replace(/^"|"$/g, ''), name);
+        if (isFile(candidate)) return candidate;
+      }
+    }
+    if (configured !== 'pg_dump' && configured !== 'pg_dump.exe') {
+      throw new Error(`PG_DUMP_PATH مضبوط على الأمر "${configured}" لكنه غير موجود في PATH. ضع المسار الكامل إلى pg_dump.exe أو أضف مجلد PostgreSQL\\bin إلى PATH.`);
+    }
+  }
+
+  for (const directory of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+    for (const name of executableNames) {
+      const candidate = path.join(directory.replace(/^"|"$/g, ''), name);
+      if (isFile(candidate)) return candidate;
+    }
+  }
+
+  if (process.platform === 'win32') {
+    const roots = [process.env.ProgramW6432, process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter((value): value is string => !!value);
+    const versions = ['18', '17', '16', '15', '14', '13', '12'];
+    for (const rootPath of [...new Set(roots)]) {
+      for (const version of versions) {
+        const candidate = path.join(rootPath, 'PostgreSQL', version, 'bin', 'pg_dump.exe');
+        if (isFile(candidate)) return candidate;
+      }
+    }
+  }
+
+  throw new Error(
+    process.platform === 'win32'
+      ? 'أداة pg_dump غير موجودة. ثبّت PostgreSQL Command Line Tools، أو أضف مجلد C:\\Program Files\\PostgreSQL\\<version>\\bin إلى PATH، أو عيّن PG_DUMP_PATH إلى المسار الكامل للملف pg_dump.exe ثم أعد تشغيل Server Agent.'
+      : 'أداة pg_dump غير موجودة. ثبّت PostgreSQL client tools وأضف pg_dump إلى PATH أو عيّن PG_DUMP_PATH إلى المسار الكامل للأداة.'
+  );
+}
+
+function pgDump(): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    if (!databaseUrl) return reject(new Error('LOCAL_DATABASE_URL is not configured.'));
+    let parsed: URL;
+    try { parsed = new URL(databaseUrl); } catch { return reject(new Error('LOCAL_DATABASE_URL is invalid.')); }
+    if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) return reject(new Error('LOCAL_DATABASE_URL must use PostgreSQL.'));
+
+    let executable: string;
+    try { executable = resolvePgDumpExecutable(); }
+    catch (error) { return reject(error); }
+
+    const args = [
+      '--format=custom', '--no-owner', '--no-acl',
+      '--host', parsed.hostname,
+      '--port', String(parsed.port || 5432),
+      '--username', decodeURIComponent(parsed.username),
+      '--dbname', decodeURIComponent(parsed.pathname.replace(/^\//, '')),
+    ];
+    const child = spawn(executable, args, {
+      windowsHide: true,
+      env: {
+        ...process.env,
+        PGPASSWORD: parsed.password ? decodeURIComponent(parsed.password) : (process.env.PGPASSWORD || ''),
+        PGSSLMODE: parsed.searchParams.get('sslmode') || process.env.PGSSLMODE || 'prefer',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const chunks: Buffer[] = [];
+    let stderr = '';
+    let settled = false;
+    const fail = (error: Error) => { if (settled) return; settled = true; reject(error); };
+    child.stdout.on('data', data => chunks.push(Buffer.from(data)));
+    child.stderr.on('data', data => { stderr += data.toString(); });
+    child.once('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') {
+        fail(new Error('تعذر تشغيل pg_dump لأن Windows لم يعثر على الملف التنفيذي. راجع PG_DUMP_PATH وتأكد من تثبيت PostgreSQL Client Tools ثم أعد تشغيل خدمة النسخ الاحتياطي.'));
+        return;
+      }
+      fail(new Error(`فشل تشغيل pg_dump: ${error.message}`));
+    });
+    child.once('close', code => {
+      if (settled) return;
+      if (code === 0) { settled = true; resolve(Buffer.concat(chunks)); return; }
+      fail(new Error(stderr.trim() || `pg_dump exited with code ${code ?? 'unknown'}`));
+    });
+  });
+}
+
+async function writeAtomic(destination: string, content: Buffer) {
+  const temporary = `${destination}.${process.pid}.${crypto.randomBytes(5).toString('hex')}.partial`;
+  try {
+    await fs.promises.writeFile(temporary, content, { flag: 'wx' });
+    await fs.promises.rename(temporary, destination);
+  } catch (error) {
+    await fs.promises.rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+type BackupLabel = 'daily' | 'weekly' | 'monthly';
+const keepFor = (label: string) => (label === 'weekly' ? cfg.keepWeekly : label === 'monthly' ? cfg.keepMonthly : cfg.keepDaily);
+
+function spawnCapture(executable: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(executable, args, { windowsHide: true, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = ''; let stderr = '';
+    child.stdout.on('data', d => { stdout += d.toString(); });
+    child.stderr.on('data', d => { stderr += d.toString(); });
+    child.once('error', reject);
+    child.once('close', code => resolve({ code, stdout, stderr }));
+  });
+}
+
+function resolvePgRestoreExecutable(): string {
+  const dump = resolvePgDumpExecutable();
+  const sibling = path.join(path.dirname(dump), process.platform === 'win32' ? 'pg_restore.exe' : 'pg_restore');
+  if (isFile(sibling)) return sibling;
+  throw new Error('أداة pg_restore غير موجودة بجوار pg_dump؛ ثبّت PostgreSQL Client Tools كاملة.');
+}
+
+function connectionEnv(parsed: URL): NodeJS.ProcessEnv {
+  return { ...process.env, PGPASSWORD: parsed.password ? decodeURIComponent(parsed.password) : (process.env.PGPASSWORD || ''), PGSSLMODE: parsed.searchParams.get('sslmode') || process.env.PGSSLMODE || 'prefer' };
+}
+function parsePgUrl(url: string): URL {
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { throw new Error('رابط قاعدة البيانات غير صالح.'); }
+  if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) throw new Error('رابط قاعدة البيانات يجب أن يبدأ بـ postgresql://');
+  return parsed;
+}
+const sameDatabase = (a: URL, b: URL) => a.hostname.toLowerCase() === b.hostname.toLowerCase() && (a.port || '5432') === (b.port || '5432') && a.pathname === b.pathname;
+const tempDumpPath = () => path.join(os.tmpdir(), `biggest-dump-${process.pid}-${crypto.randomBytes(6).toString('hex')}.dump`);
+
+async function createEncryptedBackup(label: string = 'daily', startedAt = new Date()) {
+  const fileName = `retail-${label}-${startedAt.toISOString().replace(/[:.]/g, '-')}.dump.gz.enc`;
+  const destination = path.join(backupDir, fileName);
+  const dump = await pgDump();
+  const envelope = encryptEnvelope(backupSecret, await gzip(dump, { level: 9 }));
+  await writeAtomic(destination, envelope);
+  return { file: destination, bytes: envelope.byteLength };
+}
+
+async function readDump(fileName: string): Promise<Buffer> {
+  if (!/^[a-zA-Z0-9._-]+\.enc$/.test(fileName)) throw new Error('Invalid backup filename.');
+  const envelope = await fs.promises.readFile(path.join(backupDir, fileName));
+  const dump = await gunzip(decryptEnvelope(backupSecret, envelope));
+  if (dump.length < 100 || dump.subarray(0, 5).toString('binary') !== 'PGDMP') throw new Error('Decrypted content is not a valid PostgreSQL custom dump.');
+  return dump;
+}
+
+/** Decrypts, decompresses and lists the table of contents with pg_restore, so a truncated or corrupt archive is detected now, not on the day of the disaster. */
+async function verifyBackup(fileName: string) {
+  const dump = await readDump(fileName);
+  let tocEntries: number | null = null;
+  let structural: 'passed' | 'skipped' = 'skipped';
+  let tool: string | null = null;
+  try { tool = resolvePgRestoreExecutable(); } catch { tool = null; }
+  if (tool) {
+    const temporary = tempDumpPath();
+    try {
+      await fs.promises.writeFile(temporary, dump, { mode: 0o600, flag: 'wx' });
+      const result = await spawnCapture(tool, ['--list', temporary], process.env);
+      if (result.code !== 0) throw new Error(`Dump failed the pg_restore structural check: ${result.stderr.trim().slice(0, 300)}`);
+      tocEntries = result.stdout.split('\n').filter(line => line && !line.startsWith(';')).length;
+      if (tocEntries < 1) throw new Error('Dump contains no objects.');
+      structural = 'passed';
+    } finally { await fs.promises.rm(temporary, { force: true }).catch(() => undefined); }
+  }
+  return { file: fileName, encrypted: true, verified: true, decryptedBytes: dump.byteLength, structural, tocEntries };
+}
+
+function ensureDiskSpace() {
+  const stat = fs.statfsSync(backupDir);
+  const free = stat.bavail * stat.bsize;
+  const last = listBackupFiles()[0]?.bytes ?? 0;
+  const needed = Math.max(last * 2, 100 * 1024 * 1024);
+  if (free < needed) throw new Error(`مساحة القرص غير كافية لنسخة جديدة (المتاح ${Math.round(free / 1048576)} MB والمطلوب ${Math.round(needed / 1048576)} MB على الأقل).`);
+}
+
+async function reportToCloud(body: Record<string, unknown>) {
+  if (!cfg.cloudApiUrl || !cfg.cloudReportToken) return;
+  try {
+    const response = await fetch(`${cfg.cloudApiUrl}/v1/backup/report`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-backup-token': cfg.cloudReportToken }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+    if (!response.ok) console.error('[backup report] cloud answered HTTP', response.status);
+  } catch (error) { console.error('[backup report failed]', error instanceof Error ? error.message : error); }
+}
+
+async function copyOffsite(file: string, label: string): Promise<string> {
+  fs.mkdirSync(cfg.offsiteDir, { recursive: true });
+  const destination = path.join(cfg.offsiteDir, path.basename(file));
+  const temporary = `${destination}.${crypto.randomBytes(5).toString('hex')}.partial`;
+  try { await fs.promises.copyFile(file, temporary); await fs.promises.rename(temporary, destination); }
+  catch (error) { await fs.promises.rm(temporary, { force: true }).catch(() => undefined); throw error; }
+  prune(label, keepFor(label), cfg.offsiteDir);
+  return destination;
+}
+
+/** Full backup pipeline used by the schedule, the API and the management UI: dump -> encrypt -> read back and verify -> prune -> offsite copy -> report. */
+async function performBackup(label: BackupLabel) {
+  const startedAt = new Date();
+  let created: { file: string; bytes: number } | null = null;
+  try {
+    ensureDiskSpace();
+    created = await createEncryptedBackup(label, startedAt);
+    const verification = await verifyBackup(path.basename(created.file)); // a backup that cannot be read back is worth nothing
+    prune(label, keepFor(label));
+    let offsite: string | undefined; let offsiteError: string | undefined;
+    if (cfg.offsiteDir) { try { offsite = await copyOffsite(created.file, label); } catch (error) { offsiteError = error instanceof Error ? error.message : String(error); console.error('[offsite copy failed]', offsiteError); } }
+    await reportToCloud({ status: 'ok', label, file: path.basename(created.file), bytes: created.bytes, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), verified: true, error: offsiteError ? `offsite copy failed: ${offsiteError}` : undefined });
+    return { file: created.file, bytes: created.bytes, startedAt: startedAt.toISOString(), encrypted: true, verified: true, structural: verification.structural, tocEntries: verification.tocEntries, offsite, offsiteError };
+  } catch (error) {
+    if (created) await fs.promises.rm(created.file, { force: true }).catch(() => undefined);
+    await reportToCloud({ status: 'failed', label, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), error: error instanceof Error ? error.message : String(error) });
+    throw error;
+  }
+}
+
+/** Restores a backup into a target database with pg_restore. Writing over the live database needs explicit confirmation and takes a safety backup first. */
+async function restoreBackup(input: { file: string; targetUrl: string; confirm?: string; dryRun?: boolean; allowLive?: boolean }) {
+  const target = parsePgUrl(input.targetUrl);
+  const targetName = decodeURIComponent(target.pathname.replace(/^\//, ''));
+  if (!targetName) throw new Error('رابط الهدف لا يحتوي اسم قاعدة بيانات.');
+  const live = databaseUrl ? sameDatabase(parsePgUrl(databaseUrl), target) : false;
+  if (!input.dryRun) {
+    if (input.confirm !== targetName) throw new Error('اكتب اسم قاعدة البيانات الهدف حرفيًا للتأكيد.');
+    if (live && !input.allowLive) throw new Error('الهدف هو قاعدة التشغيل الحالية. استعد إلى قاعدة جديدة للتجربة، أو فعّل «السماح بالكتابة فوق قاعدة التشغيل» صراحةً بعد إيقاف الفروع.');
+  }
+  const dump = await readDump(input.file);
+  const tool = resolvePgRestoreExecutable();
+  const temporary = tempDumpPath();
+  try {
+    await fs.promises.writeFile(temporary, dump, { mode: 0o600, flag: 'wx' });
+    if (input.dryRun) {
+      const listing = await spawnCapture(tool, ['--list', temporary], process.env);
+      if (listing.code !== 0) throw new Error(listing.stderr.trim().slice(0, 400) || 'pg_restore --list failed');
+      return { dryRun: true, file: input.file, tocEntries: listing.stdout.split('\n').filter(l => l && !l.startsWith(';')).length };
+    }
+    let safetyBackup: string | undefined;
+    if (live) { const safety = await createEncryptedBackup('pre-restore'); safetyBackup = path.basename(safety.file); }
+    const args = ['--no-owner', '--no-acl', '--clean', '--if-exists', '--single-transaction', '--exit-on-error', '--host', target.hostname, '--port', String(target.port || 5432), '--username', decodeURIComponent(target.username), '--dbname', targetName, temporary];
+    const result = await spawnCapture(tool, args, connectionEnv(target));
+    if (result.code !== 0) throw new Error(`pg_restore failed: ${result.stderr.trim().slice(0, 500)}`);
+    const probe = new Pool({ connectionString: input.targetUrl, max: 1, connectionTimeoutMillis: 5000 });
+    try {
+      const { rows } = await probe.query("select count(*)::int as tables from information_schema.tables where table_schema = 'public'");
+      await reportToCloud({ status: 'restore_tested', file: input.file, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), verified: true });
+      return { restored: true, file: input.file, target: `${target.hostname}:${target.port || 5432}/${targetName}`, publicTables: rows[0]?.tables ?? 0, safetyBackup };
+    } finally { await probe.end().catch(() => undefined); }
+  } finally { await fs.promises.rm(temporary, { force: true }).catch(() => undefined); }
+}
+
+function prune(label: string, keep: number, directory: string = backupDir) {
+  const files = fs.readdirSync(directory)
+    .filter(file => file.startsWith(`retail-${label}-`) && file.endsWith('.dump.gz.enc'))
+    .sort().reverse();
+  for (const file of files.slice(keep)) fs.rmSync(path.join(directory, file), { force: true });
+}
+
+async function exportWeekly() {
+  if (!pool) throw new Error('LOCAL_DATABASE_URL is not configured.');
+  const queries: Record<string, string> = {
+    Sales: `select invoice_no,branch_id,total_minor,paid_minor,occurred_at from sales where occurred_at >= now()-interval '7 days' order by occurred_at`,
+    Stock: `select variant_id,location_id,kind,quantity_delta,created_at from stock_movements where created_at >= now()-interval '7 days' order by created_at`,
+    Transfers: `select document_no,from_location,to_location,status,created_at from transfers where created_at >= now()-interval '7 days' order by created_at`,
+    Intakes: `select document_no,location_id,status,created_at from stock_intakes where created_at >= now()-interval '7 days' order by created_at`,
+    Expenses: `select branch_id,category,amount_minor,description,created_at from expenses where created_at >= now()-interval '7 days' order by created_at`,
+  };
+  const workbook = XLSX.utils.book_new();
+  for (const [sheet, sql] of Object.entries(queries)) {
+    const { rows } = await pool.query(sql);
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), sheet);
+  }
+  const file = path.join(archiveDir, `weekly-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  const output = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  await writeAtomic(file, output);
+  return file;
+}
+
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '256kb' }));
+async function healthSnapshot() {
+  let databaseOk = false;
+  if (pool) {
+    try { await pool.query('select 1'); databaseOk = true; } catch { databaseOk = false; }
+  }
+  const disk = fs.statfsSync(root);
+  let backupTool: { available: boolean; executable?: string; error?: string };
+  try { backupTool = { available: true, executable: resolvePgDumpExecutable() }; }
+  catch (error) { backupTool = { available: false, error: error instanceof Error ? error.message : 'pg_dump غير متاح.' }; }
+  return {
+    ok: databaseOk || !pool,
+    backupTool,
+    hostname: os.hostname(),
+    dataPath: root,
+    backupPath: backupDir,
+    freeDiskBytes: disk.bavail * disk.bsize,
+    freeMemoryBytes: os.freemem(),
+    uptimeSeconds: Math.floor(os.uptime()),
+    databaseConfigured: !!pool,
+    restoreTool: (() => { try { return { available: true, executable: resolvePgRestoreExecutable() }; } catch (error) { return { available: false, error: error instanceof Error ? error.message : 'pg_restore غير متاحة' }; } })(),
+    offsiteDir: cfg.offsiteDir || null,
+    cloudReporting: Boolean(cfg.cloudApiUrl && cfg.cloudReportToken),
+    lastBackupAt: listBackupFiles()[0]?.modifiedAt ?? null,
+    databaseOk,
+    timezone,
+    setupIssues,
+  };
+}
+app.get('/health', async (_req, res) => {
+  const body = await healthSnapshot();
+  res.status(body.ok ? 200 : 503).json(body);
+});
+
+function listBackupFiles() {
+  const files = fs.readdirSync(backupDir)
+    .filter(file => file.startsWith('retail-') && file.endsWith('.dump.gz.enc'))
+    .map(file => {
+      const stat = fs.statSync(path.join(backupDir, file));
+      return { file, bytes: stat.size, modifiedAt: stat.mtime.toISOString() };
+    })
+    .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+  return files;
+}
+app.get('/admin/backups', requireServerToken, (_req, res) => { res.json({ backups: listBackupFiles() }); });
+
+app.use(uiRouter({
+  config: cfg,
+  health: healthSnapshot,
+  listBackups: listBackupFiles,
+  runBackup: label => performBackup(label),
+  verifyBackup: file => verifyBackup(file),
+  restoreBackup: input => restoreBackup(input),
+  testDatabase: async url => { const probe = new Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 5000 }); try { const { rows } = await probe.query('select current_database() as db, version() as v'); return `متصل بقاعدة ${rows[0].db}`; } finally { await probe.end().catch(() => undefined); } },
+  logs: () => logBuffer,
+  restart: () => { console.log('[restart requested from UI]'); process.exit(0); },
+}));
+
+app.post('/admin/backup', requireServerToken, async (req, res) => {
+  const label = req.body?.label;
+  if (label !== undefined && !['daily', 'weekly', 'monthly'].includes(label)) return res.status(400).json({ error: 'INVALID_BACKUP_LABEL' });
+  try {
+    res.json({ ok: true, ...(await performBackup(label || 'daily')) });
+  } catch (error) {
+    res.status(503).json({ error: error instanceof Error ? error.message : 'BACKUP_FAILED' });
+  }
+});
+
+app.post('/admin/backup/verify', requireServerToken, async (req, res) => {
+  try { res.json({ ok: true, ...(await verifyBackup(String(req.body?.file || ''))) }); }
+  catch (error) { res.status(422).json({ error: error instanceof Error ? error.message : 'BACKUP_VERIFY_FAILED' }); }
+});
+
+app.post('/admin/backup/restore', requireServerToken, async (req, res) => {
+  try { res.json({ ok: true, ...(await restoreBackup({ file: String(req.body?.file || ''), targetUrl: String(req.body?.targetUrl || ''), confirm: typeof req.body?.confirm === 'string' ? req.body.confirm : undefined, dryRun: req.body?.dryRun === true, allowLive: req.body?.allowLive === true })) }); }
+  catch (error) { res.status(422).json({ error: error instanceof Error ? error.message : 'RESTORE_FAILED' }); }
+});
+
+app.post('/admin/export-weekly', requireServerToken, async (_req, res) => {
+  try { res.json({ ok: true, file: await exportWeekly() }); }
+  catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : 'EXPORT_FAILED' }); }
+});
+
+cron.schedule(cfg.dailyCron, async () => {
+  try { const result = await performBackup('daily'); console.log('[daily backup]', result.file); }
+  catch (error) { console.error('[daily backup failed]', error instanceof Error ? error.message : error); }
+}, { timezone });
+cron.schedule(cfg.weeklyCron, async () => {
+  try {
+    const result = await performBackup('weekly');
+    console.log('[weekly backup]', result.file);
+    console.log('[weekly export]', await exportWeekly());
+  } catch (error) { console.error('[weekly backup failed]', error instanceof Error ? error.message : error); }
+}, { timezone });
+cron.schedule(cfg.monthlyCron, async () => {
+  try { const result = await performBackup('monthly'); console.log('[monthly backup]', result.file); }
+  catch (error) { console.error('[monthly backup failed]', error instanceof Error ? error.message : error); }
+}, { timezone });
+
+const server = app.listen(port, '127.0.0.1', () => console.log(`Server Agent listening on 127.0.0.1:${port} (${timezone})`));
+async function shutdown() {
+  server.close();
+  await pool?.end().catch(() => undefined);
+  process.exit(0);
+}
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);

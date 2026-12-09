@@ -1,0 +1,10 @@
+import Link from 'next/link';
+import type { Metadata } from 'next';
+import { ArrowLeft } from 'lucide-react';
+import { getServerStoreData, getServerStorefront } from '@/lib/store-api';
+export async function generateMetadata(): Promise<Metadata> { const { config } = await getServerStorefront(); const brand = config.brand?.name || 'BIGGEST'; return { title: `مجموعات الملابس الرجالي الكبيرة | ${brand}`, description: `تصفح تصنيفات ${brand} للملابس الرجالي بمقاسات كبيرة واكتشف الموديلات المتاحة.`, alternates: { canonical: '/collections' } }; }
+export default async function CollectionsPage() {
+  const [{ categories }, { config }] = await Promise.all([getServerStoreData(), getServerStorefront()]);
+  const brand = config.brand?.name || 'BIGGEST';
+  return <main className="content-page collections-page" dir="rtl"><div className="content-title"><span className="fashion-kicker">BIG & TALL MENSWEAR</span><h1>مجموعات الملابس الرجالي</h1><p>تصنيفات المنتجات المنشورة من كتالوج {brand} السحابي.</p></div><div className="collections-grid">{categories.map((category,index)=><Link key={category.slug} href={`/collections/${encodeURIComponent(category.slug)}`} className="collection-tile">{category.imageUrl&&<img src={category.imageUrl} alt={category.name} loading="lazy"/>}<small>0{index+1} · {brand} MEN</small><h2>{category.name}</h2><p>{category.description||'ملابس رجالي بمقاسات كبيرة.'}</p><span>تصفح المجموعة <ArrowLeft size={16}/></span></Link>)}</div>{!categories.length&&<p className="catalog-empty">لا توجد تصنيفات منشورة حاليًا. أضف تصنيفات وموديلات رجالي بمقاسات كبيرة من لوحة الإدارة.</p>}</main>;
+}

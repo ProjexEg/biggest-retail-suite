@@ -1,0 +1,6 @@
+export type AttendanceRule={graceMinutes:number;earlyLeaveGraceMinutes:number;latePoints:number;greenPoints:number;bluePoints:number;earlyLeavePoints:number;absencePoints:number};
+export function classifyClockIn(actual:Date,scheduled:Date,r:AttendanceRule){const d=(actual.getTime()-scheduled.getTime())/60000;if(d < -r.graceMinutes)return {status:'early' as const,color:'blue',points:r.bluePoints};if(d<=r.graceMinutes)return {status:'on_time' as const,color:'green',points:r.greenPoints};return {status:'late' as const,color:'red',points:r.latePoints};}
+export function classifyClockOut(actual:Date,scheduled:Date,r:AttendanceRule){const d=(actual.getTime()-scheduled.getTime())/60000;if(d < -r.earlyLeaveGraceMinutes)return {status:'early_leave' as const,color:'red',points:r.earlyLeavePoints};if(d<=0)return {status:'on_time' as const,color:'green',points:r.greenPoints};return {status:'overtime' as const,color:'blue',points:r.bluePoints};}
+
+export const DEFAULT_ATTENDANCE_RULE:AttendanceRule={graceMinutes:5,earlyLeaveGraceMinutes:0,latePoints:-2,greenPoints:1,bluePoints:0,earlyLeavePoints:-2,absencePoints:-4};
+export function classifyAbsence(isApprovedLeave:boolean,r:AttendanceRule){return isApprovedLeave?{status:'approved_leave' as const,color:'neutral',points:0}:{status:'absent' as const,color:'red',points:r.absencePoints};}
