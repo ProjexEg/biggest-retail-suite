@@ -246,7 +246,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
       </div>
 
       <div className="srv-pager">
-        <small>{total === 0 ? 'لا توجد سجلات' : `عرض ${from.toLocaleString('ar-EG')}–${to.toLocaleString('ar-EG')} من ${total.toLocaleString('ar-EG')} · صفحة ${page.toLocaleString('ar-EG')} من ${pages.toLocaleString('ar-EG')}`}</small>
+        <small>{loading && total === 0 ? 'جارٍ التحميل…' : total === 0 ? 'لا توجد سجلات' : `عرض ${from.toLocaleString('ar-EG')}–${to.toLocaleString('ar-EG')} من ${total.toLocaleString('ar-EG')} · صفحة ${page.toLocaleString('ar-EG')} من ${pages.toLocaleString('ar-EG')}`}</small>
         <div className="srv-pages">
           <button type="button" className="table-action" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)} aria-label="السابق"><ChevronRight size={14} /> السابق</button>
           {pageWindow(page, pages).map((p, i) => p === '…' ? <span key={`g${i}`} className="srv-gap">…</span> : (

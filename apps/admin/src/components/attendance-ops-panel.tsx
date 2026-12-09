@@ -111,8 +111,8 @@ function Leaves({ db, profile, employees, isManager, call, refresh }: { db: any;
           <div className="form-grid">
             {isManager && <Field label="الموظف"><select value={form.employee} onChange={(e) => setForm((f) => ({ ...f, employee: e.target.value }))}>{employees.map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}</select></Field>}
             <Field label="النوع"><select value={form.kind} onChange={(e) => setForm((f) => ({ ...f, kind: e.target.value }))}><option value="leave">إجازة (يوم أو أكثر)</option><option value="permission">إذن (ساعات داخل اليوم)</option></select></Field>
-            <Field label={form.kind === 'leave' ? 'من' : 'التاريخ'}><input type="date" value={form.from} onChange={(e) => setForm((f) => ({ ...f, from: e.target.value, to: f.kind === 'permission' ? e.target.value : f.to }))} /></Field>
-            {form.kind === 'leave' ? <Field label="إلى"><input type="date" min={form.from} value={form.to} onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))} /></Field> : <>
+            <Field label={form.kind === 'leave' ? 'من' : 'التاريخ'}><input type="date" lang="ar-EG" dir="rtl" value={form.from} onChange={(e) => setForm((f) => ({ ...f, from: e.target.value, to: f.kind === 'permission' ? e.target.value : f.to }))} /></Field>
+            {form.kind === 'leave' ? <Field label="إلى"><input type="date" lang="ar-EG" dir="rtl" min={form.from} value={form.to} onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))} /></Field> : <>
               <Field label="من الساعة"><input type="time" value={form.start} onChange={(e) => setForm((f) => ({ ...f, start: e.target.value }))} /></Field>
               <Field label="إلى الساعة"><input type="time" value={form.end} onChange={(e) => setForm((f) => ({ ...f, end: e.target.value }))} /></Field></>}
           </div>
@@ -204,7 +204,7 @@ function Holidays({ db, profile, branches, call, refresh }: { db: any; profile: 
   return (
     <Panel title="العطلات الرسمية" sub="تُستخدم عند توليد الغياب التلقائي: يوم العطلة يُسجَّل «عطلة رسمية» بلا نقاط.">
       <div className="inline-form wrap">
-        <label className="srv-filter"><span>التاريخ</span><input type="date" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} /></label>
+        <label className="srv-filter"><span>التاريخ</span><input type="date" lang="ar-EG" dir="rtl" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} /></label>
         <label className="srv-filter grow"><span>الاسم</span><input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="مثال: عيد الفطر" /></label>
         <label className="srv-filter"><span>الفرع</span><select value={form.branch} onChange={(e) => setForm((f) => ({ ...f, branch: e.target.value }))}><option value="">كل الفروع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
         <button type="button" className="primary-action compact" disabled={form.name.trim().length < 2} onClick={async () => { const ok = await call('تمت إضافة العطلة.', () => db.rpc('save_attendance_holiday', { p_date: form.date, p_name: form.name.trim(), p_branch: form.branch || null })); if (ok) { setForm((f) => ({ ...f, name: '' })); setBump((n) => n + 1); } }}><Plus size={15} /> إضافة</button>
@@ -234,8 +234,8 @@ function Absences({ db, profile, branches, isAdmin, call, refresh }: { db: any; 
   return (
     <Panel title="الغياب التلقائي" sub="يُنشئ سجل غياب لكل يوم عمل مجدول لم يُسجَّل فيه حضور (بعد أول حضور للموظف). الأيام الموجودة مسبقًا لا تتكرر، والشهور المغلقة تُتخطى.">
       <div className="inline-form wrap">
-        <label className="srv-filter"><span>من</span><input type="date" value={form.from} max={form.to} onChange={(e) => setForm((f) => ({ ...f, from: e.target.value }))} /></label>
-        <label className="srv-filter"><span>إلى (حتى أمس)</span><input type="date" value={form.to} max={yesterday} min={form.from} onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))} /></label>
+        <label className="srv-filter"><span>من</span><input type="date" lang="ar-EG" dir="rtl" value={form.from} max={form.to} onChange={(e) => setForm((f) => ({ ...f, from: e.target.value }))} /></label>
+        <label className="srv-filter"><span>إلى (حتى أمس)</span><input type="date" lang="ar-EG" dir="rtl" value={form.to} max={yesterday} min={form.from} onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))} /></label>
         {isAdmin && <label className="srv-filter"><span>الفرع</span><select value={form.branch} onChange={(e) => setForm((f) => ({ ...f, branch: e.target.value }))}><option value="">كل الفروع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
         <button type="button" className="primary-action compact" disabled={busy} onClick={async () => {
           if (!window.confirm(`توليد سجلات الغياب من ${form.from} إلى ${form.to}؟ سيُسجَّل ذلك في سجل النشاط.`)) return;
@@ -277,8 +277,8 @@ function ScopedRules({ db, profile, employees, branches, empName, branchName, ca
           <Field label="النطاق"><select value={form.scope} onChange={(e) => setForm((f) => ({ ...f, scope: e.target.value, target: '' }))}><option value="company">الشركة كلها</option><option value="branch">فرع محدد</option><option value="employee">موظف محدد</option></select></Field>
           {form.scope === 'branch' && <Field label="الفرع"><select value={form.target} onChange={(e) => setForm((f) => ({ ...f, target: e.target.value }))}><option value="">اختر…</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>}
           {form.scope === 'employee' && <Field label="الموظف"><select value={form.target} onChange={(e) => setForm((f) => ({ ...f, target: e.target.value }))}><option value="">اختر…</option>{employees.map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}</select></Field>}
-          <Field label="يسري من (اختياري)"><input type="date" value={form.from} onChange={(e) => setForm((f) => ({ ...f, from: e.target.value }))} /></Field>
-          <Field label="ينتهي في (اختياري)"><input type="date" min={form.from} value={form.to} onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))} /></Field>
+          <Field label="يسري من (اختياري)"><input type="date" lang="ar-EG" dir="rtl" value={form.from} onChange={(e) => setForm((f) => ({ ...f, from: e.target.value }))} /></Field>
+          <Field label="ينتهي في (اختياري)"><input type="date" lang="ar-EG" dir="rtl" min={form.from} value={form.to} onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))} /></Field>
           <Field label="الحالة"><select value={form.active ? '1' : '0'} onChange={(e) => setForm((f) => ({ ...f, active: e.target.value === '1' }))}><option value="1">مفعّلة</option><option value="0">معطّلة (تُلغي القاعدة في هذا النطاق)</option></select></Field>
         </div>
         <button type="button" className="primary-action compact" disabled={form.scope !== 'company' && !form.target} onClick={async () => {
@@ -291,8 +291,8 @@ function ScopedRules({ db, profile, employees, branches, empName, branchName, ca
       </Panel>
       <Panel title="إعادة احتساب فترة سابقة" sub="إجراء صريح وموثّق: يقارن نقاط كل حدث بالقواعد الحالية ويضيف سجل تصحيح مستقلًا لكل فرق (القيم القديمة تبقى). الشهور المغلقة تُتخطى.">
         <div className="form-grid">
-          <Field label="من"><input type="date" value={rc.from} max={rc.to} onChange={(e) => setRc((r) => ({ ...r, from: e.target.value }))} /></Field>
-          <Field label="إلى (حتى أمس)"><input type="date" value={rc.to} min={rc.from} max={addDays(todayIso(), -1)} onChange={(e) => setRc((r) => ({ ...r, to: e.target.value }))} /></Field>
+          <Field label="من"><input type="date" lang="ar-EG" dir="rtl" value={rc.from} max={rc.to} onChange={(e) => setRc((r) => ({ ...r, from: e.target.value }))} /></Field>
+          <Field label="إلى (حتى أمس)"><input type="date" lang="ar-EG" dir="rtl" value={rc.to} min={rc.from} max={addDays(todayIso(), -1)} onChange={(e) => setRc((r) => ({ ...r, to: e.target.value }))} /></Field>
         </div>
         <Field label="سبب إعادة الاحتساب (مطلوب)"><input value={rc.reason} onChange={(e) => setRc((r) => ({ ...r, reason: e.target.value }))} placeholder="مثال: تعديل قيمة التأخير بقرار الإدارة" /></Field>
         <button type="button" className="secondary-action" disabled={rc.reason.trim().length < 5} onClick={async () => {

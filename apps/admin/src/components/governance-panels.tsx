@@ -306,7 +306,7 @@ function EventPicker({ db, companyId, value, onChange }: { db: Db; companyId: st
   return <div style={{ display: 'grid', gap: 8 }}>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم الموظف…" aria-label="اسم الموظف" />
-      <input type="date" value={day} onChange={(e) => setDay(e.target.value)} aria-label="تاريخ الحدث" />
+      <input type="date" lang="ar-EG" dir="rtl" value={day} onChange={(e) => setDay(e.target.value)} aria-label="تاريخ الحدث" />
     </div>
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="الحدث">
       <option value="">{busy ? 'جارٍ البحث…' : rows.length ? 'اختر حدثًا…' : 'لا توجد أحداث مطابقة'}</option>
@@ -333,7 +333,7 @@ function Absence({ db, profile, notify }: Props) {
     <Box title="تسجيل غياب" sub="الغياب سجل مستقل بنقاطه حسب قاعدة «غياب».">
       <div className="form-grid" style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))' }}>
         <label className="form-field"><span>الموظف</span><select value={a.emp} onChange={(e) => setA({ ...a, emp: e.target.value })}><option value="">اختر…</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></label>
-        <label className="form-field"><span>التاريخ</span><input type="date" value={a.date} onChange={(e) => setA({ ...a, date: e.target.value })} /></label>
+        <label className="form-field"><span>التاريخ</span><input type="date" lang="ar-EG" dir="rtl" value={a.date} onChange={(e) => setA({ ...a, date: e.target.value })} /></label>
         <label className="form-field"><span>النوع</span><select value={a.kind} onChange={(e) => setA({ ...a, kind: e.target.value })}><option value="unexcused">بدون عذر</option><option value="excused">بعذر</option></select></label>
         <label className="form-field"><span>السبب</span><input value={a.reason} onChange={(e) => setA({ ...a, reason: e.target.value })} /></label>
         <button className="primary-action" disabled={busy || !a.emp || a.reason.trim().length < 3} onClick={() => run(() => db.rpc('mark_absence', { p_employee: a.emp, p_date: a.date, p_kind: a.kind, p_reason: a.reason.trim() }), 'تم تسجيل الغياب')}>تسجيل</button>

@@ -88,8 +88,8 @@ export default function OverviewPanel({ db, role, onNavigate }: { db: any; role:
         <div className="ov-presets" role="group" aria-label="الفترة">
           {([['today', 'اليوم'], ['7d', '٧ أيام'], ['30d', '٣٠ يومًا'], ['month', 'هذا الشهر'], ['custom', 'مخصص']] as [Preset, string][]).map(([k, label]) => <button key={k} type="button" className={preset === k ? 'active' : ''} onClick={() => choose(k)}>{label}</button>)}
         </div>
-        <label className="srv-filter"><span>من</span><input type="date" value={from} max={to} onChange={(e) => { setPreset('custom'); setFrom(e.target.value); }} /></label>
-        <label className="srv-filter"><span>إلى</span><input type="date" value={to} min={from} max={today} onChange={(e) => { setPreset('custom'); setTo(e.target.value); }} /></label>
+        <label className="srv-filter"><span>من</span><input type="date" lang="ar-EG" dir="rtl" value={from} max={to} onChange={(e) => { setPreset('custom'); setFrom(e.target.value); }} /></label>
+        <label className="srv-filter"><span>إلى</span><input type="date" lang="ar-EG" dir="rtl" value={to} min={from} max={today} onChange={(e) => { setPreset('custom'); setTo(e.target.value); }} /></label>
         {canPickBranch && <label className="srv-filter"><span>الفرع</span><select value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">كل الفروع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
         <button type="button" className="secondary-action" onClick={load} disabled={loading}><RefreshCw size={14} /> تحديث</button>
       </div>

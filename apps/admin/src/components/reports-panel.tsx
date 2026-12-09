@@ -52,8 +52,8 @@ export default function ReportsPanel({ db, role }: { db: any; role: string }) {
     <>
       <div className="notif-tabs ops-tabs" role="tablist">{tabs.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{label}</button>)}</div>
       <div className="ov-filters">
-        <label className="srv-filter"><span>من</span><input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="srv-filter"><span>إلى</span><input type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="srv-filter"><span>من</span><input type="date" lang="ar-EG" dir="rtl" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="srv-filter"><span>إلى</span><input type="date" lang="ar-EG" dir="rtl" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></label>
         {canPickBranch && <label className="srv-filter"><span>الفرع</span><select value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">كل الفروع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
         <button type="button" className="secondary-action" onClick={load} disabled={loading}><RefreshCw size={14} /> تحديث</button>
       </div>
