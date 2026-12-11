@@ -50,7 +50,7 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
     <div className="store-announcement"><span>{config.homepage?.announcement || 'ملابس رجالي بمقاسات كبيرة — BIG & TALL'}</span><i/><span>اعرف مقاسك قبل الطلب من دليل المقاسات</span></div>
     <header className="store-header" dir="rtl">
       <button className="store-mobile-toggle" onClick={() => setMenuOpen(v => !v)} aria-label="فتح القائمة" aria-expanded={menuOpen}>{menuOpen ? <X/> : <Menu/>}</button>
-      <Link href="/" className="store-logo"><img src={safeImage(config.brand?.logoUrl, '/brand/logo-black.png')} alt={brandName}/><span>{brandName}</span></Link>
+      <Link href="/" className="store-logo" aria-label={brandName}><img src={safeImage(config.brand?.logoUrl, '/brand/logo-black.png')} alt={brandName}/></Link>
       <nav className={`store-nav ${menuOpen ? 'is-open' : ''}`} aria-label="القائمة الرئيسية">
         {primary.map(item => <Link key={`${item.href}-${item.label}`} href={safeHref(item.href)} onClick={() => setMenuOpen(false)}>{item.label}</Link>)}
         <details className="store-more">

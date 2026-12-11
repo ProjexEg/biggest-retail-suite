@@ -17,7 +17,7 @@ export default async function ContactPage() {
   const socials = [['Facebook', contact.facebookUrl], ['Instagram', contact.instagramUrl], ['TikTok', contact.tiktokUrl], ['YouTube', contact.youtubeUrl]].filter(([, url]) => typeof url === 'string' && /^https:\/\//i.test(url as string));
   return (
     <main className="content-page contact-page" dir="rtl">
-      <div className="content-title"><span className="fashion-kicker">CONTACT {config.brand?.name || 'BIGGEST'}</span><h1>تواصل مع فريق {config.brand?.name || 'BIGGEST'}.</h1><p>للاستفسار عن منتج أو مقاس أو طلب سابق، استخدم قنوات التواصل الرسمية.</p></div>
+      <div className="content-title"><span className="fashion-kicker">CONTACT {config.brand?.name || 'BIGGEST'}</span><h1>تواصل مع فريق <bdi>{config.brand?.name || 'BIGGEST'}</bdi></h1><p>للاستفسار عن منتج أو مقاس أو طلب سابق، استخدم قنوات التواصل الرسمية.</p></div>
       <div className="contact-card-grid">
         {contact.phone && <a href={`tel:${contact.phone}`}><Phone /><b>الهاتف</b><span>{contact.phone}</span><strong>اتصل الآن</strong></a>}
         {whatsapp && <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer"><MessageCircle /><b>واتساب</b><span>خدمة العملاء والاستفسارات</span><strong>ابدأ محادثة</strong></a>}
