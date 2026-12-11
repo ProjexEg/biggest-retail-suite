@@ -44,6 +44,8 @@ export default function OverviewPanel({ db, role, onNavigate }: { db: any; role:
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const canPickBranch = ['super_admin', 'admin', 'accountant'].includes(role);
+  // same permission that gates the finance module (#/finance): sales, profit and expense figures are finance data
+  const canFinance = ['super_admin', 'admin', 'accountant'].includes(role);
 
   useEffect(() => {
     if (!db || !canPickBranch) return;
@@ -70,11 +72,13 @@ export default function OverviewPanel({ db, role, onNavigate }: { db: any; role:
 
   const s = data?.sales; const online = data?.online; const stock = data?.stock; const pending = data?.pending;
   const cards = data ? [
-    { label: 'صافي المبيعات', value: money(s.net_minor), cap: `إجمالي ${money(s.total_minor)} − مرتجعات ${money(s.returns_minor)}`, icon: Wallet },
-    { label: 'عدد الفواتير', value: num(s.count), cap: `متوسط الفاتورة ${money(s.avg_ticket_minor)}`, icon: FileText },
-    { label: 'ربح تقديري', value: money(data.profit.estimated_minor), cap: Number(data.profit.cost_coverage_pct) < 100 ? `تكلفة مسجلة لـ ${num(data.profit.cost_coverage_pct)}٪ من البنود فقط` : 'من تكلفة الموديلات المسجلة', icon: TrendingUp },
-    { label: 'المصروفات', value: money(data.expenses_minor), cap: 'مصروفات الفترة', icon: Wallet },
-    ...(branch ? [] : [
+    ...(canFinance ? [
+      { label: 'صافي المبيعات', value: money(s.net_minor), cap: `إجمالي ${money(s.total_minor)} − مرتجعات ${money(s.returns_minor)}`, icon: Wallet },
+      { label: 'عدد الفواتير', value: num(s.count), cap: `متوسط الفاتورة ${money(s.avg_ticket_minor)}`, icon: FileText },
+      { label: 'ربح تقديري', value: money(data.profit.estimated_minor), cap: Number(data.profit.cost_coverage_pct) < 100 ? `تكلفة مسجلة لـ ${num(data.profit.cost_coverage_pct)}٪ من البنود فقط` : 'من تكلفة الموديلات المسجلة', icon: TrendingUp },
+      { label: 'المصروفات', value: money(data.expenses_minor), cap: 'مصروفات الفترة', icon: Wallet },
+    ] : []),
+    ...(branch || !canFinance ? [] : [
       { label: 'الطلبات الإلكترونية', value: money(online.revenue_minor), cap: `${num(Object.values(online.by_status || {}).reduce((a: number, b: any) => a + Number(b), 0))} طلب · المدفوع المؤكد ${money(online.paid_minor)}`, icon: ShoppingBag },
     ]),
     { label: 'قطع في المخزون', value: num(stock.units), cap: `${num(stock.out_of_stock_rows)} صنف نافد · ${num(stock.low_stock_rows)} منخفض`, icon: Boxes },
@@ -113,8 +117,8 @@ export default function OverviewPanel({ db, role, onNavigate }: { db: any; role:
 
       {data && (
         <>
-          <section className="data-panel ov-block"><div className="panel-heading"><div><b>المبيعات اليومية</b><small>كل يوم من الفترة المحددة، بتوقيت القاهرة</small></div></div><div className="ov-chart-box"><SalesChart series={data.series} /></div></section>
-          <div className="overview-grid">
+          {canFinance && <section className="data-panel ov-block"><div className="panel-heading"><div><b>المبيعات اليومية</b><small>كل يوم من الفترة المحددة، بتوقيت القاهرة</small></div></div><div className="ov-chart-box"><SalesChart series={data.series} /></div></section>}
+          {canFinance && <div className="overview-grid">
             <section className="data-panel"><div className="panel-heading"><div><b>أداء الفروع</b><small>مبيعات الفترة لكل فرع نشط</small></div></div>
               <div className="table-scroll srv-table"><table className="pro-table"><thead><tr><th>الفرع</th><th>الفواتير</th><th>المبيعات</th></tr></thead><tbody>
                 {data.by_branch.map((b: any) => <tr key={b.branch_id}><td data-label="الفرع">{b.name}</td><td data-label="الفواتير">{num(b.count)}</td><td data-label="المبيعات"><b>{money(b.total)}</b></td></tr>)}
@@ -125,7 +129,7 @@ export default function OverviewPanel({ db, role, onNavigate }: { db: any; role:
                 {data.top_models.map((m: any) => <tr key={m.code}><td data-label="الموديل">{m.model} <span className="code-text">{m.code}</span></td><td data-label="القطع">{num(m.qty)}</td><td data-label="الإيراد"><b>{money(m.revenue)}</b></td></tr>)}
               </tbody></table>{data.top_models.length === 0 && <div className="empty-row"><b>لا توجد مبيعات في الفترة</b></div>}</div>
             </section>
-          </div>
+          </div>}
           {!branch && Object.keys(online.by_status || {}).length > 0 && (
             <section className="data-panel ov-block"><div className="panel-heading"><div><b>الطلبات الإلكترونية حسب الحالة</b><small>طلبات أُنشئت خلال الفترة</small></div><button type="button" className="table-action" onClick={() => onNavigate('orders')}>فتح الطلبات</button></div>
               <div className="ov-status-row">{Object.entries(online.by_status).map(([k, v]) => <span key={k} className="state grey">{ORDER_LABELS[k] || k}: {num(v)}</span>)}</div>

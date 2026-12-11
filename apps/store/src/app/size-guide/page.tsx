@@ -6,6 +6,9 @@ export async function generateMetadata(): Promise<Metadata> {
   const brand = config.brand?.name || 'BIGGEST';
   return { title: `دليل المقاسات الرجالي الكبيرة | ${brand}`, description: 'دليل قياسات ملابس الرجال الكبيرة بالسنتيمتر. قارن قياسات الصدر والوسط والطول قبل اختيار المقاس.', alternates: { canonical: '/size-guide' } };
 }
+const COLUMN_LABELS: Record<string, string> = { size: 'المقاس', chest: 'الصدر', waist: 'الوسط', length: 'الطول', shoulder: 'الكتف', hip: 'الأرداف', sleeve: 'طول الكم', inseam: 'طول الساق', neck: 'الرقبة' };
+const columnLabel = (key: string) => COLUMN_LABELS[key.trim().toLowerCase()] || key;
+
 const TIPS: [string, string][] = [
   ['الصدر', 'قِس حول أعرض جزء من الصدر مع إبقاء الشريط أفقيًا وغير مشدود.'],
   ['الوسط', 'قِس حول أضيق جزء من الوسط أو عند موضع البنطلون الذي تفضله.'],
@@ -24,7 +27,7 @@ export default async function SizeGuidePage() {
       <div className="size-guide-card">
         <div className="size-guide-head"><b>جدول المقاسات</b><small>القياسات بـ {guide.unit || 'cm'}</small></div>
         {rows.length > 0 ? (
-          <div className="size-table-scroll"><table><thead><tr>{Object.keys(rows[0]).map((key) => <th key={key}>{key}</th>)}</tr></thead><tbody>{rows.map((row: Record<string, unknown>, index: number) => <tr key={index}>{Object.values(row).map((value, i) => <td key={i}>{String(value)}</td>)}</tr>)}</tbody></table></div>
+          <div className="size-table-scroll"><table><thead><tr>{Object.keys(rows[0]).map((key) => <th key={key}>{columnLabel(key)}</th>)}</tr></thead><tbody>{rows.map((row: Record<string, unknown>, index: number) => <tr key={index}>{Object.values(row).map((value, i) => <td key={i}>{String(value)}</td>)}</tr>)}</tbody></table></div>
         ) : sizes.length > 0 ? (
           <div className="big-size-chips">{sizes.map((size: string) => <span key={size}>{size}</span>)}</div>
         ) : <div className="catalog-empty">لم يُنشر جدول المقاسات بعد. تواصل معنا وسنساعدك في اختيار المقاس المناسب قبل الطلب.</div>}

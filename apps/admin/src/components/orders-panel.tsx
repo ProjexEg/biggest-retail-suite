@@ -102,7 +102,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   const nextPay = order ? NEXT_PAYMENT[order.payment_status] || [] : [];
 
   return (
-    <div className="drawer-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="drawer-backdrop">
       <aside className="drawer" role="dialog" aria-modal="true" aria-label="تفاصيل الطلب">
         <header className="drawer-head"><div><small>طلب إلكتروني</small><h2>{order?.order_no || '…'}</h2></div><button type="button" className="modal-close static" onClick={onClose} aria-label="إغلاق"><X size={16} /></button></header>
         {loading && !order && <div className="loading-line"><span />جارٍ التحميل…</div>}

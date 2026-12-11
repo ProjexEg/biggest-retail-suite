@@ -118,7 +118,7 @@
 .ov-block{margin-top:14px}
 .ov-chart-box{padding:12px 16px 16px;color:#334238}.ov-chart{width:100%;height:auto;display:block}
 .ov-status-row{display:flex;flex-wrap:wrap;gap:8px;padding:14px 18px}
-.demo-banner{background:#fff4d6;color:#7a5a0f;border-bottom:1px solid #f0dca0;padding:9px clamp(18px,3.2vw,48px);font-size:10px}
+
 .audit-diff{display:grid;grid-template-columns:1fr 1fr;gap:12px}.audit-diff h4{margin:0 0 6px;font-size:11px}.audit-diff pre{max-height:50vh;overflow:auto}
 .dup-group{border:1px solid #e6ece6;border-radius:12px;padding:10px;margin:10px 0;display:grid;gap:6px}
 .dup-row{display:flex;gap:10px;align-items:flex-start;padding:8px;border-radius:9px;cursor:pointer}.dup-row.chosen{background:#edf5ef}.dup-row small{display:block;color:#7b887f;font-size:9px;margin-top:3px}
@@ -180,3 +180,29 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 
 .model-image-thumb button{border:1px solid #d9ded8!important;background:#f5f6f3!important;color:#5d6b62!important}
 .model-image-thumb button:hover{background:#fdf3f2!important;color:#a33c34!important;border-color:#e3c9c5!important}
+
+/* ------------------------------------------------------------------
+   Control sizing + table toolbar layout (Dec 2026)
+   Row actions never render below 32px, steppers 28px, and the table
+   search field shares its row with the page actions instead of
+   occupying a full-width card on its own.
+   ------------------------------------------------------------------ */
+.table-action{min-height:32px;display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:12px;padding:6px 10px;line-height:1.2}
+.table-action svg{width:14px;height:14px;flex:none}
+.secondary-action{min-height:34px}
+.danger-action{min-height:32px;font-size:12px}
+.upload-control{min-height:32px;font-size:12px}
+.model-row-actions{gap:6px;flex-wrap:nowrap;justify-content:flex-end}
+.model-row-actions .secondary-action,.model-row-actions .upload-control,.model-row-actions .danger-action{min-height:32px;padding:6px 10px;font-size:12px;border-radius:8px}
+.pro-table td .table-action{min-height:32px}
+.pro-table th:last-child{white-space:nowrap}
+.srv-toolbar .table-search{width:auto;flex:1 1 220px;max-width:340px}
+.srv-toolbar.models-pager{align-items:center;gap:10px}
+.notif-actions button{width:30px;height:30px}
+.notif-head .table-action{font-size:12px}
+.top-icon{min-width:36px;min-height:36px}
+.qty-step button,.stepper button,.stock-step button,.counter button{min-width:28px;min-height:28px}
+@media(max-width:760px){
+  .srv-toolbar .table-search{flex:1 1 100%;max-width:none}
+  .model-row-actions{flex-wrap:wrap;justify-content:flex-start}
+}

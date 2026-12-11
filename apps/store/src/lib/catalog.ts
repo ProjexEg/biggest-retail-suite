@@ -32,7 +32,15 @@ export type Product = {
 
 export type StoreCategory = { slug: string; name: string; description?: string; imageUrl?: string; updatedAt?: string };
 export type CartLine = { product: Product; variant: Variant; quantity: number };
-export const money = (minor: number) => new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 0 }).format(minor / 100);
+/** One number system for the whole Arabic UI: Western digits everywhere (prices, counts, dates). */
+const integerFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+const decimalFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+export const formatNumber = (value: number) => integerFormat.format(Number.isFinite(Number(value)) ? Number(value) : 0);
+export const money = (minor: number) => {
+  const amount = (Number(minor) || 0) / 100;
+  return `${Number.isInteger(amount) ? integerFormat.format(amount) : decimalFormat.format(amount)} ج.م`;
+};
+export const formatDateTime = (value: string | number | Date) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 export const slugify = (value: string) => value.trim().toLocaleLowerCase('ar').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
 export function normalizeProducts(data: unknown): Product[] {
