@@ -85,6 +85,11 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
   const [warning, setWarning] = useState('');
   const requestId = useRef(0);
   const baseKey = JSON.stringify(base);
+  // filters / searchColumns / tieBreakers are usually inline literals: key them by value so a parent
+  // re-render cannot rebuild the query and restart the request forever (which leaves the table loading).
+  const filtersKey = JSON.stringify(filters);
+  const searchKey = JSON.stringify(searchColumns);
+  const tieKey = JSON.stringify(tieBreakers);
 
   useEffect(() => { const t = window.setTimeout(() => setDebounced(safeSearch(search)), 300); return () => window.clearTimeout(t); }, [search]);
   useEffect(() => { setPage(1); }, [debounced, values, sort, pageSize, baseKey, table]);
@@ -109,10 +114,10 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
     for (const column of tieBreakers) if (column !== sort.column) q = q.order(column, { ascending: true });
     return q;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db, table, select, baseKey, values, debounced, sort, filters, searchColumns, searchRelation, tieBreakers]);
+  }, [db, table, select, baseKey, values, debounced, sort, filtersKey, searchKey, searchRelation, tieKey]);
 
   useEffect(() => {
-    if (!db) return;
+    if (!db) { setLoading(false); return; }
     const id = ++requestId.current;
     setLoading(true); setError('');
     const from = (page - 1) * pageSize;

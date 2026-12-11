@@ -266,7 +266,7 @@ export function ReturnsTable({ db, refreshKey, role }: { db: any; refreshKey: nu
   const columns: Col[] = [
     { key: 'doc', header: 'رقم المستند', sort: 'document_no', render: (r) => <b className="code-text">{r.document_no}</b>, exportValue: (r) => r.document_no },
     { key: 'branch', header: 'الفرع', render: (r) => dash(r.branches?.name), exportValue: (r) => r.branches?.name },
-    { key: 'sale', header: 'الفاتورة الأصلية', render: (r) => <span className="code-text">{dash(r.sales?.invoice_no || r.original_sale_id)}</span>, exportValue: (r) => r.sales?.invoice_no },
+    { key: 'sale', header: 'الفاتورة الأصلية', render: (r) => <span className="code-text">{dash(r.sales?.invoice_no)}</span>, exportValue: (r) => r.sales?.invoice_no },
     { key: 'reason', header: 'السبب', render: (r) => dash(r.reason), exportValue: (r) => r.reason },
     { key: 'qty', header: 'القطع', render: (r) => (r.return_lines || []).reduce((n: number, l: any) => n + Number(l.quantity || 0), 0), exportValue: (r) => (r.return_lines || []).reduce((n: number, l: any) => n + Number(l.quantity || 0), 0) },
     { key: 'refund', header: 'المسترد', render: (r) => money((r.return_lines || []).reduce((n: number, l: any) => n + Number(l.refund_minor || 0), 0)), exportValue: (r) => (r.return_lines || []).reduce((n: number, l: any) => n + Number(l.refund_minor || 0), 0) / 100 },
@@ -552,14 +552,16 @@ export function AttendanceEventsTable({ db, companyId, branches, refreshKey }: {
 }
 
 export function PermissionGrantsTable({ db, companyId, refreshKey, canDecide, onDecision }: { db: any; companyId: string; refreshKey: number; canDecide: boolean; onDecision: (id: string, approve: boolean) => void }) {
+  // an approved grant past its expiry is expired, whatever the stored status still says
+  const grantState = (r: any) => r.status === 'approved' && r.expires_at && new Date(r.expires_at).getTime() < Date.now() ? 'expired' : r.status;
   const columns: Col[] = [
     { key: 'perm', header: 'الصلاحية', sort: 'permission', render: (r) => <span dir="ltr" className="code-text">{r.permission}</span>, exportValue: (r) => r.permission },
     { key: 'scope', header: 'النطاق', sort: 'scope', render: (r) => r.scope === 'branch' ? 'الفرع' : 'الشركة', exportValue: (r) => r.scope },
-    { key: 'st', header: 'الحالة', sort: 'status', render: (r) => <span className={`state ${r.status === 'approved' ? 'green' : r.status === 'pending' ? 'amber' : r.status === 'rejected' ? 'red' : 'grey'}`}>{stateLabel[r.status] || r.status}</span>, exportValue: (r) => stateLabel[r.status] || r.status },
+    { key: 'st', header: 'الحالة', sort: 'status', render: (r) => { const state = grantState(r); return <span className={`state ${state === 'approved' ? 'green' : state === 'pending' ? 'amber' : state === 'rejected' ? 'red' : 'grey'}`}>{stateLabel[state] || state}</span>; }, exportValue: (r) => stateLabel[grantState(r)] || grantState(r) },
     { key: 'why', header: 'السبب', render: (r) => dash(r.reason), exportValue: (r) => r.reason },
     { key: 'req', header: 'مقدم الطلب', render: (r) => dash(r.requester?.full_name), exportValue: (r) => r.requester?.full_name },
     { key: 'app', header: 'المعتمد', render: (r) => dash(r.approver?.full_name), exportValue: (r) => r.approver?.full_name },
-    { key: 'uses', header: 'الاستخدامات المتبقية', sort: 'remaining_uses', render: (r) => r.remaining_uses, exportValue: (r) => r.remaining_uses },
+    { key: 'uses', header: 'الاستخدامات المتبقية', sort: 'remaining_uses', render: (r) => grantState(r) === 'expired' ? 0 : r.remaining_uses, exportValue: (r) => grantState(r) === 'expired' ? 0 : r.remaining_uses },
     { key: 'exp', header: 'تنتهي', sort: 'expires_at', render: (r) => when(r.expires_at), exportValue: (r) => r.expires_at },
     { key: 'act', header: 'إجراء', render: (r) => r.status === 'pending' && canDecide ? <span className="decision-actions"><button type="button" className="table-action" onClick={() => onDecision(r.id, true)}>موافقة</button><button type="button" className="table-action danger" onClick={() => onDecision(r.id, false)}>رفض</button></span> : '—' },
   ];

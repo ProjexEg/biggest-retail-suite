@@ -206,3 +206,6 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
   .srv-toolbar .table-search{flex:1 1 100%;max-width:none}
   .model-row-actions{flex-wrap:wrap;justify-content:flex-start}
 }
+
+/* An empty actions container must not render a blank strip above the page filters */
+.intro-actions:empty,.page-intro>.intro-actions:empty{display:none}

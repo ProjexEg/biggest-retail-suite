@@ -404,7 +404,7 @@ function SettingsRegistry({ db, notify }: { db: Db; notify: (m: string) => void 
     const d = await db.from('setting_definitions').select('key,label,value_type,min_value,max_value,default_value').order('key');
     const list = d.data || [];
     const out: Record<string, string> = {};
-    await Promise.all(list.map(async (x: any) => { const r = await db.rpc('get_setting', { p_key: x.key }); out[x.key] = JSON.stringify(r.data ?? x.default_value); }));
+    await Promise.all(list.map(async (x: any) => { const r = await db.rpc('get_setting', { p_key: x.key }); const raw = r.data ?? x.default_value; out[x.key] = typeof raw === 'string' ? raw : JSON.stringify(raw); }));
     setDefs(list); setValues(out);
   }, [db]);
   useEffect(() => { void load(); }, [load]);
