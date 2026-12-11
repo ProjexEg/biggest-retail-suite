@@ -201,3 +201,13 @@ html,body{overflow-x:hidden}
 .order-track-items li>span:first-child{display:grid;gap:2px;text-align:right}
 .order-track-items small{color:#4c5049;font-size:13px}
 .order-track-qty{color:#4c5049}
+
+/* Phone: the announcement bar holds one line instead of overflowing the header */
+@media(max-width:760px){
+  .store-announcement{height:auto;min-height:30px;padding:5px 12px;flex-wrap:wrap;row-gap:2px;text-align:center}
+  .store-announcement i{display:none}
+  .store-announcement span:last-child{display:none}
+  .store-count-link small{top:-3px;left:-2px}
+  .fashion-hero-actions{gap:14px;flex-wrap:wrap}
+  .fashion-text-link{font-size:14px;white-space:nowrap}
+}
