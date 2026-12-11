@@ -241,7 +241,7 @@ export default function Dashboard(){
       {currentModule==='system_admin'&&<SystemAdminPanel db={db} profile={profile} notify={notify}/>}
       {currentModule==='settings'&&<SettingsPanel table={<SettingsVersionsTable db={db} companyId={profile.company_id} refreshKey={version}/>} rows={filtered} template={codeTemplate} aliases={codeAliases} form={templateForm} setForm={setTemplateForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('create_code_template_version',{p_separator:templateForm.separator,p_parts:[{key:'model',label:'الموديل',kind:templateForm.modelKind,length:Number(templateForm.modelLength)},{key:'color',label:'اللون',kind:templateForm.colorKind,length:Number(templateForm.colorLength)},{key:'size',label:'المقاس',kind:templateForm.sizeKind,length:Number(templateForm.sizeLength)}],p_check_digit:templateForm.checkDigit,p_grant:templateForm.grant||null}),'تم إنشاء إصدار جديد من قالب الأكواد. راجعي طلب التصريح إذا تم تغيير بنية مستخدمة سابقًا.')} />}
       {busy&&<div className="loading-line"><span/> جارٍ تحميل البيانات أو تنفيذ العملية…</div>}
-      <div className="page-footer"><span>BIGGEST RETAIL CONTROL CENTER</span><span>جميع المبالغ مخزنة بالقروش · {profile.company_id.slice(0,8)}…</span></div>
+      <div className="page-footer"><span>BIGGEST RETAIL CONTROL CENTER</span><span>جميع المبالغ مخزنة بالقروش</span></div>
       </div></main>
   </div></BusyContext.Provider></DbContext.Provider>;
 }
