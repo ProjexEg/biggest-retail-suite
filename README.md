@@ -240,3 +240,7 @@ pnpm verify:release
 - الدفع الإلكتروني والشحن غير مربوطين بمزوّد (الطلب يُتابَع عبر واتساب).
 - Electron وCloudflare وNext build لم تُجرَّب في بيئة المراجعة — شغّل الخطوة 9 وأرسل لي أي خطأ يظهر.
 <!-- auto-deploy test 1796811293 -->
+
+## Deployment
+
+This repository is connected to two Vercel projects on the same account: `biggest-admin` (root `apps/admin`) and `biggest-store` (root `apps/store`). Every push to `main` deploys both to production; pull requests get preview deployments.
