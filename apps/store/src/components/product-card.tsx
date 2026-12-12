@@ -15,6 +15,6 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
       <button className={`fashion-wishlist ${saved ? 'saved' : ''}`} onClick={() => toggleWishlist(product.id)} aria-label={saved ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}><Heart size={18} fill={saved ? 'currentColor' : 'none'}/></button>
       <Link className="fashion-quick-link" href={`/products/${encodeURIComponent(product.slug)}`}>عرض التفاصيل <ArrowUpLeft size={15}/></Link>
     </div>
-    <div className="fashion-product-info"><span>{product.category}</span><Link href={`/products/${encodeURIComponent(product.slug)}`} className="fashion-product-name">{product.name}</Link><div className="fashion-product-price"><b>{money(product.priceMinor)}</b>{product.compareAtMinor && <del>{money(product.compareAtMinor)}</del>}</div><small>{availableVariants > 0 ? `${availableVariants} اختيار متاح` : 'غير متاح حاليًا'}</small></div>
+    <div className="fashion-product-info"><span>{product.category}</span><Link href={`/products/${encodeURIComponent(product.slug)}`} className="fashion-product-name">{product.name}</Link><div className="fashion-product-price"><b>{money(product.priceMinor)}</b>{product.compareAtMinor && <del>{money(product.compareAtMinor)}</del>}</div><small>{availableVariants > 0 ? `${availableVariants} ${availableVariants === 1 ? 'خيار متاح' : 'خيارات متاحة'}` : 'غير متاح حاليًا'}</small></div>
   </article>;
 }

@@ -4,9 +4,11 @@ import { getServerStorefront } from '@/lib/store-api';
 export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
   const brand = config.brand?.name || 'BIGGEST';
-  return { title: `الشحن والاستبدال والاسترجاع | ${brand}`, description: 'اطلع على سياسات التوصيل والاستبدال والاسترجاع وطرق الدفع المعتمدة من المتجر.', alternates: { canonical: '/shipping-returns' } };
+  return { title: { absolute: `الشحن والاستبدال والاسترجاع | ${brand}` }, description: 'اطلع على سياسات التوصيل والاستبدال والاسترجاع وطرق الدفع المعتمدة من المتجر.', alternates: { canonical: '/shipping-returns' } };
 }
 const jsonLd = (data: unknown) => JSON.stringify(data).replace(/</g, '\\u003c');
+
+const arabicDate = (value: string) => { try { return new Intl.DateTimeFormat('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(value)); } catch { return value; } };
 
 export default async function ShippingReturnsPage() {
   const { config } = await getServerStorefront();
@@ -17,14 +19,14 @@ export default async function ShippingReturnsPage() {
   const faq = items.map(([, title, body]) => ({ '@type': 'Question', name: title, acceptedAnswer: { '@type': 'Answer', text: body } }));
   return (
     <main className="content-page policy-page" dir="rtl">
-      <div className="content-title"><span className="fashion-kicker">CUSTOMER POLICIES</span><h1>الشحن والاستبدال والاسترجاع</h1><p>السياسات المعتمدة لدى {brand}. نوضّح لك كل خطوة قبل الطلب وبعده.{policies.lastUpdated ? ` آخر تحديث: ${policies.lastUpdated}.` : ''}</p></div>
+      <div className="content-title"><span className="fashion-kicker">CUSTOMER POLICIES</span><h1>الشحن والاستبدال والاسترجاع</h1><p>السياسات المعتمدة لدى {brand}. نوضّح لك كل خطوة قبل الطلب وبعده.{policies.lastUpdated ? ` آخر تحديث: ${arabicDate(policies.lastUpdated)}.` : ''}</p></div>
       {items.length > 1 && <nav className="policy-toc" aria-label="أقسام الصفحة">{items.map(([key, title]) => <a key={key} href={`#${key}`}>{title}</a>)}</nav>}
       {items.length > 0 ? (
         <div className="policy-list">{items.map(([key, title, body], i) => <section key={key} id={key}><small>0{i + 1}</small><div><h2>{title}</h2><p>{body}</p></div></section>)}</div>
       ) : <div className="catalog-notice">لم تُنشر السياسات التفصيلية بعد. تواصل معنا وسنوضح لك كل التفاصيل قبل إتمام الطلب.</div>}
       <section className="policy-help">
         <h2>كيف أتابع طلبي؟</h2>
-        <p>من صفحة <Link href="/account">حسابي</Link> يمكنك متابعة حالة طلبك (تم الاستلام، مؤكد، قيد التجهيز، تم الشحن، تم التسليم) وحالة الدفع والشحن. تأكيد الطلب يتم عبر واتساب، و<b>فتح المحادثة أو إرسال الرسالة لا يعني تسجيل الدفع</b>؛ يُسجَّل الدفع فقط بعد مراجعته من فريقنا.</p>
+        <p>من صفحة <Link href="/account">متابعة الطلب</Link> تقدر تتابع حالة طلبك (تم الاستلام، مؤكد، قيد التجهيز، تم الشحن، تم التسليم) وحالة الدفع والشحن. تأكيد الطلب يتم عبر واتساب، و<b>فتح المحادثة أو إرسال الرسالة لا يعني تسجيل الدفع</b>؛ يُسجَّل الدفع فقط بعد مراجعته من فريقنا.</p>
         <div className="policy-actions"><Link href="/account" className="fashion-button dark">تتبع طلبي</Link><Link href="/contact" className="fashion-button">تواصل معنا</Link><Link href="/size-guide" className="fashion-button">دليل المقاسات</Link></div>
       </section>
       {faq.length > 0 && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd({ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faq }) }} />}

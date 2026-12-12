@@ -8,5 +8,5 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 export default async function ShopPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const [params, initial] = await Promise.all([searchParams, getServerStoreData()]);
-  return <CatalogView title="كل المنتجات الرجالي" subtitle="تصفح موديلات BIG & TALL المنشورة، واختر المقاس واللون المناسبين." initialQuery={params.q || ''} initial={initial}/>;
+  return <CatalogView title="كل المنتجات الرجالي" subtitle="تصفح تشكيلة BIG & TALL، واختار المقاس واللون المناسبين." initialQuery={params.q || ''} initial={initial}/>;
 }

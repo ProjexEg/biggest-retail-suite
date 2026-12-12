@@ -5,5 +5,5 @@ export async function generateMetadata(): Promise<Metadata> { const { config } =
 export default async function NewArrivalsPage() {
   const [initial, { config }] = await Promise.all([getServerStoreData(), getServerStorefront()]);
   const brand = config.brand?.name || 'BIGGEST';
-  return <CatalogView title="وصل حديثًا" subtitle={`أحدث موديلات الملابس الرجالي الكبيرة المنشورة في كتالوج ${brand}.`} mode="new" initial={initial}/>;
+  return <CatalogView title="وصل حديثًا" subtitle={`أحدث قطع الملابس الرجالي الكبيرة اللي وصلت ${brand}.`} mode="new" initial={initial}/>;
 }

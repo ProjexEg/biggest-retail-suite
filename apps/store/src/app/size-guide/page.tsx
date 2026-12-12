@@ -16,6 +16,12 @@ const TIPS: [string, string][] = [
   ['الطول', 'من أعلى الكتف حتى الطول الذي تفضله للقميص أو التيشيرت.'],
 ];
 
+/** "cm" in an Arabic sentence reads like a leftover from the database; show the Arabic word instead. */
+const unitLabel = (unit?: string) => {
+  const value = String(unit || 'cm').trim();
+  return /^cm$/i.test(value) ? 'السنتيمتر' : /^inch(es)?$|^in$/i.test(value) ? 'البوصة' : value;
+};
+
 export default async function SizeGuidePage() {
   const { config } = await getServerStorefront();
   const guide = config.size_guide || {};
@@ -23,9 +29,9 @@ export default async function SizeGuidePage() {
   const rows = Array.isArray(guide.rows) ? guide.rows : [];
   return (
     <main className="content-page size-guide-page" dir="rtl">
-      <div className="content-title"><span className="fashion-kicker">BIG & TALL FIT GUIDE</span><h1>دليل المقاسات الكبيرة</h1><p>اختر مقاسك بثقة قبل الطلب. القياسات بوحدة {guide.unit || 'cm'}.</p></div>
+      <div className="content-title"><span className="fashion-kicker">BIG & TALL FIT GUIDE</span><h1>دليل المقاسات الكبيرة</h1><p>اختر مقاسك بثقة قبل الطلب. القياسات بوحدة {unitLabel(guide.unit)}.</p></div>
       <div className="size-guide-card">
-        <div className="size-guide-head"><b>جدول المقاسات</b><small>القياسات بـ {guide.unit || 'cm'}</small></div>
+        <div className="size-guide-head"><b>جدول المقاسات</b><small>القياسات بـ {unitLabel(guide.unit)}</small></div>
         {rows.length > 0 ? (
           <div className="size-table-scroll"><table><thead><tr>{Object.keys(rows[0]).map((key) => <th key={key}>{columnLabel(key)}</th>)}</tr></thead><tbody>{rows.map((row: Record<string, unknown>, index: number) => <tr key={index}>{Object.values(row).map((value, i) => <td key={i}>{String(value)}</td>)}</tr>)}</tbody></table></div>
         ) : sizes.length > 0 ? (
