@@ -8,6 +8,13 @@ import { useCatalog } from '@/lib/use-catalog';
 import { EGYPT_GOVERNORATES } from '@/lib/governorates';
 
 type Customer = { name: string; phone: string; governorate: string; address: string };
+/** Egyptian mobiles are 11 digits starting 010 / 011 / 012 / 015. Accept +20 and bare 1xxxxxxxxx forms too. */
+function egyptianMobile(raw: string) {
+  const digits = raw.replace(/\D/g, '');
+  const local = digits.startsWith('0020') ? digits.slice(4) : digits.startsWith('20') ? digits.slice(2) : digits;
+  return /^1[0125]\d{8}$/.test(local) ? `0${local}` : local;
+}
+
 export function CheckoutPage() {
   const { cart, clearCart, hydrated } = useStore();
   const { products, live, loading } = useCatalog();
@@ -28,7 +35,7 @@ export function CheckoutPage() {
     if (customer.name.trim().length < 2) problems.name = 'اكتب الاسم بالكامل (حرفين على الأقل).';
     const digits = customer.phone.replace(/\D/g, '');
     if (!digits) problems.phone = 'اكتب رقم الموبايل.';
-    else if (digits.length < 10 || digits.length > 15) problems.phone = 'رقم الموبايل غير صحيح، اكتب من 10 إلى 15 رقمًا.';
+    else if (!/^01[0125]\d{8}$/.test(egyptianMobile(digits))) problems.phone = 'اكتب رقم موبايل مصري صحيح: 11 رقمًا يبدأ بـ 010 أو 011 أو 012 أو 015.';
     if (!customer.governorate.trim()) problems.governorate = 'اختر المحافظة من القائمة.';
     if (customer.address.trim().length < 5) problems.address = 'اكتب العنوان بالتفصيل (5 أحرف على الأقل).';
     setFieldErrors(problems);
@@ -39,7 +46,7 @@ export function CheckoutPage() {
     if (!api) { setError('رابط API غير مضبوط في إعدادات المتجر.'); return; }
     setBusy(true);
     try {
-      const response = await fetch(`${api}/v1/store/orders`, { method:'POST', headers:{'content-type':'application/json','Idempotency-Key':crypto.randomUUID()}, body:JSON.stringify({ customer, items:latestItems.map(x=>({variantId:x.variantId,quantity:x.quantity})), source:new URLSearchParams(location.search).get('utm_source') || 'direct', campaign:new URLSearchParams(location.search).get('utm_campaign') || undefined }) });
+      const response = await fetch(`${api}/v1/store/orders`, { method:'POST', headers:{'content-type':'application/json','Idempotency-Key':crypto.randomUUID()}, body:JSON.stringify({ customer:{ ...customer, phone: egyptianMobile(customer.phone.replace(/\D/g,'')) }, items:latestItems.map(x=>({variantId:x.variantId,quantity:x.quantity})), source:new URLSearchParams(location.search).get('utm_source') || 'direct', campaign:new URLSearchParams(location.search).get('utm_campaign') || undefined }) });
       const result = await response.json().catch(()=>({}));
       if (!response.ok) throw new Error(result.message || result.error || `تعذر تسجيل الطلب (${response.status}).`);
       const confirmed = { orderNo:String(result.orderNo), totalMinor:Number(result.totalMinor), whatsappUrl:result.whatsappUrl };
