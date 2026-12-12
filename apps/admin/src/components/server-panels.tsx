@@ -220,9 +220,11 @@ export function StockTable({ db, companyId, locations, refreshKey, role }: { db:
     emptyTitle="لا توجد أرصدة" emptyHint="تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون." rowClassName={(r) => Number(r.on_hand) <= 0 ? 'row-alert' : undefined} />;
 }
 
-export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, onDispatch, onReceive, onRefuse, companyName }: { db: any; companyId: string; refreshKey: number; canAct: boolean; onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse?: (id: string, reason: string) => void; companyName?: string }) {
+export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, onDispatch, onReceive, onRefuse, companyName: companyNameProp }: { db: any; companyId: string; refreshKey: number; canAct: boolean; onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse?: (id: string, reason: string) => void; companyName?: string }) {
   const [receiving, setReceiving] = useState<any>(null);
   const [qtys, setQtys] = useState<Record<string, string>>({});
+  const [companyName, setCompanyName] = useState<string | undefined>(companyNameProp);
+  useEffect(() => { let live = true; db.from('companies').select('name').eq('id', companyId).maybeSingle().then((r: any) => { if (live && r?.data?.name) setCompanyName(r.data.name); }); return () => { live = false; }; }, [db, companyId]);
   const lines = (r: any) => r?.transfer_lines || [];
   const openReceive = (r: any) => {
     const next: Record<string, string> = {};

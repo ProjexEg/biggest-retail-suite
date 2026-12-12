@@ -38,7 +38,7 @@ export function transferNoteHtml(note: TransferNote, companyName = 'إذن تح�
   .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111; padding-bottom: 8px; }
   .head h1 { font-size: 18px; margin: 0 0 4px; }
   .head .sub { font-size: 11px; color: #444; }
-  .no { text-align: left; }
+  .no { text-align: left; min-width: 190px; white-space: nowrap; }
   .no b { font-size: 20px; letter-spacing: .5px; direction: ltr; display: block; font-family: Consolas, monospace; }
   .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
   .party { border: 1px solid #bbb; border-radius: 6px; padding: 8px 10px; }
@@ -48,7 +48,7 @@ export function transferNoteHtml(note: TransferNote, companyName = 'إذن تح�
   th, td { border: 1px solid #999; padding: 5px 6px; font-size: 11px; }
   th { background: #f0f0f0; }
   .c { text-align: center; } .b { font-weight: 700; } .mono { font-family: Consolas, monospace; direction: ltr; }
-  .check { width: 34px; }
+  .check { width: 40px; }
   tfoot td { font-weight: 700; background: #f7f7f7; }
   .signs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 22px; }
   .sign { border-top: 1px solid #111; padding-top: 6px; font-size: 11px; }
@@ -58,14 +58,14 @@ export function transferNoteHtml(note: TransferNote, companyName = 'إذن تح�
 </style></head><body>
   <div class="head">
     <div><h1>${esc(companyName)}</h1><div class="sub">إذن تحويل بين المواقع — يُرافق البضاعة ويُوقَّع عند الاستلام</div></div>
-    <div class="no"><span class="sub">رقم التحويل</span><b>${esc(note.documentNo)}</b><span class="sub">${esc(date(note.createdAt))}</span></div>
+    <div class="no"><span class="sub" style="white-space:nowrap">رقم التحويل</span><b>${esc(note.documentNo)}</b><span class="sub">${esc(date(note.createdAt))}</span></div>
   </div>
   <div class="parties">
     <div class="party"><span>من (الموقع المرسل)</span><b>${esc(note.from || '—')}</b></div>
     <div class="party"><span>إلى (الموقع المستلم)</span><b>${esc(note.to || '—')}</b></div>
   </div>
   <table>
-    <thead><tr><th class="c">#</th><th class="c">الكود</th><th>الصنف</th><th class="c">المقاس</th><th class="c">اللون</th><th class="c">الكمية المرسلة</th><th class="c">المستلمة</th><th class="c">مطابق ✓</th></tr></thead>
+    <thead><tr><th class="c">#</th><th class="c">الكود</th><th>الصنف</th><th class="c">المقاس</th><th class="c">اللون</th><th class="c">الكمية المرسلة</th><th class="c">المستلمة</th><th class="c">✓</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="8" class="c">لا توجد أصناف</td></tr>'}</tbody>
     <tfoot><tr><td colspan="5">الإجمالي</td><td class="c">${num(totalSent)}</td><td class="c"></td><td></td></tr></tfoot>
   </table>
