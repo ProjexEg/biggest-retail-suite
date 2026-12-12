@@ -275,3 +275,20 @@ html,body{overflow-x:hidden}
 .menswear-feature-mark{position:absolute;inset-inline-start:20px;bottom:20px;background:#f8f7f3ee;padding:12px 16px;display:grid;gap:2px}
 .menswear-feature-mark span{font:700 15px/1.2 'DM Sans',sans-serif;letter-spacing:2.4px;color:#20241f}
 .menswear-feature-mark small{font:600 11px/1.2 'DM Sans',sans-serif;letter-spacing:1.8px;color:#6b6e66}
+
+/* the footer's own layout wins over the legacy element-level footer>div rule */
+.store-footer .store-footer-top{display:grid;grid-template-columns:1.15fr 2fr 1fr;gap:32px;align-items:start}
+.store-footer .store-footer-branches{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.store-footer .store-footer-bottom{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px}
+.store-footer .store-footer-brand,.store-footer .store-footer-links,.store-footer .store-footer-contact{display:block}
+.store-footer .store-footer-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.store-footer .store-footer-col,.store-footer .store-footer-contact{display:flex;flex-direction:column}
+.store-footer .store-footer-social{display:flex;gap:8px}
+@media(max-width:1050px){
+  .store-footer .store-footer-top{grid-template-columns:1fr 1fr}
+  .store-footer .store-footer-brand{grid-column:1/-1}
+}
+@media(max-width:760px){
+  .store-footer .store-footer-top{grid-template-columns:1fr}
+  .store-footer .store-footer-links{grid-template-columns:1fr 1fr}
+}
