@@ -384,17 +384,24 @@ export function SyncConflictsPanel({ db, role }: { db: any; role: string }) {
   );
 }
 
+/**
+ * A real backup is reported by the local server agent as an encrypted envelope (.enc) with
+ * status ok / failed / restore_tested. Anything else in this table came from the demo seed
+ * and must never be read as backup history.
+ */
+const isDemoBackup = (r: any) => !String(r?.backup_path || '').toLowerCase().endsWith('.enc');
+
 export function BackupRunsPanel({ db, role }: { db: any; role: string }) {
   if (!['super_admin', 'admin'].includes(role)) return null;
   const columns: Col[] = [
     { key: 'at', header: 'الوقت', sort: 'started_at', render: (r) => when(r.started_at), exportValue: (r) => r.started_at },
-    { key: 'status', header: 'النتيجة', sort: 'status', render: (r) => <span className={`state ${r.status === 'ok' ? 'green' : r.status === 'restore_tested' ? 'green' : 'red'}`}>{r.status === 'ok' ? 'نجحت وتم فحصها' : r.status === 'restore_tested' ? 'استعادة تجريبية ناجحة' : 'فشلت'}</span>, exportValue: (r) => r.status },
+    { key: 'status', header: 'النتيجة', sort: 'status', render: (r) => isDemoBackup(r) ? <span className="state demo" title="صف من بيانات العرض التجريبية، ليس نسخة حقيقية">بيانات تجريبية</span> : <span className={`state ${r.status === 'ok' || r.status === 'restore_tested' ? 'green' : 'red'}`}>{r.status === 'ok' ? 'نجحت وتم فحصها' : r.status === 'restore_tested' ? 'استعادة تجريبية ناجحة' : 'فشلت'}</span>, exportValue: (r) => isDemoBackup(r) ? 'demo' : r.status },
     { key: 'file', header: 'الملف', render: (r) => <span className="code-text" dir="ltr">{dash(r.backup_path)}</span>, exportValue: (r) => r.backup_path },
     { key: 'size', header: 'الحجم', sort: 'bytes', render: (r) => r.bytes ? `${(Number(r.bytes) / 1048576).toFixed(1)} MB` : '—', exportValue: (r) => r.bytes },
     { key: 'err', header: 'ملاحظات', render: (r) => dash(r.error), exportValue: (r) => r.error },
   ];
   return (
-    <Panel title="النسخ الاحتياطي للسيرفر المحلي" sub="كل نسخة يبلّغ عنها السيرفر المحلي (بعد فك تشفيرها وفحص بنيتها). غياب نسخة ناجحة 36 ساعة يرسل تنبيهًا حرجًا.">
+    <Panel title="النسخ الاحتياطي للسيرفر المحلي" sub="كل نسخة يبلّغ عنها السيرفر المحلي (بعد فك تشفيرها وفحص بنيتها). غياب نسخة ناجحة 36 ساعة يرسل تنبيهًا حرجًا. الصفوف المعلّمة «بيانات تجريبية» ليست نسخًا حقيقية.">
       <ServerTable db={db} table="backup_runs" select="id,started_at,finished_at,status,backup_path,bytes,error" columns={columns}
         filters={[{ key: 'status', label: 'النتيجة', kind: 'select', column: 'status', options: [{ value: 'ok', label: 'نجحت' }, { value: 'failed', label: 'فشلت' }, { value: 'restore_tested', label: 'استعادة تجريبية' }] }, { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'started_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'started_at' }]}
         defaultSort={{ column: 'started_at', asc: false }} emptyTitle="لم يصل أي إبلاغ نسخ بعد" emptyHint="فعّل «الإبلاغ للسحابة» في إعدادات السيرفر المحلي ووضع BACKUP_REPORT_TOKEN في الـ API." />

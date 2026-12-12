@@ -5,6 +5,9 @@ import ServerTable, { type Col, type FilterDef } from './data-table';
 import { PermissionGrantsTable, AttendanceEventsTable } from './server-panels';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
+/** Devices created by the demo seed (supabase/seed/demo.sql); they never check in from a real branch. */
+const DEMO_DEVICE_IDS = ['POS-DCAI','POS-DALX','POS-DTNT','POS2-DCAI','POS2-DALX','POS2-DTNT','OLDPC-DCAI','WAREHOUSE-1'];
+
 /**
  * Governance panels: approvals, role/permission matrix, sensitive-action levels, staff, attendance administration,
  * governed settings registry, feature switches and device registration.
@@ -488,12 +491,12 @@ function Devices({ db, profile, notify }: Props) {
     if (!res.error) setIssued(token);
     return res;
   }, 'تم تسجيل الجهاز', load);
-  return <Box title="أجهزة الفروع (المزامنة)" sub="الرمز السري يظهر مرة واحدة فقط ويُخزن في القاعدة كبصمة SHA-256؛ لا يمكن استرجاعه لاحقًا.">
+  return <Box title="أجهزة الفروع (المزامنة)" sub="الرمز السري يظهر مرة واحدة فقط ويُخزن في القاعدة كبصمة SHA-256؛ لا يمكن استرجاعه لاحقًا. الأجهزة المعلّمة «بيانات تجريبية» أنشأها العرض التجريبي ولم تتصل من فرع حقيقي.">
     <ErrorLine text={err} />
     <ServerTable db={db} table="sync_devices_safe" select="id,branch_id,last_cursor,last_seen_at,active" base={[['company_id', 'eq', profile.company_id]]}
       refreshKey={tick} exportName="sync-devices" canExport emptyTitle="لا توجد أجهزة مسجلة." searchColumns={['id']} searchPlaceholder="معرف الجهاز…" defaultSort={{ column: 'last_seen_at', asc: false }}
       columns={[
-        { key: 'id', header: 'الجهاز', sort: 'id', render: (r: any) => <span dir="ltr">{r.id}</span>, exportValue: (r: any) => r.id },
+        { key: 'id', header: 'الجهاز', sort: 'id', render: (r: any) => <span dir="ltr">{r.id}{DEMO_DEVICE_IDS.includes(r.id) && <span className="state demo" title="جهاز من بيانات العرض التجريبية، لم يسجل من فرع حقيقي">بيانات تجريبية</span>}</span>, exportValue: (r: any) => r.id },
         { key: 'branch', header: 'الفرع', render: (r: any) => branches.find((x) => x.id === r.branch_id)?.name || '—', exportValue: (r: any) => branches.find((x) => x.id === r.branch_id)?.name },
         { key: 'seen', header: 'آخر مزامنة', sort: 'last_seen_at', render: (r: any) => fdate(r.last_seen_at), exportValue: (r: any) => r.last_seen_at },
         { key: 'cur', header: 'المؤشر', sort: 'last_cursor', render: (r: any) => r.last_cursor ?? 0, exportValue: (r: any) => r.last_cursor },
