@@ -11,7 +11,7 @@ let lastRun = 0;
 
 export async function releaseExpiredReservations(): Promise<void> {
   const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return;
   const now = Date.now();
   if (now - lastRun < INTERVAL_MS) return;
