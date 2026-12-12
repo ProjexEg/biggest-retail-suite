@@ -4,6 +4,7 @@ import { cairoNextDay, cairoStartOfDay, fetchAllPages, safeSearch } from '../lib
 import ServerTable, { type Col, type FilterDef } from './data-table';
 import { PermissionGrantsTable, AttendanceEventsTable } from './server-panels';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { PERMISSION_LABELS, permissionLabel } from '@/lib/permission-labels';
 
 /** Devices created by the demo seed (supabase/seed/demo.sql); they never check in from a real branch. */
 const DEMO_DEVICE_IDS = ['POS-DCAI','POS-DALX','POS-DTNT','POS2-DCAI','POS2-DALX','POS2-DTNT','OLDPC-DCAI','WAREHOUSE-1'];
@@ -111,13 +112,13 @@ function Inbox({ db, profile, notify }: Props) {
         <label className="form-field"><span>عدد الاستخدامات</span><input type="number" min={1} max={20} value={uses} onChange={(e) => setUses(e.target.value)} /></label>
       </div>
       <Grid headers={['الصلاحية', 'النطاق', 'السبب', 'تاريخ الطلب', 'قرار']} empty="لا توجد طلبات معلقة"
-        rows={pending.map((r) => [r.permission, r.scope, r.reason, fdate(r.created_at), <span key={r.id} style={{ display: 'flex', gap: 6 }}>
+        rows={pending.map((r) => [<span key={`${r.id}-p`} title={r.permission}><b>{permissionLabel(r.permission)}</b><br/><small dir="ltr" className="code-text">{r.permission}</small></span>, r.scope, r.reason, fdate(r.created_at), <span key={r.id} style={{ display: 'flex', gap: 6 }}>
           <button className="primary-action" disabled={busy} onClick={() => run(() => db.rpc('decide_permission', { p_grant: r.id, p_approve: true, p_minutes: Math.max(1, Number(mins) || 30), p_uses: Math.max(1, Number(uses) || 1) }), 'تمت الموافقة', load)}>موافقة</button>
           <button className="secondary-action" disabled={busy} onClick={() => run(() => db.rpc('decide_permission', { p_grant: r.id, p_approve: false, p_minutes: 1, p_uses: 1 }), 'تم الرفض', load)}>رفض</button></span>])} />
     </Box>}
     <Box title="طلب تصريح جديد" sub="للعمليات التي يحددها السوبر أدمن كـ «تتطلب تصريحًا».">
       <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void run(() => db.rpc('request_permission', { p_permission: form.permission.trim(), p_scope: form.scope.trim(), p_reason: form.reason.trim() }), 'تم إرسال الطلب', async () => { setForm({ permission: '', scope: '', reason: '' }); await load(); }); }}>
-        <label className="form-field"><span>مفتاح العملية (مثال: inventory.policy)</span><input required value={form.permission} onChange={(e) => setForm({ ...form, permission: e.target.value })} /></label>
+        <label className="form-field"><span>العملية المطلوب تصريحها</span><select required value={form.permission} onChange={(e) => setForm({ ...form, permission: e.target.value })}><option value="">اختر العملية</option>{Object.entries(PERMISSION_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         <label className="form-field"><span>النطاق</span><input required value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })} /></label>
         <label className="form-field"><span>السبب</span><input required minLength={5} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></label>
         <button className="primary-action" disabled={busy}>إرسال الطلب</button>
@@ -140,7 +141,7 @@ function Roles({ db, isSuper, notify }: { db: Db; isSuper: boolean; notify: (m: 
   return <Box title="مصفوفة الصلاحيات حسب الدور" sub={isSuper ? 'اضغط على الخلية لتفعيل أو إيقاف الصلاحية. التغيير يُسجل في سجل النشاط.' : 'عرض فقط — التعديل للسوبر أدمن.'}>
     <ErrorLine text={err} />
     <div className="table-scroll"><table className="pro-table"><thead><tr><th>الصلاحية</th>{ROLES.map((r) => <th key={r}>{ROLE_LABEL[r]}</th>)}</tr></thead>
-      <tbody>{perms.length ? perms.map((p) => <tr key={p}><td dir="ltr">{p}</td>{ROLES.map((role) => {
+      <tbody>{perms.length ? perms.map((p) => <tr key={p}><td title={p}>{permissionLabel(p)}<br/><small dir="ltr" className="code-text">{p}</small></td>{ROLES.map((role) => {
         const on = allowed(role, p); const locked = !isSuper || role === 'super_admin';
         return <td key={role}><input type="checkbox" aria-label={`${ROLE_LABEL[role]} ${p}`} checked={on} disabled={locked || busy}
           onChange={() => run(() => db.rpc('set_role_permission', { p_role: role, p_permission: p, p_allowed: !on }), 'تم تحديث الصلاحية', load)} /></td>;
