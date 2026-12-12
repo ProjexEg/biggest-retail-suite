@@ -25,10 +25,10 @@ const HH={brand:50,branch:32,meta:24,row:30,item:32,line:28,rule:20,total:50,foo
 const isAr=s=>/[\u0600-\u06FF]/.test(String(s));
 function put(c,s,x,y){c.direction=isAr(s)?'rtl':'ltr';c.fillText(s,x,y);}
 function draw(L,W,M){const H=L.reduce((s,o)=>s+(o.h||HH[o.t]||0),0)+28;
-const cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');
+const S=2;const cv=document.createElement('canvas');cv.width=W*S;cv.height=H*S;const c=cv.getContext('2d');c.scale(S,S);c.imageSmoothingEnabled=false;
 c.fillStyle='#fff';c.fillRect(0,0,W,H);c.fillStyle='#000';c.direction='rtl';c.textBaseline='middle';
 let y=18;
-for(const o of L){const h=o.h||HH[o.t];const cy=y+h/2;
+for(const o of L){const h=o.h||HH[o.t];const cy=Math.round(y+h/2);
  if(o.t==='logo'){const im=o.im;if(im){const w=o.w;const hh=Math.round(w*im.height/im.width);c.drawImage(im,Math.round((W-w)/2),y,w,hh);}}
  if(o.t==='brand'){c.textAlign='center';c.font='700 30px "Segoe UI",Tahoma,Arial';put(c,o.x,W/2,cy);}
  else if(o.t==='branch'){c.textAlign='center';c.font='600 20px "Segoe UI",Tahoma,Arial';put(c,o.x,W/2,cy);}
@@ -41,11 +41,11 @@ for(const o of L){const h=o.h||HH[o.t];const cy=y+h/2;
  else if(o.t==='foot'){c.textAlign='center';c.font='400 15px "Segoe UI",Tahoma,Arial';put(c,o.x,W/2,cy);}
  y+=h;}
 return {cv,c,H};}
-function pack(cv){const W=cv.width,H=cv.height;const img=cv.getContext('2d').getImageData(0,0,W,H).data;const bpr=W/8;const out=new Uint8Array(bpr*H);
-for(let yy=0;yy<H;yy++)for(let xx=0;xx<W;xx++){const i=(yy*W+xx)*4;const lum=img[i]*0.299+img[i+1]*0.587+img[i+2]*0.114;if(lum<150)out[yy*bpr+(xx>>3)]|=0x80>>(xx&7);}
+function pack(cv,W,H){const img=cv.getContext('2d').getImageData(0,0,W*2,H*2).data;const bpr=W/8;const out=new Uint8Array(bpr*H);
+const SW=W*2;for(let yy=0;yy<H;yy++)for(let xx=0;xx<W;xx++){let acc=0;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const i=((yy*2+dy)*SW+(xx*2+dx))*4;acc+=img[i]*0.299+img[i+1]*0.587+img[i+2]*0.114;}const lum=acc/4;if(lum<168)out[yy*bpr+(xx>>3)]|=0x80>>(xx&7);}
 let bin='';const CH=0x8000;for(let i=0;i<out.length;i+=CH)bin+=String.fromCharCode.apply(null,out.subarray(i,i+CH));
 return {width:W,height:H,data:btoa(bin)};}
-async function render(sale,reprint){const t=await load();const W=(t.paper===384?384:576);const M=W===384?20:36;
+async function render(sale,reprint,width){const t=await load();const W=(width===384?384:576);const M=W===384?20:36;
 const L=[];const a=o=>L.push(o);const b=sale.branch||{};
 const im=await logoImg();
 const useLogo=(t.showLogo!==false)&&!!im;
@@ -67,7 +67,7 @@ if(t.showTotal!==false)a({t:'total',k:LB.total,v:fmt(sale.total_minor)});
 if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]||p.method),v:fmt(p.amount_minor)});
 a({t:'rule',d:0});
 for(const f of (t.footer||[]))a({t:'foot',x:f});
-const d=draw(L,W,M);return pack(d.cv);}
+const d=draw(L,W,M);return pack(d.cv,W,d.H);}
 LB.cashier='الكاشير';LB.customer='العميل';LB.copy='نسخة - إعادة طباعة';
 return {render:render,load:load,defaults:DEF};
 })();
