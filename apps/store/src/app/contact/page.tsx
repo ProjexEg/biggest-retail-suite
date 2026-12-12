@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Facebook, Instagram, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { getServerStorefront } from '@/lib/store-api';
 import { BranchCard } from '@/components/branch-card';
+import { formatPhoneDisplay } from '@/lib/catalog';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
@@ -19,7 +20,7 @@ export default async function ContactPage() {
     <main className="content-page contact-page" dir="rtl">
       <div className="content-title"><span className="fashion-kicker">CONTACT {config.brand?.name || 'BIGGEST'}</span><h1>تواصل مع فريق <bdi>{config.brand?.name || 'BIGGEST'}</bdi></h1><p>للاستفسار عن منتج أو مقاس أو طلب سابق، استخدم قنوات التواصل الرسمية.</p></div>
       <div className="contact-card-grid">
-        {contact.phone && <a href={`tel:${contact.phone}`}><Phone /><b>الهاتف</b><span dir="ltr">{contact.phone}</span><strong>اتصل الآن</strong></a>}
+        {contact.phone && <a href={`tel:${contact.phone}`}><Phone /><b>الهاتف</b><span dir="ltr">{formatPhoneDisplay(contact.phone)}</span><strong>اتصل الآن</strong></a>}
         {whatsapp && <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer"><MessageCircle /><b>واتساب</b><span>خدمة العملاء والاستفسارات</span><strong>ابدأ محادثة</strong></a>}
         {contact.email && <a href={`mailto:${contact.email}`}><Mail /><b>البريد الإلكتروني</b><span>{contact.email}</span><strong>إرسال رسالة</strong></a>}
         {contactMaps && <a href={contactMaps} target="_blank" rel="noopener noreferrer"><MapPin /><b>موقعنا</b><span>افتح الموقع على الخريطة</span><strong>الاتجاهات</strong></a>}

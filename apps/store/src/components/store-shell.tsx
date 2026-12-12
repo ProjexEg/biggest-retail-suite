@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Facebook, Heart, Instagram, Menu, Music2, Search, ShoppingBag, X, UserRound, Youtube } from 'lucide-react';
 import { useStore } from './store-provider';
+import { formatPhoneDisplay } from '@/lib/catalog';
 import { useStorefront } from '@/lib/use-storefront';
 import { branchHoursRows } from './branch-card';
 
@@ -94,7 +95,7 @@ export function StoreFooter({ initial }: { initial?: { config: import('@/lib/sto
       </div>
       <div className="store-footer-contact">
         <b>تواصل معنا</b>
-        {phone && <a href={`tel:${phone}`} dir="ltr">{phone}</a>}
+        {phone && <a href={`tel:${phone}`} dir="ltr">{formatPhoneDisplay(phone)}</a>}
         {whatsapp && <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer">واتساب خدمة العملاء</a>}
         {contact.email && <a href={`mailto:${contact.email}`}>{contact.email}</a>}
         <Link href="/contact" className="store-footer-contact-all">كل قنوات التواصل</Link>

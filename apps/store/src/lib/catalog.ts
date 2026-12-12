@@ -88,3 +88,12 @@ export function normalizeArabic(input: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+/** Egyptian numbers read best locally: +201061219234 shows as 0106 121 9234, while links keep the full number. */
+export function formatPhoneDisplay(raw?: string): string {
+  const value = (raw || '').trim();
+  const digits = value.replace(/\D/g, '');
+  const local = digits.startsWith('0020') ? digits.slice(4) : digits.startsWith('20') ? digits.slice(2) : digits;
+  if (local.length === 10 && local.startsWith('1')) return `0${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}`;
+  return value;
+}
