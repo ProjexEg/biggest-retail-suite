@@ -23,6 +23,7 @@ import { AuditPanel, BranchAvailability, CashboxLedger, BackupRunsPanel, Custome
 import VariantPicker, { DbContext, BusyContext } from './variant-picker';
 import { fetchAllPages } from '../lib/table-utils';
 import AttendanceOpsPanel from './attendance-ops-panel';
+import AttendanceBoard from './attendance-board';
 import ReportsPanel from './reports-panel';
 
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
@@ -229,6 +230,7 @@ export default function Dashboard(){
       {currentModule==='quotas'&&<SyncConflictsPanel db={db} role={profile.role}/>}
       {currentModule==='quotas'&&<QuarantinePanel db={db} role={profile.role}/>}
       {currentModule==='quotas'&&<BackupRunsPanel db={db} role={profile.role}/>}
+      {currentModule==='attendance'&&<AttendanceBoard db={db} profile={profile} />}
       {currentModule==='attendance'&&<Attendance table={<AttendanceEventsTable db={db} companyId={profile.company_id} branches={branches} refreshKey={version}/>} rows={filtered} employees={employees} form={attendanceForm} setForm={setAttendanceForm} showCreate={showCreate} db={db} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('record_attendance',{p_employee:attendanceForm.employee,p_event_type:attendanceForm.event,p_occurred_at:new Date().toISOString(),p_clock_source:attendanceForm.source,p_reason:attendanceForm.reason||null}),'تم تسجيل حدث الحضور.')} />}
       {currentModule==='shifts'&&<ShiftsPanel db={db} role={profile.role}/>}
       {currentModule==='finance'&&<Finance table={<ExpensesTable db={db} companyId={profile.company_id} refreshKey={version} branches={branches} role={profile.role}/>} rows={filtered} branches={branches} cashboxes={cashboxes} form={expenseForm} setForm={setExpenseForm} showCreate={showCreate} busy={busy} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('create_expense',{p_branch:expenseForm.branch||null,p_cashbox:expenseForm.cashbox||null,p_category:expenseForm.category,p_amount_minor:Math.round(Number(expenseForm.amount)*100),p_description:expenseForm.description}), 'تم تسجيل المصروف؛ وتم خصمه من الخزنة المحددة إذا تم اختيارها.')} />}
