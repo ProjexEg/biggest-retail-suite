@@ -14,7 +14,12 @@ const labels: Record<string,string> = { pending:'في انتظار التأكي�
 export default function AccountPage() {
   const [orderNo,setOrderNo]=useState(''); const [phone,setPhone]=useState(''); const [busy,setBusy]=useState(false); const [error,setError]=useState(''); const [result,setResult]=useState<OrderStatus|null>(null);
   async function track(event:FormEvent) {
-    event.preventDefault(); setBusy(true); setError(''); setResult(null);
+    event.preventDefault(); setError(''); setResult(null);
+    // The browser's own validation bubble speaks the browser's language, not ours: say it in Arabic.
+    if (!orderNo.trim()) { setError('اكتب رقم الطلب.'); return; }
+    if (!phone.trim()) { setError('اكتب رقم الموبايل المستخدم في الطلب.'); return; }
+    if (phone.replace(/\D/g,'').length < 9) { setError('رقم الموبايل غير مكتمل.'); return; }
+    setBusy(true);
     try {
       const response = await fetch('/api/order-status',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({orderNo:orderNo.trim(),phone:phone.trim()})});
       const data = await response.json().catch(()=>({}));
@@ -23,7 +28,7 @@ export default function AccountPage() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر متابعة الطلب.'); }
     finally { setBusy(false); }
   }
-  return <main className="content-page account-page" dir="rtl"><div className="content-title"><span className="fashion-kicker">ORDER CARE</span><h1>متابعة طلبك</h1><p>يمكنك متابعة حالة الطلب باستخدام رقم الطلب ورقم الموبايل المسجل عند الشراء.</p></div><div className="account-track-card"><div className="account-track-intro"><PackageCheck size={32}/><h2>أين وصل طلبك؟</h2><p>لن تحتاج إلى إنشاء حساب. استخدم بيانات الطلب التي وصلتك بعد إتمام الشراء.</p></div><form onSubmit={track}><label>رقم الطلب<input required value={orderNo} onChange={e=>setOrderNo(e.target.value)} placeholder="WEB-261211-XXXXXX"/></label><label>رقم الموبايل<input required inputMode="tel" value={phone} onChange={e=>setPhone(e.target.value)} placeholder="رقم الهاتف المستخدم في الطلب"/></label><button className="fashion-button dark" disabled={busy}>{busy?'جارٍ البحث…':'متابعة الطلب'} <Search size={16}/></button></form>
+  return <main className="content-page account-page" dir="rtl"><div className="content-title"><span className="fashion-kicker">ORDER CARE</span><h1>متابعة طلبك</h1><p>يمكنك متابعة حالة الطلب باستخدام رقم الطلب ورقم الموبايل المسجل عند الشراء.</p></div><div className="account-track-card"><div className="account-track-intro"><PackageCheck size={32}/><h2>أين وصل طلبك؟</h2><p>لن تحتاج إلى إنشاء حساب. استخدم بيانات الطلب التي وصلتك بعد إتمام الشراء.</p></div><form onSubmit={track} noValidate><label>رقم الطلب<input required value={orderNo} onChange={e=>setOrderNo(e.target.value)} placeholder="WEB-261211-XXXXXX"/></label><label>رقم الموبايل<input required inputMode="tel" value={phone} onChange={e=>setPhone(e.target.value)} placeholder="رقم الهاتف المستخدم في الطلب"/></label><button className="fashion-button dark" disabled={busy}>{busy?'جارٍ البحث…':'متابعة الطلب'} <Search size={16}/></button></form>
     {error && <EmptyState title="لم نجد هذا الطلب" description={`${error} راجع رقم الطلب ورقم الموبايل، أو تواصل مع خدمة العملاء.`} action={<Link href="/contact" className="fashion-button dark">تواصل مع خدمة العملاء</Link>} />}
     {result && <div className="order-track-result"><small>رقم الطلب · {result.orderNo}</small><b>{labels[result.status]||result.status}</b><span>الإجمالي: {money(result.totalMinor)}</span><span>تاريخ الطلب: {formatDateTime(result.createdAt)}</span>
       {result.items && result.items.length > 0 && <ul className="order-track-items">{result.items.map((item,index) => <li key={`${item.code}-${item.size}-${index}`}><span><b>{item.name}</b><small>{item.color} · {item.size} · {item.code}</small></span><span className="order-track-qty">×{item.quantity}</span><strong>{money(item.unitPriceMinor * item.quantity)}</strong></li>)}</ul>}
