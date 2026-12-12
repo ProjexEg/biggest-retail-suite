@@ -11,7 +11,7 @@ export default function CollectionNotFound() {
     <p>الرابط قد يكون قديمًا أو التجميعة اتشالت. كل التجميعات المتاحة قدامك دلوقتي.</p>
     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
       <Link className="fashion-button dark" href="/collections">تصفح كل التجميعات</Link>
-      <Link className="fashion-button" href="/shop">كل المنتجات</Link>
+      <Link className="fashion-button dark" href="/shop">كل المنتجات</Link>
     </div>
   </main>;
 }
