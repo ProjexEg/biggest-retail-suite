@@ -114,7 +114,7 @@ $('queueRow').hidden=d.transport==='network';$('netRow').hidden=d.transport!=='n
 box.textContent=d.configured?('الطابعة الحالية: '+(d.queue||d.host)+' · '+(d.width===384?'58 مم':'80 مم')+(d.cut?' · قص تلقائي':' · بدون قص')):'لم تُضبط طابعة بعد — تُستخدم طباعة المتصفح.';
 }catch(e){box.textContent='تعذر قراءة الطابعات: '+e.message;}}
 $('printerTransport').onchange=()=>{const w=$('printerTransport').value==='windows';$('queueRow').hidden=!w;$('netRow').hidden=w;};
-await request('/v1/print/config',{method:'POST',body:JSON.stringify(body)});message('تم حفظ إعدادات الطابعة.');await loadPrinterOptions();}catch(e){message('تعذر حفظ الإعدادات: '+e.message,'error');}};
+$('printerSave').onclick=async()=>{try{const body={transport:$('printerTransport').value,queue:$('printerQueue').value,host:$('printerHost').value,port:Number($('printerPort').value||9100),width:Number($('printerWidth').value||576),cut:$('printerCut').checked,drawer:false};await request('/v1/print/config',{method:'POST',body:JSON.stringify(body)});message('تم حفظ إعدادات الطابعة.');await loadPrinterOptions();}catch(e){message('تعذر حفظ الإعدادات: '+e.message,'error');}};
 $('printerTest').onclick=async()=>{try{const r=await request('/v1/print/test',{method:'POST',body:'{}'});message('تم إرسال صفحة اختبار إلى الطابعة ('+r.bytes+' بايت).');}catch(e){message('فشل اختبار الطباعة: '+e.message,'error');}};
 setInvoice();drawCart();refreshSummary();setInterval(refreshSummary,20000);
 </script>

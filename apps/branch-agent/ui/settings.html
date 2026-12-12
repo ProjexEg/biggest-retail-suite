@@ -32,6 +32,7 @@ label{display:grid;gap:5px;font-weight:600;font-size:12px;color:#3d5246}label sm
 <label>منفذ الطابعة<input name="printerPort" type="number" min="1" max="65535"></label>
 <label>عرض ورق الطابعة<select name="printerWidth"><option value="576">80 مم (576 نقطة)</option><option value="384">58 مم (384 نقطة)</option></select></label>
 <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="printerCut" style="width:auto"> قص الورق تلقائيًا بعد كل إيصال</label>
+<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="printerDrawer" style="width:auto"> فتح درج النقود عند الطباعة</label>
 <label>مفتاح تشفير النسخ (32+ حرفًا)<input name="backupKey" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"></label>
 <label>رمز مسؤول جديد (اختياري، 6 أرقام/حروف فأكثر)<input name="newPin" type="password" autocomplete="new-password"></label>
 </div></div>
@@ -42,8 +43,10 @@ const say=(t,k)=>{$('#msg').innerHTML=`<div class="msg ${k||'ok'}">${t}</div>`;s
 async function init(){const r=await window.adminSettings.get('');needsPin=r.needsPin;if(needsPin){$('#gateTitle').textContent='إنشاء رمز المسؤول';$('#gateHint').textContent='أول مرة: اختر رمزًا (6 خانات فأكثر). لا يمكن فتح هذه الشاشة بدونه لاحقًا.';$('#open').textContent='حفظ الرمز وفتح الإعدادات'}}
 $('#open').onclick=async()=>{pin=$('#pin').value;if(pin.length<6)return say('الرمز يجب ألا يقل عن 6 خانات.','err');
  if(needsPin){const r=await window.adminSettings.save('',{},pin);if(!r.ok)return say(r.error,'err');needsPin=false}
+ const r=await window.adminSettings.get(pin);if(!r.ok)return say(r.error||'رمز غير صحيح.','err');fill(r.settings);$('#gate').classList.add('hide');try{$('#form').elements.printerCut.checked=s.printerCut!==false;$('#form').elements.printerDrawer.checked=!!s.printerDrawer}catch(e){}$('#form').classList.remove('hide')};
 function fill(s){for(const k of ['dataDir','backupDir','cloudApiUrl','deviceId','branchId','locationId','port','printerHost','printerPort','printerWidth','printerTransport','printerQueue'])$('#form').elements[k].value=s[k]??''}
 document.addEventListener('click',async e=>{const k=e.target.dataset?.pick;if(!k)return;const r=await window.adminSettings.pickFolder();if(r)$('#form').elements[k].value=r});
+async function save(relaunch){const f=$('#form').elements;const values={};for(const k of ['dataDir','backupDir','cloudApiUrl','deviceId','deviceToken','branchId','locationId','backupKey'])values[k]=f[k].value;values.port=Number(f.port.value); values.printerPort=Number(f.printerPort.value||9100); values.printerTransport=f.printerTransport.value; values.printerQueue=f.printerQueue.value; values.printerWidth=Number(f.printerWidth.value||576); values.printerCut=f.printerCut.checked; values.printerDrawer=f.printerDrawer.checked;
  const r=await window.adminSettings.save(pin,values,f.newPin.value||undefined);if(!r.ok)return say(r.error,'err');if(f.newPin.value)pin=f.newPin.value;f.newPin.value='';f.deviceToken.value='';f.backupKey.value='';
  say(relaunch?'تم الحفظ، جارٍ إعادة التشغيل…':'تم الحفظ. أعد تشغيل البرنامج لتسري التغييرات.');if(relaunch)setTimeout(()=>window.adminSettings.relaunch(),800)}
 $('#form').onsubmit=e=>{e.preventDefault();save(false)};$('#relaunch').onclick=()=>save(true);init();
