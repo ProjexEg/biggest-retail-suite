@@ -5,7 +5,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const routes = ['', '/shop', '/new-arrivals', '/collections', '/about', '/contact', '/branches', '/shipping-returns', '/size-guide'];
   const staticEntries = routes.map(route => ({ url: `${base}${route}`, lastModified: new Date(), changeFrequency: route === '' ? 'daily' as const : 'weekly' as const, priority: route === '' ? 1 : 0.7 }));
   const { products, categories } = await getServerStoreData();
-  const categoryEntries = categories.map(category => ({ url: `${base}/collections/${encodeURIComponent(category.slug)}`, lastModified: category.updatedAt ? new Date(category.updatedAt) : new Date(), changeFrequency: 'weekly' as const, priority: 0.7 }));
+  // Only list collections a visitor can browse; an empty collection in the sitemap sends Google to a dead grid.
+  const browsable = categories.filter(category => products.some(product => product.categorySlug === category.slug || product.category === category.name));
+  const categoryEntries = browsable.map(category => ({ url: `${base}/collections/${encodeURIComponent(category.slug)}`, lastModified: category.updatedAt ? new Date(category.updatedAt) : new Date(), changeFrequency: 'weekly' as const, priority: 0.7 }));
   const productEntries = products.map(product => ({ url: `${base}/products/${encodeURIComponent(product.slug)}`, lastModified: product.updatedAt ? new Date(product.updatedAt) : product.createdAt ? new Date(product.createdAt) : new Date(), changeFrequency: 'weekly' as const, priority: 0.8 }));
   return [...staticEntries, ...categoryEntries, ...productEntries];
 }
