@@ -660,7 +660,7 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
     (async () => {
       const { data, error } = await db.rpc('branch_availability', {});
       if (!live) return;
-      if (error) { setErr(error.message || 'تعذر تحميل المتاح في الفروع.'); return; }
+      if (error) { setErr(String(error.message || '').includes('Could not find the function') ? '__NO_RPC__' : (error.message || 'تعذر تحميل المتاح في الفروع.')); return; }
       const list = (data || []) as any[];
       setRows(list);
       const ids = [...new Set(list.map((r) => r.variant_id))];
@@ -680,6 +680,8 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
   }, [db]);
   const filtered = rows.filter((r) => { const s = query.trim(); if (!s) return true; const v = info[r.variant_id] || {}; return [v.sku, v.name, v.size, v.color, r.branch_name].some((x) => String(x || '').toLowerCase().includes(s.toLowerCase())); });
   const grouped = filtered.reduce((acc: Record<string, any[]>, row) => { (acc[row.branch_name] = acc[row.branch_name] || []).push(row); return acc; }, {});
+  // Until migration 0036 runs the function does not exist; the section stays out of the way instead of showing a raw error.
+  if (err === '__NO_RPC__') return null;
   return <Panel title="المتاح في الفروع التانية" sub="الفرع بيشوف متاح الفروع بس - مش المخزن المركزي. اختار صنف وابدأ طلب تحويل منه لفرعك.">
     <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث بالكود أو الصنف أو الفرع…" style={{ maxWidth: 360, marginBottom: 12 }} />
     {err && <div className="notice error" role="alert">{err}</div>}
