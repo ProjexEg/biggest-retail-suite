@@ -122,7 +122,6 @@ export function buildReceiptJob(bitmap: Bitmap, cfg: PrinterConfig, options: { q
   if (options.qr) parts.push(...qrCommands(options.qr));
   parts.push(Buffer.from([ESC, 0x64, 0x04]));
   if (cfg.cut) parts.push(Buffer.from([GS, 0x56, 0x42, 0x00]));
-  if (cfg.drawer) parts.push(Buffer.from([ESC, 0x70, 0x00, 0x19, 0xfa]));
   return Buffer.concat(parts);
 }
 

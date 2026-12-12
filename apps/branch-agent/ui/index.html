@@ -49,7 +49,6 @@
 <div id="netRow" hidden><label class="field"><span>عنوان الطابعة (IP)</span><input id="printerHost" dir="ltr" placeholder="192.168.1.50"/></label><label class="field"><span>المنفذ</span><input id="printerPort" type="number" value="9100"/></label></div>
 <label class="field"><span>عرض الورق</span><select id="printerWidth"><option value="576">80 مم (576 نقطة)</option><option value="384">58 مم (384 نقطة)</option></select></label>
 <label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="printerCut"/> قص الورق تلقائيًا بعد كل إيصال</label>
-<label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="printerDrawer"/> فتح درج النقود عند الطباعة</label>
 <div class="dialog-actions"><button class="btn" data-close="printerDialog">إغلاق</button><button class="btn" id="printerTest">طباعة اختبار</button><button class="btn primary" id="printerSave">حفظ</button></div>
 </div></div></div>
 
@@ -111,12 +110,10 @@ sel.innerHTML=opts||('<option value="">'+(d.supported?'لا توجد طابعا�
 if(d.queue)sel.value=d.queue;
 $('printerTransport').value=d.transport||'windows';$('printerHost').value=d.host||'';
 $('printerPort').value=d.port||9100;$('printerWidth').value=String(d.width||576);
-$('printerCut').checked=d.cut!==false;$('printerDrawer').checked=!!d.drawer;
 $('queueRow').hidden=d.transport==='network';$('netRow').hidden=d.transport!=='network';
 box.textContent=d.configured?('الطابعة الحالية: '+(d.queue||d.host)+' · '+(d.width===384?'58 مم':'80 مم')+(d.cut?' · قص تلقائي':' · بدون قص')):'لم تُضبط طابعة بعد — تُستخدم طباعة المتصفح.';
 }catch(e){box.textContent='تعذر قراءة الطابعات: '+e.message;}}
 $('printerTransport').onchange=()=>{const w=$('printerTransport').value==='windows';$('queueRow').hidden=!w;$('netRow').hidden=w;};
-$('printerSave').onclick=async()=>{try{const body={transport:$('printerTransport').value,queue:$('printerQueue').value,host:$('printerHost').value,port:Number($('printerPort').value||9100),width:Number($('printerWidth').value||576),cut:$('printerCut').checked,drawer:$('printerDrawer').checked};
 await request('/v1/print/config',{method:'POST',body:JSON.stringify(body)});message('تم حفظ إعدادات الطابعة.');await loadPrinterOptions();}catch(e){message('تعذر حفظ الإعدادات: '+e.message,'error');}};
 $('printerTest').onclick=async()=>{try{const r=await request('/v1/print/test',{method:'POST',body:'{}'});message('تم إرسال صفحة اختبار إلى الطابعة ('+r.bytes+' بايت).');}catch(e){message('فشل اختبار الطباعة: '+e.message,'error');}};
 setInvoice();drawCart();refreshSummary();setInterval(refreshSummary,20000);
