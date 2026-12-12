@@ -378,7 +378,7 @@ html,body{overflow-x:hidden}
 }
 
 /* Share action on a collection: sits above the grid, never over the products. */
-.collection-share-row { display: flex; justify-content: flex-end; padding: 0 clamp(16px, 4vw, 48px); margin-top: 8px; }
+.collection-share-row { display: flex; justify-content: flex-start; padding: 0 clamp(16px, 4vw, 48px); margin: 6px 0 2px; }
 .share-button { display: inline-flex; align-items: center; gap: 6px; }
 
 /* Collection ratings and saving */
