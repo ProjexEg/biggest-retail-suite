@@ -34,6 +34,7 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
     if (sort === 'name') rows = [...rows].sort((a,b) => a.name.localeCompare(b.name, 'ar'));
     return rows;
   }, [products, query, category, selectedSize, selectedColor, mode, minPrice, maxPrice, sort]);
+  const noFiltersActive = !query.trim() && !selectedSize && !selectedColor && !minPrice && !maxPrice && (!category || category === 'الكل');
   return <main className="catalog-page" dir="rtl">
     <div className="catalog-breadcrumb"><a href="/">الرئيسية</a><span>/</span><span>{title}</span></div>
     <section className="catalog-heading"><div><span className="fashion-kicker">THE BIGGEST COLLECTION</span><h1>{title}</h1><p>{subtitle}</p></div><div className="catalog-heading-note"><b>{formatNumber(visible.length)}</b><span>قطعة مختارة</span></div></section>
@@ -43,7 +44,7 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
       <section className="catalog-results"><div className="catalog-results-top"><span>{formatNumber(visible.length)} نتيجة</span><span className={live ? 'catalog-live' : 'catalog-preview'}>{live ? 'كتالوج BIG & TALL متصل' : 'تعذر الاتصال بالكتالوج'}</span></div>
         {loading && <div className="catalog-loading">جارٍ تحديث الكتالوج…</div>}
         {!live && error && <div className="catalog-notice">{error}</div>}
-        {visible.length ? <div className="fashion-product-grid">{visible.map((p,i) => <ProductCard key={p.id} product={p} index={i}/>)}</div> : <EmptyState icon={<Search size={26}/>} title="لا توجد نتائج مطابقة" description="لم نجد قطعًا تطابق البحث أو عوامل التصفية المختارة. جرّب كلمة أخرى أو أزل التصفية لعرض كل المنتجات." action={<button type="button" className="fashion-button dark" onClick={() => { setQuery(''); setCategory(''); setSelectedSize(''); setSelectedColor(''); setMinPrice(''); setMaxPrice(''); setSort('featured'); }}>مسح كل عوامل التصفية</button>}/>}
+        {visible.length ? <div className="fashion-product-grid">{visible.map((p,i) => <ProductCard key={p.id} product={p} index={i}/>)}</div> : noFiltersActive ? <EmptyState icon={<Search size={26}/>} title="لا توجد قطع هنا بعد" description="هذا التصنيف لا يحتوي على قطع منشورة حاليًا. تصفّح كل المنتجات، أو عد قريبًا بعد نزول الجديد." action={<a className="fashion-button dark" href="/shop">تصفح كل المنتجات</a>}/> : <EmptyState icon={<Search size={26}/>} title="لا توجد نتائج مطابقة" description="لم نجد قطعًا تطابق البحث أو عوامل التصفية المختارة. جرّب كلمة أخرى أو أزل التصفية لعرض كل المنتجات." action={<button type="button" className="fashion-button dark" onClick={() => { setQuery(''); setCategory(''); setSelectedSize(''); setSelectedColor(''); setMinPrice(''); setMaxPrice(''); setSort('featured'); }}>مسح كل عوامل التصفية</button>}/>}
       </section>
     </div>
   </main>;
