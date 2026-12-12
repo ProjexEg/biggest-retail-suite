@@ -81,7 +81,7 @@ export function StoreFooter({ initial }: { initial?: { config: import('@/lib/sto
   return <footer className="store-footer" dir="rtl">
     <div className="store-footer-top">
       <div className="store-footer-brand">
-        <img src={safeImage(config.brand?.logoUrl, '/brand/logo-white.png')} alt={brandName}/>
+        <img src={(config.brand?.logoUrl || '').includes('logo-black') ? '/brand/logo-white.png' : safeImage(config.brand?.logoUrl, '/brand/logo-white.png')} alt={brandName}/>
         <p>{config.brand?.tagline || 'ملابس رجالي بمقاسات كبيرة، بقصّات مريحة ومقاسات واضحة.'}</p>
         {socials.length > 0 && <div className="store-footer-social">{socials.map(({ key, label, href, Icon }) => <a key={key} href={href} target="_blank" rel="noopener noreferrer" aria-label={label} title={label}><Icon size={18}/></a>)}</div>}
       </div>

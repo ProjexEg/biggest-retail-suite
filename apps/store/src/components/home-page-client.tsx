@@ -17,8 +17,7 @@ export default function HomePageClient({ initial }: { initial: { products: impor
   // a category without its own cover photo borrows the first photo of one of its products, so no card renders blank
   const categoryImage = (slug: string, cover?: string) => cover || products.find(product => product.categorySlug === slug && product.images.length)?.images[0] || products.find(product => product.images.length)?.images[0] || '';
   const featureImage = (home.featureImageUrl && /^https:\/\//i.test(home.featureImageUrl) ? home.featureImageUrl : '')
-    || displayProducts.find(product => product.images.length > 1)?.images[1]
-    || displayProducts[1]?.images[0]
+    || displayProducts.find(product => product.images[0] && product.images[0] !== heroImage)?.images[0]
     || displayProducts[0]?.images[0] || '';
   return <main className="fashion-home menswear-home" dir="rtl">
     <section className="fashion-hero menswear-hero">
