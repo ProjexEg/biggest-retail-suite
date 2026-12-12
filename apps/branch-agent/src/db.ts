@@ -34,6 +34,8 @@ create table if not exists outbox(id text primary key,device_id text not null,ev
 create table if not exists sync_state(key text primary key,value text not null);
 create table if not exists shifts(id text primary key,cashier_id text not null,opened_at text not null,closed_at text,opening_cash_minor integer not null,expected_cash_minor integer,actual_cash_minor integer,variance_minor integer);
 create table if not exists attendance(id text primary key,employee_id text not null,event_type text not null,occurred_at text not null,clock_source text not null,points real not null,reason text);
+try { db.exec('alter table sales add column cashier_name text'); } catch {}
+try { db.exec('alter table shifts add column cashier_name text'); } catch {}
 create index if not exists idx_variants_sku on variants(sku);
 create index if not exists idx_variants_barcode on variants(barcode);
 create index if not exists idx_sales_occurred on sales(occurred_at);

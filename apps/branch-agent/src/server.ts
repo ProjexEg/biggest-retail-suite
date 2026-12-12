@@ -111,11 +111,13 @@ app.get('/v1/sales/:id/receipt', (req, res) => {
   const customer = sale.customer_id ? db.prepare('select name,phone_last4 from customers where id=?').get(sale.customer_id) : null;
   const lines = db.prepare('select sl.quantity,sl.unit_price_minor,v.id as variant_id,v.sku,v.size,v.color,p.name from sale_lines sl join variants v on v.id=sl.variant_id join products p on p.id=v.product_id where sl.sale_id=?').all(sale.id);
   const payments = db.prepare('select method,amount_minor,reference from sale_payments where sale_id=?').all(sale.id);
+  let info: any = {};
+  try { const row = db.prepare("select value from meta where key='branch_info'").get() as any; info = row ? JSON.parse(row.value) : {}; } catch { info = {}; }
   const branch = {
-    name: process.env.BRANCH_NAME || 'BIGGEST',
-    address: process.env.BRANCH_ADDRESS || '',
-    phone: process.env.BRANCH_PHONE || '',
-    cashier: process.env.BRANCH_CASHIER_NAME || '',
+    name: info.name || process.env.BRANCH_NAME || 'BIGGEST',
+    address: info.address || process.env.BRANCH_ADDRESS || '',
+    phone: info.phone || process.env.BRANCH_PHONE || '',
+    cashier: sale.cashier_name || '',
   };
   res.json({ ...sale, customer, lines, payments, branch });
 });
@@ -158,7 +160,7 @@ app.post('/v1/shifts/open', (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_OPENING_CASH' });
   if (db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_ALREADY_OPEN' });
   const id = crypto.randomUUID(); const openedAt = new Date().toISOString();
-  db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor) values(?,?,?,?)').run(id,cashierId,openedAt,parsed.data.openingCashMinor);
+  db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name) values(?,?,?,?,?)').run(id,cashierId,openedAt,parsed.data.openingCashMinor,process.env.BRANCH_CASHIER_NAME || null);
   addOutbox('shift.opened',{shiftId:id,cashierId,deviceId:process.env.BRANCH_DEVICE_ID||'device-local',openedAt,openingCashMinor:parsed.data.openingCashMinor});
   res.status(201).json({ id, openedAt, openingCashMinor: parsed.data.openingCashMinor });
 });
