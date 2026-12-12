@@ -6,6 +6,7 @@ import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
 import { normalizeEgypt } from '@/lib/phone';
 import { printTransferNote } from '@/lib/transfer-note';
+import { printInvoice, type Invoice } from '@/lib/invoice-document';
 
 const money = (minor: unknown) => new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 2 }).format(Number(minor || 0) / 100);
 const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v))) : '—';
@@ -46,10 +47,21 @@ export function SalesPanel({ db, companyId, role }: { db: any; companyId: string
           <div className="table-scroll srv-table"><table className="pro-table"><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th></tr></thead><tbody>
             {(open.sale_lines || []).map((l: any, i: number) => <tr key={i}><td data-label="الصنف">{l.variants?.models?.name} <span className="code-text">{l.variants?.sku}</span><br /><small>{l.variants?.color_name} · {l.variants?.size}</small></td><td data-label="الكمية">{l.quantity}</td><td data-label="السعر">{money(l.unit_price_minor)}</td></tr>)}
           </tbody></table></div>
+          <div className="model-row-actions" style={{ marginTop: 10 }}>
+            <button type="button" className="primary-action" onClick={() => printInvoice(invoiceFrom(open), undefined, 'a4')}>طباعة A4</button>
+            <button type="button" className="secondary-action" onClick={() => printInvoice(invoiceFrom(open), undefined, 'receipt')}>طباعة إيصال</button>
+          </div>
         </Modal>
       )}
     </>
   );
+}
+
+/** Map a sales row (with its lines) to the invoice document. */
+function invoiceFrom(row: any): Invoice {
+  const lines: any[] = (row.sale_lines || []).map((l: any) => ({ name: l.variants?.models?.name, sku: l.variants?.sku, size: l.variants?.size, color: l.variants?.color_name, quantity: l.quantity, unitPriceMinor: l.unit_price_minor, discountMinor: l.discount_minor }));
+  const subtotal = lines.reduce((n: number, l: any) => n + Number(l.unitPriceMinor || 0) * Number(l.quantity || 0), 0);
+  return { invoiceNo: row.invoice_no, at: row.occurred_at, branch: row.branches?.name, customer: row.customers?.name, phoneLast4: row.customers?.phone_last4, subtotalMinor: subtotal, discountMinor: Number(row.discount_minor || 0), totalMinor: Number(row.total_minor || 0), paidMinor: Number(row.paid_minor || 0), lines };
 }
 
 /* -------------------------------------------------------------- Customers */
