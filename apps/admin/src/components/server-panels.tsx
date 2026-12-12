@@ -641,3 +641,59 @@ export function SettingsVersionsTable({ db, companyId, refreshKey }: { db: any; 
     columns={columns} filters={filters} searchColumns={['key']} searchPlaceholder="مفتاح الإعداد…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey}
     exportName="settings-history" canExport emptyTitle="لا توجد إصدارات إعدادات" />;
 }
+
+/* ------------------------------------------------- Other branches' availability */
+/**
+ * What a branch may see of the other branches: availability only, never the central warehouse.
+ * Picking a row starts a request FROM that branch TO the user's own branch.
+ */
+export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPick: (fromLocationId: string, variantId: string) => void; myLocationId?: string | null }) {
+  const [rows, setRows] = useState<any[]>([]);
+  const [info, setInfo] = useState<Record<string, { sku?: string; name?: string; size?: string; color?: string }>>({});
+  const [locations, setLocations] = useState<Record<string, string>>({});
+  const [query, setQuery] = useState('');
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const { data, error } = await db.rpc('branch_availability', {});
+      if (!live) return;
+      if (error) { setErr(error.message || 'تعذر تحميل المتاح في الفروع.'); return; }
+      const list = (data || []) as any[];
+      setRows(list);
+      const ids = [...new Set(list.map((r) => r.variant_id))];
+      const [{ data: variants }, { data: locs }] = await Promise.all([
+        ids.length ? db.from('variants').select('id,sku,size,color_name,models(name)').in('id', ids) : Promise.resolve({ data: [] }),
+        db.from('locations').select('id,branch_id').not('branch_id', 'is', null),
+      ]);
+      if (!live) return;
+      const map: Record<string, any> = {};
+      for (const v of variants || []) map[v.id] = { sku: v.sku, name: v.models?.name, size: v.size, color: v.color_name };
+      setInfo(map);
+      const locMap: Record<string, string> = {};
+      for (const l of locs || []) locMap[l.branch_id] = l.id;
+      setLocations(locMap);
+    })();
+    return () => { live = false; };
+  }, [db]);
+  const filtered = rows.filter((r) => { const s = query.trim(); if (!s) return true; const v = info[r.variant_id] || {}; return [v.sku, v.name, v.size, v.color, r.branch_name].some((x) => String(x || '').toLowerCase().includes(s.toLowerCase())); });
+  const grouped = filtered.reduce((acc: Record<string, any[]>, row) => { (acc[row.branch_name] = acc[row.branch_name] || []).push(row); return acc; }, {});
+  return <Panel title="المتاح في الفروع التانية" sub="الفرع بيشوف متاح الفروع بس - مش المخزن المركزي. اختار صنف وابدأ طلب تحويل منه لفرعك.">
+    <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث بالكود أو الصنف أو الفرع…" style={{ maxWidth: 360, marginBottom: 12 }} />
+    {err && <div className="notice error" role="alert">{err}</div>}
+    {!err && !rows.length && <p className="form-hint">لا يوجد رصيد متاح في الفروع التانية الآن.</p>}
+    {Object.entries(grouped).map(([branch, list]) => <div key={branch} style={{ marginBottom: 14 }}>
+      <h3 style={{ fontSize: 14, margin: '0 0 6px' }}>{branch}</h3>
+      <div className="table-scroll"><table className="pro-table"><thead><tr><th>الكود</th><th>الصنف</th><th>المقاس</th><th>اللون</th><th>المتاح</th><th></th></tr></thead><tbody>
+        {list.map((r) => <tr key={`${r.branch_id}-${r.variant_id}`}>
+          <td className="code-text" dir="ltr">{info[r.variant_id]?.sku || '—'}</td>
+          <td>{info[r.variant_id]?.name || '—'}</td>
+          <td>{info[r.variant_id]?.size || '—'}</td>
+          <td>{info[r.variant_id]?.color || '—'}</td>
+          <td><b>{Number(r.available)}</b></td>
+          <td><button type="button" className="secondary-action" onClick={() => onPick(locations[r.branch_id] || '', r.variant_id)}>اطلب من الفرع</button></td>
+        </tr>)}
+      </tbody></table></div>
+    </div>)}
+  </Panel>;
+}
