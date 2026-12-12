@@ -3,10 +3,12 @@ import type { Product, StoreCategory } from './catalog';
 import type { StoreBranch, StorefrontConfig } from './storefront';
 
 import { getPublicApiBase } from './store-env';
+import { releaseExpiredReservations } from './maintenance';
 
 const apiBase = getPublicApiBase();
 
 export async function getServerStoreData(): Promise<{ products: Product[]; categories: StoreCategory[]; config: StorefrontConfig; branches: StoreBranch[]; live: boolean }> {
+  void releaseExpiredReservations();
   if (!apiBase) return { products: [], categories: [], config: {}, branches: [], live: false };
   try {
     const [catalogResponse, configResponse] = await Promise.all([
