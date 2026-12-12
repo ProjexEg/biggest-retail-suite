@@ -246,3 +246,15 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
   .storefront-groups>button{min-height:46px}
   .pro-table td{padding:11px 13px}
 }
+
+/* Mobile table density: at phone width a wide table becomes one card per row, which ran to 9,000px
+   for 24 rows because every field took its own line. Pair the short label/value fields two per line
+   and let anything holding a control or an image keep the full width. */
+@media screen and (max-width:800px){
+  .pro-table tr{display:flex;flex-wrap:wrap;align-items:stretch;gap:0 12px;margin:8px 0;padding:4px 10px}
+  .pro-table td{flex:1 1 46%;min-width:0;padding:6px 2px}
+  .pro-table td:has(button),.pro-table td:has(input),.pro-table td:has(select),
+  .pro-table td:has(textarea),.pro-table td:has(img),.pro-table td:has(svg),
+  .pro-table td:has(.model-images),.pro-table td:has(.row-actions){flex:1 1 100%}
+  .pro-table td::before{font-size:11px;line-height:1.5}
+}
