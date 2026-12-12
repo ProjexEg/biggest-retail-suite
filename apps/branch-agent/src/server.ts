@@ -193,7 +193,7 @@ app.get('/v1/sync/outbox', (_req, res) => res.json(db.prepare("select * from out
 app.get('/v1/print/status', (_req, res) => {
   const cfg = printerConfig();
   if (!cfg) return res.json({ configured: false });
-  res.json({ configured: true, host: cfg.host, port: cfg.port, width: cfg.width, cut: cfg.cut, drawer: cfg.drawer, fileTarget: Boolean(cfg.file) });
+  res.json({ configured: true, transport: cfg.transport, queue: cfg.queue, host: cfg.host, port: cfg.port, width: cfg.width, cut: cfg.cut, drawer: cfg.drawer, fileTarget: Boolean(cfg.file) });
 });
 
 app.post('/v1/print/receipt', async (req, res) => {

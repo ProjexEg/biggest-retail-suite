@@ -20,6 +20,8 @@ function defaults(app) {
     deviceToken: process.env.BRANCH_DEVICE_TOKEN || '',
     backupKey: process.env.BRANCH_BACKUP_ENCRYPTION_KEY || '',
     localToken: process.env.BRANCH_LOCAL_TOKEN || '',
+    printerTransport: process.env.BRANCH_PRINTER_TRANSPORT || '',
+    printerQueue: process.env.BRANCH_PRINTER_QUEUE || '',
     printerHost: process.env.BRANCH_PRINTER_HOST || '',
     printerPort: Number(process.env.BRANCH_PRINTER_PORT || 9100),
     printerWidth: Number(process.env.BRANCH_PRINTER_WIDTH || 576),
@@ -61,6 +63,9 @@ function validate(input, current) {
   const port = Number(input.port ?? current.port);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('المنفذ يجب أن يكون بين 1024 و65535.');
   next.port = port;
+  next.printerTransport = str('printerTransport', 20).toLowerCase();
+  if (next.printerTransport && ['windows','network','file'].indexOf(next.printerTransport) === -1) throw new Error('printer transport unknown');
+  next.printerQueue = str('printerQueue', 120);
   next.printerHost = (str('printerHost', 120).split('://').pop() || '').split('/')[0];
   next.printerPort = Number(input.printerPort || current.printerPort || 9100);
   if (!Number.isInteger(next.printerPort) || next.printerPort < 1 || next.printerPort > 65535) throw new Error('منفذ الطابعة غير صحيح.');
@@ -91,6 +96,7 @@ function applyToEnv(settings) {
     CLOUD_API_URL: settings.cloudApiUrl, BRANCH_ID: settings.branchId, BRANCH_LOCATION_ID: settings.locationId,
     BRANCH_DEVICE_ID: settings.deviceId, BRANCH_DEVICE_TOKEN: settings.deviceToken,
     BRANCH_BACKUP_ENCRYPTION_KEY: settings.backupKey, BRANCH_LOCAL_TOKEN: settings.localToken,
+    BRANCH_PRINTER_TRANSPORT: settings.printerTransport || '', BRANCH_PRINTER_QUEUE: settings.printerQueue || '',
     BRANCH_PRINTER_HOST: settings.printerHost || '', BRANCH_PRINTER_PORT: String(settings.printerPort || 9100),
     BRANCH_PRINTER_WIDTH: String(settings.printerWidth || 576), BRANCH_PRINTER_CUT: settings.printerCut === false ? '0' : '1',
     BRANCH_PRINTER_DRAWER: settings.printerDrawer ? '1' : '0',

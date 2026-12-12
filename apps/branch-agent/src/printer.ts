@@ -1,19 +1,34 @@
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import net from 'node:net';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 /** ESC/POS receipt printing for the branch agent: the job is built here and sent straight to the
  * printer over the LAN (raw socket, default 9100) or written to a file for testing. The receipt body
  * arrives already rasterised by the POS screen (576 dots for 80mm, 203dpi) because Arabic shaping and
  * RTL layout are only reliable as an image. */
-export type PrinterConfig = { host: string; port: number; width: number; cut: boolean; drawer: boolean; file: string };
+export type PrinterTransport = 'windows' | 'network' | 'file';
+export type PrinterConfig = { transport: PrinterTransport; queue: string; host: string; port: number; width: number; cut: boolean; drawer: boolean; file: string };
 export type Bitmap = { width: number; height: number; data: string };
 
 export function printerConfig(): PrinterConfig | null {
+  const queue = (process.env.BRANCH_PRINTER_QUEUE || '').trim();
   const host = (process.env.BRANCH_PRINTER_HOST || '').trim();
   const file = (process.env.BRANCH_PRINTER_FILE || '').trim();
-  if (!host && !file) return null;
+  const declared = (process.env.BRANCH_PRINTER_TRANSPORT || '').trim().toLowerCase();
+  let transport: PrinterTransport | null = null;
+  if (declared === 'windows' || declared === 'network' || declared === 'file') transport = declared;
+  if (!transport) transport = queue ? 'windows' : host ? 'network' : file ? 'file' : null;
+  if (!transport) return null;
+  if (transport === 'windows' && !queue) return null;
+  if (transport === 'network' && !host) return null;
+  if (transport === 'file' && !file) return null;
   return {
-    host: host || 'file',
+    transport,
+    queue,
+    host,
     port: Number(process.env.BRANCH_PRINTER_PORT || 9100),
     width: Number(process.env.BRANCH_PRINTER_WIDTH || 576),
     cut: (process.env.BRANCH_PRINTER_CUT || '1') !== '0',
@@ -73,7 +88,8 @@ export function buildTestJob(cfg: PrinterConfig): Buffer {
 }
 
 export function sendJob(bytes: Buffer, cfg: PrinterConfig): Promise<{ transport: string; bytes: number }> {
-  if (cfg.file) {
+  if (cfg.transport === 'windows') return sendWindowsQueue(bytes, cfg);
+  if (cfg.transport === 'file') {
     fs.writeFileSync(cfg.file, bytes);
     return Promise.resolve({ transport: 'file', bytes: bytes.length });
   }
@@ -83,5 +99,26 @@ export function sendJob(bytes: Buffer, cfg: PrinterConfig): Promise<{ transport:
     socket.on('connect', () => socket.write(bytes, () => socket.end()));
     socket.on('error', (error) => { clearTimeout(timer); reject(new Error('PRINTER_UNREACHABLE: ' + error.message)); });
     socket.on('close', () => { clearTimeout(timer); resolve({ transport: 'tcp ' + cfg.host + ':' + cfg.port, bytes: bytes.length }); });
+  });
+}
+
+/** USB printers on a cashier PC are installed as Windows printer queues. The job is spooled in RAW
+ * mode (datatype RAW) so the driver passes the ESC/POS bytes through untouched. */
+function sendWindowsQueue(bytes: Buffer, cfg: PrinterConfig): Promise<{ transport: string; bytes: number }> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'biggest-print-'));
+  const jobPath = path.join(dir, 'receipt.bin');
+  fs.writeFileSync(jobPath, bytes);
+  const script = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/raw-print.ps1');
+  const cleanup = () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* temp dir only */ } };
+  return new Promise((resolve, reject) => {
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Queue', cfg.queue, '-Path', jobPath], { windowsHide: true });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+    child.on('error', (error) => { cleanup(); reject(new Error('SPOOLER_UNAVAILABLE: ' + error.message)); });
+    child.on('close', (code) => {
+      cleanup();
+      if (code === 0) resolve({ transport: 'windows-queue ' + cfg.queue, bytes: bytes.length });
+      else reject(new Error('SPOOLER_FAILED: ' + (stderr.trim() || 'exit ' + code)));
+    });
   });
 }
