@@ -376,3 +376,7 @@ html,body{overflow-x:hidden}
 @media (max-width:760px){
   .catalog-search input,.catalog-select select{height:44px;min-height:44px;font-size:14px}
 }
+
+/* Share action on a collection: sits above the grid, never over the products. */
+.collection-share-row { display: flex; justify-content: flex-end; padding: 0 clamp(16px, 4vw, 48px); margin-top: 8px; }
+.share-button { display: inline-flex; align-items: center; gap: 6px; }
