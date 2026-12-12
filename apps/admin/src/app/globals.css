@@ -258,3 +258,8 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
   .pro-table td:has(.model-images),.pro-table td:has(.row-actions){flex:1 1 100%}
   .pro-table td::before{font-size:11px;line-height:1.5}
 }
+
+/* Long line lists inside a table cell: show a summary, clamp the preview. */
+.line-summary { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.line-summary b { font-weight: 600; white-space: nowrap; }
+.line-summary small { color: #6b7280; font-size: 11px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
