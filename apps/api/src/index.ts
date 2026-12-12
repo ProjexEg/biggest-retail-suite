@@ -15,6 +15,8 @@ type Env = {
   STORE_LOCATION_ID?: string;
   STORE_WHATSAPP_NUMBER?: string;
   BACKUP_REPORT_TOKEN?: string;
+  /** Optional operator token: with it, /v1/health returns the detailed checks. Without it, the endpoint only answers "alive". */
+  SERVER_API_TOKEN?: string;
   R2_PUBLIC_URL?: string;
   STORE_MAX_ORDER_ITEMS?: string;
   PRODUCT_MEDIA?: { put: (key: string, value: ArrayBuffer, options?: any) => Promise<unknown>; delete: (key: string) => Promise<void> };
@@ -571,6 +573,12 @@ app.post('/v1/admin/staff/create', async c => {
 
 // Public diagnostics: says what is misconfigured without leaking secrets. Use it when the store shows 503.
 app.get('/v1/health', async c => {
+  // The detailed checks name internal tables, the company id and the configured key type, so they are
+  // only for an operator holding the server token. Anyone else gets a liveness answer and nothing more.
+  const serverToken = c.env.SERVER_API_TOKEN || '';
+  const provided = c.req.header('x-server-token') || '';
+  const detailed = serverToken.length >= 32 && provided.length === serverToken.length && constantTimeEqual(await sha256Hex(provided), await sha256Hex(serverToken));
+  if (!detailed) return c.json({ ok: true, service: 'retail-suite-api', time: new Date().toISOString() });
   const checks: Record<string, { ok: boolean; detail?: string }> = {};
   const problem = keyProblem(c.env);
   checks.supabase_key_type = { ok: !problem, detail: problem || 'service_role' };
