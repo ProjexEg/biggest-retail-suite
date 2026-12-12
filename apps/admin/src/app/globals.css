@@ -209,3 +209,40 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 
 /* An empty actions container must not render a blank strip above the page filters */
 .intro-actions:empty,.page-intro>.intro-actions:empty{display:none}
+
+/* ---- 2026-12 typography + touch pass -------------------------------------------------
+   The dashboard shipped with 92 font-size declarations under 11px (8px chips, 9px table
+   headers and captions, 10px body). Everything below lifts that floor so the same
+   information stays readable on a laptop and a phone. Screen only: the print sheet for
+   product labels keeps its millimetre-accurate sizes. */
+@media screen {
+  .nav-group-title,.sidebar-company>span,.local-status small,.user-chip small,.breadcrumbs,
+  .secure-label,.last-updated,.metric-card>small,.panel-heading small,.quick-actions small,
+  .integration-note small,.empty-row small,.report-banner small,.form-hint,.soft-tag,.state,
+  .upload-control,.table-action,.inline-select,.decision-actions button,.page-footer,
+  .auth-card small,.model-images .muted,.template-check,.label-toolbar label,
+  .storefront-groups .nav-badge,.eyebrow,.sidebar-company>small{font-size:11px!important;line-height:1.7}
+  .admin-nav-item,.signout-button,.local-status b,.metric-top,.quick-actions b,
+  .integration-note b,.empty-row b,.pro-table th,.code-text,.table-search input,
+  .primary-action,.secondary-action,.danger-action,.storefront-groups>button,
+  .page-intro p,.notice,.operation-stats>div,.report-banner b,.loading-line,.subtle-note,
+  .auth-card p,.auth-card label{font-size:12px!important;line-height:1.7}
+  .pro-table td,.form-field input,.form-field select,.form-field textarea,
+  .form-field,.auth-card input,.label-toolbar input,.label-toolbar select{font-size:12.5px!important}
+  .pro-table th{padding:12px 14px}
+  .pro-table td{padding:12px 14px}
+  .admin-nav{scrollbar-color:#ffffff4d transparent;padding-bottom:6px}
+  .admin-nav-item{min-height:42px}
+  .model-image-thumb button{height:22px;font-size:10px!important}
+  .storefront-groups{scroll-snap-type:x proximity}
+  .storefront-groups>button{scroll-snap-align:start}
+}
+@media screen and (max-width:800px){
+  .admin-nav-item{min-height:44px}
+  .sidebar-close{width:38px;height:38px}
+  .mobile-nav-toggle{width:40px;height:40px}
+  .top-icon{width:38px;height:38px}
+  .table-action,.upload-control,.decision-actions button{min-height:34px;display:inline-flex;align-items:center;justify-content:center}
+  .storefront-groups>button{min-height:46px}
+  .pro-table td{padding:11px 13px}
+}
