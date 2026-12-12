@@ -212,3 +212,63 @@ html,body{overflow-x:hidden}
   .fashion-hero-actions{gap:14px;flex-wrap:wrap}
   .fashion-text-link{font-size:14px;white-space:nowrap}
 }
+
+/* ============================================================
+   Header nav holds every page, footer rebuilt (Dec 2026 round 2)
+   ============================================================ */
+.store-header{height:auto;min-height:82px;grid-template-columns:auto 1fr auto;gap:18px;padding-block:12px}
+.store-nav{flex-wrap:wrap;justify-content:center;column-gap:clamp(10px,1.4vw,24px);row-gap:2px;padding:0 6px}
+.store-nav a{padding:8px 0;font-size:14px}
+.store-logo{flex:none}
+.store-more,.store-nav-extra{display:none!important}
+
+.store-footer{background:#191d19;color:#e9e6dd;padding:38px clamp(18px,4vw,64px) 18px}
+.store-footer-top{display:grid;grid-template-columns:1.15fr 2fr 1fr;gap:32px;align-items:start}
+.store-footer-brand img{width:120px;height:34px;object-fit:contain;object-position:right}
+.store-footer-brand p{margin:12px 0 0;max-width:260px;font-size:14px;line-height:1.85;color:#b3b8ad}
+.store-footer-social{display:flex;gap:8px;margin-top:16px}
+.store-footer-social a{width:40px;height:40px;display:grid;place-items:center;border:1px solid #333a33;border-radius:50%;color:#d8d5cb}
+.store-footer-social a:hover{background:#2a312a;color:#fff;border-color:#465046}
+.store-footer-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.store-footer-col{display:flex;flex-direction:column}
+.store-footer-col b{font-size:14px;font-weight:600;color:#fff;margin:0 0 6px}
+.store-footer-col a{font-size:14px;color:#c2c7bb;min-height:38px;display:inline-flex;align-items:center}
+.store-footer-col a:hover{color:#fff}
+.store-footer-contact{display:flex;flex-direction:column}
+.store-footer-contact b{font-size:14px;font-weight:600;color:#fff;margin:0 0 6px}
+.store-footer-contact a{font-size:14px;color:#c2c7bb;min-height:38px;display:inline-flex;align-items:center}
+.store-footer-contact a:hover{color:#fff}
+.store-footer-contact-all{text-decoration:underline;text-underline-offset:4px}
+.store-footer-branches{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:26px;padding-top:18px;border-top:1px solid #2c332c}
+.store-footer-branches>b{font-size:14px;color:#fff;font-weight:600}
+.store-footer-branch{display:inline-flex;align-items:center;gap:8px;border:1px solid #333a33;border-radius:999px;padding:0 14px;min-height:38px;font-size:14px;color:#dcd9d0}
+.store-footer-branch small{font-family:'DM Sans',sans-serif;font-size:13px;color:#a9b0a4}
+.store-footer-branch:hover{border-color:#4a544a;background:#20261f}
+.store-footer-branch-all{font-size:14px;color:#e9e6dd;text-decoration:underline;text-underline-offset:4px;min-height:38px;display:inline-flex;align-items:center}
+.store-footer-bottom{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;margin-top:18px;padding-top:14px;border-top:1px solid #2c332c;font-size:13px;color:#9ba295}
+.store-footer-trust{color:#b3b8ad}
+
+@media(max-width:1050px){
+  .store-footer-top{grid-template-columns:1fr 1fr;gap:24px}
+  .store-footer-brand{grid-column:1/-1}
+  .store-footer-links{order:3}
+}
+@media(max-width:760px){
+  .store-header{grid-template-columns:44px 1fr 152px;min-height:64px;padding:8px 12px}
+  .store-nav{position:absolute;top:100%;right:0;left:0;background:#f8f7f3;padding:12px 20px 18px;border-bottom:1px solid var(--store-line);display:none;flex-direction:column;align-items:stretch;row-gap:0;box-shadow:0 18px 30px #00000012;z-index:60}
+  .store-nav.is-open{display:flex}
+  .store-nav a{padding:11px 0;border-bottom:1px solid var(--store-line);font-size:15px}
+  .store-footer{padding:26px 16px 14px}
+  .store-footer-top{grid-template-columns:1fr;gap:20px}
+  .store-footer-links{grid-template-columns:1fr 1fr;gap:16px}
+  .store-footer-brand img{width:104px}
+  .store-footer-branches{gap:8px 10px}
+  .store-footer-bottom{flex-direction:column;font-size:12.5px}
+}
+
+/* the home feature block: photo plus a readable mark, never an empty beige box */
+.feature-visual{overflow:hidden;background:#e4dfd5}
+.feature-visual>img{width:100%;height:100%;object-fit:cover;object-position:center 28%}
+.menswear-feature-mark{position:absolute;inset-inline-start:20px;bottom:20px;background:#f8f7f3ee;padding:12px 16px;display:grid;gap:2px}
+.menswear-feature-mark span{font:700 15px/1.2 'DM Sans',sans-serif;letter-spacing:2.4px;color:#20241f}
+.menswear-feature-mark small{font:600 11px/1.2 'DM Sans',sans-serif;letter-spacing:1.8px;color:#6b6e66}
