@@ -196,6 +196,20 @@ app.get('/v1/sync/outbox', (_req, res) => res.json(db.prepare("select * from out
 // --- ESC/POS printing -------------------------------------------------------------------
 // The POS screen rasterises the receipt (576 dots, 203dpi) and posts the packed bitmap here; the
 // agent builds the ESC/POS job and sends it straight to the printer. No browser print dialog.
+app.get('/v1/receipt/template', (_req, res) => {
+  const row = db.prepare("select value from meta where key='receipt_template'").get() as any;
+  let template: any = null;
+  try { template = row ? JSON.parse(row.value) : null; } catch { template = null; }
+  res.json({ template });
+});
+
+app.post('/v1/receipt/template', (req, res) => {
+  const body = req.body || {};
+  if (typeof body !== 'object' || Array.isArray(body)) return res.status(400).json({ error: 'INVALID_TEMPLATE' });
+  db.prepare("insert into meta(key,value) values('receipt_template',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(body));
+  res.json({ ok: true });
+});
+
 app.get('/v1/print/status', (_req, res) => {
   const cfg = printerConfig();
   if (!cfg) return res.json({ configured: false });
