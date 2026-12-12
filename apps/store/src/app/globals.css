@@ -292,3 +292,5 @@ html,body{overflow-x:hidden}
   .store-footer .store-footer-top{grid-template-columns:1fr}
   .store-footer .store-footer-links{grid-template-columns:1fr 1fr}
 }
+.store-footer .store-footer-contact a[dir="ltr"]{justify-content:flex-end}
+.store-footer .store-footer-col a,.store-footer .store-footer-contact a{text-align:right}
