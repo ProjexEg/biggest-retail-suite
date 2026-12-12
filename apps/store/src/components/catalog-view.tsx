@@ -34,7 +34,8 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
     if (sort === 'name') rows = [...rows].sort((a,b) => a.name.localeCompare(b.name, 'ar'));
     return rows;
   }, [products, query, category, selectedSize, selectedColor, mode, minPrice, maxPrice, sort]);
-  const noFiltersActive = !query.trim() && !selectedSize && !selectedColor && !minPrice && !maxPrice && (!category || category === 'الكل');
+  // A collection page starts with its own category applied; that is the page, not a filter the customer chose.
+  const noFiltersActive = !query.trim() && !selectedSize && !selectedColor && !minPrice && !maxPrice && (!category || category === 'الكل' || category === initialCategory);
   return <main className="catalog-page" dir="rtl">
     <div className="catalog-breadcrumb"><a href="/">الرئيسية</a><span>/</span><span>{title}</span></div>
     <section className="catalog-heading"><div><span className="fashion-kicker">THE BIGGEST COLLECTION</span><h1>{title}</h1><p>{subtitle}</p></div><div className="catalog-heading-note"><b>{formatNumber(visible.length)}</b><span>قطعة مختارة</span></div></section>
