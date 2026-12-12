@@ -84,7 +84,7 @@ export const createReturn = db.transaction((input: { saleId: string; documentNo:
   const insert = db.prepare('insert into return_lines(id,return_id,variant_id,quantity,refund_minor) values(?,?,?,?,?)');
   const move = db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)');
   for (const line of normalized) {
-    const stock = db.prepare('select id from stock_balances where variant_id=? and location_id=?').get(line.variantId, getBranchLocationId());
+    const stock = db.prepare('select variant_id from stock_balances where variant_id=? and location_id=?').get(line.variantId, getBranchLocationId());
     if (!stock) throw new Error('رصيد الصنف غير موجود في مخزن الفرع');
     insert.run(crypto.randomUUID(), returnId, line.variantId, line.quantity, line.refundMinor);
     db.prepare('update stock_balances set on_hand=on_hand+?,offline_quota=offline_quota+? where variant_id=? and location_id=?')
