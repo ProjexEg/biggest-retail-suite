@@ -2,6 +2,7 @@
 
 import { cairoNextDay, cairoStartOfDay, fetchAllPages, safeSearch } from '../lib/table-utils';
 import ServerTable, { type Col, type FilterDef } from './data-table';
+import { Table } from './dashboard-panels';
 import { PermissionGrantsTable, AttendanceEventsTable } from './server-panels';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { PERMISSION_LABELS, permissionLabel } from '@/lib/permission-labels';
@@ -21,7 +22,8 @@ type Props = { db: Db; profile: Profile; notify: (m: string) => void };
 
 const ROLES = ['super_admin', 'admin', 'branch_manager', 'stock_keeper', 'accountant', 'cashier'] as const;
 const ROLE_LABEL: Record<string, string> = {
-  super_admin: 'سوبر أدمن', admin: 'مدير النظام', branch_manager: 'مدير فرع', stock_keeper: 'أمين مخزن', accountant: 'محاسب', cashier: 'كاشير',
+  // The stored values are old names; what a user reads is the current model: no "branch manager", a branch user.
+  super_admin: 'سوبر أدمن', admin: 'أدمن', branch_manager: 'فرع', stock_keeper: 'مسؤول المخزن', accountant: 'محاسب', cashier: 'كاشير',
 };
 const LEVEL_LABEL: Record<string, string> = { free: 'حر (بدون موافقة)', grant_required: 'يتطلب تصريحًا', super_admin: 'للسوبر أدمن فقط' };
 const COLORS: Record<string, string> = { green: 'أخضر', blue: 'أزرق', red: 'أحمر', yellow: 'أصفر', orange: 'برتقالي', grey: 'رمادي' };
@@ -84,7 +86,7 @@ export function ApprovalsPanel({ db, profile, notify }: Props) {
   return <>
     <Tabs value={tab} onChange={setTab} tabs={[['inbox', 'صندوق الموافقات'], ['roles', 'مصفوفة الصلاحيات'], ['levels', 'مستويات العمليات الحساسة']]} />
     {tab === 'inbox' && <Inbox db={db} profile={profile} notify={notify} />}
-    {tab === 'roles' && <Roles db={db} isSuper={isSuper} notify={notify} />}
+    {tab === 'roles' && <Roles db={db} profile={profile} isSuper={isSuper} notify={notify} />}
     {tab === 'levels' && <Levels db={db} isSuper={isSuper} notify={notify} />}
   </>;
 }
@@ -131,7 +133,7 @@ function Inbox({ db, profile, notify }: Props) {
   </>;
 }
 
-function Roles({ db, isSuper, notify }: { db: Db; isSuper: boolean; notify: (m: string) => void }) {
+function Roles({ db, profile, isSuper, notify }: { db: Db; profile: { company_id: string }; isSuper: boolean; notify: (m: string) => void }) {
   const [rows, setRows] = useState<any[]>([]);
   const { err, busy, run } = useAction(notify);
   const load = useCallback(async () => { try { setRows(await fetchAllPages<any>((from, to) => db.from('role_permissions').select('role,permission,allowed').order('role').order('permission').range(from, to))); } catch (e: any) { notify(e.message || 'تعذر تحميل مصفوفة الصلاحيات'); } }, [db]);
@@ -146,6 +148,49 @@ function Roles({ db, isSuper, notify }: { db: Db; isSuper: boolean; notify: (m: 
         return <td key={role}><input type="checkbox" aria-label={`${ROLE_LABEL[role]} ${p}`} checked={on} disabled={locked || busy}
           onChange={() => run(() => db.rpc('set_role_permission', { p_role: role, p_permission: p, p_allowed: !on }), 'تم تحديث الصلاحية', load)} /></td>;
       })}</tr>) : <tr><td colSpan={ROLES.length + 1}>لا توجد صلاحيات معرفة.</td></tr>}</tbody></table></div>
+    {isSuper && <CustomRoles db={db} companyId={profile.company_id} permissions={perms} notify={notify} />}
+  </Box>;
+}
+
+/**
+ * Custom roles: a named permission set the admin can create ("مسؤول الموقع") and assign to a user.
+ * A custom role only adds permissions; the core role still decides branch scoping.
+ */
+function CustomRoles({ db, companyId, permissions, notify }: { db: Db; companyId: string; permissions: string[]; notify: (m: string) => void }) {
+  const [rows, setRows] = useState<any[]>([]);
+  const [ready, setReady] = useState(true);
+  const [form, setForm] = useState({ key: '', name: '', branchScoped: true });
+  const [picked, setPicked] = useState<string[]>([]);
+  const { err, busy, run } = useAction(notify);
+  const load = useCallback(async () => {
+    const { data, error } = await db.from('roles').select('id,key,name_ar,branch_scoped,active,created_at').eq('company_id', companyId).order('created_at', { ascending: false });
+    if (error) { setReady(false); return; }
+    setReady(true); setRows(data || []);
+  }, [db, companyId]);
+  useEffect(() => { void load(); }, [load]);
+  if (!ready) return <Box title="أدوار مخصصة" sub="دور باسم تختاره ومجموعة صلاحيات تحددها، يتسند لمستخدم فوق دوره الأساسي."><p className="form-hint">هذه الميزة تحتاج تحديث قاعدة البيانات (migration 0036). بعد تشغيله تظهر هنا.</p></Box>;
+  return <Box title="أدوار مخصصة" sub="دور باسم تختاره ومجموعة صلاحيات تحددها، يتسند لمستخدم فوق دوره الأساسي. الدور المخصص يضيف صلاحيات ولا يوسّع نطاق الفرع.">
+    <ErrorLine text={err} />
+    {rows.length > 0 && <Table headers={['الدور', 'المفتاح', 'مقيّد بفرع', 'الحالة']} rows={rows.map((r) => [r.name_ar, <span dir="ltr" key={r.id}>{r.key}</span>, r.branch_scoped ? 'نعم' : 'لا', r.active ? 'نشط' : 'موقوف'])} />}
+    <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+      const key = form.key.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      const name = form.name.trim();
+      if (key.length < 3 || name.length < 3) throw new Error('اكتب اسمًا للدور ومفتاحًا من ٣ أحرف على الأقل.');
+      if (!picked.length) throw new Error('اختر صلاحية واحدة على الأقل.');
+      const { data, error } = await db.from('roles').insert({ company_id: companyId, key, name_ar: name, branch_scoped: form.branchScoped }).select('id').single();
+      if (error) throw error;
+      const { error: setError } = await db.from('role_permission_sets').insert(picked.map((permission) => ({ role_id: data.id, permission, allowed: true })));
+      if (setError) throw setError;
+      setForm({ key: '', name: '', branchScoped: true }); setPicked([]);
+    }, 'تم إنشاء الدور المخصص', load); }}>
+      <label className="form-field"><span>اسم الدور (كما يظهر للمستخدم)</span><input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مسؤول الموقع" /></label>
+      <label className="form-field"><span>المفتاح (حروف إنجليزية)</span><input required value={form.key} onChange={(e) => setForm({ ...form, key: e.target.value })} placeholder="website_manager" dir="ltr" /></label>
+      <label className="form-field"><span>النطاق</span><select value={form.branchScoped ? '1' : '0'} onChange={(e) => setForm({ ...form, branchScoped: e.target.value === '1' })}><option value="1">مقيّد بفرع المستخدم</option><option value="0">على مستوى الشركة</option></select></label>
+      <div className="form-field" style={{ gridColumn: '1 / -1' }}><span>الصلاحيات</span><div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+        {permissions.map((p) => <label key={p} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}><input type="checkbox" checked={picked.includes(p)} onChange={() => setPicked((cur) => cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p])} />{permissionLabel(p)}</label>)}
+      </div></div>
+      <button className="primary-action" disabled={busy}>إنشاء الدور</button>
+    </form>
   </Box>;
 }
 
