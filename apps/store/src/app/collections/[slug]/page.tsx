@@ -9,7 +9,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const category = categories.find(item => item.slug === slug);
   if (!category) return { title: 'تصنيف غير متاح', robots: { index: false, follow: true } };
   const brand = config.brand?.name || 'BIGGEST';
-  return { title: `${category.name} رجالي بمقاسات كبيرة | ${brand}`, description: category.description || `تسوق ${category.name} رجالي بمقاسات كبيرة من ${brand}.`, alternates: { canonical: `/collections/${encodeURIComponent(category.slug)}` } };
+  return { title: `${category.name} رجالي بمقاسات كبيرة`, description: category.description || `تسوق ${category.name} رجالي بمقاسات كبيرة من ${brand}.`, alternates: { canonical: `/collections/${encodeURIComponent(category.slug)}` } };
 }
 export default async function CollectionPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;

@@ -7,7 +7,7 @@ export const revalidate = 15;
 export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
   const brand = config.brand?.name || 'BIGGEST';
-  return { title: `فروعنا | ${brand}`, description: `عناوين فروع ${brand} وأرقام التواصل وساعات العمل — ملابس رجالي بمقاسات كبيرة.`, alternates: { canonical: '/branches' } };
+  return { title: `فروعنا`, description: `عناوين فروع ${brand} وأرقام التواصل وساعات العمل — ملابس رجالي بمقاسات كبيرة.`, alternates: { canonical: '/branches' } };
 }
 
 export default async function BranchesPage() {

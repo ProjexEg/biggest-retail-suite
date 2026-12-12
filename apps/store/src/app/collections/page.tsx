@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { ArrowLeft } from 'lucide-react';
 import { getServerStoreData, getServerStorefront } from '@/lib/store-api';
-export async function generateMetadata(): Promise<Metadata> { const { config } = await getServerStorefront(); const brand = config.brand?.name || 'BIGGEST'; return { title: `مجموعات الملابس الرجالي الكبيرة | ${brand}`, description: `تصفح تصنيفات ${brand} للملابس الرجالي بمقاسات كبيرة واكتشف الموديلات المتاحة.`, alternates: { canonical: '/collections' } }; }
+export async function generateMetadata(): Promise<Metadata> { const { config } = await getServerStorefront(); const brand = config.brand?.name || 'BIGGEST'; return { title: `مجموعات الملابس الرجالي الكبيرة`, description: `تصفح تصنيفات ${brand} للملابس الرجالي بمقاسات كبيرة واكتشف الموديلات المتاحة.`, alternates: { canonical: '/collections' } }; }
 export default async function CollectionsPage() {
   const [{ categories, products }, { config }] = await Promise.all([getServerStoreData(), getServerStorefront()]);
   const brand = config.brand?.name || 'BIGGEST';

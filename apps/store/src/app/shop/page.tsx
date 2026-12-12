@@ -4,7 +4,7 @@ import { getServerStoreData, getServerStorefront } from '@/lib/store-api';
 export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
   const brand = config.brand?.name || 'BIGGEST';
-  return { title: `ملابس رجالي بمقاسات كبيرة | ${brand}`, description: config.seo?.description || 'تصفح ملابس رجالي Big & Tall بمقاسات كبيرة. اختر المقاس واللون وشاهد التوفر الفعلي قبل الطلب.', alternates: { canonical: '/shop' } };
+  return { title: `ملابس رجالي بمقاسات كبيرة`, description: config.seo?.description || 'تصفح ملابس رجالي Big & Tall بمقاسات كبيرة. اختر المقاس واللون وشاهد التوفر الفعلي قبل الطلب.', alternates: { canonical: '/shop' } };
 }
 export default async function ShopPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const [params, initial] = await Promise.all([searchParams, getServerStoreData()]);

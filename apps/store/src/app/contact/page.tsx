@@ -7,7 +7,7 @@ import { formatPhoneDisplay } from '@/lib/catalog';
 export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
   const brand = config.brand?.name || 'BIGGEST';
-  return { title: `تواصل معنا | ${brand}`, description: `قنوات التواصل الرسمية وفروع ${brand} لملابس الرجال بمقاسات كبيرة.`, alternates: { canonical: '/contact' } };
+  return { title: `تواصل معنا`, description: `قنوات التواصل الرسمية وفروع ${brand} لملابس الرجال بمقاسات كبيرة.`, alternates: { canonical: '/contact' } };
 }
 
 export default async function ContactPage() {

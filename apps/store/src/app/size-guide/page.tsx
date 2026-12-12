@@ -4,7 +4,7 @@ import { getServerStorefront } from '@/lib/store-api';
 export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
   const brand = config.brand?.name || 'BIGGEST';
-  return { title: `دليل المقاسات الرجالي الكبيرة | ${brand}`, description: 'دليل قياسات ملابس الرجال الكبيرة بالسنتيمتر. قارن قياسات الصدر والوسط والطول قبل اختيار المقاس.', alternates: { canonical: '/size-guide' } };
+  return { title: `دليل المقاسات الرجالي الكبيرة`, description: 'دليل قياسات ملابس الرجال الكبيرة بالسنتيمتر. قارن قياسات الصدر والوسط والطول قبل اختيار المقاس.', alternates: { canonical: '/size-guide' } };
 }
 const COLUMN_LABELS: Record<string, string> = { size: 'المقاس', chest: 'الصدر', waist: 'الوسط', length: 'الطول', shoulder: 'الكتف', hip: 'الأرداف', sleeve: 'طول الكم', inseam: 'طول الساق', neck: 'الرقبة' };
 const columnLabel = (key: string) => COLUMN_LABELS[key.trim().toLowerCase()] || key;
