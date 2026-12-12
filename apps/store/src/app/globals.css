@@ -361,3 +361,12 @@ html,body{overflow-x:hidden}
   .catalog-heading-note b{font-size:26px}
   .catalog-heading-note span{font-size:12px}
 }
+
+/* Footer band: the legacy footer>div rule was forcing the branch chips into a column */
+.store-footer .store-footer-branches{flex-direction:row}
+.store-footer .store-footer-legal{text-align:right}
+.collection-tile-no-image{display:grid;place-items:center;min-height:210px;background:#efece4;color:#b2a795;font:700 13px 'DM Sans',sans-serif;letter-spacing:3px}
+@media(max-width:760px){
+  .store-footer .store-footer-branches{flex-direction:column;align-items:flex-start}
+  .store-footer .store-footer-legal{text-align:center}
+}
