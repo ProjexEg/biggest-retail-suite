@@ -751,10 +751,19 @@ app.post('/v1/store/orders', async c => {
     return c.json(jsonError('ORDER_FAILED', 422, 'تعذر تسجيل الطلب. حاول مرة أخرى.'), 422);
   }
   const order = Array.isArray(data) ? data[0] : data;
+  // The number that receives website orders is the storefront contact the admin edits (whatsapp, else phone).
+  // The environment variable stays as a fallback for deployments that have not set the contact yet.
+  let ordersNumber = '';
+  try {
+    const { data: contactRow } = await db.from('storefront_settings').select('value').eq('company_id', orderCompany.id).eq('setting_key', 'contact').eq('published', true).maybeSingle();
+    const contact = (contactRow?.value || {}) as { whatsapp?: string; phone?: string };
+    ordersNumber = String(contact.whatsapp || contact.phone || '');
+  } catch { /* fall through to the environment variable */ }
+  if (!ordersNumber) ordersNumber = String(c.env.STORE_WHATSAPP_NUMBER || '');
   let whatsappUrl: string | undefined;
-  if (c.env.STORE_WHATSAPP_NUMBER) {
+  if (normalizeDigits(ordersNumber).length >= 10) {
     const text = `مرحبًا BIGGEST، أرسلت طلبًا جديدًا رقم ${order.order_no}. الاسم: ${parsed.data.customer.name}. الهاتف: ${parsed.data.customer.phone}. برجاء تأكيد الطلب.`;
-    whatsappUrl = `https://wa.me/${normalizeDigits(c.env.STORE_WHATSAPP_NUMBER)}?text=${encodeURIComponent(text)}`;
+    whatsappUrl = `https://wa.me/${normalizeDigits(ordersNumber)}?text=${encodeURIComponent(text)}`;
   }
   return c.json({ ok: true, orderId: order.id, orderNo: order.order_no, totalMinor: Number(order.total_minor), status: order.status, whatsappUrl }, 201);
 });

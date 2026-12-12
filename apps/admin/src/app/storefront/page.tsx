@@ -132,6 +132,17 @@ export default function StorefrontSettingsPage() {
           }
         }
       }
+      if (selected === 'contact') {
+        for (const key of ['phone', 'whatsapp']) {
+          const raw = String(value[key] || '').trim();
+          if (raw && !/^\+?[0-9][0-9\s-]{7,19}$/.test(raw)) throw new Error(`${fieldLabels[key] || key}: اكتب الرقم بأرقام إنجليزية مع كود الدولة، مثال +201061219234.`);
+        }
+        for (const key of ['facebookUrl', 'instagramUrl', 'tiktokUrl', 'youtubeUrl', 'mapsUrl']) {
+          const raw = String(value[key] || '').trim();
+          if (raw && !/^https:\/\/[^\s]+$/i.test(raw)) throw new Error(`${fieldLabels[key] || key}: الرابط يجب أن يبدأ بـ https://`);
+        }
+        if (value.email && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(String(value.email))) throw new Error('البريد الإلكتروني غير صحيح.');
+      }
       if (selected === 'theme') for (const key of ['accent', 'ink', 'paper', 'dark', 'themeColor']) if (value[key] && !/^#[0-9a-fA-F]{6}$/.test(String(value[key]))) throw new Error(`اللون ${key} يجب أن يكون بصيغة #RRGGBB.`);
       if (selected === 'marketing') {
         if (value.metaPixelId && !/^\d{8,20}$/.test(String(value.metaPixelId))) throw new Error('معرّف Meta Pixel يجب أن يكون من 8 إلى 20 رقمًا.');
@@ -281,7 +292,7 @@ export default function StorefrontSettingsPage() {
 const fieldLabels: Record<string, string> = {
   name: 'اسم البراند', tagline: 'العبارة التعريفية', description: 'الوصف الرسمي', aboutTitle: 'عنوان صفحة من نحن', aboutIntro: 'مقدمة صفحة من نحن', brandStory: 'قصة البراند', mission: 'رسالة البراند', logoUrl: 'رابط الشعار' /* يضاف تلقائيًا بعد رفع الصورة */, country: 'الدولة', currency: 'العملة',
   announcement: 'الشريط الإعلاني', heroEyebrow: 'عنوان صغير أعلى الواجهة', heroTitle: 'عنوان الواجهة الرئيسي', heroDescription: 'وصف الواجهة', heroImageUrl: 'رابط صورة الواجهة', featuredTitle: 'عنوان المنتجات المميزة', newArrivalsTitle: 'عنوان الجديد', trustLine: 'رسالة الثقة', promiseOneTitle: 'عنوان ميزة 1', promiseOneText: 'وصف ميزة 1', promiseTwoTitle: 'عنوان ميزة 2', promiseTwoText: 'وصف ميزة 2', promiseThreeTitle: 'عنوان ميزة 3', promiseThreeText: 'وصف ميزة 3', featureTitle: 'عنوان القسم التعريفي', featureDescription: 'وصف القسم التعريفي', newsletterTitle: 'عنوان الشريط الختامي', newsletterDescription: 'وصف الشريط الختامي',
-  phone: 'رقم الهاتف', whatsapp: 'رقم واتساب الدولي', email: 'البريد الإلكتروني', facebookUrl: 'رابط Facebook', instagramUrl: 'رابط Instagram', tiktokUrl: 'رابط TikTok', youtubeUrl: 'رابط YouTube', mapsUrl: 'رابط خرائط Google',
+  phone: 'رقم الهاتف', whatsapp: 'رقم واتساب الدولي (يستقبل طلبات الموقع)', email: 'البريد الإلكتروني', facebookUrl: 'رابط Facebook', instagramUrl: 'رابط Instagram', tiktokUrl: 'رابط TikTok', youtubeUrl: 'رابط YouTube', mapsUrl: 'رابط خرائط Google',
   shipping: 'سياسة الشحن', exchange: 'سياسة الاستبدال', returns: 'سياسة الاسترجاع', payment: 'طرق الدفع', lastUpdated: 'تاريخ آخر تحديث',
   siteTitle: 'عنوان الموقع في Google', ogImageUrl: 'صورة المشاركة Open Graph', twitterHandle: 'حساب X', unit: 'وحدة القياس', note: 'ملاحظات دليل المقاسات',
   links: 'روابط القائمة الرئيسية JSON', footerLinks: 'روابط التذييل JSON', showBranches: 'إظهار الفروع', intro: 'مقدمة صفحة الفروع', items: 'بيانات الفروع JSON', sizes: 'المقاسات المعتمدة (افصل بينها بفاصلة)', rows: 'جدول قياسات الملابس JSON',
