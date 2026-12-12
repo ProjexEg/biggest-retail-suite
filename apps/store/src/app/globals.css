@@ -350,3 +350,14 @@ html,body{overflow-x:hidden}
   .size-table-scroll th,.size-table-scroll td{padding:8px 4px;font-size:11.5px}
   .collection-card-pro>div b{font-size:17px}
 }
+
+/* Second polish pass (Dec 12): drawer-only button, heading note, empty states */
+.catalog-filters .filters-done{display:none}
+.cart-empty-large>div.cart-empty-icon{width:76px;height:76px;border-radius:50%;background:#f1eee6;color:#a88666;display:grid;place-items:center;font:inherit}
+@media(max-width:760px){
+  .catalog-heading{flex-wrap:wrap;align-items:flex-end;gap:6px 14px}
+  .catalog-heading>div:first-child{min-width:0;flex:1 1 100%}
+  .catalog-heading-note{white-space:nowrap;gap:7px}
+  .catalog-heading-note b{font-size:26px}
+  .catalog-heading-note span{font-size:12px}
+}

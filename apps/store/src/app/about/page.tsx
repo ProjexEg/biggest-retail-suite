@@ -28,7 +28,7 @@ export default async function AboutPage() {
       </div>
       {(values.length > 0 || branches.length > 0) && (
         <section className="about-facts" aria-label="عن العلامة">
-          {branches.length > 0 && <Link href="/branches" className="about-fact"><b>{branches.length.toLocaleString('ar-EG')}</b><span>{branches.length === 1 ? 'فرع يمكنك زيارته' : 'فروع يمكنك زيارتها'}</span></Link>}
+          {branches.length > 0 && <Link href="/branches" className="about-fact"><b>{branches.length}</b><span>{branches.length === 1 ? 'فرع يمكنك زيارته' : 'فروع يمكنك زيارتها'}</span></Link>}
           {values.map((v) => <div className="about-fact" key={v.title}><b>{v.title}</b><span>{v.text}</span></div>)}
         </section>
       )}
