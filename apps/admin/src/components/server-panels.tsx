@@ -198,7 +198,7 @@ export function AuditPanel({ db, companyId, role }: { db: any; companyId: string
 }
 
 /* ------------------------------------------------- Stock / transfers / money */
-const TRANSFER_STATUS: Record<string, string> = { draft: 'مسودة', approved: 'معتمد', preparing: 'قيد التجهيز', in_transit: 'في الطريق', partially_received: 'استلام جزئي', completed: 'مكتمل', cancelled: 'ملغي' };
+const TRANSFER_STATUS: Record<string, string> = { draft: 'مسودة', approved: 'معتمد', preparing: 'قيد التجهيز', in_transit: 'قيد التوصيل', partially_received: 'استلام جزئي', completed: 'مستلم', cancelled: 'مرفوض' };
 
 export function StockTable({ db, companyId, locations, refreshKey, role }: { db: any; companyId: string; locations: { id: string; name: string }[]; refreshKey: number; role: string }) {
   const columns: Col[] = [
@@ -222,6 +222,7 @@ export function StockTable({ db, companyId, locations, refreshKey, role }: { db:
 
 export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, onDispatch, onReceive, onRefuse, companyName: companyNameProp }: { db: any; companyId: string; refreshKey: number; canAct: boolean; onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse?: (id: string, reason: string) => void; companyName?: string }) {
   const [receiving, setReceiving] = useState<any>(null);
+  const [tracking, setTracking] = useState<any>(null);
   const [qtys, setQtys] = useState<Record<string, string>>({});
   const [companyName, setCompanyName] = useState<string | undefined>(companyNameProp);
   useEffect(() => { let live = true; db.from('companies').select('name').eq('id', companyId).maybeSingle().then((r: any) => { if (live && r?.data?.name) setCompanyName(r.data.name); }); return () => { live = false; }; }, [db, companyId]);
@@ -247,7 +248,9 @@ export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, o
     { key: 'act', header: 'الإجراءات', render: (r) => {
       const open = lines(r).some((l: any) => Number(l.quantity_received || 0) < Number(l.quantity_sent || 0));
       return <div className="model-row-actions" onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="secondary-action" onClick={() => printTransferNote(note(r), companyName)}>إذن التحويل</button>
+        <button type="button" className="secondary-action" onClick={() => setTracking(r)}>التتبع</button>
+        <button type="button" className="secondary-action" onClick={() => printTransferNote(note(r), companyName, 'a4')}>إذن A4</button>
+        <button type="button" className="secondary-action" onClick={() => printTransferNote(note(r), companyName, 'receipt')}>إيصال</button>
         {canAct && r.status === 'draft' && <button type="button" className="secondary-action" onClick={() => onApprove(r.id)}>اعتماد</button>}
         {canAct && ['approved', 'preparing'].includes(r.status) && <button type="button" className="secondary-action" onClick={() => onDispatch(r.id)}>إرسال وطباعة الإذن</button>}
         {canAct && ['in_transit', 'partially_received'].includes(r.status) && open && <button type="button" className="primary-action" onClick={() => openReceive(r)}>فحص واستلام</button>}
@@ -266,6 +269,7 @@ export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, o
   return <>
     <ServerTable db={db} table="transfers" select="id,document_no,status,created_at,from:locations!transfers_from_location_fkey(name),to:locations!transfers_to_location_fkey(name),transfer_lines(variant_id,quantity_sent,quantity_received,variants(sku,size,color_name,models(name)))"
       base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['document_no']} searchPlaceholder="رقم المستند…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="transfers" canExport emptyTitle="لا توجد تحويلات" />
+    {tracking && <TransferTimeline db={db} transfer={tracking} onClose={() => setTracking(null)} />}
     {receiving && <Modal title={`فحص واستلام التحويل ${receiving.document_no}`} onClose={() => setReceiving(null)}>
       <p className="form-hint">طابق كل سطر مع إذن التحويل الورقي (رقم {receiving.document_no}) واكتب الكمية التي وصلت فعلًا. الكمية المستلمة هي التي تُضاف لمخزونك، والباقي يظل مفتوحًا على التحويل.</p>
       <div className="table-scroll"><table className="pro-table"><thead><tr><th>الكود</th><th>الصنف</th><th>المقاس</th><th>اللون</th><th>في الإذن</th><th>وصل فعلًا</th></tr></thead><tbody>
@@ -280,11 +284,67 @@ export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, o
       </tbody></table></div>
       <div className="model-row-actions" style={{ marginTop: 12 }}>
         <button type="button" className="primary-action" disabled={!ready} onClick={() => { const payload = lines(receiving).map((l: any) => ({ variantId: l.variant_id, quantity: Number(qtys[l.variant_id] || 0) })).filter((l: any) => l.quantity > 0); onReceive({ ...receiving, receiveLines: payload }); setReceiving(null); }}>تأكيد الاستلام</button>
-        <button type="button" className="secondary-action" onClick={() => printTransferNote(note(receiving), companyName)}>طباعة الإذن</button>
+        <button type="button" className="secondary-action" onClick={() => printTransferNote(note(receiving), companyName, 'a4')}>طباعة A4</button>
+        <button type="button" className="secondary-action" onClick={() => printTransferNote(note(receiving), companyName, 'receipt')}>طباعة إيصال</button>
         <button type="button" className="secondary-action" onClick={() => setReceiving(null)}>إلغاء</button>
       </div>
     </Modal>}
   </>;
+}
+
+/**
+ * The transfer timeline: every stage with who did it and when, read from the audit trail
+ * and the stock movements the transfer produced. Same for warehouse-to-branch and branch-to-branch.
+ */
+function TransferTimeline({ db, transfer, onClose }: { db: any; transfer: any; onClose: () => void }) {
+  const [events, setEvents] = useState<Array<{ key: string; label: string; at: string | null; who: string | null; note?: string }>>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const [audit, moves] = await Promise.all([
+        db.from('audit_logs').select('action,created_at,after_data,actor:profiles!audit_logs_actor_id_fkey(full_name)').eq('entity', 'transfer').eq('entity_id', transfer.id).order('created_at'),
+        db.from('stock_movements').select('kind,created_at,quantity_delta').eq('reference_type', 'transfer').eq('reference_id', transfer.id).order('created_at'),
+      ]);
+      if (!live) return;
+      const rows: Array<{ key: string; label: string; at: string | null; who: string | null; note?: string }> = [
+        { key: 'created', label: 'تم إنشاء الطلب', at: transfer.created_at, who: transfer.created_by_name || null },
+      ];
+      for (const a of audit.data || []) {
+        const map: Record<string, string> = { 'transfer.approved': 'اعتماد الطلب', 'transfer.dispatched': 'طلع للتسليم', 'transfer.received': 'تم الاستلام', 'transfer.refused': 'رفض الطلب', 'transfer.created': 'تم إنشاء الطلب' };
+        const label = map[a.action];
+        if (!label) continue;
+        const after: any = a.after_data || {};
+        rows.push({ key: `${a.action}-${a.created_at}`, label, at: a.created_at, who: a.actor?.full_name || null, note: a.action === 'transfer.refused' ? String(after.reason || '') : a.action === 'transfer.received' ? String(after.status === 'completed' ? 'استلام كامل' : 'استلام جزئي') : '' });
+      }
+      const out = (moves.data || []).filter((m: any) => m.kind === 'transfer_out').length;
+      const inn = (moves.data || []).filter((m: any) => m.kind === 'transfer_in');
+      if (out && !rows.some((r) => r.key.startsWith('transfer.dispatched'))) rows.push({ key: 'out', label: 'طلع للتسليم (حركة المخزون)', at: (moves.data || []).find((m: any) => m.kind === 'transfer_out')?.created_at || null, who: null });
+      if (inn.length && !rows.some((r) => r.key.startsWith('transfer.received'))) rows.push({ key: 'in', label: 'تم الاستلام (حركة المخزون)', at: inn[inn.length - 1].created_at, who: null, note: `${inn.reduce((n: number, m: any) => n + Number(m.quantity_delta || 0), 0)} قطعة` });
+      rows.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+      setEvents(rows); setLoading(false);
+    })();
+    return () => { live = false; };
+  }, [db, transfer]);
+  const current = TRANSFER_STATUS[transfer.status] || transfer.status;
+  const pending = ['draft', 'approved', 'preparing'].includes(transfer.status) ? (transfer.status === 'preparing' ? 'جاري التجهيز' : 'بانتظار الاعتماد') : null;
+  return <Modal title={`تتبع التحويل ${transfer.document_no}`} onClose={onClose}>
+    <p className="form-hint">المرحلة الحالية: <b>{current}</b>{pending ? ` — ${pending}` : ''}</p>
+    {loading && <p className="form-hint">جارٍ تحميل المراحل…</p>}
+    {!loading && <ol style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+      {events.map((e, i) => <li key={e.key} style={{ borderInlineStart: '3px solid #1f6f4a', paddingInlineStart: 12, marginBottom: 12, position: 'relative' }}>
+        <b>{e.label}</b>
+        <div className="form-hint">{e.at ? when(e.at) : '—'}{e.who ? ` · ${e.who}` : ''}{e.note ? ` · ${e.note}` : ''}</div>
+        {i === events.length - 1 && <span className="state green" style={{ marginInlineStart: 6 }}>المرحلة الأخيرة</span>}
+      </li>)}
+      {!events.length && <li className="form-hint">لا توجد مراحل مسجلة بعد.</li>}
+    </ol>}
+    <div className="model-row-actions" style={{ marginTop: 8 }}>
+      <button type="button" className="secondary-action" onClick={() => printTransferNote({ documentNo: transfer.document_no, createdAt: transfer.created_at, from: transfer.from?.name, to: transfer.to?.name, status: transfer.status, note: null, lines: (transfer.transfer_lines || []).map((l: any) => ({ sku: l.variants?.sku, name: l.variants?.models?.name, size: l.variants?.size, color: l.variants?.color_name, sent: l.quantity_sent, received: l.quantity_received })) }, undefined, 'a4')}>طباعة A4</button>
+      <button type="button" className="secondary-action" onClick={() => printTransferNote({ documentNo: transfer.document_no, createdAt: transfer.created_at, from: transfer.from?.name, to: transfer.to?.name, status: transfer.status, note: null, lines: (transfer.transfer_lines || []).map((l: any) => ({ sku: l.variants?.sku, name: l.variants?.models?.name, size: l.variants?.size, color: l.variants?.color_name, sent: l.quantity_sent, received: l.quantity_received })) }, undefined, 'receipt')}>طباعة إيصال</button>
+      <button type="button" className="secondary-action" onClick={onClose}>إغلاق</button>
+    </div>
+  </Modal>;
 }
 
 export function ExpensesTable({ db, companyId, refreshKey, branches, role }: { db: any; companyId: string; refreshKey: number; branches: { id: string; name: string }[]; role: string }) {

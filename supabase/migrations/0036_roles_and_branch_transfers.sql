@@ -159,7 +159,7 @@ begin
     if available_qty - reserved_qty < line.quantity_sent then raise exception 'INSUFFICIENT_STOCK'; end if;
   end loop;
 
-  update public.transfers set status = 'approved' where id = p_transfer;
+  update public.transfers set status = 'approved', approved_by = auth.uid() where id = p_transfer;
   insert into public.audit_logs(company_id,actor_id,action,entity,entity_id,before_data,after_data)
   values(transfer_row.company_id,auth.uid(),'transfer.approved','transfer',p_transfer::text,
     jsonb_build_object('status','draft'),jsonb_build_object('status','approved'));
@@ -224,6 +224,11 @@ begin
   end loop;
   select bool_and(quantity_received=quantity_sent) into all_done from public.transfer_lines where transfer_id=p_transfer;
   update public.transfers set status=case when all_done then 'completed'::public.transfer_status else 'partially_received'::public.transfer_status end where id=p_transfer;
+  -- who received and when, so the transfer timeline is complete for both sides
+  insert into public.audit_logs(company_id,actor_id,action,entity,entity_id,before_data,after_data)
+  values(t.company_id,auth.uid(),'transfer.received','transfer',p_transfer::text,
+    jsonb_build_object('status',t.status),
+    jsonb_build_object('status',case when all_done then 'completed' else 'partially_received' end,'lines',p_lines));
   return case when all_done then 'completed' else 'partially_received' end;
 end $function$
 
