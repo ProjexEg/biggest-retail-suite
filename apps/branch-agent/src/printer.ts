@@ -13,11 +13,42 @@ export type PrinterTransport = 'windows' | 'network' | 'file';
 export type PrinterConfig = { transport: PrinterTransport; queue: string; host: string; port: number; width: number; cut: boolean; drawer: boolean; file: string };
 export type Bitmap = { width: number; height: number; data: string };
 
+function configPath(): string {
+  const dir = process.env.BRANCH_DATA_DIR || path.join(process.cwd(), 'data');
+  return path.join(dir, 'printer-config.json');
+}
+
+export function savedPrinterConfig(): Record<string, unknown> | null {
+  try { return JSON.parse(fs.readFileSync(configPath(), 'utf8')) as Record<string, unknown>; } catch { return null; }
+}
+
+export function savePrinterConfig(input: { transport?: string; queue?: string; host?: string; port?: number; width?: number; cut?: boolean; drawer?: boolean }) {
+  const transport = String(input.transport || '').toLowerCase();
+  if (['windows', 'network'].indexOf(transport) === -1) throw new Error('PRINTER_TRANSPORT_INVALID');
+  const queue = String(input.queue || '').trim().slice(0, 200);
+  const host = String(input.host || '').trim().slice(0, 200);
+  if (transport === 'windows' && !queue) throw new Error('PRINTER_QUEUE_REQUIRED');
+  if (transport === 'network' && !host) throw new Error('PRINTER_HOST_REQUIRED');
+  const width = Number(input.width || 576);
+  if (width !== 384 && width !== 576) throw new Error('PRINTER_WIDTH_INVALID');
+  const port = Number(input.port || 9100);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PRINTER_PORT_INVALID');
+  const next = { transport, queue, host, port, width, cut: input.cut !== false, drawer: input.drawer === true };
+  fs.mkdirSync(path.dirname(configPath()), { recursive: true });
+  fs.writeFileSync(configPath(), JSON.stringify(next, null, 2));
+  return next;
+}
+
 export function printerConfig(): PrinterConfig | null {
-  const queue = (process.env.BRANCH_PRINTER_QUEUE || '').trim();
-  const host = (process.env.BRANCH_PRINTER_HOST || '').trim();
+  const saved = savedPrinterConfig();
+  const pick = (key: string, envKey: string) => {
+    const value = saved && saved[key] !== undefined && saved[key] !== '' ? saved[key] : process.env[envKey];
+    return value === undefined || value === null ? '' : String(value);
+  };
+  const declared = pick('transport', 'BRANCH_PRINTER_TRANSPORT').trim().toLowerCase();
+  const queue = pick('queue', 'BRANCH_PRINTER_QUEUE').trim();
+  const host = pick('host', 'BRANCH_PRINTER_HOST').trim();
   const file = (process.env.BRANCH_PRINTER_FILE || '').trim();
-  const declared = (process.env.BRANCH_PRINTER_TRANSPORT || '').trim().toLowerCase();
   let transport: PrinterTransport | null = null;
   if (declared === 'windows' || declared === 'network' || declared === 'file') transport = declared;
   if (!transport) transport = queue ? 'windows' : host ? 'network' : file ? 'file' : null;
@@ -29,12 +60,33 @@ export function printerConfig(): PrinterConfig | null {
     transport,
     queue,
     host,
-    port: Number(process.env.BRANCH_PRINTER_PORT || 9100),
-    width: Number(process.env.BRANCH_PRINTER_WIDTH || 576),
-    cut: (process.env.BRANCH_PRINTER_CUT || '1') !== '0',
-    drawer: process.env.BRANCH_PRINTER_DRAWER === '1',
+    port: Number(pick('port', 'BRANCH_PRINTER_PORT') || 9100),
+    width: Number(pick('width', 'BRANCH_PRINTER_WIDTH') || 576),
+    cut: String(pick('cut', 'BRANCH_PRINTER_CUT') || '1') !== '0',
+    drawer: String(pick('drawer', 'BRANCH_PRINTER_DRAWER') || '0') === '1',
     file,
   };
+}
+
+/** Lists the printer queues this PC can see, so the cashier picks one instead of typing a name. */
+export function listPrinterQueues(): Promise<{ supported: boolean; printers: Array<{ name: string; status: string; driver: string; port: string; shared: boolean }> }> {
+  const script = 'Get-Printer | Select-Object Name,PrinterStatus,DriverName,PortName,Shared | ConvertTo-Json -Compress';
+  return new Promise((resolve) => {
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (chunk) => { out += chunk.toString(); });
+    child.stderr.on('data', (chunk) => { err += chunk.toString(); });
+    child.on('error', () => resolve({ supported: false, printers: [] }));
+    child.on('close', (code) => {
+      if (code !== 0 || !out.trim()) return resolve({ supported: false, printers: [] });
+      try {
+        const parsed = JSON.parse(out);
+        const rows = Array.isArray(parsed) ? parsed : [parsed];
+        resolve({ supported: true, printers: rows.map((row: any) => ({ name: String(row.Name || ''), status: String(row.PrinterStatus || ''), driver: String(row.DriverName || ''), port: String(row.PortName || ''), shared: Boolean(row.Shared) })).filter((p) => p.name) });
+      } catch { resolve({ supported: false, printers: [] }); }
+    });
+  });
 }
 
 const ESC = 0x1b, GS = 0x1d;

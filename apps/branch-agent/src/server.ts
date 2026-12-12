@@ -8,7 +8,7 @@ import { db, addOutbox, getBranchLocationId } from './db.js';
 import { createSale, createReturn } from './sales.js';
 import { startSync } from './sync.js';
 import { startLocalBackup } from './backup.js';
-import { printerConfig, buildReceiptJob, buildTestJob, sendJob } from './printer.js';
+import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueues, savePrinterConfig } from './printer.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -213,6 +213,20 @@ app.post('/v1/print/receipt', async (req, res) => {
     res.json({ printed: true, invoiceNo: sale.invoice_no, reprint: Boolean(parsed.data.reprint), ...result });
   } catch (error) {
     res.status(502).json({ error: 'PRINT_FAILED', message: error instanceof Error ? error.message : 'PRINT_FAILED' });
+  }
+});
+
+app.get('/v1/print/printers', async (_req, res) => {
+  const result = await listPrinterQueues();
+  const cfg = printerConfig();
+  res.json({ ...result, configured: Boolean(cfg), transport: cfg ? cfg.transport : '', queue: cfg ? cfg.queue : '', host: cfg ? cfg.host : '', port: cfg ? cfg.port : 9100, width: cfg ? cfg.width : 576, cut: cfg ? cfg.cut : true, drawer: cfg ? cfg.drawer : false });
+});
+
+app.post('/v1/print/config', (req, res) => {
+  try {
+    res.json({ ok: true, ...savePrinterConfig(req.body || {}) });
+  } catch (error) {
+    res.status(422).json({ error: error instanceof Error ? error.message : 'PRINTER_CONFIG_INVALID' });
   }
 });
 

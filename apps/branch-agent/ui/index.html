@@ -17,7 +17,7 @@
 <div class="app" id="app">
 <header class="topbar">
   <div class="brand"><img src="../assets/brand/brand-mark.png" alt="BIGGEST"><div><b>BIGGEST <span style="color:#9aa79e;font-weight:500">· نقطة البيع</span></b><small>نظام الفروع المحلي · يعمل دون اتصال بالإنترنت</small></div></div>
-  <div class="top-actions"><span class="pill" id="connection"><i class="dot"></i> محلي جاهز</span><span class="pill" id="syncPill"><i class="dot amber"></i> المزامنة —</span><button class="btn" id="shiftBtn">فتح الوردية</button><button class="btn" id="attendanceBtn">الحضور</button></div>
+  <div class="top-actions"><span class="pill" id="connection"><i class="dot"></i> محلي جاهز</span><span class="pill" id="syncPill"><i class="dot amber"></i> المزامنة —</span><button class="btn" id="shiftBtn">فتح الوردية</button><button class="btn" id="printerBtn">الطابعة</button><button class="btn" id="attendanceBtn">الحضور</button></div>
 </header>
 <div class="workspace">
   <main class="main">
@@ -40,6 +40,18 @@
 </div>
 </div>
 <div class="print-only"><div class="receipt" id="receipt"></div></div>
+
+<div class="veil" id="printerDialog"><div class="dialog"><div class="dialog-head"><h3>الطابعة</h3><button data-close="printerDialog">×</button></div>
+<div class="form">
+<div class="notice" id="printerStatus"></div>
+<label class="field"><span>طريقة التوصيل</span><select id="printerTransport"><option value="windows">USB — طابور طباعة ويندوز</option><option value="network">شبكة — TCP 9100</option></select></label>
+<label class="field" id="queueRow"><span>الطابعة المثبتة على هذا الجهاز</span><select id="printerQueue"></select><small>تُقرأ من طوابير ويندوز على هذا الجهاز مباشرة.</small></label>
+<div id="netRow" hidden><label class="field"><span>عنوان الطابعة (IP)</span><input id="printerHost" dir="ltr" placeholder="192.168.1.50"/></label><label class="field"><span>المنفذ</span><input id="printerPort" type="number" value="9100"/></label></div>
+<label class="field"><span>عرض الورق</span><select id="printerWidth"><option value="576">80 مم (576 نقطة)</option><option value="384">58 مم (384 نقطة)</option></select></label>
+<label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="printerCut"/> قص الورق تلقائيًا بعد كل إيصال</label>
+<label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="printerDrawer"/> فتح درج النقود عند الطباعة</label>
+<div class="dialog-actions"><button class="btn" data-close="printerDialog">إغلاق</button><button class="btn" id="printerTest">طباعة اختبار</button><button class="btn primary" id="printerSave">حفظ</button></div>
+</div></div></div>
 
 <div class="veil" id="customerDialog"><div class="dialog"><div class="dialog-head"><h3>اختيار العميل</h3><button data-close="customerDialog">×</button></div><div class="form"><label class="field"><span>ابحث بالاسم أو رقم الهاتف</span><input id="customerSearch" placeholder="01xxxxxxxxx"/></label><div class="customer-results" id="customerResults"></div><div style="height:1px;background:var(--line);margin:4px 0"></div><b style="font-size:12px">إضافة عميل جديد</b><label class="field"><span>اسم العميل</span><input id="newCustomerName"/></label><label class="field"><span>رقم الهاتف</span><input id="newCustomerPhone" inputmode="tel"/></label><div class="dialog-actions"><button class="btn" data-close="customerDialog">إلغاء</button><button class="btn primary" id="createCustomer">حفظ واختيار العميل</button></div></div></div></div>
 <div class="veil" id="shiftDialog"><div class="dialog"><div class="dialog-head"><h3 id="shiftTitle">فتح وردية جديدة</h3><button data-close="shiftDialog">×</button></div><div class="form" id="shiftForm"><label class="field"><span id="shiftLabel">رصيد النقدية الافتتاحي (جنيه)</span><input id="shiftAmount" inputmode="decimal" value="0"/></label><div class="notice">يتم حساب النقدية المتوقعة من رصيد الافتتاح والمدفوعات النقدية المسجلة خلال الوردية.</div><div class="dialog-actions"><button class="btn" data-close="shiftDialog">إلغاء</button><button class="btn primary" id="shiftSubmit">فتح الوردية</button></div></div></div></div>
@@ -91,6 +103,22 @@ async function loadReturnOptions(){try{history=await request('/v1/sales?limit=60
 $('returnSale').onchange=renderReturnLines;async function renderReturnLines(){const saleId=$('returnSale').value;if(!saleId){$('returnLines').innerHTML='';return}try{const sale=await request('/v1/sales/'+saleId+'/receipt');$('returnLines').innerHTML=sale.lines.map((x,i)=>`<label class="field"><span>${esc(x.name)} · ${esc(x.sku)} · ${esc(x.size)} · مباع: ${x.quantity}</span><input type="number" min="0" max="${x.quantity}" value="0" data-return-variant="${x.variant_id||''}" data-return-index="${i}"/></label>`).join('');window.__returnLines=sale.lines}catch(e){message(e.message,'error')}}
 $('returnSave').onclick=async()=>{const saleId=$('returnSale').value;if(!saleId)return message('اختار فاتورة أولًا.','error');const inputs=[...document.querySelectorAll('[data-return-index]')];const lines=inputs.map((input,i)=>({variantId:window.__returnLines[i].variant_id,quantity:Number(input.value)})).filter(x=>x.quantity>0);if(!lines.length)return message('حدد كمية واحدة على الأقل للإرجاع.','error');try{const d=await request('/v1/returns',{method:'POST',body:JSON.stringify({saleId,documentNo:'RT-'+Date.now().toString().slice(-9),reason:$('returnReason').value,lines})});message(`تم تسجيل المرتجع. القيمة المسجلة: ${fmt(d.refundMinor)}`);await refreshSummary();await loadReturnOptions()}catch(e){message(e.message,'error')}};
 window.addEventListener('keydown',e=>{if(e.key==='F2'){e.preventDefault();$('search').focus()}if(e.key==='F8'){e.preventDefault();$('checkout').click()}if(e.key==='Escape')document.querySelectorAll('.veil.open').forEach(x=>x.classList.remove('open'))});
+$('printerBtn').onclick=()=>{openDialog('printerDialog');loadPrinterOptions();};
+async function loadPrinterOptions(){const box=$('printerStatus');box.textContent='جارٍ قراءة الطابعات…';
+try{const d=await request('/v1/print/printers');const sel=$('printerQueue');
+const opts=(d.printers||[]).map(p=>'<option value="'+esc(p.name)+'">'+esc(p.name)+' — '+esc(p.status||'')+'</option>').join('');
+sel.innerHTML=opts||('<option value="">'+(d.supported?'لا توجد طابعات مثبتة على هذا الجهاز':'تعذر قراءة طوابير ويندوز')+'</option>');
+if(d.queue)sel.value=d.queue;
+$('printerTransport').value=d.transport||'windows';$('printerHost').value=d.host||'';
+$('printerPort').value=d.port||9100;$('printerWidth').value=String(d.width||576);
+$('printerCut').checked=d.cut!==false;$('printerDrawer').checked=!!d.drawer;
+$('queueRow').hidden=d.transport==='network';$('netRow').hidden=d.transport!=='network';
+box.textContent=d.configured?('الطابعة الحالية: '+(d.queue||d.host)+' · '+(d.width===384?'58 مم':'80 مم')+(d.cut?' · قص تلقائي':' · بدون قص')):'لم تُضبط طابعة بعد — تُستخدم طباعة المتصفح.';
+}catch(e){box.textContent='تعذر قراءة الطابعات: '+e.message;}}
+$('printerTransport').onchange=()=>{const w=$('printerTransport').value==='windows';$('queueRow').hidden=!w;$('netRow').hidden=w;};
+$('printerSave').onclick=async()=>{try{const body={transport:$('printerTransport').value,queue:$('printerQueue').value,host:$('printerHost').value,port:Number($('printerPort').value||9100),width:Number($('printerWidth').value||576),cut:$('printerCut').checked,drawer:$('printerDrawer').checked};
+await request('/v1/print/config',{method:'POST',body:JSON.stringify(body)});message('تم حفظ إعدادات الطابعة.');await loadPrinterOptions();}catch(e){message('تعذر حفظ الإعدادات: '+e.message,'error');}};
+$('printerTest').onclick=async()=>{try{const r=await request('/v1/print/test',{method:'POST',body:'{}'});message('تم إرسال صفحة اختبار إلى الطابعة ('+r.bytes+' بايت).');}catch(e){message('فشل اختبار الطباعة: '+e.message,'error');}};
 setInvoice();drawCart();refreshSummary();setInterval(refreshSummary,20000);
 </script>
 </body></html>

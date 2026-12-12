@@ -28,6 +28,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/shifts\/current$/,
     /^\/v1\/sync\/outbox$/,
     /^\/v1\/print\/status$/,
+    /^\/v1\/print\/printers$/,
   ].some((rule) => rule.test(pathname));
   if (method === 'POST') return [
     /^\/v1\/sales$/,
@@ -37,6 +38,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/attendance$/,
     /^\/v1\/print\/receipt$/,
     /^\/v1\/print\/test$/,
+    /^\/v1\/print\/config$/,
   ].some((rule) => rule.test(pathname));
   return false;
 }
