@@ -9,7 +9,7 @@ export type Invoice = {
 };
 
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
-const money = (minor: unknown) => `${new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(Number(minor || 0) / 100)} ج.م`;
+const money = (minor: unknown) => `${new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Math.round(Number(minor || 0)) / 100)} ج.م`;
 const date = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—';
 
 export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
@@ -24,6 +24,7 @@ export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
   .party { border: 1px solid #bbb; border-radius: 6px; padding: 8px 10px; } .party span { display: block; font-size: 10px; color: #555; } .party b { font-size: 14px; }
   table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #999; padding: 5px 6px; font-size: 11px; } th { background: #f0f0f0; }
   .c { text-align: center; } .b { font-weight: 700; } .mono { font-family: Consolas, monospace; direction: ltr; }
+  td.c { white-space: nowrap; }
   .totals { margin-top: 10px; margin-inline-start: auto; width: 260px; } .totals div { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed #bbb; }
   .totals .grand { border-bottom: 2px solid #111; font-size: 14px; font-weight: 700; }
   .foot { margin-top: 16px; font-size: 10px; color: #444; }
@@ -51,7 +52,7 @@ export function invoiceReceiptHtml(inv: Invoice, companyName = 'BIGGEST'): strin
   h1 { font-size: 14px; margin: 0; text-align: center; } .sub { text-align: center; font-size: 10px; color: #333; }
   .no { text-align: center; font-family: Consolas, monospace; font-weight: 700; font-size: 14px; margin: 4px 0; }
   table { width: 100%; border-collapse: collapse; margin-top: 4px; } th, td { border-bottom: 1px dashed #999; padding: 3px 2px; font-size: 10px; vertical-align: top; } th { border-bottom: 1px solid #000; }
-  .c { text-align: center; } .l { text-align: right; } .b { font-weight: 700; } .mono { font-family: Consolas, monospace; direction: ltr; display: inline-block; } .sm { font-size: 9px; color: #333; }
+  .c { text-align: center; white-space: nowrap; } .l { text-align: right; } .b { font-weight: 700; } .mono { font-family: Consolas, monospace; direction: ltr; display: inline-block; } .sm { font-size: 9px; color: #333; }
   .totals { margin-top: 6px; font-size: 11px; } .totals div { display: flex; justify-content: space-between; } .grand { font-weight: 700; font-size: 13px; border-top: 1px solid #000; margin-top: 3px; padding-top: 3px; }
   .foot { margin-top: 8px; text-align: center; font-size: 9px; color: #333; }
   </style></head><body>
