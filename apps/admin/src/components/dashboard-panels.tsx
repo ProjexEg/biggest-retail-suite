@@ -77,10 +77,10 @@ export function Stock({ table, rows, locations, variants, form, setForm, showCre
 
 export type CustomerForm = { name: string; phone: string; governorate: string };
 export type TransferForm = { from: string; to: string; documentNo: string; variant: string; quantity: string };
-export function Transfers({ tableFactory, rows, locations, variants, form, setForm, showCreate, onClose, onApprove, onSave, onDispatch, onReceive }: {
-  tableFactory?: (h: { onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void }) => ReactNode; rows: any[]; locations: LocationOption[]; variants: VariantOption[]; form: TransferForm; setForm: Setter<TransferForm>; showCreate: boolean; onClose: () => void; onApprove: (id: string) => void; onSave: () => void; onDispatch: (id: string) => void; onReceive: (row: any) => void;
+export function Transfers({ tableFactory, rows, locations, variants, form, setForm, showCreate, onClose, onApprove, onSave, onDispatch, onReceive, onRefuse }: {
+  tableFactory?: (h: { onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse: (id: string, reason: string) => void }) => ReactNode; rows: any[]; locations: LocationOption[]; variants: VariantOption[]; form: TransferForm; setForm: Setter<TransferForm>; showCreate: boolean; onClose: () => void; onApprove: (id: string) => void; onSave: () => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse: (id: string, reason: string) => void;
 }) {
-  const Tbl = (props: any) => (tableFactory ? tableFactory({ onApprove, onDispatch, onReceive }) : <Tbl {...props} />);
+  const Tbl = (props: any) => (tableFactory ? tableFactory({ onApprove, onDispatch, onReceive, onRefuse }) : <Tbl {...props} />);
   return <><Panel title="التحويلات بين المخازن والفروع" sub="مسار التحويل: مسودة ثم اعتماد ثم إرسال ثم استلام"><Tbl headers={['المستند','من','إلى','الحالة','الأصناف','الإجراءات']} rows={rows.map((row) => {
     const status = String(row.status || '').toLowerCase();
     const receiveLines = (row.transfer_lines || []).map((line: any) => ({ variantId: line.variant_id, quantity: Math.max(0, Number(line.quantity_sent || 0) - Number(line.quantity_received || 0)) })).filter((line: any) => line.quantity > 0);

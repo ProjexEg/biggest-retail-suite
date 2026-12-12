@@ -5,6 +5,7 @@ import { Copy, Plus, Users } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
 import { normalizeEgypt } from '@/lib/phone';
+import { printTransferNote } from '@/lib/transfer-note';
 
 const money = (minor: unknown) => new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 2 }).format(Number(minor || 0) / 100);
 const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v))) : '—';
@@ -219,30 +220,69 @@ export function StockTable({ db, companyId, locations, refreshKey, role }: { db:
     emptyTitle="لا توجد أرصدة" emptyHint="تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون." rowClassName={(r) => Number(r.on_hand) <= 0 ? 'row-alert' : undefined} />;
 }
 
-export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, onDispatch, onReceive }: { db: any; companyId: string; refreshKey: number; canAct: boolean; onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void }) {
+export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, onDispatch, onReceive, onRefuse, companyName }: { db: any; companyId: string; refreshKey: number; canAct: boolean; onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse?: (id: string, reason: string) => void; companyName?: string }) {
+  const [receiving, setReceiving] = useState<any>(null);
+  const [qtys, setQtys] = useState<Record<string, string>>({});
+  const lines = (r: any) => r?.transfer_lines || [];
+  const openReceive = (r: any) => {
+    const next: Record<string, string> = {};
+    // Default to "everything on the note arrived"; the receiver corrects a line that does not match the paper.
+    for (const l of lines(r)) next[l.variant_id] = String(Math.max(0, Number(l.quantity_sent || 0) - Number(l.quantity_received || 0)));
+    setQtys(next); setReceiving(r);
+  };
+  const note = (r: any) => ({
+    documentNo: r.document_no, createdAt: r.created_at, from: r.from?.name, to: r.to?.name, status: r.status, note: r.notes ?? null,
+    lines: lines(r).map((l: any) => ({ sku: l.variants?.sku, name: l.variants?.models?.name, size: l.variants?.size, color: l.variants?.color_name, sent: l.quantity_sent, received: l.quantity_received })),
+  });
   const columns: Col[] = [
     { key: 'doc', header: 'المستند', sort: 'document_no', render: (r) => <b className="code-text">{r.document_no}</b>, exportValue: (r) => r.document_no },
     { key: 'from', header: 'من', render: (r) => dash(r.from?.name), exportValue: (r) => r.from?.name },
     { key: 'to', header: 'إلى', render: (r) => dash(r.to?.name), exportValue: (r) => r.to?.name },
     { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <span className={`state ${r.status === 'completed' ? 'green' : r.status === 'cancelled' ? 'red' : r.status === 'draft' ? 'grey' : 'amber'}`}>{TRANSFER_STATUS[r.status] || r.status}</span>, exportValue: (r) => TRANSFER_STATUS[r.status] },
-    { key: 'lines', header: 'الأصناف', render: (r) => (r.transfer_lines || []).length, exportValue: (r) => (r.transfer_lines || []).length },
-    { key: 'qty', header: 'مرسل / مستلم', render: (r) => { const s = (r.transfer_lines || []).reduce((n: number, l: any) => n + Number(l.quantity_sent || 0), 0); const g = (r.transfer_lines || []).reduce((n: number, l: any) => n + Number(l.quantity_received || 0), 0); return `${s} / ${g}`; } },
+    { key: 'lines', header: 'الأصناف', render: (r) => lines(r).length, exportValue: (r) => lines(r).length },
+    { key: 'qty', header: 'مرسل / مستلم', render: (r) => { const s = lines(r).reduce((n: number, l: any) => n + Number(l.quantity_sent || 0), 0); const g = lines(r).reduce((n: number, l: any) => n + Number(l.quantity_received || 0), 0); return `${s} / ${g}`; } },
     { key: 'created', header: 'التاريخ', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
     { key: 'act', header: 'الإجراءات', render: (r) => {
-      if (!canAct) return '—';
-      const receiveLines = (r.transfer_lines || []).map((l: any) => ({ variantId: l.variant_id, quantity: Math.max(0, Number(l.quantity_sent || 0) - Number(l.quantity_received || 0)) })).filter((l: any) => l.quantity > 0);
+      const open = lines(r).some((l: any) => Number(l.quantity_received || 0) < Number(l.quantity_sent || 0));
       return <div className="model-row-actions" onClick={(e) => e.stopPropagation()}>
-        {r.status === 'draft' && <button type="button" className="secondary-action" onClick={() => onApprove(r.id)}>اعتماد</button>}
-        {['approved', 'preparing'].includes(r.status) && <button type="button" className="secondary-action" onClick={() => onDispatch(r.id)}>إرسال</button>}
-        {['in_transit', 'partially_received'].includes(r.status) && <button type="button" className="secondary-action" disabled={!receiveLines.length} onClick={() => onReceive({ ...r, receiveLines })}>تسجيل الاستلام</button>}
+        <button type="button" className="secondary-action" onClick={() => printTransferNote(note(r), companyName)}>إذن التحويل</button>
+        {canAct && r.status === 'draft' && <button type="button" className="secondary-action" onClick={() => onApprove(r.id)}>اعتماد</button>}
+        {canAct && ['approved', 'preparing'].includes(r.status) && <button type="button" className="secondary-action" onClick={() => onDispatch(r.id)}>إرسال وطباعة الإذن</button>}
+        {canAct && ['in_transit', 'partially_received'].includes(r.status) && open && <button type="button" className="primary-action" onClick={() => openReceive(r)}>فحص واستلام</button>}
+        {canAct && onRefuse && ['draft', 'approved', 'preparing'].includes(r.status) && <button type="button" className="secondary-action" onClick={() => { const reason = window.prompt('سبب الرفض أو الإلغاء؟') || ''; onRefuse(r.id, reason); }}>رفض</button>}
       </div>; } },
   ];
   const filters: FilterDef[] = [
     { key: 'status', label: 'الحالة', kind: 'select', column: 'status', options: Object.entries(TRANSFER_STATUS).map(([value, label]) => ({ value, label })) },
     { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'created_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'created_at' },
   ];
-  return <ServerTable db={db} table="transfers" select="id,document_no,status,created_at,from:locations!transfers_from_location_fkey(name),to:locations!transfers_to_location_fkey(name),transfer_lines(variant_id,quantity_sent,quantity_received)"
-    base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['document_no']} searchPlaceholder="رقم المستند…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="transfers" canExport emptyTitle="لا توجد تحويلات" />;
+  const remaining = (r: any, variantId: string) => {
+    const line = lines(r).find((l: any) => l.variant_id === variantId);
+    return Math.max(0, Number(line?.quantity_sent || 0) - Number(line?.quantity_received || 0));
+  };
+  const ready = receiving && lines(receiving).every((l: any) => Number(qtys[l.variant_id] || 0) >= 0 && Number(qtys[l.variant_id] || 0) <= remaining(receiving, l.variant_id));
+  return <>
+    <ServerTable db={db} table="transfers" select="id,document_no,status,created_at,from:locations!transfers_from_location_fkey(name),to:locations!transfers_to_location_fkey(name),transfer_lines(variant_id,quantity_sent,quantity_received,variants(sku,size,color_name,models(name)))"
+      base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['document_no']} searchPlaceholder="رقم المستند…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="transfers" canExport emptyTitle="لا توجد تحويلات" />
+    {receiving && <Modal title={`فحص واستلام التحويل ${receiving.document_no}`} onClose={() => setReceiving(null)}>
+      <p className="form-hint">طابق كل سطر مع إذن التحويل الورقي (رقم {receiving.document_no}) واكتب الكمية التي وصلت فعلًا. الكمية المستلمة هي التي تُضاف لمخزونك، والباقي يظل مفتوحًا على التحويل.</p>
+      <div className="table-scroll"><table className="pro-table"><thead><tr><th>الكود</th><th>الصنف</th><th>المقاس</th><th>اللون</th><th>في الإذن</th><th>وصل فعلًا</th></tr></thead><tbody>
+        {lines(receiving).map((l: any) => <tr key={l.variant_id}>
+          <td className="code-text" dir="ltr">{l.variants?.sku || '—'}</td>
+          <td>{l.variants?.models?.name || '—'}</td>
+          <td>{l.variants?.size || '—'}</td>
+          <td>{l.variants?.color_name || '—'}</td>
+          <td>{Number(l.quantity_sent || 0)}</td>
+          <td><input type="number" min="0" max={remaining(receiving, l.variant_id)} value={qtys[l.variant_id] ?? ''} onChange={(e) => setQtys((cur) => ({ ...cur, [l.variant_id]: e.target.value }))} style={{ width: 90 }} aria-label={`الكمية المستلمة ${l.variants?.sku || ''}`} /></td>
+        </tr>)}
+      </tbody></table></div>
+      <div className="model-row-actions" style={{ marginTop: 12 }}>
+        <button type="button" className="primary-action" disabled={!ready} onClick={() => { const payload = lines(receiving).map((l: any) => ({ variantId: l.variant_id, quantity: Number(qtys[l.variant_id] || 0) })).filter((l: any) => l.quantity > 0); onReceive({ ...receiving, receiveLines: payload }); setReceiving(null); }}>تأكيد الاستلام</button>
+        <button type="button" className="secondary-action" onClick={() => printTransferNote(note(receiving), companyName)}>طباعة الإذن</button>
+        <button type="button" className="secondary-action" onClick={() => setReceiving(null)}>إلغاء</button>
+      </div>
+    </Modal>}
+  </>;
 }
 
 export function ExpensesTable({ db, companyId, refreshKey, branches, role }: { db: any; companyId: string; refreshKey: number; branches: { id: string; name: string }[]; role: string }) {
