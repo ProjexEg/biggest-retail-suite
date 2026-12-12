@@ -25,7 +25,7 @@ export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
   table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #999; padding: 5px 6px; font-size: 11px; } th { background: #f0f0f0; }
   .c { text-align: center; } .b { font-weight: 700; } .mono { font-family: Consolas, monospace; direction: ltr; }
   td.c { white-space: nowrap; }
-  .totals { margin-top: 10px; margin-inline-start: auto; width: 260px; } .totals div { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed #bbb; }
+  .totals { margin-top: 10px; margin-inline-start: auto; width: 330px; } .totals div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px dashed #bbb; white-space: nowrap; }
   .totals .grand { border-bottom: 2px solid #111; font-size: 14px; font-weight: 700; }
   .foot { margin-top: 16px; font-size: 10px; color: #444; }
   </style></head><body>
