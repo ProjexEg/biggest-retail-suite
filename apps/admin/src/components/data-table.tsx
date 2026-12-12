@@ -72,6 +72,13 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(pageSizes[1] ?? pageSizes[0]);
+  // On a phone a 25-row table becomes 25 stacked cards (15,000px of scroll), so start at the smallest page.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia('(max-width: 800px)').matches) return;
+    const smallest = pageSizes[0] ?? 10;
+    setPageSize(current => (current > smallest ? smallest : current));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
   const [values, setValues] = useState<Record<string, string>>({});
