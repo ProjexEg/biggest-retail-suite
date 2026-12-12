@@ -17,7 +17,7 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
   const [sort, setSort] = useState('featured');
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
-  const categoryOptions = ['الكل', ...Array.from(new Set(categories.map(c => c.name)))];
+  const categoryOptions = ['الكل', ...Array.from(new Set(categories.map(c => c.name))).filter(name => products.some(product => product.category === name || product.categorySlug === name))];
   const sizeOptions = Array.from(new Set(products.flatMap(product => product.variants.map(variant => variant.size).filter(Boolean)))).sort((a,b) => a.localeCompare(b, 'en', {numeric:true}));
   const colorOptions = Array.from(new Set(products.flatMap(product => product.variants.map(variant => variant.color).filter(Boolean)))).sort((a,b) => a.localeCompare(b, 'ar'));
   const visible = useMemo(() => {
