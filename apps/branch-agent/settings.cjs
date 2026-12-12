@@ -20,6 +20,11 @@ function defaults(app) {
     deviceToken: process.env.BRANCH_DEVICE_TOKEN || '',
     backupKey: process.env.BRANCH_BACKUP_ENCRYPTION_KEY || '',
     localToken: process.env.BRANCH_LOCAL_TOKEN || '',
+    printerHost: process.env.BRANCH_PRINTER_HOST || '',
+    printerPort: Number(process.env.BRANCH_PRINTER_PORT || 9100),
+    printerWidth: Number(process.env.BRANCH_PRINTER_WIDTH || 576),
+    printerCut: process.env.BRANCH_PRINTER_CUT !== '0',
+    printerDrawer: process.env.BRANCH_PRINTER_DRAWER === '1',
     adminPinHash: '',
   };
 }
@@ -56,6 +61,13 @@ function validate(input, current) {
   const port = Number(input.port ?? current.port);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('المنفذ يجب أن يكون بين 1024 و65535.');
   next.port = port;
+  next.printerHost = (str('printerHost', 120).split('://').pop() || '').split('/')[0];
+  next.printerPort = Number(input.printerPort || current.printerPort || 9100);
+  if (!Number.isInteger(next.printerPort) || next.printerPort < 1 || next.printerPort > 65535) throw new Error('منفذ الطابعة غير صحيح.');
+  next.printerWidth = Number(input.printerWidth || current.printerWidth || 576);
+  if (next.printerWidth !== 384 && next.printerWidth !== 576) throw new Error('عرض الورق يجب أن يكون 384 أو 576 نقطة.');
+  next.printerCut = input.printerCut === undefined ? current.printerCut !== false : (input.printerCut === true || input.printerCut === 'on');
+  next.printerDrawer = (input.printerDrawer === true || input.printerDrawer === 'on');
   next.cloudApiUrl = str('cloudApiUrl').replace(/\/$/, '');
   if (next.cloudApiUrl && !/^https?:\/\//i.test(next.cloudApiUrl)) throw new Error('رابط الـ API يجب أن يبدأ بـ https://');
   const uuid = /^[0-9a-f-]{36}$/i;
@@ -79,6 +91,9 @@ function applyToEnv(settings) {
     CLOUD_API_URL: settings.cloudApiUrl, BRANCH_ID: settings.branchId, BRANCH_LOCATION_ID: settings.locationId,
     BRANCH_DEVICE_ID: settings.deviceId, BRANCH_DEVICE_TOKEN: settings.deviceToken,
     BRANCH_BACKUP_ENCRYPTION_KEY: settings.backupKey, BRANCH_LOCAL_TOKEN: settings.localToken,
+    BRANCH_PRINTER_HOST: settings.printerHost || '', BRANCH_PRINTER_PORT: String(settings.printerPort || 9100),
+    BRANCH_PRINTER_WIDTH: String(settings.printerWidth || 576), BRANCH_PRINTER_CUT: settings.printerCut === false ? '0' : '1',
+    BRANCH_PRINTER_DRAWER: settings.printerDrawer ? '1' : '0',
   };
   for (const [k, v] of Object.entries(map)) if (v) process.env[k] = v; else delete process.env[k];
 }

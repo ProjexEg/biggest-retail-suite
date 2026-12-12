@@ -8,6 +8,7 @@ import { db, addOutbox, getBranchLocationId } from './db.js';
 import { createSale, createReturn } from './sales.js';
 import { startSync } from './sync.js';
 import { startLocalBackup } from './backup.js';
+import { printerConfig, buildReceiptJob, buildTestJob, sendJob } from './printer.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -184,6 +185,47 @@ app.post('/v1/attendance', (req, res) => {
 });
 
 app.get('/v1/sync/outbox', (_req, res) => res.json(db.prepare("select * from outbox where status in ('pending','failed') order by created_at limit 100").all()));
+
+
+// --- ESC/POS printing -------------------------------------------------------------------
+// The POS screen rasterises the receipt (576 dots, 203dpi) and posts the packed bitmap here; the
+// agent builds the ESC/POS job and sends it straight to the printer. No browser print dialog.
+app.get('/v1/print/status', (_req, res) => {
+  const cfg = printerConfig();
+  if (!cfg) return res.json({ configured: false });
+  res.json({ configured: true, host: cfg.host, port: cfg.port, width: cfg.width, cut: cfg.cut, drawer: cfg.drawer, fileTarget: Boolean(cfg.file) });
+});
+
+app.post('/v1/print/receipt', async (req, res) => {
+  const cfg = printerConfig();
+  if (!cfg) return res.status(409).json({ error: 'PRINTER_NOT_CONFIGURED' });
+  const parsed = z.object({
+    saleId: z.string().min(1).max(64),
+    reprint: z.boolean().optional(),
+    bitmap: z.object({ width: z.number().int(), height: z.number().int(), data: z.string().min(16).max(2000000) }),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_PRINT_JOB' });
+  const sale = db.prepare('select id,invoice_no from sales where id=?').get(parsed.data.saleId) as any;
+  if (!sale) return res.status(404).json({ error: 'SALE_NOT_FOUND' });
+  try {
+    const job = buildReceiptJob(parsed.data.bitmap, cfg, { qr: sale.invoice_no });
+    const result = await sendJob(job, cfg);
+    res.json({ printed: true, invoiceNo: sale.invoice_no, reprint: Boolean(parsed.data.reprint), ...result });
+  } catch (error) {
+    res.status(502).json({ error: 'PRINT_FAILED', message: error instanceof Error ? error.message : 'PRINT_FAILED' });
+  }
+});
+
+app.post('/v1/print/test', async (_req, res) => {
+  const cfg = printerConfig();
+  if (!cfg) return res.status(409).json({ error: 'PRINTER_NOT_CONFIGURED' });
+  try {
+    const result = await sendJob(buildTestJob(cfg), cfg);
+    res.json({ printed: true, ...result });
+  } catch (error) {
+    res.status(502).json({ error: 'PRINT_FAILED', message: error instanceof Error ? error.message : 'PRINT_FAILED' });
+  }
+});
 
 const port = Number(process.env.BRANCH_PORT || 4317);
 app.listen(port, '127.0.0.1', () => {
