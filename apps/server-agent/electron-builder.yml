@@ -1,0 +1,28 @@
+# The local server as its own program. Same service, same config file, an installer of its own.
+appId: com.biggest.retailsuite.localserver
+productName: BIGGEST Local Server
+copyright: BIGGEST
+directories:
+  output: release
+  buildResources: assets
+files:
+  - dist/**/*
+  - ui/**/*
+  - electron/**/*
+  - assets/**/*
+  - package.json
+asar: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: assets/brand/icon.ico
+nsis:
+  oneClick: false
+  perMachine: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: BIGGEST السيرفر المحلي
+  artifactName: Retail.Suite.Local.Server.Setup.${version}.exe
+  runAfterFinish: true
