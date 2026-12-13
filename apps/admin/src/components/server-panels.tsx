@@ -726,22 +726,23 @@ export function RequestFromLocation({ db, variantId, toLocationId, onDone }: { d
   const [qty, setQty] = useState('1');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const WAREHOUSE = '__warehouse__';
   const load = async () => {
     setRows(null); setMsg('');
     const { data, error } = await db.rpc('branch_availability', { p_variant: variantId });
     if (error) { setMsg(error.message || 'تعذر تحميل المتاح.'); setRows([]); return; }
     const list = ((data || []) as any[]).filter((r) => r.location_id !== toLocationId && Number(r.available) > 0);
     setRows(list);
-    setPick(list[0]?.location_id || '');
+    setPick(list[0]?.location_id || WAREHOUSE);
   };
   const openModal = () => { setOpen(true); setQty('1'); void load(); };
   const send = async () => {
     if (!pick || Number(qty) < 1) return;
     setBusy(true); setMsg('');
-    const { error } = await db.rpc('create_stock_transfer', {
-      p_from: pick, p_to: toLocationId, p_document_no: null,
-      p_lines: [{ variantId, quantity: Number(qty) }],
-    });
+    const { error } = pick === WAREHOUSE
+      // the warehouse's stock is not the branch's business: this asks for the item without showing what is there
+      ? await db.rpc('request_from_warehouse', { p_variant: variantId, p_quantity: Number(qty) })
+      : await db.rpc('create_stock_transfer', { p_from: pick, p_to: toLocationId, p_document_no: null, p_lines: [{ variantId, quantity: Number(qty) }] });
     setBusy(false);
     if (error) { setMsg(error.message || 'تعذر إنشاء طلب التحويل.'); return; }
     setOpen(false);
@@ -751,20 +752,23 @@ export function RequestFromLocation({ db, variantId, toLocationId, onDone }: { d
     <button type="button" className="table-action" onClick={openModal}>اطلب من فرع تاني</button>
     {open && <Modal title="اطلب الصنف من مكان تاني" onClose={() => setOpen(false)}>
       {msg && <div className="notice error">{msg}</div>}
-      {rows === null && <div className="loading-line"><span/>بندور على الصنف في الفروع والمخزن…</div>}
-      {rows && !rows.length && <p className="form-hint">الصنف ده مش متاح في أي فرع تاني ولا في المخزن الرئيسي دلوقتي.</p>}
-      {!!rows?.length && <>
+      {rows === null && <div className="loading-line"><span/>بندور على الصنف في الفروع…</div>}
+      {rows && !rows.length && <p className="form-hint">الحاجة دي مش موجودة في أي فرع ومحتاجها دلوقتي؟ ابعت طلب للمخزن الأساسي، والمخزن والأدمن هيشوفوه ويقرروا.</p>}
+      {rows && <>
         <div className="form-grid">
           <Field label="اطلب من"><select value={pick} onChange={(e) => setPick(e.target.value)}>
             {rows.map((r) => <option key={r.location_id} value={r.location_id}>
-              {(r.location_kind === 'main_warehouse' ? 'المخزن الرئيسي' : r.branch_name) + ' — متاح ' + Number(r.available)}
+              {r.branch_name + ' — متاح ' + Number(r.available)}
             </option>)}
+            <option value={WAREHOUSE}>المخزن الأساسي — مش هيظهر المتاح</option>
           </select></Field>
           <Field label="الكمية"><input type="number" min="1" value={qty} onChange={(e) => setQty(e.target.value)} /></Field>
         </div>
-        <p className="form-hint">الطلب بيتسجل كمسودة تحويل لمكانك، وبيحتاج اعتماد الأدمن قبل ما يتنفذ.</p>
+        <p className="form-hint">{pick === WAREHOUSE
+          ? 'الطلب بيروح للمخزن الأساسي وللأدمن في نفس الوقت، وهم اللي يقرروا يبعتوه ولا لأ.'
+          : 'الطلب بيتسجل كمسودة تحويل لمكانك، وبيحتاج اعتماد الأدمن قبل ما يتنفذ.'}</p>
         <button type="button" className="primary-action" disabled={busy || !pick || Number(qty) < 1} onClick={send}>
-          {busy ? 'بنرسل…' : 'أرسل طلب التحويل'}
+          {busy ? 'بنرسل…' : 'أرسل الطلب'}
         </button>
       </>}
     </Modal>}
@@ -817,7 +821,7 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
   const pages = pagesState;
   // Until migration 0036 runs the function does not exist; the section stays out of the way instead of showing a raw error.
   if (err === '__NO_RPC__') return null;
-  return <Panel title="المتاح في الفروع التانية" sub="المتاح في الفروع التانية وفي المخزن الرئيسي — الأرقام بس، من غير أي مبيعات أو عملاء. دوّر على الكود واطلب التحويل من المكان اللي فيه رصيد.">
+  return <Panel title="المتاح في الفروع التانية" sub="المتاح في الفروع التانية — أرقام المخزون بس، من غير أي مبيعات أو عملاء. لو الصنف مش في أي فرع، اطلبه من المخزن الأساسي من غير ما تشوف المتاح.">
     <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث بالكود أو الصنف أو الفرع…" style={{ maxWidth: 360, marginBottom: 12 }} />
     {err && <div className="notice error" role="alert">{err}</div>}
     {!err && !rows.length && <p className="form-hint">لا يوجد رصيد متاح في أي فرع أو في المخزن الرئيسي الآن.</p>}
