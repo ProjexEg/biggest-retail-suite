@@ -57,6 +57,33 @@ const nav:NavItem[] = [
   {key:'attendance_ops',label:'إجازات وعطلات واعتراضات',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin']},
   {key:'system_admin',label:'إعدادات النظام المتقدمة',icon:Settings,group:'الحوكمة',roles:['super_admin','admin']},
 ];
+
+// Postgres/RPC failures arrive as short codes. A person should not have to read "FORBIDDEN_DESTINATION".
+function friendlyDbError(message: string): string {
+  const raw = (message || '').trim();
+  const map: Record<string, string> = {
+    FORBIDDEN_DESTINATION: 'الفرع بيطلب لنفسه بس — لازم يكون المخزن المستلم هو مخزون فرعك.',
+    TRANSFER_FROM_OWN_BRANCH: 'مش ممكن تطلب من نفس فرعك — اختار المخزن أو فرع تاني.',
+    FORBIDDEN: 'مالكش صلاحية العملية دي.',
+    INVALID_LOCATIONS: 'اختار مكان مرسل ومكان مستلم مختلفين.',
+    INVALID_LINES: 'راجع الصنف والكمية قبل الحفظ.',
+    INVALID_TRANSFER_LINE: 'الصنف أو الكمية مش صح.',
+    INVALID_QUANTITY: 'الكمية مش صح.',
+    INVALID_VARIANT: 'الصنف مش موجود أو متوقف.',
+    INVALID_DOCUMENT_NUMBER: 'رقم المستند غير صالح.',
+    ADJUSTMENT_BELOW_RESERVED_STOCK: 'الرصيد أقل من المحجوز — مش ممكن التسوية دي.',
+    RETURN_QUANTITY_EXCEEDED: 'الكمية المرتجعة أكبر من اللي اتباع.',
+    SALE_NOT_RETURNABLE: 'الفاتورة دي مش قابلة للاسترجاع.',
+    INVALID_TRANSFER_STATE: 'حالة التحويل مش بتسمح بالخطوة دي — اعمل تحديث للصفحة.',
+    INSUFFICIENT_STOCK: 'الرصيد مش كافي في المكان المرسل.',
+    BRANCH_LOCATION_MISSING: 'فرعك مالوش مخزن متسجل — كلم الأدمن.',
+    RATE_LIMITED: 'محاولات كتير في وقت قصير — استنى شوية وجرب تاني.',
+  };
+  for (const key of Object.keys(map)) if (raw.toUpperCase().includes(key)) return map[key];
+  if (/^[A-Z_]{4,}$/.test(raw)) return 'حصل خطأ غير متوقع (' + raw + '). جرب تاني أو كلم الأدمن.';
+  return raw || 'تعذر تنفيذ العملية.';
+}
+
 const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
  overview:{title:'نظرة عامة على النشاط',description:'مؤشرات الفروع والمبيعات والمخزون من قاعدة البيانات المركزية.',code:'BUSINESS OVERVIEW'},
  models:{title:'الموديلات والمنتجات',description:'إدارة الموديلات والأكواد والمقاسات والألوان والأسعار.',code:'PRODUCT CATALOG'},
@@ -175,7 +202,7 @@ export default function Dashboard(){
         settings:()=>db.from('settings_versions').select('id,key,value,version,change_level,created_at,profiles(full_name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(300),
       };
       const serverDriven=['quotas','attendance','permissions','settings','overview','sales','orders','customers','audit','notifications','attendance_ops','stock','transfers','finance','shifts','returns','reports','intake'];const result=serverDriven.includes(active)?{data:[],error:null}:await jobs[active]();if(result.error)throw new Error(result.error.message);setRows(result.data||[]);if(active==='models')setModelCount(result.count??0);
-      const [loc,branchRes,cashboxRes,staffAll,categoryRes]=await Promise.all([db.from('locations').select('id,name,kind').eq('company_id',profile.company_id).eq('active',true),db.from('branches').select('id,name,code,active').eq('company_id',profile.company_id),db.from('cashboxes').select('id,name,branch_id').eq('company_id',profile.company_id).eq('active',true),fetchAllPages<any>((from,to)=>db.from('profiles').select('id,full_name,role,branch_id,active').eq('company_id',profile.company_id).order('full_name').order('id').range(from,to)),db.from('categories').select('id,name').eq('company_id',profile.company_id).eq('active',true).order('name')]);
+      const [loc,branchRes,cashboxRes,staffAll,categoryRes]=await Promise.all([db.from('locations').select('id,name,kind,branch_id').eq('company_id',profile.company_id).eq('active',true),db.from('branches').select('id,name,code,active').eq('company_id',profile.company_id),db.from('cashboxes').select('id,name,branch_id').eq('company_id',profile.company_id).eq('active',true),fetchAllPages<any>((from,to)=>db.from('profiles').select('id,full_name,role,branch_id,active').eq('company_id',profile.company_id).order('full_name').order('id').range(from,to)),db.from('categories').select('id,name').eq('company_id',profile.company_id).eq('active',true).order('name')]);
       setLocations(loc.data||[]);setCategories(categoryRes.data||[]);setBranches(branchRes.data||[]);setCashboxes(cashboxRes.data||[]);setEmployees(staffAll);const {data:template}=await db.from('code_templates').select('id,version,separator,parts,check_digit,created_at').eq('company_id',profile.company_id).eq('active',true).maybeSingle();setCodeTemplate(template||null);if(template){const {data:aliases}=await db.from('code_value_aliases').select('id,value_key,value_code,label,color_hex,active,used').eq('template_id',template.id).order('value_key').order('value_code');setCodeAliases(aliases||[]);const byKey=(key:string)=>template.parts?.find((part:any)=>part.key===key)||{};setTemplateForm(current=>({...current,separator:template.separator||'-',modelLength:String(byKey('model').length||4),modelKind:byKey('model').kind||'numeric',colorLength:String(byKey('color').length||2),colorKind:byKey('color').kind||'numeric',sizeLength:String(byKey('size').length||3),sizeKind:byKey('size').kind||'alphanumeric',checkDigit:!!template.check_digit}));}else setCodeAliases([]);
     }catch(e){setError(e instanceof Error?e.message:'تعذر تحميل البيانات.');setRows([])}finally{setBusy(false)}
   },[db,profile,active]);
@@ -196,7 +223,7 @@ export default function Dashboard(){
   // through the database setup SQL; subsequent users are created by authorized admins.
     async function signOut(){await db?.auth.signOut();setProfile(null);setRows([])}
   function notify(message:string){setSuccess(message);window.setTimeout(()=>setSuccess(''),4200)}
-  async function runMutation(action:()=>Promise<any>,message:string){setBusy(true);setError('');try{const result=await action();if(result?.error)throw new Error(result.error.message||result.error);notify(message);setShowCreate(false);await loadData();return true}catch(e){setError(e instanceof Error?e.message:'تعذر تنفيذ العملية.');return false}finally{setBusy(false)}}
+  async function runMutation(action:()=>Promise<any>,message:string){setBusy(true);setError('');try{const result=await action();if(result?.error)throw new Error(result.error.message||result.error);notify(message);setShowCreate(false);await loadData();return true}catch(e){setError(friendlyDbError(e instanceof Error?e.message:String(e||'')));return false}finally{setBusy(false)}}
   const filtered=useMemo(()=>rows.filter((row:any)=>JSON.stringify(row).toLowerCase().includes(search.toLowerCase())),[rows,search]);
   const allowed=nav.filter(item=>item.roles.includes(profile?.role||''));
   const currentModule:ModuleKey=allowed.some(item=>item.key===active)?active:(allowed[0]?.key||'overview');
@@ -227,7 +254,7 @@ export default function Dashboard(){
       {currentModule==='customers'&&<CustomersPanel db={db} companyId={profile.company_id} role={profile.role}/>}
       {currentModule==='intake'&&<Intake table={<IntakeTable db={db} companyId={profile.company_id} locations={locations} refreshKey={version} role={profile.role}/>} rows={filtered} locations={locations} variants={variants} form={intakeForm} setForm={setIntakeForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(async()=>{const {data,error}=await db.rpc('post_stock_intake',{p_location:intakeForm.location,p_lines:[{variantId:intakeForm.variant,quantity:Number(intakeForm.quantity)}],p_reason:intakeForm.reason||null});if(error)throw error;return data},'تم ترحيل مستند إدخال البضاعة وتحديث دفتر المخزون.')} />}
       {currentModule==='stock'&&<Stock table={<StockTable db={db} companyId={profile.company_id} locations={locations} refreshKey={version} role={profile.role}/>} rows={filtered} locations={locations} variants={variants} form={adjustmentForm} setForm={setAdjustmentForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('post_stock_adjustment',{p_location:adjustmentForm.location,p_reason:adjustmentForm.reason,p_lines:[{variantId:adjustmentForm.variant,quantityDelta:Number(adjustmentForm.quantityDelta)}]}),'تم ترحيل التسوية وتسجيل الأثر في دفتر المخزون.')} />}
-      {currentModule==='transfers'&&<Transfers tableFactory={(h)=><TransfersTable db={db} companyId={profile.company_id} refreshKey={version} canAct={['super_admin','admin','stock_keeper','branch_manager'].includes(profile.role)} {...h}/>} rows={filtered} locations={locations} variants={variants} form={transferForm} setForm={setTransferForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onApprove={id=>runMutation(()=>db.rpc('approve_stock_transfer',{p_transfer:id}),'تم اعتماد التحويل بعد التحقق من الرصيد المتاح.')} onSave={()=>runMutation(async()=>{const {data,error}=await db.rpc('create_stock_transfer',{p_from:transferForm.from,p_to:transferForm.to,p_lines:[{variantId:transferForm.variant,quantity:Number(transferForm.quantity)}]});if(error)throw error;return data},'تم إنشاء التحويل كمسودة.')} onDispatch={id=>runMutation(()=>db.rpc('dispatch_stock_transfer',{p_transfer:id}),'تم إرسال التحويل وخصم الكمية من الموقع المرسل. اطبع إذن التحويل وسلّمه للمندوب.')} onReceive={row=>runMutation(()=>db.rpc('receive_stock_transfer',{p_transfer:row.id,p_lines:row.receiveLines||[]}),'تم تسجيل الاستلام وتحديث مخزون الموقع المستلم.')} onRefuse={(id,reason)=>runMutation(()=>db.rpc('refuse_stock_transfer',{p_transfer:id,p_reason:reason||null}),'تم رفض/إلغاء التحويل ولم تتحرك أي كمية.')} />}
+      {currentModule==='transfers'&&<Transfers tableFactory={(h)=><TransfersTable db={db} companyId={profile.company_id} refreshKey={version} canAct={['super_admin','admin','stock_keeper','branch_manager'].includes(profile.role)} {...h}/>} rows={filtered} locations={locations} variants={variants} role={profile.role} myLocationId={(locations.find((l:any)=>l.branch_id===profile.branch_id&&l.kind==='branch')||{}).id||null} form={transferForm} setForm={setTransferForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onApprove={id=>runMutation(()=>db.rpc('approve_stock_transfer',{p_transfer:id}),'تم اعتماد التحويل بعد التحقق من الرصيد المتاح.')} onSave={()=>runMutation(async()=>{const {data,error}=await db.rpc('create_stock_transfer',{p_from:transferForm.from,p_to:transferForm.to,p_lines:[{variantId:transferForm.variant,quantity:Number(transferForm.quantity)}]});if(error)throw error;return data},'تم إنشاء التحويل كمسودة.')} onDispatch={id=>runMutation(()=>db.rpc('dispatch_stock_transfer',{p_transfer:id}),'تم إرسال التحويل وخصم الكمية من الموقع المرسل. اطبع إذن التحويل وسلّمه للمندوب.')} onReceive={row=>runMutation(()=>db.rpc('receive_stock_transfer',{p_transfer:row.id,p_lines:row.receiveLines||[]}),'تم تسجيل الاستلام وتحديث مخزون الموقع المستلم.')} onRefuse={(id,reason)=>runMutation(()=>db.rpc('refuse_stock_transfer',{p_transfer:id,p_reason:reason||null}),'تم رفض/إلغاء التحويل ولم تتحرك أي كمية.')} />}
       {currentModule==='transfers'&&<BranchAvailability db={db} onPick={(fromLocationId,variantId)=>{setTransferForm({...transferForm,from:fromLocationId,variant:variantId,quantity:'1'});setShowCreate(true)}} />}
       {currentModule==='sales'&&<SalesPanel db={db} companyId={profile.company_id} role={profile.role}/>}
       {currentModule==='returns'&&<Returns table={<ReturnsTable db={db} refreshKey={version} role={profile.role}/>} rows={filtered} form={returnForm} setForm={setReturnForm} showCreate={showCreate} sales={rows} variants={variants} db={db} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(async()=>{const {data,error}=await db.rpc('post_sale_return',{p_sale:returnForm.saleId,p_reason:returnForm.reason,p_lines:[{variantId:returnForm.variant,quantity:Number(returnForm.quantity)}]});if(error)throw error;return data},'تم تسجيل المرتجع وحركة المخزون العكسية.')} />}
