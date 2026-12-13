@@ -18,6 +18,8 @@ function defaults(app) {
     backupDir: process.env.BRANCH_BACKUP_DIR || '',
     // Off by default: the data folder only becomes editable once an admin turns it on for this PC.
     allowDataDirChange: process.env.BRANCH_ALLOW_DATA_DIR_CHANGE === '1',
+    // Same idea for export/import: hidden until an admin turns it on for this PC.
+    allowBackupTools: process.env.BRANCH_ALLOW_BACKUP_TOOLS === '1',
     port: Number(process.env.BRANCH_PORT || 4317),
     cloudApiUrl: process.env.CLOUD_API_URL || shipped.apiUrl || '',
     supabaseUrl: process.env.BRANCH_SUPABASE_URL || shipped.supabaseUrl || '',
@@ -66,6 +68,9 @@ function verifyPin(pin, stored) {
 function validate(input, current) {
   const str = (k, max = 600) => (typeof input[k] === 'string' ? input[k].trim().slice(0, max) : current[k] || '');
   const next = { ...current };
+  next.allowBackupTools = input.allowBackupTools === undefined
+    ? current.allowBackupTools === true
+    : (input.allowBackupTools === true || input.allowBackupTools === 'on');
   next.allowDataDirChange = input.allowDataDirChange === undefined
     ? current.allowDataDirChange === true
     : (input.allowDataDirChange === true || input.allowDataDirChange === 'on');

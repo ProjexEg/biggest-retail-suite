@@ -1,0 +1,59 @@
+// The backup file: one JSON envelope with a consistent snapshot of the local database, the settings
+// needed to restore it, and a checksum. Reading one back refuses anything it cannot vouch for before
+// a single file is touched.
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const BACKUP_FORMAT = 'biggest-branch-backup';
+const BACKUP_FILES = ['branch.sqlite', 'printer-config.json'];
+
+const versionParts = (value) => String(value || '0.0.0').split('.').map((n) => Number(n) || 0);
+const isNewer = (version, appVersion) => {
+  const [a1, a2] = versionParts(version);
+  const [b1, b2] = versionParts(appVersion);
+  return a1 > b1 || (a1 === b1 && a2 > b2);
+};
+
+const SETTING_KEYS = ['cloudApiUrl', 'supabaseUrl', 'supabaseAnonKey', 'branchId', 'locationId', 'deviceId', 'deviceToken', 'backupKey',
+  'printerTransport', 'printerQueue', 'printerHost', 'printerPort', 'printerWidth', 'printerCut'];
+
+function checksumOf(meta, files) {
+  return crypto.createHash('sha256').update(JSON.stringify({ meta, files })).digest('hex');
+}
+
+function metaOf(envelope) {
+  return { format: envelope.format, appVersion: envelope.appVersion, exportedAt: envelope.exportedAt, branch: envelope.branch, device: envelope.device, counts: envelope.counts };
+}
+
+/** Build the envelope from a snapshot file the local service produced. */
+function buildEnvelope({ snapshotPath, settings, counts, appVersion, now = new Date() }) {
+  const files = { 'branch.sqlite': fs.readFileSync(snapshotPath).toString('base64') };
+  const printerFile = path.join(settings.dataDir, 'printer-config.json');
+  if (fs.existsSync(printerFile)) files['printer-config.json'] = fs.readFileSync(printerFile, 'utf8');
+  const meta = {
+    format: BACKUP_FORMAT,
+    appVersion,
+    exportedAt: now.toISOString(),
+    branch: { id: settings.branchId || null },
+    device: { id: settings.deviceId || null },
+    counts,
+  };
+  const chosen = {};
+  for (const key of SETTING_KEYS) chosen[key] = settings[key];
+  return { ...meta, settings: chosen, files, checksum: checksumOf(meta, files) };
+}
+
+/** Read and validate a backup file. Throws an Arabic message for anything it will not accept. */
+function readBackup(filePath, { appVersion, currentBranchId } = {}) {
+  const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  if (parsed?.format !== BACKUP_FORMAT) throw new Error('الملف ده مش نسخة احتياطية من برنامج الفرع.');
+  if (!parsed.files?.['branch.sqlite']) throw new Error('الملف مفيهوش قاعدة بيانات.');
+  if (checksumOf(metaOf(parsed), parsed.files) !== parsed.checksum) throw new Error('الملف تالف أو متعدَّل — رفضت تحميله.');
+  if (isNewer(parsed.appVersion, appVersion)) throw new Error(`النسخة دي من برنامج أحدث (${parsed.appVersion}) — حدّث البرنامج الأول.`);
+  const backupBranch = parsed.branch?.id || null;
+  if (backupBranch && currentBranchId && backupBranch !== currentBranchId) throw new Error('النسخة دي لفرع تاني — مش هتتحمّل على الجهاز ده.');
+  return parsed;
+}
+
+module.exports = { BACKUP_FORMAT, BACKUP_FILES, SETTING_KEYS, buildEnvelope, readBackup, checksumOf, metaOf, isNewer };

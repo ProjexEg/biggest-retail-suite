@@ -38,6 +38,12 @@ label{display:grid;gap:5px;font-weight:600;font-size:12px;color:#3d5246}label sm
 <label>مفتاح تشفير النسخ (32+ حرفًا)<input name="backupKey" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"></label>
 <label>رمز مسؤول جديد (اختياري، 6 أرقام/حروف فأكثر)<input name="newPin" type="password" autocomplete="new-password"></label>
 </div></div>
+<div class="card"><h3>النسخ الاحتياطي (تصدير واستيراد)</h3>
+<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="allowBackupTools" style="width:auto"> السماح بتصدير واستيراد نسخة احتياطية على هذا الجهاز<small style="display:block;font-weight:400;color:#6a7c70">مقفول افتراضيًا. لما يتفتح بتظهر أزرار التصدير والاستيراد تحت.</small></label>
+<div id="backupCard" class="hide" style="margin-top:12px">
+  <div class="row"><button type="button" id="backupExport">تصدير نسخة</button><button type="button" id="backupImport">استيراد نسخة</button></div>
+  <p style="font-size:12px;color:#6a7c70;margin:10px 0 0">التصدير بيطلع ملف واحد فيه قاعدة بيانات الجهاز وإعداداته، باسم الفرع والنسخة والتاريخ. الاستيراد بيتحقق من الملف الأول، وبيرفض نسخة فرع تاني أو نسخة من إصدار أحدث، وبيسأل قبل ما يستبدل بيانات موجودة.</p>
+</div></div>
 <div class="row"><button class="pri">حفظ</button><button type="button" id="relaunch">حفظ وإعادة تشغيل البرنامج</button></div></form></main>
 <script>
 const $=s=>document.querySelector(s);let pin='',needsPin=true;
@@ -45,13 +51,19 @@ const say=(t,k)=>{$('#msg').innerHTML=`<div class="msg ${k||'ok'}">${t}</div>`;s
 async function init(){const r=await window.adminSettings.get('');needsPin=r.needsPin;if(needsPin){$('#gateTitle').textContent='إنشاء رمز المسؤول';$('#gateHint').textContent='أول مرة: اختر رمزًا (6 خانات فأكثر). لا يمكن فتح هذه الشاشة بدونه لاحقًا.';$('#open').textContent='حفظ الرمز وفتح الإعدادات'}}
 $('#open').onclick=async()=>{pin=$('#pin').value;if(pin.length<6)return say('الرمز يجب ألا يقل عن 6 خانات.','err');
  if(needsPin){const r=await window.adminSettings.save('',{},pin);if(!r.ok)return say(r.error,'err');needsPin=false}
- const r=await window.adminSettings.get(pin);if(!r.ok)return say(r.error||'رمز غير صحيح.','err');fill(r.settings);$('#gate').classList.add('hide');try{$('#form').elements.printerCut.checked=s.printerCut!==false;$('#form').elements.allowDataDirChange.checked=s.allowDataDirChange===true;syncDataDirRow()}catch(e){}$('#form').classList.remove('hide')};
+ const r=await window.adminSettings.get(pin);if(!r.ok)return say(r.error||'رمز غير صحيح.','err');const s=r.settings||{};fill(s);$('#gate').classList.add('hide');try{$('#form').elements.printerCut.checked=s.printerCut!==false;$('#form').elements.allowDataDirChange.checked=s.allowDataDirChange===true;syncDataDirRow();$('#form').elements.allowBackupTools.checked=s.allowBackupTools===true;syncBackupCard()}catch(e){}$('#form').classList.remove('hide')};
 function syncDataDirRow(){$('#dataDirRow').classList.toggle('hide',!$('#form').elements.allowDataDirChange.checked)}
-document.addEventListener('change',e=>{if(e.target.name==='allowDataDirChange')syncDataDirRow()});
+function syncBackupCard(){$('#backupCard').classList.toggle('hide',!$('#form').elements.allowBackupTools.checked)}
+document.addEventListener('change',e=>{if(e.target.name==='allowDataDirChange')syncDataDirRow();if(e.target.name==='allowBackupTools')syncBackupCard()});
 function fill(s){syncDataDirRow();for(const k of ['dataDir','backupDir','cloudApiUrl','supabaseUrl','supabaseAnonKey','deviceId','branchId','locationId','port','printerHost','printerPort','printerWidth','printerTransport','printerQueue'])$('#form').elements[k].value=s[k]??''}
 document.addEventListener('click',async e=>{const k=e.target.dataset?.pick;if(!k)return;const r=await window.adminSettings.pickFolder();if(r)$('#form').elements[k].value=r});
-async function save(relaunch){const f=$('#form').elements;const values={};for(const k of ['dataDir','backupDir','cloudApiUrl','deviceId','deviceToken','branchId','locationId','backupKey'])values[k]=f[k].value;values.port=Number(f.port.value); values.printerPort=Number(f.printerPort.value||9100); values.printerTransport=f.printerTransport.value; values.printerQueue=f.printerQueue.value; values.printerWidth=Number(f.printerWidth.value||576); values.printerCut=f.printerCut.checked; values.allowDataDirChange=f.allowDataDirChange.checked;
+async function save(relaunch){const f=$('#form').elements;const values={};for(const k of ['dataDir','backupDir','cloudApiUrl','deviceId','deviceToken','branchId','locationId','backupKey'])values[k]=f[k].value;values.port=Number(f.port.value); values.printerPort=Number(f.printerPort.value||9100); values.printerTransport=f.printerTransport.value; values.printerQueue=f.printerQueue.value; values.printerWidth=Number(f.printerWidth.value||576); values.printerCut=f.printerCut.checked; values.allowDataDirChange=f.allowDataDirChange.checked; values.allowBackupTools=f.allowBackupTools.checked;
  const r=await window.adminSettings.save(pin,values,f.newPin.value||undefined);if(!r.ok)return say(r.error,'err');if(f.newPin.value)pin=f.newPin.value;f.newPin.value='';f.deviceToken.value='';f.backupKey.value='';
  say(relaunch?'تم الحفظ، جارٍ إعادة التشغيل…':'تم الحفظ. أعد تشغيل البرنامج لتسري التغييرات.');if(relaunch)setTimeout(()=>window.adminSettings.relaunch(),800)}
+$('#backupExport').onclick=async()=>{const r=await window.adminSettings.exportBackup();if(r.ok)say('تم حفظ النسخة الاحتياطية: '+r.path+' ('+Math.round((r.size||0)/1024)+' ك.ب)');else if(!r.canceled)say(r.error||'تعذر التصدير.','err')};
+$('#backupImport').onclick=async()=>{const r=await window.adminSettings.inspectBackup();if(!r.ok){if(!r.canceled)say(r.error||'تعذر قراءة الملف.','err');return}
+ const c=r.counts||{},cur=r.current||{};
+ const msg='نسخة من '+new Date(r.exportedAt).toLocaleString('ar-EG')+' — برنامج '+r.appVersion+'\n\n'+'فيها: '+(c.sales||0)+' فاتورة، '+(c.returns||0)+' مرتجع، '+(c.customers||0)+' عميل، '+(c.queued||0)+' حركة في الانتظار.\n'+'هيتم استبدال الموجود على الجهاز: '+(cur.sales||0)+' فاتورة، '+(cur.returns||0)+' مرتجع، '+(cur.customers||0)+' عميل، '+(cur.queued||0)+' حركة في الانتظار.\n\n'+'نكمل؟ البرنامج هيعيد التشغيل بعد الاستيراد.';
+ if(!confirm(msg))return;const a=await window.adminSettings.applyBackup(r.filePath);if(a.ok)say('تم الاستيراد، جاري إعادة التشغيل…');else say(a.error||'تعذر الاستيراد.','err')};
 $('#form').onsubmit=e=>{e.preventDefault();save(false)};$('#relaunch').onclick=()=>save(true);init();
 </script></body></html>

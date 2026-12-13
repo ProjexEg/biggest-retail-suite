@@ -165,6 +165,36 @@ window.OFFICE = (function () {
     return slice;
   }
 
+  // Filters shared by the list screens: a date range, a text box and an optional status.
+  function rangeOf(prefix) {
+    const from = $(`${prefix}From`)?.value, to = $(`${prefix}To`)?.value;
+    return { from: from ? new Date(`${from}T00:00:00`).getTime() : null, to: to ? new Date(`${to}T23:59:59`).getTime() : null };
+  }
+  function within(iso, range) {
+    if (!range.from && !range.to) return true;
+    if (!iso) return false;
+    const at = new Date(iso).getTime();
+    if (range.from && at < range.from) return false;
+    if (range.to && at > range.to) return false;
+    return true;
+  }
+  function matches(text, ...values) {
+    if (!text) return true;
+    return values.filter(Boolean).join(' ').toLowerCase().includes(text);
+  }
+  function bindFilters(prefix, reload) {
+    [`${prefix}Search`, `${prefix}Status`, `${prefix}Source`, `${prefix}From`, `${prefix}To`].forEach((id) => {
+      const el = $(id);
+      if (el) el.oninput = el.onchange = () => reload();
+    });
+    document.querySelectorAll(`[data-clear="${prefix}"]`).forEach((button) => {
+      button.onclick = () => {
+        [`${prefix}Search`, `${prefix}Status`, `${prefix}Source`, `${prefix}From`, `${prefix}To`].forEach((id) => { const el = $(id); if (el) el.value = ''; });
+        reload();
+      };
+    });
+  }
+
   // --- modules ---------------------------------------------------------------------------
   document.querySelectorAll('[data-view]').forEach((button) => {
     button.addEventListener('click', () => setView(button.dataset.view));
@@ -213,23 +243,29 @@ window.OFFICE = (function () {
     cache.stock = rows;
     freshnessLine(meta, 'stockMeta');
     const text = ($('stockSearch').value || '').trim().toLowerCase();
-    const filtered = text ? rows.filter((row) => [row.variants?.sku, row.variants?.models?.name, row.variants?.models?.code, row.variants?.size, row.variants?.color_name].filter(Boolean).join(' ').toLowerCase().includes(text)) : rows;
+    const size = ($('stockSize')?.value || '').trim().toLowerCase();
+    const filtered = rows.filter((row) => {
+      const variant = row.variants || {};
+      if (!matches(text, variant.sku, variant.barcode, variant.models?.name, variant.models?.code, variant.size, variant.color_name)) return false;
+      if (size && String(variant.size || '').toLowerCase() !== size) return false;
+      return true;
+    });
     const locationName = rows[0]?.locations?.name || ownLocation()?.name || 'مخزن الفرع';
     $('stockMeta').textContent = `${locationName} · ${rows.length} صنف · آخر تحديث ${ago(meta.ageMs)}${meta.offline ? ' · بدون إنترنت' : ''}`;
     const slice = renderPaged('stockList', filtered, (row) => {
       const variant = row.variants || {};
       const available = Number(row.available_quantity ?? (Number(row.on_hand || 0) - Number(row.reserved || 0)));
-      return `<tr>
-        <td>${esc(variant.models?.name || '—')}</td>
+      return `<tr class="${Number(row.on_hand || 0) <= 0 ? 'row-alert' : ''}">
+        <td>${esc(row.locations?.name || locationName)}</td>
         <td><span class="code">${esc(variant.sku || '—')}</span></td>
-        <td>${esc(variant.size || '—')}</td>
-        <td>${esc(variant.color_name || '—')}</td>
-        <td><b>${Number(row.on_hand || 0)}</b></td>
+        <td>${esc(variant.models?.name || '—')}</td>
+        <td>${esc(variant.size || '—')} / ${esc(variant.color_name || '—')}</td>
+        <td>${Number(row.on_hand || 0)}</td>
         <td>${Number(row.reserved || 0)}</td>
         <td>${available <= 0 ? '<span class="state red">نفد</span>' : available <= 3 ? `<span class="state amber">${available}</span>` : `<span class="state green">${available}</span>`}</td>
-        <td class="row-actions"><button class="btn small" data-ask="${esc(variant.id || '')}">طلب من فرع</button><button class="btn small" data-warehouse="${esc(variant.id || '')}">طلب من المخزن</button></td>
+        <td class="row-actions">${available > 0 ? '' : `<button class="btn small" data-ask="${esc(variant.id || '')}">طلب من فرع</button><button class="btn small" data-warehouse="${esc(variant.id || '')}">طلب من المخزن</button>`}</td>
       </tr>`;
-    }, '<tr><td colspan="8"><div class="empty"><b>لا أصناف مطابقة</b>جرّب كود تاني أو اضغط تحديث.</div></td></tr>', () => loadStock(false).catch(() => {}));
+    }, '<tr><td colspan="8"><div class="empty"><b>لا توجد أرصدة</b>تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون.</div></td></tr>', () => loadStock(false).catch(() => {}));
     const byId = new Map(slice.map((row) => [row.variants?.id, row.variants]));
     $('stockList').querySelectorAll('[data-ask]').forEach((button) => {
       button.onclick = () => openTransferDialog(byId.get(button.dataset.ask));
@@ -237,6 +273,7 @@ window.OFFICE = (function () {
     $('stockList').querySelectorAll('[data-warehouse]').forEach((button) => {
       button.onclick = () => openWarehouseRequest(byId.get(button.dataset.warehouse));
     });
+    bindFilters('stock', () => loadStock(false).catch(() => {}));
   }
 
   // --- transfers -------------------------------------------------------------------------
@@ -259,8 +296,8 @@ window.OFFICE = (function () {
         <td>${esc(row.from?.name || '—')}</td>
         <td>${esc(row.to?.name || '—')}</td>
         <td>${stateHtml(row.status)}</td>
-        <td>${date(row.created_at)}</td>
         <td>${lines.length} صنف · ${pieces} قطعة</td>
+        <td>${date(row.created_at)}</td>
         <td class="row-actions">
           ${canReceive ? `<button class="btn small primary" data-receive="${index}">استلام</button>` : ''}
           ${canRefuse ? `<button class="btn small danger" data-refuse="${index}">إلغاء/رفض</button>` : ''}
@@ -277,14 +314,23 @@ window.OFFICE = (function () {
         <td><b class="code">—</b></td>
         <td colspan="2">طلب من ${esc(from)} · ${(payload.lines || []).length} صنف</td>
         <td><span class="state ${rejected ? 'red' : 'amber'}">${rejected ? 'مرفوض من الخادم' : 'قيد الإرسال'}</span></td>
+        <td colspan="1">${rejected ? esc(item.last_error || '') : 'هيتسجل أول ما النت يرجع'}</td>
         <td>${date(item.created_at)}</td>
-        <td colspan="2">${rejected ? esc(item.last_error || '') : 'هيتسجل أول ما النت يرجع'}</td>
+        <td></td>
       </tr>`;
     };
 
+    const text = ($('transfersSearch').value || '').trim().toLowerCase();
+    const status = $('transfersStatus').value;
+    const range = rangeOf('transfers');
+    const filteredRows = rows.filter((row) => {
+      if (status && row.status !== status) return false;
+      if (!within(row.created_at, range)) return false;
+      return matches(text, row.document_no, row.from?.name, row.to?.name);
+    });
     const combined = [
-      ...queued.map((item) => ({ queued: item })),
-      ...rows.map((row, index) => ({ row, index })),
+      ...queued.filter((item) => !status && !text && !range.from && !range.to).map((item) => ({ queued: item })),
+      ...filteredRows.map((row) => ({ row, index: rows.indexOf(row) })),
     ];
     const totalPages = Math.max(1, Math.ceil(combined.length / PAGE_SIZE));
     const page = Math.min(Math.max(1, pages.transfersList || 1), totalPages);
@@ -304,6 +350,7 @@ window.OFFICE = (function () {
     const visible = slice.filter((entry) => entry.row).map((entry) => entry.row);
     $('transfersList').querySelectorAll('[data-view-transfer]').forEach((button) => { button.onclick = () => showTransfer(visible[Number(button.dataset.viewTransfer)]); });
     $('transfersList').querySelectorAll('[data-receive]').forEach((button) => { button.onclick = () => openReceiveDialog(visible[Number(button.dataset.receive)]); });
+    bindFilters('transfers', () => loadTransfers().catch(() => {}));
     $('transfersList').querySelectorAll('[data-refuse]').forEach((button) => {
       button.onclick = async () => {
         const row = visible[Number(button.dataset.refuse)];
@@ -423,16 +470,30 @@ window.OFFICE = (function () {
     const rows = meta.rows || [];
     cache.sales = rows;
     $('salesMeta').textContent = `${rows.length} فاتورة · آخر تحديث ${ago(meta.ageMs)}${meta.offline ? ' · بدون إنترنت' : ''}`;
-    const slice = renderPaged('salesList', rows, (row, index) => `<tr>
+    const text = ($('salesSearch').value || '').trim().toLowerCase();
+    const status = $('salesStatus').value;
+    const range = rangeOf('sales');
+    const filtered = rows.filter((row) => {
+      if (status && row.status !== status) return false;
+      if (!within(row.occurred_at, range)) return false;
+      return matches(text, row.invoice_no, row.customers?.name);
+    });
+    const slice = renderPaged('salesList', filtered, (row, index) => {
+      const pieces = (row.sale_lines || []).reduce((sum, line) => sum + Number(line.quantity || 0), 0);
+      return `<tr>
+      <td>${esc(row.branches?.name || context?.branch?.name || '—')}</td>
+      <td>${stateHtml(row.status)}</td>
       <td><b class="code">${esc(row.invoice_no)}</b></td>
-      <td>${date(row.occurred_at)}</td>
       <td>${esc(row.customers?.name || 'عميل نقدي')}</td>
+      <td>${pieces}</td>
       <td>${money(row.total_minor)}</td>
       <td>${money(row.paid_minor)}</td>
-      <td>${stateHtml(row.status)}</td>
+      <td>${date(row.occurred_at)}</td>
       <td class="row-actions"><button class="btn small" data-sale="${index}">عرض وطباعة</button></td>
-    </tr>`, '<tr><td colspan="7"><div class="empty"><b>لا فواتير على الخادم بعد</b>أول ما تتزامن فواتير الجهاز هتظهر هنا.</div></td></tr>', () => loadSales(false).catch(() => {}));
+    </tr>`;
+    }, '<tr><td colspan="9"><div class="empty"><b>لا توجد فواتير</b>ستظهر الفواتير هنا بعد مزامنة نقاط البيع.</div></td></tr>', () => loadSales(false).catch(() => {}));
     $('salesList').querySelectorAll('[data-sale]').forEach((button) => { button.onclick = () => showSale(slice[Number(button.dataset.sale)].id); });
+    bindFilters('sales', () => loadSales(false).catch(() => {}));
   }
 
   async function showSale(id) {
@@ -494,16 +555,24 @@ window.OFFICE = (function () {
     const meta = await fetchMirror('returns', { refresh: force });
     const rows = meta.rows || [];
     freshnessLine(meta, 'returnsMeta');
-    renderPaged('returnsList', rows, (row) => {
-      const refund = (row.return_lines || []).reduce((sum, line) => sum + Number(line.refund_minor || 0), 0);
+    const text = ($('returnsSearch').value || '').trim().toLowerCase();
+    const range = rangeOf('returns');
+    const filtered = rows.filter((row) => within(row.created_at, range) && matches(text, row.document_no, row.reason));
+    renderPaged('returnsList', filtered, (row) => {
+      const lines = row.return_lines || [];
+      const refund = lines.reduce((sum, line) => sum + Number(line.refund_minor || 0), 0);
+      const pieces = lines.reduce((sum, line) => sum + Number(line.quantity || 0), 0);
       return `<tr>
         <td><b class="code">${esc(row.document_no)}</b></td>
+        <td>${esc(row.branches?.name || context?.branch?.name || '—')}</td>
         <td>${esc(row.sales?.invoice_no || '—')}</td>
         <td>${esc(row.reason || '—')}</td>
+        <td>${pieces}</td>
         <td>${money(refund)}</td>
         <td>${date(row.created_at)}</td>
       </tr>`;
-    }, '<tr><td colspan="5"><div class="empty"><b>لا مرتجعات مسجلة</b>سجّل مرتجع من الفاتورة فوق.</div></td></tr>', () => loadReturns(false).catch(() => {}));
+    }, '<tr><td colspan="7"><div class="empty"><b>لا توجد مرتجعات</b>سجّل مرتجع من الفاتورة فوق.</div></td></tr>', () => loadReturns(false).catch(() => {}));
+    bindFilters('returns', () => loadReturns(false).catch(() => {}));
   }
 
   // --- attendance ------------------------------------------------------------------------
@@ -513,14 +582,24 @@ window.OFFICE = (function () {
     freshnessLine(meta, 'attendanceMeta');
     const points = rows.filter((row) => row.employee_id === session?.staff?.userId).reduce((sum, row) => sum + Number(row.points || 0), 0);
     $('attendanceMeta').textContent = `آخر ${rows.length} حركة · نقاطك المسجلة ${points}`;
-    renderPaged('attendanceList', rows, (row) => `<tr>
+    const text = ($('attendanceSearch').value || '').trim().toLowerCase();
+    const source = $('attendanceSource').value;
+    const range = rangeOf('attendance');
+    const filtered = rows.filter((row) => {
+      if (source && row.event_type !== source) return false;
+      if (!within(row.occurred_at, range)) return false;
+      return matches(text, row.profiles?.full_name);
+    });
+    renderPaged('attendanceList', filtered, (row) => `<tr>
       <td>${esc(row.profiles?.full_name || '—')}</td>
+      <td>${esc(row.branches?.name || context?.branch?.name || '—')}</td>
       <td>${stateHtml(row.event_type)}</td>
-      <td>${date(row.occurred_at)}</td>
-      <td>${esc(row.clock_source || '—')}</td>
       <td>${Number(row.points || 0)}</td>
-      <td>${esc(row.reason || '')}</td>
-    </tr>`, '<tr><td colspan="6"><div class="empty"><b>لا حركات حضور</b>اضغط «تسجيل حضور» لبدء اليوم.</div></td></tr>', () => loadAttendance().catch(() => {}));
+      <td>${esc(row.clock_source || '—')}</td>
+      <td>${esc(row.reason || '—')}</td>
+      <td>${date(row.occurred_at)}</td>
+    </tr>`, '<tr><td colspan="7"><div class="empty"><b>لا توجد أحداث حضور</b>اضغط «تسجيل حضور» لبدء اليوم.</div></td></tr>', () => loadAttendance().catch(() => {}));
+    bindFilters('attendance', () => loadAttendance().catch(() => {}));
   }
   async function clock(eventType) {
     try {
@@ -538,16 +617,28 @@ window.OFFICE = (function () {
     const meta = await fetchMirror('shifts', { refresh: force });
     const rows = meta.rows || [];
     freshnessLine(meta, 'shiftsMeta');
-    renderPaged('shiftsList', rows, (row) => `<tr>
+    const text = ($('shiftsSearch').value || '').trim().toLowerCase();
+    const status = $('shiftsStatus').value;
+    const range = rangeOf('shifts');
+    const filtered = rows.filter((row) => {
+      if (status === 'open' && row.closed_at) return false;
+      if (status === 'closed' && !row.closed_at) return false;
+      if (status === 'forced' && !row.force_closed) return false;
+      if (!within(row.opened_at, range)) return false;
+      return matches(text, row.profiles?.full_name);
+    });
+    renderPaged('shiftsList', filtered, (row) => `<tr>
       <td>${esc(row.profiles?.full_name || '—')}</td>
       <td>${esc(row.branches?.name || '—')}</td>
       <td>${date(row.opened_at)}</td>
-      <td>${row.closed_at ? date(row.closed_at) : '<span class="state green">مفتوحة</span>'}</td>
+      <td>${row.closed_at ? `${date(row.closed_at)}${row.force_closed ? ' <span class="state amber">إغلاق إداري</span>' : ''}` : '<span class="state green">مفتوحة</span>'}</td>
       <td>${money(row.opening_cash_minor)}</td>
       <td>${row.closed_at ? money(row.expected_cash_minor) : '—'}</td>
       <td>${row.closed_at ? money(row.actual_cash_minor) : '—'}</td>
       <td>${row.closed_at ? money(row.variance_minor) : '—'}</td>
-    </tr>`, '<tr><td colspan="8"><div class="empty"><b>لا ورديات مسجلة</b>افتح وردية من الشريط العلوي قبل البيع.</div></td></tr>', () => loadShifts(false).catch(() => {}));
+      <td>${!row.closed_at ? '—' : row.reviewed_at ? `<span class="state green" title="${esc(row.review_note || '')}">تمت المراجعة</span>` : '<span class="state grey">لم تُراجع</span>'}</td>
+    </tr>`, '<tr><td colspan="9"><div class="empty"><b>لا توجد ورديات</b>تظهر الورديات بعد أول فتح وردية من نقطة البيع.</div></td></tr>', () => loadShifts(false).catch(() => {}));
+    bindFilters('shifts', () => loadShifts(false).catch(() => {}));
   }
 
   // --- branches --------------------------------------------------------------------------

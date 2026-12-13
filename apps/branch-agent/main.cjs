@@ -4,6 +4,9 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const dotenv = require('dotenv');
+const crypto = require('node:crypto');
+const Database = require('better-sqlite3');
+const { BACKUP_FILES, buildEnvelope, readBackup } = require('./backup.cjs');
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 const settingsStore = require('./settings.cjs');
@@ -65,6 +68,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/auth\/session$/,
     /^\/v1\/cloud\/context$/,
     /^\/v1\/cloud\/(?:stock|availability|transfers|returns|attendance|shifts|branches|queue|mirror)(?:\?[^#]*)?$/,
+    /^\/v1\/backup\/summary$/,
     /^\/v1\/cloud\/sales(?:\?[^#]*)?$/,
     /^\/v1\/cloud\/sales\/[0-9a-f-]{36}$/i,
   ].some((rule) => rule.test(pathname));
@@ -78,6 +82,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/receipt\/template$/,
     /^\/v1\/auth\/(?:login|logout)$/,
     /^\/v1\/cloud\/(?:transfers|mirror)$/,
+    /^\/v1\/backup\/snapshot$/,
     /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/(?:receive|refuse)$/i,
   ].some((rule) => rule.test(pathname));
   return false;
@@ -157,6 +162,103 @@ ipcMain.handle('print:document', async (event, payload) => {
   }
 });
 
+// --- Backup: one file out, the same file back -------------------------------------------
+// The export is a consistent snapshot of the local database plus the settings needed to restore it,
+// stamped with the app version, the branch and the time. An import validates everything before it
+// touches a single file, and refuses a backup from another branch or from a newer version.
+async function localCall(pathname, method = 'GET') {
+  const response = await fetch(new URL(pathname, api), {
+    method,
+    headers: { 'content-type': 'application/json', 'x-branch-token': process.env.BRANCH_LOCAL_TOKEN },
+    signal: AbortSignal.timeout(60000),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.message || body.error || `HTTP ${response.status}`);
+  return body;
+}
+
+ipcMain.handle('backup:export', async (event) => {
+  if (!settingsSenderOk(event)) return { ok: false, error: 'UNTRUSTED_RENDERER' };
+  if (!currentSettings.allowBackupTools) return { ok: false, error: 'NOT_ALLOWED' };
+  try {
+    const snapshot = await localCall('/v1/backup/snapshot', 'POST');
+    const envelope = buildEnvelope({ snapshotPath: snapshot.path, settings: currentSettings, counts: snapshot.counts, appVersion: app.getVersion() });
+    try { fs.rmSync(snapshot.path, { force: true }); } catch {}
+    const stamp = new Date().toISOString().slice(0, 10);
+    const suggested = `BIGGEST-branch-backup-${stamp}.json`;
+    const target = await dialog.showSaveDialog(settingsWin, { title: 'حفظ نسخة احتياطية', defaultPath: path.join(app.getPath('documents'), suggested), filters: [{ name: 'BIGGEST backup', extensions: ['json'] }] });
+    if (target.canceled || !target.filePath) return { ok: false, canceled: true };
+    fs.writeFileSync(target.filePath, JSON.stringify(envelope), 'utf8');
+    return { ok: true, path: target.filePath, size: fs.statSync(target.filePath).size, counts: snapshot.counts };
+  } catch (error) { return { ok: false, error: String(error?.message || error) }; }
+});
+
+function readBackupFile(filePath) {
+  return readBackup(filePath, { appVersion: app.getVersion(), currentBranchId: currentSettings.branchId || null });
+}
+
+ipcMain.handle('backup:inspect', async (event) => {
+  if (!settingsSenderOk(event)) return { ok: false, error: 'UNTRUSTED_RENDERER' };
+  if (!currentSettings.allowBackupTools) return { ok: false, error: 'NOT_ALLOWED' };
+  try {
+    const picked = await dialog.showOpenDialog(settingsWin, { title: 'اختيار ملف النسخة الاحتياطية', properties: ['openFile'], filters: [{ name: 'BIGGEST backup', extensions: ['json'] }] });
+    if (picked.canceled || !picked.filePaths[0]) return { ok: false, canceled: true };
+    const filePath = picked.filePaths[0];
+    const backup = readBackupFile(filePath);
+    const temp = path.join(os.tmpdir(), `biggest-import-${Date.now()}.sqlite`);
+    fs.writeFileSync(temp, Buffer.from(backup.files['branch.sqlite'], 'base64'));
+    let counts = null;
+    try {
+      const db = new Database(temp, { readonly: true });
+      const count = (sql) => Number(db.prepare(sql).get()?.n || 0);
+      counts = {
+        sales: count('select count(*) n from sales'),
+        returns: count('select count(*) n from returns'),
+        customers: count('select count(*) n from customers'),
+        queued: count("select count(*) n from outbox where status in ('pending','failed','blocked')"),
+        lastSaleAt: db.prepare('select max(occurred_at) m from sales').get()?.m || null,
+      };
+      db.close();
+    } finally { try { fs.rmSync(temp, { force: true }); } catch {} }
+    let current = { sales: 0, returns: 0, customers: 0, queued: 0 };
+    try { current = await localCall('/v1/backup/summary'); } catch { /* the service may be down */ }
+    return { ok: true, filePath, exportedAt: backup.exportedAt, appVersion: backup.appVersion, branch: backup.branch, counts, current };
+  } catch (error) { return { ok: false, error: String(error?.message || error) }; }
+});
+
+ipcMain.handle('backup:apply', async (event, filePath) => {
+  if (!settingsSenderOk(event)) return { ok: false, error: 'UNTRUSTED_RENDERER' };
+  if (!currentSettings.allowBackupTools) return { ok: false, error: 'NOT_ALLOWED' };
+  if (typeof filePath !== 'string' || !filePath) return { ok: false, error: 'INVALID_FILE' };
+  try {
+    const backup = readBackupFile(filePath); // validated again: nothing is written before this passes
+    const dir = currentSettings.dataDir;
+    fs.mkdirSync(dir, { recursive: true });
+    if (server && !server.killed) { server.kill(); await sleep(1200); }
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    for (const name of BACKUP_FILES) {
+      const live = path.join(dir, name);
+      if (fs.existsSync(live)) fs.renameSync(live, `${live}.before-import-${stamp}`);
+    }
+    fs.writeFileSync(path.join(dir, 'branch.sqlite'), Buffer.from(backup.files['branch.sqlite'], 'base64'));
+    if (backup.files['printer-config.json']) fs.writeFileSync(path.join(dir, 'printer-config.json'), backup.files['printer-config.json'], 'utf8');
+    // Keep the queued events exactly as they were (their ids are what stops the server applying them
+    // twice) and let the catalogue be re-verified against the server on the next sync.
+    try {
+      const db = new Database(path.join(dir, 'branch.sqlite'));
+      db.prepare("insert into sync_state(key,value) values('bootstrapped','0') on conflict(key) do update set value='0'").run();
+      db.prepare("delete from sync_state where key in ('last_error','last_attempt')").run();
+      db.close();
+    } catch { /* the app will still open; sync reports its own error */ }
+    const next = { ...currentSettings };
+    for (const [key, value] of Object.entries(backup.settings || {})) if (value !== undefined && value !== null && value !== '') next[key] = value;
+    delete next.pendingDataMove;
+    settingsStore.save(app, next); currentSettings = next;
+    app.relaunch(); quitting = true; app.exit(0);
+    return { ok: true };
+  } catch (error) { return { ok: false, error: String(error?.message || error) }; }
+});
+
 async function waitForServer(timeoutMs = 20000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
@@ -201,6 +303,13 @@ ipcMain.handle('settings:pick-folder', async (event) => {
   return result.canceled ? null : result.filePaths[0];
 });
 ipcMain.handle('settings:relaunch', (event) => { if (!settingsSenderOk(event)) return; app.relaunch(); quitting = true; app.exit(0); });
+// The admin screen had no way in: nothing called openSettings(). A gear in the till's header and a
+// menu accelerator (Ctrl+Shift+S) open it; the screen itself still asks for the admin PIN.
+ipcMain.handle('settings:open', (event) => {
+  if (!win || event.sender.id !== win.webContents.id) return false;
+  openSettings();
+  return true;
+});
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.focus(); return; }
   settingsWin = new BrowserWindow({ width: 900, height: 800, autoHideMenuBar: true, title: 'إعدادات برنامج الفرع', icon: iconPath,

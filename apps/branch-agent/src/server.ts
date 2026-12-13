@@ -3,6 +3,9 @@ import 'dotenv/config';
 import express from 'express';
 import helmet from 'helmet';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { z } from 'zod';
 import { db, addOutbox, getBranchLocationId } from './db.js';
 import { createSale, createReturn } from './sales.js';
@@ -479,6 +482,35 @@ app.post('/v1/attendance', (req, res) => {
   addOutbox('attendance.recorded',{eventId:id,employeeId,eventType:parsed.data.eventType,occurredAt,clockSource:'branch-pos',reason:parsed.data.reason||null});
   res.status(201).json({ id, eventType: parsed.data.eventType, occurredAt });
 });
+
+/**
+ * A consistent copy of the local database for the admin's export. better-sqlite3's backup API copies
+ * the pages while the till keeps working, so a sale during the export cannot produce a torn file.
+ */
+app.post('/v1/backup/snapshot', async (_req, res) => {
+  const target = path.join(os.tmpdir(), `biggest-backup-${Date.now()}.sqlite`);
+  try {
+    await db.backup(target);
+    const stat = fs.statSync(target);
+    res.json({ path: target, size: stat.size, counts: localCounts() });
+  } catch (error) {
+    res.status(500).json({ error: 'BACKUP_FAILED', message: error instanceof Error ? error.message : 'BACKUP_FAILED' });
+  }
+});
+
+/** What an import would replace, so the admin is told before anything is touched. */
+app.get('/v1/backup/summary', (_req, res) => res.json(localCounts()));
+
+function localCounts() {
+  const count = (sql: string) => Number((db.prepare(sql).get() as any)?.n || 0);
+  return {
+    sales: count('select count(*) n from sales'),
+    returns: count('select count(*) n from returns'),
+    customers: count('select count(*) n from customers'),
+    queued: count("select count(*) n from outbox where status in ('pending','failed','blocked')"),
+    lastSaleAt: (db.prepare('select max(occurred_at) m from sales').get() as any)?.m || null,
+  };
+}
 
 app.get('/v1/sync/outbox', (_req, res) => res.json(db.prepare("select * from outbox where status in ('pending','failed') order by created_at limit 100").all()));
 

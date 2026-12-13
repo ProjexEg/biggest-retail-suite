@@ -4,4 +4,7 @@ contextBridge.exposeInMainWorld('adminSettings', Object.freeze({
   save: (pin, values, newPin) => ipcRenderer.invoke('settings:save', { pin, values, newPin }),
   pickFolder: () => ipcRenderer.invoke('settings:pick-folder'),
   relaunch: () => ipcRenderer.invoke('settings:relaunch'),
+  exportBackup: () => ipcRenderer.invoke('backup:export'),
+  inspectBackup: () => ipcRenderer.invoke('backup:inspect'),
+  applyBackup: (filePath) => ipcRenderer.invoke('backup:apply', filePath),
 }));
