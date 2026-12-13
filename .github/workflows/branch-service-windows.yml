@@ -45,6 +45,15 @@ jobs:
             ci-rebuild.log
             ci-package.log
           if-no-files-found: ignore
+      - name: Publish logs on failure
+        if: failure()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = 'branch-service-ci-logs'
+          gh release view $tag 2>$null; if ($LASTEXITCODE -ne 0) { gh release create $tag --title 'Branch service build logs' --notes 'Build logs from the branch service workflow' }
+          foreach ($f in @('ci-install.log','ci-rebuild.log','ci-package.log')) { if (Test-Path $f) { gh release upload $tag $f --clobber } }
       - name: Install and uninstall check
         shell: pwsh
         run: |
