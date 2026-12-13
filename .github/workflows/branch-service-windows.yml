@@ -35,6 +35,16 @@ jobs:
         shell: pwsh
         run: Get-ChildItem -Recurse apps/branch-agent/release-standalone -Filter *.exe | Select-Object FullName, Length
 
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs-${{ github.ref_name }}
+          path: |
+            ci-install.log
+            ci-rebuild.log
+            ci-package.log
+          if-no-files-found: ignore
       - name: Install and uninstall check
         shell: pwsh
         run: |
