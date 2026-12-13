@@ -35,6 +35,9 @@
   "build": {
     "appId": "com.retailsuite.branch",
     "productName": "Retail Suite Branch",
+    "directories": {
+      "output": "release"
+    },
     "files": [
       "dist/**/*",
       "ui/**/*",
