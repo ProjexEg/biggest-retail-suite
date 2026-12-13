@@ -104,6 +104,11 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
   const filtersKey = JSON.stringify(filters);
   const searchKey = JSON.stringify(searchColumns);
   const tieKey = JSON.stringify(tieBreakers);
+  // searchRelation is an inline object literal too: key it by value and rebuild it, otherwise the
+  // callback identity changes on every render and the table refetches itself in a loop (the stock
+  // screen issued the same six-second query six times for one open).
+  const relationKey = JSON.stringify(searchRelation || null);
+  const relation = useMemo(() => (searchRelation ? { table: searchRelation.table, columns: searchRelation.columns } : undefined), [relationKey]);
 
   useEffect(() => { const t = window.setTimeout(() => setDebounced(safeSearch(search)), 300); return () => window.clearTimeout(t); }, [search]);
   useEffect(() => { setPage(1); }, [debounced, values, sort, pageSize, baseKey, table]);
@@ -122,13 +127,13 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
       else if (f.kind === 'date_from') q = q.gte(f.column, cairoStartOfDay(v));
       else if (f.kind === 'date_to') q = q.lt(f.column, cairoNextDay(v));
     }
-    if (debounced && searchRelation) q = q.or(searchRelation.columns.map((c) => `${c}.ilike.%${debounced}%`).join(','), { referencedTable: searchRelation.table });
+    if (debounced && relation) q = q.or(relation.columns.map((c) => `${c}.ilike.%${debounced}%`).join(','), { referencedTable: relation.table });
     else if (debounced && searchColumns.length) q = q.or(searchColumns.map((c) => `${c}.ilike.%${debounced}%`).join(','));
     q = q.order(sort.column, { ascending: sort.asc });
     for (const column of tieBreakers) if (column !== sort.column) q = q.order(column, { ascending: true });
     return q;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db, table, select, baseKey, values, debounced, sort, filtersKey, searchKey, searchRelation, tieKey]);
+  }, [db, table, select, baseKey, values, debounced, sort, filtersKey, searchKey, relationKey, relation, tieKey]);
 
   useEffect(() => {
     if (!db) { setLoading(false); return; }
