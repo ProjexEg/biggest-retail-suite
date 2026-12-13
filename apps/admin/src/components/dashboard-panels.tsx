@@ -30,10 +30,15 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }; document.addEventListener('keydown', onKey); const previous = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = previous; }; }, [onClose]);
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="form-modal" role="dialog" aria-modal="true" aria-label={title}><button type="button" className="modal-close" onClick={onClose} aria-label="إغلاق"><X size={18}/></button><span className="eyebrow">RECORD MANAGEMENT</span><h2>{title}</h2>{children}</div></div>;
 }
+const STATUS_NAMES: Record<string, string> = {
+  active: 'نشط', inactive: 'موقوف', posted: 'مرحّل', received: 'مستلم', delivered: 'تم التسليم',
+  approved: 'معتمد', closed: 'مغلق', completed: 'مكتمل', pending: 'قيد الانتظار', draft: 'مسودة',
+  cancelled: 'ملغي', void: 'ملغاة', preparing: 'قيد التجهيز', in_transit: 'قيد التوصيل',
+};
 export function Status({ value }: { value: unknown }) {
   const status = text(value, 'غير محدد');
   const positive = ['posted', 'received', 'delivered', 'active', 'approved', 'closed', 'completed'].includes(status.toLowerCase());
-  return <span className={`state ${positive ? 'green' : 'grey'}`}>{status}</span>;
+  return <span className={`state ${positive ? 'green' : 'grey'}`}>{STATUS_NAMES[status.toLowerCase()] || status}</span>;
 }
 export function SelectOptions({ options, value, onChange, placeholder }: { options: { id: string; label: string }[]; value: string; onChange: (value: string) => void; placeholder: string }) {
   return <select value={value} onChange={(event) => onChange(event.target.value)}><option value="">{placeholder}</option>{options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select>;
