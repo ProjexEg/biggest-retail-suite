@@ -61,6 +61,7 @@ const nav:NavItem[] = [
 // Postgres/RPC failures arrive as short codes. A person should not have to read "FORBIDDEN_DESTINATION".
 function friendlyDbError(message: string): string {
   const raw = (message || '').trim();
+  if (!raw || raw === '[object Object]' || raw === 'undefined' || raw === 'null') return 'تعذر تنفيذ العملية. راجع البيانات وجرب تاني.';
   const map: Record<string, string> = {
     FORBIDDEN_DESTINATION: 'الفرع بيطلب لنفسه بس — لازم يكون المخزن المستلم هو مخزون فرعك.',
     TRANSFER_FROM_OWN_BRANCH: 'مش ممكن تطلب من نفس فرعك — اختار المخزن أو فرع تاني.',
@@ -223,7 +224,11 @@ export default function Dashboard(){
   // through the database setup SQL; subsequent users are created by authorized admins.
     async function signOut(){await db?.auth.signOut();setProfile(null);setRows([])}
   function notify(message:string){setSuccess(message);window.setTimeout(()=>setSuccess(''),4200)}
-  async function runMutation(action:()=>Promise<any>,message:string){setBusy(true);setError('');try{const result=await action();if(result?.error)throw new Error(result.error.message||result.error);notify(message);setShowCreate(false);await loadData();return true}catch(e){setError(friendlyDbError(e instanceof Error?e.message:String(e||'')));return false}finally{setBusy(false)}}
+  async function runMutation(action:()=>Promise<any>,message:string){setBusy(true);setError('');try{const result=await action();if(result?.error){
+          const raw:any=result.error;
+          const text=typeof raw==='string'?raw:(raw?.message||raw?.details||raw?.hint||JSON.stringify(raw));
+          throw new Error(String(text));
+        }notify(message);setShowCreate(false);await loadData();return true}catch(e){setError(friendlyDbError(e instanceof Error?e.message:String(e||'')));return false}finally{setBusy(false)}}
   const filtered=useMemo(()=>rows.filter((row:any)=>JSON.stringify(row).toLowerCase().includes(search.toLowerCase())),[rows,search]);
   const allowed=nav.filter(item=>item.roles.includes(profile?.role||''));
   const currentModule:ModuleKey=allowed.some(item=>item.key===active)?active:(allowed[0]?.key||'overview');
