@@ -10,7 +10,7 @@
  */
 import crypto from 'node:crypto';
 import { db } from './db.js';
-import { supabaseAnonKey, supabaseUrl } from './config.js';
+import { supabaseAnonKey, supabaseUrl, userAgent } from './config.js';
 
 export type StaffIdentity = { userId: string; email: string; displayName: string | null; role: string; branchId: string | null; companyId: string | null };
 
@@ -122,7 +122,7 @@ async function refreshTokens(refreshToken: string): Promise<Tokens | null> {
   try {
     const response = await fetch(`${supabaseUrl()}/auth/v1/token?grant_type=refresh_token`, {
       method: 'POST',
-      headers: { apikey: supabaseAnonKey(), 'content-type': 'application/json' },
+      headers: { apikey: supabaseAnonKey(), 'content-type': 'application/json', 'user-agent': userAgent() },
       body: JSON.stringify({ refresh_token: refreshToken }),
       signal: AbortSignal.timeout(10_000),
     });
@@ -143,7 +143,7 @@ export async function verifyOnline(email: string, password: string): Promise<{ s
   try {
     const tokenResponse = await fetch(`${supabaseUrl()}/auth/v1/token?grant_type=password`, {
       method: 'POST',
-      headers: { apikey: supabaseAnonKey(), 'content-type': 'application/json' },
+      headers: { apikey: supabaseAnonKey(), 'content-type': 'application/json', 'user-agent': userAgent() },
       body: JSON.stringify({ email: email.toLowerCase(), password }),
       signal: AbortSignal.timeout(12_000),
     });
@@ -152,7 +152,7 @@ export async function verifyOnline(email: string, password: string): Promise<{ s
     const session = await tokenResponse.json() as { access_token?: string; refresh_token?: string; expires_in?: number; user?: { id?: string } };
     if (!session.access_token || !session.user?.id) return { error: 'INVALID_CREDENTIALS' };
     const profileResponse = await fetch(`${supabaseUrl()}/rest/v1/profiles?select=full_name,role,branch_id,company_id,active&id=eq.${session.user.id}`, {
-      headers: { apikey: supabaseAnonKey(), Authorization: `Bearer ${session.access_token}` },
+      headers: { apikey: supabaseAnonKey(), Authorization: `Bearer ${session.access_token}`, 'user-agent': userAgent() },
       signal: AbortSignal.timeout(12_000),
     });
     if (!profileResponse.ok) return { offline: true };

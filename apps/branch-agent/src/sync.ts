@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { runBootstrap, readProgress } from './bootstrap.js';
-import { apiUrl } from './config.js';
+import { apiUrl, userAgent } from './config.js';
 import { onSyncSignal } from './sync-signal.js';
 import { loadDeviceIdentity } from './device.js';
 
@@ -45,13 +45,16 @@ async function bootstrap() {
 
 function recordFailedEvents(events: any[], error: Error) {
   const now = Date.now();
+  // An event that keeps failing becomes 'blocked', never forgotten: it keeps retrying on a slow
+  // cadence (30 minutes) and stays in the pending count, so the till can never claim to be up to date
+  // while a sale is still sitting here.
   const update = db.prepare(`update outbox set status=case when attempts+1>=10 then 'blocked' else 'failed' end,
     attempts=attempts+1,last_error=?,next_attempt_at=? where id=?`);
   const tx = db.transaction(() => {
     for (const event of events) {
       const current = db.prepare('select attempts from outbox where id=?').get(event.id) as any;
       const attempts = Number(current?.attempts || 0) + 1;
-      const delay = Math.min(600, 5 * Math.pow(2, Math.min(7, attempts)));
+      const delay = attempts >= 10 ? 1800 : Math.min(600, 5 * Math.pow(2, Math.min(7, attempts)));
       update.run(error.message.slice(0,500),new Date(now+delay*1000).toISOString(),event.id);
     }
   });
@@ -60,7 +63,7 @@ function recordFailedEvents(events: any[], error: Error) {
 
 async function pushPending(): Promise<boolean> {
   const events = db.prepare(`select id,event_type,payload,created_at from outbox
-    where status in ('pending','failed') and (next_attempt_at is null or next_attempt_at<=?) order by created_at limit 100`)
+    where status in ('pending','failed','blocked') and (next_attempt_at is null or next_attempt_at<=?) order by created_at limit 100`)
     .all(new Date().toISOString()) as any[];
   if (!events.length) return false;
   try {

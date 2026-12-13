@@ -63,7 +63,12 @@ app.post('/v1/auth/login', async (req, res) => {
     const fresh = await resolveStaff(session.token);
     if (fresh) {
       const device = await ensureDeviceRegistered(fresh);
-      if (device.registered) await refreshMirror(fresh, { force: true });
+      if (device.registered) {
+        // Learn the branch, its stock location and the other branches while the network is here, so an
+        // offline day still knows them.
+        await fetchContext(fresh).catch(() => null);
+        await refreshMirror(fresh, { force: true });
+      }
     }
     return res.json({ ...session, device: deviceStatus() });
   }
@@ -122,38 +127,42 @@ function requireCloud(req: express.Request, res: express.Response): StaffSession
   return session;
 }
 
+/** Everything the screens need about who and where they are; also the copy an offline day runs on. */
+async function fetchContext(session: StaffSession) {
+  if (!session.accessToken) throw new CloudError('CLOUD_OFFLINE', 503);
+  const at = session.accessToken;
+  const profile = (await selectRows(`profiles?select=id,full_name,role,branch_id,company_id&id=eq.${q(session.staff.userId)}`, at))?.[0] || null;
+  const companyId = profile?.company_id || session.staff.companyId;
+  const [company, branches, locations] = await Promise.all([
+    companyId ? selectRows(`companies?select=id,name&id=eq.${q(companyId)}`, at) : Promise.resolve([]),
+    companyId ? selectRows(`branches?select=id,code,name,active&company_id=eq.${q(companyId)}&order=name.asc`, at) : Promise.resolve([]),
+    companyId ? selectRows(`locations?select=id,name,kind,branch_id&company_id=eq.${q(companyId)}&active=eq.true&order=name.asc`, at) : Promise.resolve([]),
+  ]);
+  const branchId = profile?.branch_id || session.staff.branchId;
+  const ownLocation = (locations || []).find((l: any) => l.branch_id === branchId && l.kind === 'branch') || (locations || []).find((l: any) => l.branch_id === branchId) || null;
+  const context = {
+    staff: { id: session.staff.userId, name: profile?.full_name || session.staff.displayName, role: profile?.role || session.staff.role },
+    company: company?.[0] || null,
+    branch: (branches || []).find((b: any) => b.id === branchId) || null,
+    location: ownLocation,
+    branches: branches || [],
+    locations: locations || [],
+    offline: false,
+  };
+  try {
+    db.prepare("insert into meta(key,value) values('branch_context',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(context));
+    if (ownLocation?.id) db.prepare("insert into meta(key,value) values('branch_location_id',?) on conflict(key) do update set value=excluded.value").run(ownLocation.id);
+  } catch { /* the copy is a convenience, never a failure */ }
+  return context;
+}
+
 app.get('/v1/cloud/context', async (req, res) => {
   const session = requireStaff(req, res); if (!session) return;
   try {
-    if (!session.accessToken) throw new CloudError('CLOUD_OFFLINE', 503);
-    const at = session.accessToken;
-    const profile = (await selectRows(`profiles?select=id,full_name,role,branch_id,company_id&id=eq.${q(session.staff.userId)}`, at))?.[0] || null;
-    const companyId = profile?.company_id || session.staff.companyId;
-    const [company, branches, locations] = await Promise.all([
-      companyId ? selectRows(`companies?select=id,name&id=eq.${q(companyId)}`, at) : Promise.resolve([]),
-      companyId ? selectRows(`branches?select=id,code,name,active&company_id=eq.${q(companyId)}&order=name.asc`, at) : Promise.resolve([]),
-      companyId ? selectRows(`locations?select=id,name,kind,branch_id&company_id=eq.${q(companyId)}&active=eq.true&order=name.asc`, at) : Promise.resolve([]),
-    ]);
-    const branchId = profile?.branch_id || session.staff.branchId;
-    const ownLocation = (locations || []).find((l: any) => l.branch_id === branchId && l.kind === 'branch') || (locations || []).find((l: any) => l.branch_id === branchId) || null;
-    const context = {
-      staff: { id: session.staff.userId, name: profile?.full_name || session.staff.displayName, role: profile?.role || session.staff.role },
-      company: company?.[0] || null,
-      branch: (branches || []).find((b: any) => b.id === branchId) || null,
-      location: ownLocation,
-      branches: branches || [],
-      locations: locations || [],
-      offline: session.offline,
-    };
-    // Remember the branch and its stock location so an offline day knows them without the server.
-    try {
-      db.prepare("insert into meta(key,value) values('branch_context',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(context));
-      if (ownLocation?.id) db.prepare("insert into meta(key,value) values('branch_location_id',?) on conflict(key) do update set value=excluded.value").run(ownLocation.id);
-    } catch { /* context is a convenience, never a failure */ }
-    res.json(context);
+    res.json(await fetchContext(session));
   } catch (error) {
-    const cached = (db.prepare("select value from meta where key='branch_context'").get() as any)?.value;
-    if (cached) return res.json({ ...JSON.parse(cached), offline: true });
+    const cached = cachedContext();
+    if (cached) return res.json({ ...cached, offline: true });
     cloudFailure(res, error);
   }
 });
@@ -286,7 +295,8 @@ app.get('/health', (_req, res) => res.json({
   ok: true,
   local: true,
   deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured',
-  pending: (db.prepare("select count(*) n from outbox where status in ('pending','failed')").get() as any).n,
+  pending: (db.prepare("select count(*) n from outbox where status in ('pending','failed','blocked')").get() as any).n,
+  blocked: (db.prepare("select count(*) n from outbox where status='blocked'").get() as any).n,
   lastSync: (db.prepare("select value from sync_state where key='last_success'").get() as any)?.value || null,
   locationConfigured: !!process.env.BRANCH_LOCATION_ID,
   bootstrapped: (db.prepare("select value from sync_state where key='bootstrapped'").get() as any)?.value === '1',
@@ -300,11 +310,12 @@ app.get('/health', (_req, res) => res.json({
 app.get('/v1/summary', (_req, res) => {
   const start = getTodayStart();
   const today = db.prepare('select count(*) invoices, coalesce(sum(total_minor),0) total_minor from sales where occurred_at>=?').get(start) as any;
-  const pending = db.prepare("select count(*) n from outbox where status in ('pending','failed')").get() as any;
+  const pending = db.prepare("select count(*) n from outbox where status in ('pending','failed','blocked')").get() as any;
   const failed = db.prepare("select count(*) n from outbox where status='failed'").get() as any;
+  const blocked = db.prepare("select count(*) n from outbox where status='blocked'").get() as any;
   const shift = db.prepare('select id,opened_at,opening_cash_minor from shifts where closed_at is null order by opened_at desc limit 1').get() || null;
   const products = db.prepare('select count(*) n from variants where active=1').get() as any;
-  res.json({ today, pending: Number(pending.n), failed: Number(failed.n), shift, products: Number(products.n), deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured' });
+  res.json({ today, pending: Number(pending.n), failed: Number(failed.n), blocked: Number(blocked.n), shift, products: Number(products.n), deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured' });
 });
 
 app.get('/v1/catalog/search', async (req, res) => {

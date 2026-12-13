@@ -3,7 +3,7 @@
 // Every call goes through Supabase with the signed-in person's own token, so the same row-level rules
 // that scope the website scope the till: a branch account sees its branch's sales, returns, attendance
 // and shifts, and only its own transfers. No service key is used here.
-import { supabaseAnonKey, supabaseUrl } from './config.js';
+import { supabaseAnonKey, supabaseUrl, userAgent } from './config.js';
 
 export class CloudError extends Error {
   status: number;
@@ -27,6 +27,7 @@ async function call(path: string, accessToken: string, init: RequestInit = {}) {
     headers: {
       apikey: supabaseAnonKey(),
       authorization: `Bearer ${accessToken}`,
+      'user-agent': userAgent(),
       'content-type': 'application/json',
       ...(init.headers || {}),
     },

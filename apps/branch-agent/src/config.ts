@@ -32,6 +32,19 @@ function shippedConfig(): Shipped {
 
 const clean = (value: string) => value.trim().replace(/\/$/, '');
 
+let version: string | null = null;
+/** An explicit User-Agent so the tills are identifiable, and never match a blocked signature. */
+export function userAgent(): string {
+  if (!version) {
+    try {
+      const here = path.dirname(fileURLToPath(import.meta.url));
+      const pkg = JSON.parse(fs.readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
+      version = String(pkg.version || '0.0.0');
+    } catch { version = '0.0.0'; }
+  }
+  return `BiggestBranchAgent/${version}`;
+}
+
 export function apiUrl(): string { return clean(process.env.CLOUD_API_URL || shippedConfig().apiUrl || ''); }
 export function supabaseUrl(): string { return clean(process.env.BRANCH_SUPABASE_URL || shippedConfig().supabaseUrl || ''); }
 export function supabaseAnonKey(): string { return (process.env.BRANCH_SUPABASE_ANON_KEY || shippedConfig().supabaseAnonKey || '').trim(); }

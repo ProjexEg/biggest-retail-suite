@@ -35,7 +35,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/print\/printers$/,
     /^\/v1\/auth\/session$/,
     /^\/v1\/cloud\/context$/,
-    /^\/v1\/cloud\/(?:stock|availability|transfers|returns|attendance|shifts|branches)(?:\?[^#]*)?$/,
+    /^\/v1\/cloud\/(?:stock|availability|transfers|returns|attendance|shifts|branches|queue|mirror)(?:\?[^#]*)?$/,
     /^\/v1\/cloud\/sales(?:\?[^#]*)?$/,
     /^\/v1\/cloud\/sales\/[0-9a-f-]{36}$/i,
   ].some((rule) => rule.test(pathname));
@@ -48,7 +48,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/print\/(?:receipt|bitmap|test|config)$/,
     /^\/v1\/receipt\/template$/,
     /^\/v1\/auth\/(?:login|logout)$/,
-    /^\/v1\/cloud\/transfers$/,
+    /^\/v1\/cloud\/(?:transfers|mirror)$/,
     /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/(?:receive|refuse)$/i,
   ].some((rule) => rule.test(pathname));
   return false;
