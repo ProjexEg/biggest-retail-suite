@@ -1,0 +1,59 @@
+name: Branch Agent (Windows installer)
+
+# Builds the branch (till) program on Windows and attaches the NSIS installer to a release.
+# Run it from the Actions tab, or push a tag like branch-agent-v2.5.1.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['branch-agent-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.20.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Rebuild native modules for Electron
+        run: pnpm --filter @suite/branch-agent rebuild:native
+
+      - name: Build and package the installer
+        run: pnpm --filter @suite/branch-agent package:win
+
+      - name: List the installer that was produced
+        shell: pwsh
+        run: Get-ChildItem -Recurse apps/branch-agent/release -Filter *.exe | Select-Object FullName, Length
+
+      - name: Upload the installer as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: branch-agent-windows-installer
+          path: apps/branch-agent/release/*.exe
+          if-no-files-found: error
+
+      - name: Attach the installer to a release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: branch-agent-latest
+          name: Branch Agent — Windows installer
+          body: |
+            Windows installer for the BIGGEST branch (till) program.
+            Download the .exe and run it on the till PC, then fill the settings window
+            (branch id, location id, device id, device token, printer) from the admin.
+          files: apps/branch-agent/release/*.exe
+          fail_on_unmatched_files: true
