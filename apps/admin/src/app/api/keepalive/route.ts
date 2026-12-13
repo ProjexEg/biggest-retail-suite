@@ -17,8 +17,12 @@ export async function GET() {
   }
   const started = Date.now();
   try {
+    // The publishable key is not a JWT, so it goes in apikey only; older anon keys also
+    // need the Authorization header.
+    const headers: Record<string, string> = { apikey: key };
+    if (!key.startsWith('sb_publishable_')) headers.Authorization = `Bearer ${key}`;
     const res = await fetch(`${url}/rest/v1/feature_flags?select=key&limit=1`, {
-      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      headers,
       cache: 'no-store',
     });
     return NextResponse.json({ ok: res.ok, status: res.status, ms: Date.now() - started });
