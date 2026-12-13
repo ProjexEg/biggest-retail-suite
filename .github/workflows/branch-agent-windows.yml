@@ -23,28 +23,39 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
 
+      - name: Show tool versions
+        shell: pwsh
+        run: |
+          node -v
+          pnpm -v
+          git --version
+
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        shell: pwsh
+        run: |
+          pnpm install --frozen-lockfile --filter @suite/branch-agent... 2>&1 | Tee-Object -FilePath ci-install.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Rebuild native modules for Electron
-        run: pnpm --filter @suite/branch-agent rebuild:native
+        shell: pwsh
+        run: |
+          pnpm --filter @suite/branch-agent rebuild:native 2>&1 | Tee-Object -FilePath ci-rebuild.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build and package the installer
-        run: pnpm --filter @suite/branch-agent package:win
+        shell: pwsh
+        env:
+          DEBUG: electron-builder
+        run: |
+          pnpm --filter @suite/branch-agent package:win 2>&1 | Tee-Object -FilePath ci-package.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: List the installer that was produced
         shell: pwsh
         run: Get-ChildItem -Recurse apps/branch-agent/release -Filter *.exe | Select-Object FullName, Length
-
-      - name: Upload the installer as a build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: branch-agent-windows-installer
-          path: apps/branch-agent/release/*.exe
-          if-no-files-found: error
 
       - name: Attach the installer to a release
         uses: softprops/action-gh-release@v2
@@ -57,3 +68,27 @@ jobs:
             (branch id, location id, device id, device token, printer) from the admin.
           files: apps/branch-agent/release/*.exe
           fail_on_unmatched_files: true
+
+      - name: Upload the installer as a build artifact
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: branch-agent-windows-installer
+          path: apps/branch-agent/release/*.exe
+          if-no-files-found: error
+
+      # When something fails, publish the captured logs to a separate release so the
+      # failure can be read without opening the Actions log.
+      - name: Publish build logs when the build fails
+        if: failure()
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: branch-agent-ci-logs
+          name: Branch Agent CI logs
+          body: Build logs from the most recent failed run.
+          prerelease: true
+          files: |
+            ci-install.log
+            ci-rebuild.log
+            ci-package.log
