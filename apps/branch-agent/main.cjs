@@ -17,7 +17,7 @@ let server;
 let quitting = false;
 let sessionToken = '';
 const api = `http://127.0.0.1:${process.env.BRANCH_PORT || 4317}`; // evaluated after settings are applied
-const iconPath = path.join(__dirname, 'assets', 'brand', 'brand-mark.png');
+const iconPath = path.join(__dirname, 'assets', 'brand', 'icon.png');
 
 function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 

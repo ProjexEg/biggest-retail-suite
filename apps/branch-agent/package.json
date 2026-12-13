@@ -1,6 +1,6 @@
 {
   "name": "@suite/branch-agent",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "private": true,
   "type": "module",
   "main": "main.cjs",
@@ -50,17 +50,17 @@
     ],
     "win": {
       "target": "nsis",
-      "icon": "build/icon.ico"
+      "icon": "assets/brand/icon.ico"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": true,
       "allowToChangeInstallationDirectory": true,
-      "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico",
-      "installerHeaderIcon": "build/icon.ico",
+      "installerIcon": "assets/brand/icon.ico",
+      "uninstallerIcon": "assets/brand/icon.ico",
+      "installerHeaderIcon": "assets/brand/icon.ico",
       "shortcutName": "BIGGEST"
     },
-    "icon": "build/icon.png"
+    "icon": "assets/brand/icon.png"
   }
 }
