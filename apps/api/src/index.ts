@@ -19,6 +19,7 @@ type Env = {
   SERVER_API_TOKEN?: string;
   R2_PUBLIC_URL?: string;
   STORE_MAX_ORDER_ITEMS?: string;
+  RATE_LIMIT?: { get: (key: string) => Promise<string | null>; put: (key: string, value: string, options?: { expirationTtl?: number }) => Promise<unknown> };
   PRODUCT_MEDIA?: { put: (key: string, value: ArrayBuffer, options?: any) => Promise<unknown>; delete: (key: string) => Promise<void> };
 };
 const app = new Hono<{ Bindings: Env }>();
@@ -97,7 +98,23 @@ function normalizeEgyptPhone(value: string) {
   if (digits.startsWith('0')) digits = digits.slice(1);
   return `+20${digits}`;
 }
-function hitRateLimit(key: string, max = 6, windowMs = 60_000) {
+/**
+ * Rate limiting that actually holds across instances: a counter in the RATE_LIMIT KV namespace when it is
+ * bound, and the old in-memory window only as a fallback for a deployment without the binding.
+ * The KV counter is bucketed by window, so the key expires on its own and never grows.
+ */
+async function hitRateLimit(env: Env, key: string, max = 6, windowMs = 60_000) {
+  const kv = env.RATE_LIMIT;
+  if (kv) {
+    const bucket = Math.floor(Date.now() / windowMs);
+    const kvKey = `rl:${key}:${bucket}`;
+    try {
+      const current = Number((await kv.get(kvKey)) || 0);
+      if (current >= max) return false;
+      await kv.put(kvKey, String(current + 1), { expirationTtl: Math.max(60, Math.ceil(windowMs / 1000) * 2) });
+      return true;
+    } catch { /* fall through to the in-memory window rather than failing the request */ }
+  }
   const now = Date.now();
   const current = (requestTimes.get(key) || []).filter(t => now - t < windowMs);
   if (current.length >= max) return false;
@@ -245,7 +262,7 @@ async function safeFetch(rawUrl: string, opts: { maxBytes: number; accept: strin
 app.post('/v1/admin/import/preview', async c => {
   const auth = await authorizedStorefrontEditor(c, 'catalog');
   if ('error' in auth) return authFailure(c, auth.error);
-  if (!hitRateLimit(`import:${auth.profile.id}`, 10, 60_000)) return c.json(jsonError('RATE_LIMITED', 429), 429);
+  if (!(await hitRateLimit(c.env, `import:${auth.profile.id}`, 10, 60_000))) return c.json(jsonError('RATE_LIMITED', 429), 429);
   const body = await c.req.json().catch(() => ({}));
   let target: URL;
   try { target = assertSafeImportUrl(String(body.url || '')); } catch (e: any) { return c.json(jsonError('INVALID_IMPORT_URL', 422, 'الرابط غير صالح: يجب أن يكون HTTPS عامًا.'), 422); }
@@ -714,7 +731,7 @@ app.get('/v1/store/catalog', async c => {
 
 app.post('/v1/store/orders', async c => {
   const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-  if (!hitRateLimit(`store:${ip}`, 5, 60_000)) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. برجاء الانتظار قليلًا.'), 429);
+  if (!(await hitRateLimit(c.env, `store:${ip}`, 5, 60_000))) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. برجاء الانتظار قليلًا.'), 429);
   const idempotencyKey = c.req.header('Idempotency-Key');
   if (!idempotencyKey || !/^[0-9a-f-]{36}$/i.test(idempotencyKey)) return c.json(jsonError('IDEMPOTENCY_KEY_REQUIRED', 400), 400);
   const orderCompany = await resolveStoreCompany(c.env);
@@ -772,7 +789,7 @@ app.post('/v1/store/orders', async c => {
 // customer phone is required. The endpoint returns no address or other PII.
 app.post('/v1/store/order-status', async c => {
   const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-  if (!hitRateLimit(`order-track:${ip}`, 8, 60_000)) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.'), 429);
+  if (!(await hitRateLimit(c.env, `order-track:${ip}`, 8, 60_000))) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.'), 429);
   const trackCompany = await resolveStoreCompany(c.env);
   if ('error' in trackCompany) return c.json(jsonError(trackCompany.error, 503, trackCompany.message), 503);
   const schema = z.object({ orderNo: z.string().trim().min(6).max(40), phone: z.string().trim().min(8).max(30) }).strict();
