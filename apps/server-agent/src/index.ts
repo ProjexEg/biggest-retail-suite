@@ -10,7 +10,9 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import cron from 'node-cron';
 import XLSX from 'xlsx';
 import { Pool } from 'pg';
-import { loadConfig } from './config.js';
+import { loadConfig, saveConfig } from './config.js';
+import { apiFetch } from './http.js';
+import { signIn as operatorSignIn, refresh as operatorRefresh, logAction } from './auth.js';
 import { uiRouter } from './ui.js';
 import { decryptEnvelope, encryptEnvelope } from './envelope.js';
 
@@ -253,7 +255,7 @@ function ensureDiskSpace() {
 async function reportToCloud(body: Record<string, unknown>) {
   if (!cfg.cloudApiUrl || !cfg.cloudReportToken) return;
   try {
-    const response = await fetch(`${cfg.cloudApiUrl}/v1/backup/report`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-backup-token': cfg.cloudReportToken }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+    const response = await apiFetch(`${cfg.cloudApiUrl}/v1/backup/report`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-backup-token': cfg.cloudReportToken }, body: JSON.stringify(body) }, 8000);
     if (!response.ok) console.error('[backup report] cloud answered HTTP', response.status);
   } catch (error) { console.error('[backup report failed]', error instanceof Error ? error.message : error); }
 }
@@ -396,6 +398,42 @@ function listBackupFiles() {
   return files;
 }
 app.get('/admin/backups', requireServerToken, (_req, res) => { res.json({ backups: listBackupFiles() }); });
+
+// --- the local-server account ---------------------------------------------------------------
+// Sign-in is the account's own (server_operator). Offline, the local admin password still opens the
+// UI, but only the actions in the cached permission set are offered; the cache never widens.
+const authConfig = () => ({ supabaseUrl: cfg.supabaseUrl, supabaseAnonKey: cfg.supabaseAnonKey, cloudApiUrl: cfg.cloudApiUrl });
+function storeSession(session: any) { cfg.operatorSession = session; try { saveConfig(cfg); } catch (error) { console.warn('[session not saved] ' + (error instanceof Error ? error.message : String(error))); } }
+
+app.post('/v1/auth/sign-in', requireServerToken, async (req, res) => {
+  const email = String(req.body?.email || cfg.operatorEmail || '').trim();
+  const password = String(req.body?.password || '');
+  if (!email || password.length < 8) return res.status(400).json({ error: 'CREDENTIALS_REQUIRED', message: 'اكتب بريد حساب مسؤول السيرفر وكلمة المرور.' });
+  try {
+    const session = await operatorSignIn(authConfig(), email, password);
+    storeSession(session);
+    await logAction(authConfig(), session, 'server.signin', 'server_agent', os.hostname(), { userAgent: 'RetailSuiteServer' });
+    res.json({ ok: true, email: session.email, permissions: session.permissions });
+  } catch (error) {
+    res.status(401).json({ error: 'SIGNIN_FAILED', message: error instanceof Error ? error.message : 'تعذر الدخول.' });
+  }
+});
+
+app.get('/v1/auth/status', requireServerToken, (_req, res) => {
+  const session = cfg.operatorSession;
+  res.json({
+    signedIn: Boolean(session?.accessToken),
+    email: session?.email || cfg.operatorEmail || null,
+    expiresAt: session?.expiresAt || null,
+    permissions: session?.permissions || [],
+    fetchedAt: session?.fetchedAt || null,
+  });
+});
+
+app.post('/v1/auth/sign-out', requireServerToken, (_req, res) => {
+  cfg.operatorSession = null; try { saveConfig(cfg); } catch { /* ignore */ }
+  res.json({ ok: true });
+});
 
 app.use(uiRouter({
   config: cfg,

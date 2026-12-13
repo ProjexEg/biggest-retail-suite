@@ -21,6 +21,12 @@ export type ServerConfig = {
   /** cloud API that records backup results in backup_runs so admins are alerted when a backup fails or stops */
   cloudApiUrl: string;
   cloudReportToken: string;
+  /** sign-in for the local-server account (server_operator); the password is never stored */
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+  operatorEmail: string;
+  /** access/refresh token and the last known permission set, so an offline PC keeps its bounds */
+  operatorSession: { accessToken: string; refreshToken: string; userId: string; email: string; expiresAt: number; permissions: string[]; fetchedAt: string } | null;
   keepDaily: number;
   keepWeekly: number;
   keepMonthly: number;
@@ -51,6 +57,10 @@ function defaults(): ServerConfig {
     offsiteDir: process.env.SERVER_OFFSITE_DIR ? path.resolve(process.env.SERVER_OFFSITE_DIR) : '',
     cloudApiUrl: (process.env.CLOUD_API_URL || '').replace(/\/$/, ''),
     cloudReportToken: process.env.BACKUP_REPORT_TOKEN || '',
+    supabaseUrl: (process.env.SUPABASE_URL || '').replace(/\/$/, ''),
+    supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
+    operatorEmail: process.env.SERVER_OPERATOR_EMAIL || '',
+    operatorSession: null,
     keepDaily: 7, keepWeekly: 4, keepMonthly: 12,
     dailyCron: '15 2 * * *', weeklyCron: '10 3 * * 0', monthlyCron: '20 4 1 * *',
     adminPasswordHash: '',
