@@ -12,7 +12,8 @@
     "rebuild:native": "electron-builder install-app-deps",
     "package:win": "node scripts/package-win.cjs",
     "lint": "tsc --noEmit -p tsconfig.json",
-    "test": "tsx --test src/*.test.ts"
+    "test": "tsx --test src/*.test.ts",
+    "package:service": "pnpm build && electron-builder --win nsis --config electron-builder.standalone.yml --publish never"
   },
   "dependencies": {
     "better-sqlite3": "^11.10.0",
