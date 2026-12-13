@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import JsBarcode from 'jsbarcode';
 import QRCode from 'qrcode';
 import {
-  Activity, ArrowDownToLine, ArrowLeft, ArrowRightLeft, ArrowUpFromLine, BarChart3, Boxes, CalendarClock,
+  Activity, ArrowDownToLine, ArrowLeft, ArrowRightLeft, ArrowUpFromLine, BarChart3, Bell, Boxes, CalendarClock,
   Check, ChevronDown, CircleHelp, ClipboardCheck, Clock3, Command, FileBarChart, FileText, Filter, Gauge,
   LayoutDashboard, LogOut, Menu, Package, Plus, RefreshCw, Search, Settings, ShieldCheck, ShoppingBag,
   ShoppingCart, Store, Trash2, Truck, Users, Wallet, Wifi, WifiOff, X
@@ -18,6 +18,7 @@ import {
 import { ApprovalsPanel, SystemAdminPanel, TeamAdminPanel } from './governance-panels';
 import OverviewPanel from './overview-panel';
 import OrdersPanel from './orders-panel';
+import NotificationSettings from './notification-settings';
 import NotificationBell from './notification-bell';
 import { AuditPanel, BranchAvailability, CashboxLedger, BackupRunsPanel, CustomersPanel, ExpensesTable, QuarantinePanel, SyncConflictsPanel, IntakeTable, ModelsPager, ReturnsTable, SalesPanel, ShiftsPanel, StockTable, TransfersTable, QuotasTable, AttendanceEventsTable, PermissionGrantsTable, SettingsVersionsTable } from './server-panels';
 import VariantPicker, { DbContext, BusyContext } from './variant-picker';
@@ -27,7 +28,7 @@ import AttendanceBoard from './attendance-board';
 import ReportsPanel from './reports-panel';
 
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
-type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'sales'|'returns'|'orders'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops';
+type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'sales'|'returns'|'orders'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications';
 type NavItem = { key:ModuleKey; label:string; icon:any; group:string; roles:string[] };
 const ALL_ROLES=['super_admin','admin','branch_manager','stock_keeper','accountant','cashier'];
 const nav:NavItem[] = [
@@ -49,6 +50,7 @@ const nav:NavItem[] = [
   {key:'reports',label:'التقارير',icon:FileBarChart,group:'الإدارة والتقارير',roles:['super_admin','admin','accountant']},
   {key:'permissions',label:'الصلاحيات والتصاريح',icon:ShieldCheck,group:'الإدارة والتقارير',roles:['super_admin','admin']},
   {key:'audit',label:'سجل النشاط',icon:ClipboardCheck,group:'الإدارة والتقارير',roles:['super_admin','admin']},
+  {key:'notifications',label:'إعدادات الإشعارات',icon:Bell,group:'الإدارة والتقارير',roles:['super_admin','admin']},
   {key:'settings',label:'الإعدادات',icon:Settings,group:'الإدارة والتقارير',roles:['super_admin','admin']},
   {key:'approvals',label:'الموافقات والصلاحيات',icon:ShieldCheck,group:'الحوكمة',roles:['super_admin','admin','accountant']},
   {key:'team_admin',label:'الموظفون والحضور (إدارة)',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin']},
@@ -73,6 +75,7 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
  finance:{title:'الخزائن والمصروفات',description:'متابعة الخزائن والحركات المالية والمصروفات المسجلة.',code:'CASH & EXPENSES'},
  reports:{title:'التقارير والتحليلات',description:'تقارير حقيقية حسب الفترة والفرع والصنف من البيانات المسجلة.',code:'REPORTING'},
  permissions:{title:'طلبات التصريح',description:'الموافقات الحساسة لمرة واحدة مع وقت انتهاء وعدد استخدامات.',code:'ACCESS GOVERNANCE'},
+ notifications:{title:'إعدادات الإشعارات',description:'اختيار الأحداث اللي توصلك بإشعار واللي ما توصلكش، نوع بنوع.',code:'NOTIFICATIONS'},
  audit:{title:'سجل النشاط',description:'أثر تدقيقي للعمليات المهمة قبل وبعد التغيير.',code:'AUDIT TRAIL'},
  approvals:{title:'الموافقات والصلاحيات',description:'صندوق التصاريح ومصفوفة الصلاحيات ومستويات العمليات الحساسة.',code:'APPROVALS & ROLES'},
  team_admin:{title:'إدارة الموظفين والحضور',description:'الأدوار والورديات والجداول وقواعد الألوان والنقاط وتقرير الحضور.',code:'TEAM & ATTENDANCE ADMIN'},
@@ -150,6 +153,7 @@ export default function Dashboard(){
     try{
       const jobs:Record<ModuleKey,()=>Promise<any>>={
         overview:async()=>{const [sales,models,customers,orders,stock]=await Promise.all([db.from('sales').select('id,total_minor,status').eq('company_id',profile.company_id).eq('training',false).order('occurred_at',{ascending:false}).limit(200),db.from('models').select('id').eq('company_id',profile.company_id).eq('active',true),db.from('customers').select('id').eq('company_id',profile.company_id),db.from('online_orders').select('id').eq('company_id',profile.company_id),db.from('inventory_balances').select('on_hand').eq('company_id',profile.company_id)]);const sum=(sales.data||[]).reduce((n:number,x:any)=>n+Number(x.total_minor||0),0);setOverview({sales:sum,invoices:sales.data?.length||0,models:models.data?.length||0,customers:customers.data?.length||0,orders:orders.data?.length||0,stockUnits:(stock.data||[]).reduce((n:number,x:any)=>n+Number(x.on_hand||0),0),pendingSync:0});return {data:sales.data||[],error:sales.error||models.error||customers.error||orders.error||stock.error};},
+        notifications:()=>Promise.resolve({data:[],error:null}),
         labels:()=>db.from('variants').select('id,sku,size,color_name,barcode,models(name,code)').eq('active',true).limit(1000),
         models:()=>{let q=db.from('models').select('id,code,name,slug,category_id,description,base_price_minor,compare_at_minor,seo_title,seo_description,published,featured,is_new_arrival,audience,fit_segment,cost_minor,active,created_at,categories(name),variants(id,sku,size,color_name,active,barcode,template_version),model_images(id,storage_key,sort_order)',{count:'exact'}).eq('company_id',profile.company_id);const s=modelQ.current.search;if(s)q=q.or(`name.ilike.%${s}%,code.ilike.%${s}%`);const from=(modelQ.current.page-1)*24;return q.order('code',{ascending:true}).order('id',{ascending:true}).range(from,from+23)},
         intake:()=>db.from('stock_intakes').select('id,document_no,status,created_at,locations(name),stock_intake_lines(quantity,variants(sku,size,color_name))').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(200),
@@ -170,7 +174,7 @@ export default function Dashboard(){
         approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:async()=>({data:[]}),system_admin:async()=>({data:[]}),
         settings:()=>db.from('settings_versions').select('id,key,value,version,change_level,created_at,profiles(full_name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(300),
       };
-      const serverDriven=['quotas','attendance','permissions','settings','overview','sales','orders','customers','audit','attendance_ops','stock','transfers','finance','shifts','returns','reports','intake'];const result=serverDriven.includes(active)?{data:[],error:null}:await jobs[active]();if(result.error)throw new Error(result.error.message);setRows(result.data||[]);if(active==='models')setModelCount(result.count??0);
+      const serverDriven=['quotas','attendance','permissions','settings','overview','sales','orders','customers','audit','notifications','attendance_ops','stock','transfers','finance','shifts','returns','reports','intake'];const result=serverDriven.includes(active)?{data:[],error:null}:await jobs[active]();if(result.error)throw new Error(result.error.message);setRows(result.data||[]);if(active==='models')setModelCount(result.count??0);
       const [loc,branchRes,cashboxRes,staffAll,categoryRes]=await Promise.all([db.from('locations').select('id,name,kind').eq('company_id',profile.company_id).eq('active',true),db.from('branches').select('id,name,code,active').eq('company_id',profile.company_id),db.from('cashboxes').select('id,name,branch_id').eq('company_id',profile.company_id).eq('active',true),fetchAllPages<any>((from,to)=>db.from('profiles').select('id,full_name,role,branch_id,active').eq('company_id',profile.company_id).order('full_name').order('id').range(from,to)),db.from('categories').select('id,name').eq('company_id',profile.company_id).eq('active',true).order('name')]);
       setLocations(loc.data||[]);setCategories(categoryRes.data||[]);setBranches(branchRes.data||[]);setCashboxes(cashboxRes.data||[]);setEmployees(staffAll);const {data:template}=await db.from('code_templates').select('id,version,separator,parts,check_digit,created_at').eq('company_id',profile.company_id).eq('active',true).maybeSingle();setCodeTemplate(template||null);if(template){const {data:aliases}=await db.from('code_value_aliases').select('id,value_key,value_code,label,color_hex,active,used').eq('template_id',template.id).order('value_key').order('value_code');setCodeAliases(aliases||[]);const byKey=(key:string)=>template.parts?.find((part:any)=>part.key===key)||{};setTemplateForm(current=>({...current,separator:template.separator||'-',modelLength:String(byKey('model').length||4),modelKind:byKey('model').kind||'numeric',colorLength:String(byKey('color').length||2),colorKind:byKey('color').kind||'numeric',sizeLength:String(byKey('size').length||3),sizeKind:byKey('size').kind||'alphanumeric',checkDigit:!!template.check_digit}));}else setCodeAliases([]);
     }catch(e){setError(e instanceof Error?e.message:'تعذر تحميل البيانات.');setRows([])}finally{setBusy(false)}
@@ -244,6 +248,7 @@ export default function Dashboard(){
       {currentModule==='approvals'&&<ApprovalsPanel db={db} profile={profile} notify={notify}/>}
       {currentModule==='team_admin'&&<TeamAdminPanel db={db} profile={profile} notify={notify}/>}
       {currentModule==='attendance_ops'&&<AttendanceOpsPanel db={db} profile={profile}/>}
+      {currentModule==='notifications'&&<NotificationSettings db={db}/>}
       {currentModule==='system_admin'&&<SystemAdminPanel db={db} profile={profile} notify={notify}/>}
       {currentModule==='settings'&&<SettingsPanel table={<SettingsVersionsTable db={db} companyId={profile.company_id} refreshKey={version}/>} rows={filtered} template={codeTemplate} aliases={codeAliases} form={templateForm} setForm={setTemplateForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('create_code_template_version',{p_separator:templateForm.separator,p_parts:[{key:'model',label:'الموديل',kind:templateForm.modelKind,length:Number(templateForm.modelLength)},{key:'color',label:'اللون',kind:templateForm.colorKind,length:Number(templateForm.colorLength)},{key:'size',label:'المقاس',kind:templateForm.sizeKind,length:Number(templateForm.sizeLength)}],p_check_digit:templateForm.checkDigit,p_grant:templateForm.grant||null}),'تم إنشاء إصدار جديد من قالب الأكواد. راجعي طلب التصريح إذا تم تغيير بنية مستخدمة سابقًا.')} />}
       {busy&&<div className="loading-line"><span/> جارٍ تحميل البيانات أو تنفيذ العملية…</div>}

@@ -294,3 +294,15 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
   .attendance-grid { grid-template-columns: 1fr; }
   .attendance-card { padding: 14px; }
 }
+.notif-list{display:grid;gap:2px;padding:6px 0}
+.notif-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 19px;border-bottom:1px solid #f0f2ef}
+.notif-row:last-child{border-bottom:0}
+.notif-text{display:grid;gap:4px;min-width:0}
+.notif-text b{font-size:11px;font-weight:600}
+.notif-text small{font-size:9px;color:#8a938b;line-height:1.7}
+.notif-switch{flex:none;width:46px;height:26px;border-radius:20px;border:1px solid #e0e6e0;background:#f1f4f0;position:relative;transition:.18s;padding:0}
+.notif-switch>span{position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;background:white;color:#9aa79d;display:grid;place-items:center;transition:.18s;box-shadow:0 1px 3px #0002}
+.notif-switch.on{background:var(--green);border-color:var(--green)}
+.notif-switch.on>span{right:22px;color:var(--green)}
+.notif-switch:disabled{opacity:.6;cursor:wait}
+@media(max-width:700px){.notif-row{padding:12px 14px}.notif-text b{font-size:10px}}
