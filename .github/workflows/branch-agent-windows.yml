@@ -69,6 +69,41 @@ jobs:
           files: apps/branch-agent/release/*.exe
           fail_on_unmatched_files: true
 
+      # Install, upgrade over the previous release, and uninstall — the only way to test this without
+      # a Windows machine. Runs before the release is attached, so an asset on the release means it passed.
+      - name: Upgrade over the previous release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dir = Join-Path $env:ProgramFiles 'BIGGEST Branch'
+          $prevDir = Join-Path $env:RUNNER_TEMP 'prev'
+          New-Item -ItemType Directory -Force -Path $prevDir | Out-Null
+          gh release download branch-agent-latest --pattern 'Retail.Suite.Branch.Setup.2.8.0.exe' --dir $prevDir --clobber
+          $prev = Get-ChildItem $prevDir -Filter '*.exe' | Select-Object -First 1
+          if (-not $prev) { throw 'previous installer not found' }
+          Write-Host "installing previous: $($prev.Name) ($($prev.Length) bytes)"
+          Start-Process -FilePath $prev.FullName -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 10
+          if (-not (Test-Path $dir)) { throw "previous install missing: $dir" }
+          $new = Get-ChildItem apps/branch-agent/release -Filter 'Retail.Suite.Branch.Setup.*.exe' | Select-Object -First 1
+          if (-not $new) { throw 'no new installer to upgrade with' }
+          Write-Host "upgrading with: $($new.Name) ($($new.Length) bytes)"
+          Start-Process -FilePath $new.FullName -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 10
+          if (-not (Test-Path $dir)) { throw "upgrade removed the program folder: $dir" }
+          $exe = Get-ChildItem $dir -Filter '*.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'program exe missing after upgrade' }
+          $uninstaller = Get-ChildItem $dir -Filter 'Uninstall*.exe' | Select-Object -First 1
+          if (-not $uninstaller) { throw 'uninstaller missing after upgrade' }
+          $icon = Get-ChildItem $dir -Recurse -Filter 'icon.ico' | Select-Object -First 1
+          if (-not $icon) { throw 'icon missing after upgrade' }
+          Write-Host "upgrade check passed: $($exe.Name), icon $($icon.FullName), uninstaller present"
+          Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 10
+          if (Test-Path $dir) { throw "uninstall after upgrade left files: $dir" }
+          Write-Host 'uninstall after upgrade passed'
+
       - name: Upload the installer as a build artifact
         continue-on-error: true
         uses: actions/upload-artifact@v4
