@@ -221,6 +221,7 @@ export function StockTable({ db, companyId, locations, refreshKey, role }: { db:
     { key: 'on', header: 'الرصيد الفعلي', sort: 'on_hand', render: (r) => <span className={Number(r.on_hand) <= 0 ? 'score-negative' : ''}>{Number(r.on_hand || 0)}</span>, exportValue: (r) => Number(r.on_hand || 0) },
     { key: 'res', header: 'المحجوز', sort: 'reserved', render: (r) => Number(r.reserved || 0), exportValue: (r) => Number(r.reserved || 0) },
     { key: 'av', header: 'المتاح', sort: 'available_quantity', render: (r) => <b>{Number(r.available_quantity ?? (Number(r.on_hand || 0) - Number(r.reserved || 0)))}</b>, exportValue: (r) => Number(r.available_quantity ?? 0) },
+    { key: 'req', header: '', render: (r) => <RequestFromLocation db={db} variantId={r.variant_id} toLocationId={r.location_id} /> },
   ];
   const filters: FilterDef[] = [
     { key: 'loc', label: 'الموقع', kind: 'select', column: 'location_id', options: locations.map((l) => ({ value: l.id, label: l.name })) },
@@ -714,6 +715,61 @@ export function SettingsVersionsTable({ db, companyId, refreshKey }: { db: any; 
   return <ServerTable db={db} table="settings_versions" select="id,key,value,version,change_level,created_at,profiles(full_name)" base={[['company_id', 'eq', companyId]]}
     columns={columns} filters={filters} searchColumns={['key']} searchPlaceholder="مفتاح الإعداد…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey}
     exportName="settings-history" canExport emptyTitle="لا توجد إصدارات إعدادات" />;
+}
+
+
+/* ------------------------------------------------- Request from another location */
+/** On a stock row: where else this item sits, and a one-step request from there to here. */
+export function RequestFromLocation({ db, variantId, toLocationId, onDone }: { db: any; variantId: string; toLocationId: string; onDone?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [pick, setPick] = useState('');
+  const [qty, setQty] = useState('1');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const load = async () => {
+    setRows(null); setMsg('');
+    const { data, error } = await db.rpc('branch_availability', { p_variant: variantId });
+    if (error) { setMsg(error.message || 'تعذر تحميل المتاح.'); setRows([]); return; }
+    const list = ((data || []) as any[]).filter((r) => r.location_id !== toLocationId && Number(r.available) > 0);
+    setRows(list);
+    setPick(list[0]?.location_id || '');
+  };
+  const openModal = () => { setOpen(true); setQty('1'); void load(); };
+  const send = async () => {
+    if (!pick || Number(qty) < 1) return;
+    setBusy(true); setMsg('');
+    const { error } = await db.rpc('create_stock_transfer', {
+      p_from: pick, p_to: toLocationId, p_document_no: null,
+      p_lines: [{ variantId, quantity: Number(qty) }],
+    });
+    setBusy(false);
+    if (error) { setMsg(error.message || 'تعذر إنشاء طلب التحويل.'); return; }
+    setOpen(false);
+    onDone?.();
+  };
+  return <>
+    <button type="button" className="table-action" onClick={openModal}>اطلب من فرع تاني</button>
+    {open && <Modal title="اطلب الصنف من مكان تاني" onClose={() => setOpen(false)}>
+      {msg && <div className="notice error">{msg}</div>}
+      {rows === null && <div className="loading-line"><span/>بندور على الصنف في الفروع والمخزن…</div>}
+      {rows && !rows.length && <p className="form-hint">الصنف ده مش متاح في أي فرع تاني ولا في المخزن الرئيسي دلوقتي.</p>}
+      {!!rows?.length && <>
+        <div className="form-grid">
+          <Field label="اطلب من"><select value={pick} onChange={(e) => setPick(e.target.value)}>
+            {rows.map((r) => <option key={r.location_id} value={r.location_id}>
+              {(r.location_kind === 'main_warehouse' ? 'المخزن الرئيسي' : r.branch_name) + ' — متاح ' + Number(r.available)}
+            </option>)}
+          </select></Field>
+          <Field label="الكمية"><input type="number" min="1" value={qty} onChange={(e) => setQty(e.target.value)} /></Field>
+        </div>
+        <p className="form-hint">الطلب بيتسجل كمسودة تحويل لمكانك، وبيحتاج اعتماد الأدمن قبل ما يتنفذ.</p>
+        <button type="button" className="primary-action" disabled={busy || !pick || Number(qty) < 1} onClick={send}>
+          {busy ? 'بنرسل…' : 'أرسل طلب التحويل'}
+        </button>
+      </>}
+    </Modal>}
+  </>;
 }
 
 /* ------------------------------------------------- Other branches' availability */
