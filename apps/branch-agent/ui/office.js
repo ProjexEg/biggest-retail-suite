@@ -364,10 +364,15 @@ window.OFFICE = (function () {
   function showTransfer(row) {
     const lines = (row.transfer_lines || []).map((line) => `<tr><td>${esc(line.variants?.models?.name || '—')}</td><td><span class="code">${esc(line.variants?.sku || '')}</span></td><td>${esc(line.variants?.size || '')}</td><td>${esc(line.variants?.color_name || '')}</td><td>${Number(line.quantity_sent || 0)}</td><td>${Number(line.quantity_received || 0)}</td></tr>`).join('');
     $('transferTitle').textContent = `التحويل ${row.document_no}`;
+    const permitButton = `<div class="row-actions" style="margin-top:12px"><button class="btn primary" id="printPermitBtn">طباعة إذن A4</button></div>`;
     $('transferBody').innerHTML = `
       <div class="notice">${stateHtml(row.status)} · من ${esc(row.from?.name || '—')} إلى ${esc(row.to?.name || '—')} · ${date(row.created_at)}</div>
-      <div class="table-wrap" style="max-height:none"><table class="grid"><thead><tr><th>الصنف</th><th>الكود</th><th>المقاس</th><th>اللون</th><th>مُرسل</th><th>مُستلم</th></tr></thead><tbody>${lines || '<tr><td colspan="6">لا أسطر</td></tr>'}</tbody></table></div>`;
+      <div class="table-wrap" style="max-height:none"><table class="grid"><thead><tr><th>الصنف</th><th>الكود</th><th>المقاس</th><th>اللون</th><th>مُرسل</th><th>مُستلم</th></tr></thead><tbody>${lines || '<tr><td colspan="6">لا أسطر</td></tr>'}</tbody></table></div>${permitButton}`;
     $('transferSubmit').classList.add('hidden');
+    $('printPermitBtn').onclick = async () => {
+      const result = await window.branchConfig.printDocument(window.PERMIT.html(row, context?.company?.name), 'a4');
+      if (!result?.ok) P.message('تعذر إرسال إذن التحويل للطابعة.', 'error');
+    };
     P.openDialog('transferDialog');
   }
 
