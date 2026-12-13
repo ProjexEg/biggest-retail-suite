@@ -752,22 +752,32 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
     })();
     return () => { live = false; };
   }, [db]);
-  const filtered = rows.filter((r) => { const s = query.trim(); if (!s) return true; const v = info[r.variant_id] || {}; return [v.sku, v.name, v.size, v.color, r.branch_name].some((x) => String(x || '').toLowerCase().includes(s.toLowerCase())); });
+  const ordered = [...rows].sort((a, b) => {
+    const rank = (r: any) => (r.location_kind === 'main_warehouse' ? 0 : 1);
+    const byRank = rank(a) - rank(b);
+    return byRank !== 0 ? byRank : String(a.branch_name || '').localeCompare(String(b.branch_name || ''), 'ar');
+  });
+  const filtered = ordered.filter((r) => { const s = query.trim(); if (!s) return true; const v = info[r.variant_id] || {}; return [v.sku, v.name, v.size, v.color, r.branch_name].some((x) => String(x || '').toLowerCase().includes(s.toLowerCase())); });
   const grouped = filtered.reduce((acc: Record<string, any[]>, row) => { (acc[row.branch_name] = acc[row.branch_name] || []).push(row); return acc; }, {});
   const pages = pagesState;
   // Until migration 0036 runs the function does not exist; the section stays out of the way instead of showing a raw error.
   if (err === '__NO_RPC__') return null;
-  return <Panel title="المتاح في الفروع التانية" sub="الفرع بيشوف متاح الفروع بس - مش المخزن المركزي. اختار صنف وابدأ طلب تحويل منه لفرعك.">
+  return <Panel title="المتاح في الفروع التانية" sub="المتاح في الفروع التانية وفي المخزن الرئيسي — الأرقام بس، من غير أي مبيعات أو عملاء. دوّر على الكود واطلب التحويل من المكان اللي فيه رصيد.">
     <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث بالكود أو الصنف أو الفرع…" style={{ maxWidth: 360, marginBottom: 12 }} />
     {err && <div className="notice error" role="alert">{err}</div>}
-    {!err && !rows.length && <p className="form-hint">لا يوجد رصيد متاح في الفروع التانية الآن.</p>}
+    {!err && !rows.length && <p className="form-hint">لا يوجد رصيد متاح في أي فرع أو في المخزن الرئيسي الآن.</p>}
+    {!err && !!rows.length && !filtered.length && <p className="form-hint">مفيش رصيد للصنف اللي بتدور عليه في الفروع ولا في المخزن الرئيسي. جرّب كود تاني أو شوف المخزون عندك.</p>}
     {Object.entries(grouped).map(([branch, list]) => {
       const page = pages[branch] || 1;
       const pageCount = Math.max(1, Math.ceil(list.length / AVAILABILITY_PAGE_SIZE));
       const current = Math.min(page, pageCount);
       const visible = list.slice((current - 1) * AVAILABILITY_PAGE_SIZE, current * AVAILABILITY_PAGE_SIZE);
       return <div key={branch} style={{ marginBottom: 14 }}>
-        <h3 style={{ fontSize: 14, margin: '0 0 6px' }}>{branch} <small style={{ fontWeight: 400, color: '#7d8981' }}>· {list.length.toLocaleString('ar-EG')} صنف متاح</small></h3>
+        <h3 style={{ fontSize: 14, margin: '0 0 6px' }}>
+          {list[0]?.location_kind === 'main_warehouse' ? 'المخزن الرئيسي' : branch}
+          {list[0]?.location_kind === 'main_warehouse' && <span className="soft-tag" style={{ marginRight: 8, fontSize: 8 }}>المخزن</span>}
+          <small style={{ fontWeight: 400, color: '#7d8981' }}> · {list.length.toLocaleString('ar-EG')} صنف متاح</small>
+        </h3>
         <div className="table-scroll"><table className="pro-table"><thead><tr><th>الكود</th><th>الصنف</th><th>المقاس</th><th>اللون</th><th>المتاح</th><th></th></tr></thead><tbody>
           {visible.map((r) => <tr key={`${r.branch_id}-${r.variant_id}`}>
             <td className="code-text" dir="ltr">{info[r.variant_id]?.sku || '—'}</td>
@@ -775,7 +785,7 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
             <td>{info[r.variant_id]?.size || '—'}</td>
             <td>{info[r.variant_id]?.color || '—'}</td>
             <td><b>{Number(r.available)}</b></td>
-            <td><button type="button" className="secondary-action" onClick={() => onPick(locations[r.branch_id] || '', r.variant_id)}>اطلب من الفرع</button></td>
+            <td><button type="button" className="secondary-action" onClick={() => onPick(r.location_id || locations[r.branch_id] || '', r.variant_id)}>{r.location_kind === 'main_warehouse' ? 'اطلب من المخزن' : 'اطلب من الفرع'}</button></td>
           </tr>)}
         </tbody></table></div>
         {pageCount > 1 && <div className="srv-pager">
