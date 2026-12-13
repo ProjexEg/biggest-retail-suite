@@ -1,0 +1,165 @@
+// The branch's own data, mirrored on the till so a day without internet still works.
+//
+// Each screen reads this copy. A refresh pulls the same rows the website shows for this account
+// (the account's own row-level rules apply, so it can never pull another branch's rows), and the
+// rows are stored as the JSON the screens already render, so nothing has to be reshaped.
+//
+// One table holds every mirrored row, one holds when each mirror last ran. Writes made offline
+// (a transfer request) wait in cloud_outbox and are replayed at the next refresh.
+import crypto from 'node:crypto';
+import { db } from './db.js';
+import { selectRows, rpc, CloudError } from './cloud.js';
+import type { StaffSession } from './staff-auth.js';
+
+const MIRROR_TTL_MS = 10 * 60_000;
+const REPLAY_LIMIT = 20;
+
+db.exec(`
+create table if not exists cloud_rows(table_name text not null, id text not null, payload text not null, primary key(table_name, id));
+create table if not exists cloud_outbox(id text primary key, kind text not null, payload text not null, created_at text not null, status text not null default 'pending', attempts integer not null default 0, last_error text, settled_at text);
+create table if not exists mirror_state(key text primary key, value text not null);
+`);
+
+const state = (key: string) => (db.prepare('select value from mirror_state where key=?').get(key) as any)?.value as string | undefined;
+const setState = (key: string, value: string) => db.prepare('insert into mirror_state(key,value) values(?,?) on conflict(key) do update set value=excluded.value').run(key, value);
+
+type MirrorTable = 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances';
+
+/** The branch's own stock rows; the location comes from the context saved at sign-in. */
+export function balancesQuery(locationId: string) {
+  return `inventory_balances?select=location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants(id,sku,size,color_name,barcode,models(id,code,name,base_price_minor))&location_id=eq.${locationId}&order=on_hand.asc&limit=2000`;
+}
+function ownLocation(): string {
+  return (db.prepare("select value from meta where key='branch_location_id'").get() as any)?.value || '';
+}
+
+const QUERIES: Record<MirrorTable, string> = {
+  sales: 'sales?select=id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,branches(name),customers(name,phone_last4),sale_lines(quantity,unit_price_minor,discount_minor,variants(sku,size,color_name,models(name))),sale_payments(method,amount_minor)&order=occurred_at.desc&limit=200',
+  returns: 'returns?select=id,document_no,reason,created_at,original_sale_id,branches(name),sales!returns_original_sale_id_fkey(invoice_no),return_lines(quantity,refund_minor,variants(sku,size,color_name,models(name)))&order=created_at.desc&limit=200',
+  attendance: 'attendance_events?select=id,employee_id,event_type,occurred_at,clock_source,points,reason,profiles:profiles!attendance_events_employee_id_fkey(full_name),branches(name)&order=occurred_at.desc&limit=200',
+  shifts: 'cash_shifts?select=id,cashier_id,opened_at,closed_at,opening_cash_minor,actual_cash_minor,variance_minor,profiles!cash_shifts_cashier_id_fkey(full_name),branches(name)&order=opened_at.desc&limit=100',
+  transfers: 'transfers?select=id,document_no,status,created_at,from:locations!transfers_from_location_fkey(id,name,branch_id),to:locations!transfers_to_location_fkey(id,name,branch_id),transfer_lines(variant_id,quantity_sent,quantity_received,variants(sku,size,color_name,models(name)))&order=created_at.desc&limit=100',
+  balances: '', // built per branch at refresh time: balancesQuery(locationId)
+};
+
+let running: Promise<{ ok: boolean; error?: string }> | null = null;
+
+export function mirrorAge(): { ageMs: number | null; fetchedAt: string | null; error: string | null } {
+  const fetchedAt = state('last_ok') || null;
+  const ageMs = fetchedAt ? Date.now() - Date.parse(fetchedAt) : null;
+  return { ageMs, fetchedAt, error: state('last_error') || null };
+}
+
+export function mirrorIsStale() {
+  const { ageMs } = mirrorAge();
+  return ageMs === null || ageMs > MIRROR_TTL_MS;
+}
+
+/** Rows of one mirrored table, exactly the shape the website returned. */
+export function readMirror<T = any>(table: MirrorTable): T[] {
+  const rows = db.prepare('select payload from cloud_rows where table_name=?').all(table) as Array<{ payload: string }>;
+  const out: T[] = [];
+  for (const row of rows) {
+    try { out.push(JSON.parse(row.payload) as T); } catch { /* skip a broken row rather than fail the screen */ }
+  }
+  return out;
+}
+
+export function readMirrorOne<T = any>(table: MirrorTable, id: string): T | null {
+  const found = db.prepare('select payload from cloud_rows where table_name=? and id=?').get(table, id) as any;
+  if (!found) return null;
+  try { return JSON.parse(found.payload) as T; } catch { return null; }
+}
+
+function store(table: MirrorTable, rows: any[]) {
+  const insert = db.prepare('insert into cloud_rows(table_name,id,payload) values(?,?,?) on conflict(table_name,id) do update set payload=excluded.payload');
+  const clear = db.prepare('delete from cloud_rows where table_name=?');
+  db.transaction(() => {
+    clear.run(table);
+    rows.forEach((row, index) => {
+      if (!row) return;
+      // inventory_balances has no id column: key it by location+variant so it still mirrors.
+      const key = row.id || (row.variant_id ? `${row.location_id || ''}|${row.variant_id}` : `row-${index}`);
+      insert.run(table, String(key), JSON.stringify(row));
+    });
+  })();
+}
+
+/** Replay what was recorded offline: transfer requests, in the order they were made. */
+async function replayQueued(session: StaffSession): Promise<{ sent: number; rejected: number }> {
+  const pending = db.prepare("select id,payload,attempts from cloud_outbox where status='pending' order by created_at limit ?").all(REPLAY_LIMIT) as any[];
+  let sent = 0, rejected = 0;
+  for (const item of pending) {
+    const payload = JSON.parse(item.payload);
+    try {
+      await rpc('create_stock_transfer', {
+        p_from: payload.fromLocationId, p_to: payload.toLocationId, p_document_no: null,
+        p_lines: payload.lines,
+      }, session.accessToken);
+      db.prepare("update cloud_outbox set status='sent',settled_at=? where id=?").run(new Date().toISOString(), item.id);
+      sent++;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'TRANSFER_FAILED';
+      const offline = error instanceof CloudError && (error.status >= 500 || /fetch failed|timeout|network/i.test(error.code));
+      if (offline) break; // still no connection: leave the rest queued
+      db.prepare("update cloud_outbox set status='rejected',attempts=attempts+1,last_error=?,settled_at=? where id=?").run(message.slice(0, 300), new Date().toISOString(), item.id);
+      rejected++;
+    }
+  }
+  return { sent, rejected };
+}
+
+/**
+ * Pull every mirrored table. One refresh = six reads, and it only runs when the copy is older than
+ * ten minutes, when a screen asks for it, or right after a sign-in.
+ */
+export function refreshMirror(session: StaffSession, options: { force?: boolean } = {}): Promise<{ ok: boolean; error?: string }> {
+  if (!session.accessToken) return Promise.resolve({ ok: false, error: 'CLOUD_OFFLINE' });
+  if (!options.force && !mirrorIsStale()) return Promise.resolve({ ok: true });
+  if (running) return running;
+  running = (async () => {
+    try {
+      const replayed = await replayQueued(session);
+      let locationId = ownLocation();
+      if (!locationId && session.staff.branchId) {
+        // First refresh of the day: the stock screen needs the branch's own location, so learn it here.
+        const rows = await selectRows(`locations?select=id,branch_id,kind&branch_id=eq.${session.staff.branchId}&active=eq.true&limit=5`, session.accessToken);
+        const own = (Array.isArray(rows) ? rows : []).find((row: any) => row.kind === 'branch') || (Array.isArray(rows) ? rows[0] : null);
+        if (own?.id) {
+          locationId = own.id;
+          db.prepare("insert into meta(key,value) values('branch_location_id',?) on conflict(key) do update set value=excluded.value").run(own.id);
+        }
+      }
+      const tables = (Object.keys(QUERIES) as MirrorTable[]).filter((table) => table !== 'balances' || locationId);
+      const results = await Promise.all(tables.map(async (table) => {
+        const query = table === 'balances' ? balancesQuery(locationId) : QUERIES[table];
+        const rows = await selectRows(query, session.accessToken);
+        if (!Array.isArray(rows)) throw new Error(`MIRROR_BAD_RESPONSE:${table}`);
+        return { table, rows };
+      }));
+      db.transaction(() => {
+        for (const result of results) store(result.table, result.rows);
+      })();
+      setState('last_ok', new Date().toISOString());
+      setState('last_error', '');
+      if (replayed.sent || replayed.rejected) setState('last_replay', JSON.stringify(replayed));
+      return { ok: true };
+    } catch (error) {
+      setState('last_error', (error instanceof Error ? error.message : 'MIRROR_FAILED').slice(0, 300));
+      return { ok: false, error: error instanceof Error ? error.message : 'MIRROR_FAILED' };
+    } finally {
+      running = null;
+    }
+  })();
+  return running;
+}
+
+export function queueTransfer(payload: { fromLocationId: string; toLocationId: string; lines: Array<{ variantId: string; quantity: number }> }) {
+  const id = crypto.randomUUID();
+  db.prepare("insert into cloud_outbox(id,kind,payload,created_at) values(?,?,?,?)").run(id, 'transfer.request', JSON.stringify(payload), new Date().toISOString());
+  return id;
+}
+
+export function queuedTransfers() {
+  return db.prepare("select id,kind,payload,created_at,status,attempts,last_error from cloud_outbox where status in ('pending','rejected') order by created_at desc limit 50").all();
+}

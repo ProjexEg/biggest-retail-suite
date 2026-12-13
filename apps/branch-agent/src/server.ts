@@ -9,6 +9,10 @@ import { createSale, createReturn } from './sales.js';
 import { startSync } from './sync.js';
 import { startLocalBackup } from './backup.js';
 import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueues, savePrinterConfig } from './printer.js';
+import { STAFF_SIGNIN_ENABLED, closeSession, openSession, rememberCredential, resolveStaff, verifyCachedCredential, verifyOnline, type StaffSession } from './staff-auth.js';
+import { CloudError, q, rpc, selectRows } from './cloud.js';
+import { mirrorAge, queueTransfer, queuedTransfers, readMirror, readMirrorOne, refreshMirror } from './mirror.js';
+import { apiUrl, supabaseReady } from './config.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -24,6 +28,7 @@ app.use((req, res, next) => {
   if (!token || !req.get('x-branch-token') || !safeEqual(req.get('x-branch-token')!, token)) return res.status(401).json({ error: 'UNAUTHORIZED' });
   next();
 });
+
 function safeEqual(a: string, b: string) {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
@@ -38,6 +43,234 @@ function normalizePhone(value: string) {
 }
 function getTodayStart() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); }
 
+// --- The branch account ----------------------------------------------------------------
+// One person, one account, the same email and password as the website. The device token above still
+// gates the local API so another program on the PC cannot talk to it.
+const STAFF_ROUTES = [/^\/v1\/(sales|returns|customers|shifts|attendance|summary|catalog|cloud|auth\/session)/];
+const sessionToken = (req: express.Request) => req.get('x-session-token') || undefined;
+
+app.post('/v1/auth/login', async (req, res) => {
+  const parsed = z.object({ email: z.string().trim().email().max(200), password: z.string().min(1).max(200) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_SIGN_IN', message: 'أدخل البريد وكلمة المرور.' });
+  const online = await verifyOnline(parsed.data.email, parsed.data.password);
+  if (online.staff) {
+    rememberCredential(online.staff, parsed.data.password);
+    if (!process.env.BRANCH_ID && online.staff.branchId) process.env.BRANCH_ID = online.staff.branchId;
+    const session = openSession(online.staff, online.tokens);
+    // Start the offline copy right away, in the background: the first screen should already have data.
+    void resolveStaff(session.token).then((fresh) => (fresh ? refreshMirror(fresh, { force: true }) : null)).catch(() => null);
+    return res.json(session);
+  }
+  if (online.error === 'INVALID_CREDENTIALS') return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'البريد أو كلمة المرور غير صحيحة.' });
+  if (online.error === 'ACCOUNT_INACTIVE') return res.status(403).json({ error: 'ACCOUNT_INACTIVE', message: 'الحساب موقوف — كلم الإدارة.' });
+  if (online.error === 'WRONG_BRANCH') return res.status(403).json({ error: 'WRONG_BRANCH', message: 'هذا الحساب مش تابع لفرع البرنامج.' });
+  if (online.error === 'NO_PROFILE') return res.status(403).json({ error: 'NO_PROFILE', message: 'الحساب مالوش ملف موظف — كلم الإدارة.' });
+  const cached = verifyCachedCredential(parsed.data.email, parsed.data.password);
+  if (cached && !process.env.BRANCH_ID && cached.branchId) process.env.BRANCH_ID = cached.branchId;
+  if (!cached) return res.status(401).json({ error: 'SIGN_IN_NEEDS_INTERNET', message: 'أول دخول على الجهاز يحتاج إنترنت. اتأكد من الاتصال وجرب تاني.' });
+  return res.json({ ...openSession(cached), offline: true });
+});
+app.post('/v1/auth/logout', (req, res) => {
+  closeSession(sessionToken(req) || '');
+  res.json({ ok: true });
+});
+
+app.use(async (req, res, next) => {
+  if (!STAFF_SIGNIN_ENABLED || !STAFF_ROUTES.some((pattern) => pattern.test(req.path))) return next();
+  const session = await resolveStaff(sessionToken(req));
+  if (!session) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع.' });
+  (req as any).staff = session;
+  next();
+});
+const staffOf = (req: express.Request) => (req as any).staff as StaffSession | undefined;
+
+app.get('/v1/auth/session', async (req, res) => {
+  const session = staffOf(req);
+  if (!session) return res.status(401).json({ error: 'SIGN_IN_REQUIRED' });
+  res.json({ staff: session.staff, expiresAt: session.expiresAt, offline: session.offline, cloud: supabaseReady() });
+});
+
+// --- The website's own data, read with the signed-in person's token ---------------------
+function cloudFailure(res: express.Response, error: unknown) {
+  if (error instanceof CloudError) {
+    const offline = error.status >= 500 || error.code === 'CLOUD_NOT_CONFIGURED' || /fetch failed|timed out|network/i.test(error.code);
+    return res.status(offline ? 503 : error.status).json({ error: offline ? 'CLOUD_UNREACHABLE' : error.code, message: offline ? 'تعذر الوصول للخادم. اتأكد من الإنترنت.' : error.message });
+  }
+  return res.status(502).json({ error: 'CLOUD_ERROR', message: error instanceof Error ? error.message : 'تعذر تنفيذ الطلب.' });
+}
+/** A mirrored screen only needs the person: without a token it serves the saved copy. */
+function requireStaff(req: express.Request, res: express.Response): StaffSession | null {
+  const session = staffOf(req);
+  if (!session) { res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع.' }); return null; }
+  return session;
+}
+function requireCloud(req: express.Request, res: express.Response): StaffSession | null {
+  const session = staffOf(req);
+  if (!session) { res.status(401).json({ error: 'SIGN_IN_REQUIRED' }); return null; }
+  if (!session.accessToken) { res.status(503).json({ error: 'CLOUD_OFFLINE', message: 'هذه الشاشة تحتاج إنترنت — سجّل الدخول مرة وأنت متصل.' }); return null; }
+  return session;
+}
+
+app.get('/v1/cloud/context', async (req, res) => {
+  const session = requireStaff(req, res); if (!session) return;
+  try {
+    if (!session.accessToken) throw new CloudError('CLOUD_OFFLINE', 503);
+    const at = session.accessToken;
+    const profile = (await selectRows(`profiles?select=id,full_name,role,branch_id,company_id&id=eq.${q(session.staff.userId)}`, at))?.[0] || null;
+    const companyId = profile?.company_id || session.staff.companyId;
+    const [company, branches, locations] = await Promise.all([
+      companyId ? selectRows(`companies?select=id,name&id=eq.${q(companyId)}`, at) : Promise.resolve([]),
+      companyId ? selectRows(`branches?select=id,code,name,active&company_id=eq.${q(companyId)}&order=name.asc`, at) : Promise.resolve([]),
+      companyId ? selectRows(`locations?select=id,name,kind,branch_id&company_id=eq.${q(companyId)}&active=eq.true&order=name.asc`, at) : Promise.resolve([]),
+    ]);
+    const branchId = profile?.branch_id || session.staff.branchId;
+    const ownLocation = (locations || []).find((l: any) => l.branch_id === branchId && l.kind === 'branch') || (locations || []).find((l: any) => l.branch_id === branchId) || null;
+    const context = {
+      staff: { id: session.staff.userId, name: profile?.full_name || session.staff.displayName, role: profile?.role || session.staff.role },
+      company: company?.[0] || null,
+      branch: (branches || []).find((b: any) => b.id === branchId) || null,
+      location: ownLocation,
+      branches: branches || [],
+      locations: locations || [],
+      offline: session.offline,
+    };
+    // Remember the branch and its stock location so an offline day knows them without the server.
+    try {
+      db.prepare("insert into meta(key,value) values('branch_context',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(context));
+      if (ownLocation?.id) db.prepare("insert into meta(key,value) values('branch_location_id',?) on conflict(key) do update set value=excluded.value").run(ownLocation.id);
+    } catch { /* context is a convenience, never a failure */ }
+    res.json(context);
+  } catch (error) {
+    const cached = (db.prepare("select value from meta where key='branch_context'").get() as any)?.value;
+    if (cached) return res.json({ ...JSON.parse(cached), offline: true });
+    cloudFailure(res, error);
+  }
+});
+
+function cachedContext() {
+  const row = (db.prepare("select value from meta where key='branch_context'").get() as any)?.value;
+  try { return row ? JSON.parse(row) : null; } catch { return null; }
+}
+
+/** One shape for every mirrored screen: the rows, when they were pulled, and whether we are offline. */
+async function serveMirror(req: express.Request, res: express.Response, table: 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances') {
+  const session = requireStaff(req, res); if (!session) return;
+  const refresh = session.accessToken ? await refreshMirror(session, { force: req.query.refresh === '1' }) : { ok: false, error: 'CLOUD_OFFLINE' };
+  const rows = readMirror(table);
+  const age = mirrorAge();
+  if (!rows.length && !refresh.ok) {
+    return res.status(503).json({ error: 'MIRROR_EMPTY', message: 'مفيش نسخة محفوظة من البيانات دي على الجهاز، والإنترنت مش متاح. اتصل بالنت مرة واحدة.', fetchedAt: age.fetchedAt, ageMs: age.ageMs, lastError: age.error });
+  }
+  res.json({ rows, fetchedAt: age.fetchedAt, ageMs: age.ageMs, stale: age.ageMs === null || age.ageMs > 10 * 60_000, offline: !refresh.ok, lastError: refresh.ok ? null : refresh.error });
+}
+
+app.get('/v1/cloud/stock', (req, res) => void serveMirror(req, res, 'balances'));
+app.get('/v1/cloud/sales', (req, res) => void serveMirror(req, res, 'sales'));
+app.get('/v1/cloud/returns', (req, res) => void serveMirror(req, res, 'returns'));
+app.get('/v1/cloud/attendance', (req, res) => void serveMirror(req, res, 'attendance'));
+app.get('/v1/cloud/shifts', (req, res) => void serveMirror(req, res, 'shifts'));
+app.get('/v1/cloud/transfers', (req, res) => void serveMirror(req, res, 'transfers'));
+
+app.get('/v1/cloud/sales/:id', async (req, res) => {
+  const session = requireStaff(req, res); if (!session) return;
+  if (session.accessToken) await refreshMirror(session);
+  const sale = readMirrorOne('sales', req.params.id);
+  if (!sale) return res.status(404).json({ error: 'SALE_NOT_FOUND' });
+  res.json(sale);
+});
+
+app.get('/v1/cloud/availability', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  try {
+    const variantId = typeof req.query.variant_id === 'string' ? req.query.variant_id : null;
+    const rows = await rpc('branch_availability', { p_variant: variantId }, session.accessToken);
+    res.json(rows || []);
+  } catch (error) { cloudFailure(res, error); }
+});
+
+app.post('/v1/cloud/transfers', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  const parsed = z.object({
+    fromLocationId: z.string().uuid(),
+    lines: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(1000) })).min(1).max(100),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_TRANSFER', message: 'راجع المخزن المرسل والكميات.' });
+  const toLocationId = await ownLocationId(session);
+  if (!toLocationId) return res.status(409).json({ error: 'BRANCH_LOCATION_MISSING', message: 'الفرع مالوش مخزن مسجل — كلم الإدارة.' });
+  try {
+    const id = await rpc('create_stock_transfer', {
+      p_from: parsed.data.fromLocationId, p_to: toLocationId, p_document_no: null,
+      p_lines: parsed.data.lines.map((line) => ({ variantId: line.variantId, quantity: line.quantity })),
+    }, session.accessToken);
+    await refreshMirror(session, { force: true });
+    return res.status(201).json({ id, queued: false });
+  } catch (error) {
+    const offline = !(error instanceof CloudError) || error.status >= 500 || /fetch failed|timed out|network|CLOUD_/i.test(error.code);
+    if (offline) {
+      const id = queueTransfer({ fromLocationId: parsed.data.fromLocationId, toLocationId, lines: parsed.data.lines });
+      return res.status(202).json({ id, queued: true, message: 'الطلب محفوظ على الجهاز وهيتسجل أول ما النت يرجع.' });
+    }
+    cloudFailure(res, error);
+  }
+});
+
+app.post('/v1/cloud/transfers/:id/receive', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  const parsed = z.object({ lines: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().min(0).max(1000) })).min(1).max(200) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_RECEIPT', message: 'راجع الكميات المستلمة.' });
+  try {
+    const status = await rpc('receive_stock_transfer', { p_transfer: req.params.id, p_lines: parsed.data.lines }, session.accessToken);
+    await refreshMirror(session, { force: true });
+    res.json({ status });
+  } catch (error) { cloudFailure(res, error); }
+});
+
+app.post('/v1/cloud/transfers/:id/refuse', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  try {
+    await rpc('refuse_stock_transfer', { p_transfer: req.params.id, p_reason: String(req.body?.reason || '').slice(0, 300) || null }, session.accessToken);
+    await refreshMirror(session, { force: true });
+    res.json({ ok: true });
+  } catch (error) { cloudFailure(res, error); }
+});
+
+/** What is waiting on the device to be sent, so the screens can show it as «قيد الإرسال». */
+app.get('/v1/cloud/queue', (req, res) => {
+  if (!staffOf(req)) return res.status(401).json({ error: 'SIGN_IN_REQUIRED' });
+  res.json({ items: queuedTransfers(), mirror: mirrorAge() });
+});
+
+app.post('/v1/cloud/mirror', async (req, res) => {
+  const session = requireStaff(req, res); if (!session) return;
+  const result = session.accessToken ? await refreshMirror(session, { force: true }) : { ok: false, error: 'CLOUD_OFFLINE' };
+  res.json({ ...result, ...mirrorAge() });
+});
+
+app.get('/v1/cloud/branches', async (req, res) => {
+  const session = requireStaff(req, res); if (!session) return;
+  try {
+    if (!session.accessToken) throw new CloudError('CLOUD_OFFLINE', 503);
+    const rows = await selectRows('branches?select=id,code,name,active&order=name.asc&limit=200', session.accessToken);
+    res.json(rows || []);
+  } catch (error) {
+    const cached = cachedContext();
+    if (cached?.branches) return res.json(cached.branches);
+    cloudFailure(res, error);
+  }
+});
+
+/** The branch's own stock location, resolved from the signed-in profile when the device has none. */
+async function ownLocationId(session: StaffSession): Promise<string | null> {
+  const configured = getBranchLocationId();
+  if (configured && configured !== 'branch') return configured;
+  const cached = cachedContext();
+  if (cached?.location?.id) return cached.location.id;
+  const locations = await selectRows(`locations?select=id,branch_id,kind&branch_id=eq.${q(session.staff.branchId || '')}&active=eq.true&limit=5`, session.accessToken);
+  const own = (locations || []).find((l: any) => l.kind === 'branch') || (locations || [])[0];
+  return own?.id || null;
+}
+
+// --- Health, summary, catalog -----------------------------------------------------------
 app.get('/health', (_req, res) => res.json({
   ok: true,
   local: true,
@@ -48,22 +281,25 @@ app.get('/health', (_req, res) => res.json({
   bootstrapped: (db.prepare("select value from sync_state where key='bootstrapped'").get() as any)?.value === '1',
   bootstrap: readProgress(db),
   lastError: (db.prepare("select value from sync_state where key='last_error'").get() as any)?.value || null,
+  cloud: supabaseReady(),
+  apiUrl: apiUrl() || null,
 }));
 
 app.get('/v1/summary', (_req, res) => {
   const start = getTodayStart();
-  const today = db.prepare('select count(*) invoices, coalesce(sum(total_minor),0) total_minor from sales where occurred_at>=? and training=0').get(start) as any;
+  const today = db.prepare('select count(*) invoices, coalesce(sum(total_minor),0) total_minor from sales where occurred_at>=?').get(start) as any;
   const pending = db.prepare("select count(*) n from outbox where status in ('pending','failed')").get() as any;
   const failed = db.prepare("select count(*) n from outbox where status='failed'").get() as any;
   const shift = db.prepare('select id,opened_at,opening_cash_minor from shifts where closed_at is null order by opened_at desc limit 1').get() || null;
-  res.json({ today, pending: Number(pending.n), failed: Number(failed.n), shift, deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured' });
+  const products = db.prepare('select count(*) n from variants where active=1').get() as any;
+  res.json({ today, pending: Number(pending.n), failed: Number(failed.n), shift, products: Number(products.n), deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured' });
 });
 
-app.get('/v1/catalog/search', (req, res) => {
-  const q = String(req.query.q || '').trim().slice(0, 80);
-  if (!q) return res.json([]);
-  const like = `%${q}%`;
-  const rows = db.prepare(`
+app.get('/v1/catalog/search', async (req, res) => {
+  const text = String(req.query.q || '').trim().slice(0, 80);
+  if (!text) return res.json([]);
+  const like = `%${text}%`;
+  const local = db.prepare(`
     select p.id,p.model_code,p.name,p.price_minor,v.id variant_id,v.sku,v.size,v.color,v.barcode,
       coalesce(b.on_hand,0) on_hand,coalesce(b.reserved,0) reserved,
       max(0,coalesce(b.on_hand,0)-coalesce(b.reserved,0)) available
@@ -71,16 +307,43 @@ app.get('/v1/catalog/search', (req, res) => {
     left join stock_balances b on b.variant_id=v.id and b.location_id=?
     where p.active=1 and v.active=1 and (p.name like ? or p.model_code like ? or v.sku like ? or v.barcode=?)
     order by case when v.barcode=? then 0 when v.sku=? then 1 else 2 end, p.name limit 40
-  `).all(getBranchLocationId(), like, like, like, q, q, q);
-  res.json(rows);
+  `).all(getBranchLocationId(), like, like, like, text, text, text);
+  if (local.length) return res.json(local);
+  // A fresh install has no downloaded catalog yet: read the same products from the website.
+  const session = staffOf(req);
+  if (!session?.accessToken || !session.staff.branchId) return res.json([]);
+  try {
+    const locationId = await ownLocationId(session);
+    const select = `select=id,sku,size,color_name,barcode,models!inner(id,code,name,base_price_minor,active),inventory_balances(location_id,on_hand,reserved)${locationId ? `&inventory_balances.location_id=eq.${q(locationId)}` : ''}&active=eq.true&models.active=eq.true&limit=40`;
+    const needle = q(text);
+    // A scan matches the barcode or the SKU; typing a name needs the model. Two cheap queries beat one
+    // clever one that PostgREST cannot combine across an embedded table.
+    let rows = await selectRows(`variants?${select}&or=(sku.ilike.*${needle}*,barcode.eq.${needle})`, session.accessToken);
+    if (!Array.isArray(rows) || !rows.length) {
+      rows = await selectRows(`variants?${select}&models.or=(name.ilike.*${needle}*,code.ilike.*${needle}*)`, session.accessToken);
+    }
+    res.json((rows || []).map((row: any) => {
+      const balance = (row.inventory_balances || []).find((b: any) => !locationId || b.location_id === locationId) || {};
+      const onHand = Number(balance.on_hand || 0);
+      const reserved = Number(balance.reserved || 0);
+      return {
+        id: row.models?.id, model_code: row.models?.code, name: row.models?.name, price_minor: Number(row.models?.base_price_minor || 0),
+        variant_id: row.id, sku: row.sku, size: row.size, color: row.color_name, barcode: row.barcode,
+        on_hand: onHand, reserved, available: Math.max(0, onHand - reserved),
+      };
+    }));
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(503).json({ error: 'CATALOG_UNAVAILABLE', message: 'تعذر تحميل المنتجات. اتأكد من الإنترنت.' });
+    return res.json([]);
+  }
 });
 
 app.get('/v1/customers/search', (req, res) => {
-  const q = String(req.query.q || '').trim().slice(0, 80);
-  if (!q) return res.json([]);
-  const phone = normalizePhone(q);
+  const text = String(req.query.q || '').trim().slice(0, 80);
+  if (!text) return res.json([]);
+  const phone = normalizePhone(text);
   const rows = db.prepare('select id,name,phone_normalized,phone_last4,updated_at from customers where name like ? or phone_normalized like ? or phone_last4 like ? order by updated_at desc limit 15')
-    .all(`%${q}%`, `%${phone.replace('+', '')}%`, `%${q.replace(/\D/g, '')}%`);
+    .all(`%${text}%`, `%${phone.replace('+', '')}%`, `%${text.replace(/\D/g, '')}%`);
   res.json(rows);
 });
 
@@ -90,18 +353,18 @@ app.post('/v1/sales', (req, res) => {
     lines: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(50), unitPriceMinor: z.number().int().nonnegative() })).min(1).max(100),
     paidMinor: z.number().int().nonnegative(),
     payments: z.array(z.object({ method: z.enum(['cash','card','instapay','wallet','other']), amountMinor: z.number().int().nonnegative(), reference: z.string().max(100).optional() })).min(1).max(10).optional(),
-    training: z.boolean().optional(),
   }).strict();
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_SALE', details: parsed.error.flatten() });
-  if (!parsed.data.training && !db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_REQUIRED', message: 'يجب فتح وردية قبل تسجيل البيع.' });
-  try { return res.status(201).json(createSale(parsed.data)); }
+  if (!db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_REQUIRED', message: 'يجب فتح وردية قبل تسجيل البيع.' });
+  const staff = staffOf(req)?.staff;
+  try { return res.status(201).json(createSale({ ...parsed.data, cashier: staff ? { id: staff.userId, name: staff.displayName || undefined } : undefined })); }
   catch (error) { return res.status(409).json({ error: (error as Error).message }); }
 });
 
 app.get('/v1/sales', (req, res) => {
   const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));
-  const rows = db.prepare('select id,invoice_no,total_minor,paid_minor,status,training,occurred_at from sales order by occurred_at desc limit ?').all(limit);
+  const rows = db.prepare('select id,invoice_no,total_minor,paid_minor,status,occurred_at from sales order by occurred_at desc limit ?').all(limit);
   res.json(rows);
 });
 
@@ -154,13 +417,14 @@ app.get('/v1/shifts/current', (_req, res) => {
   res.json(shift || null);
 });
 app.post('/v1/shifts/open', (req, res) => {
-  const cashierId = process.env.BRANCH_CASHIER_ID;
-  if (!cashierId) return res.status(503).json({ error: 'BRANCH_CASHIER_ID_NOT_CONFIGURED' });
+  const staff = staffOf(req)?.staff;
+  const cashierId = staff?.userId || process.env.BRANCH_CASHIER_ID;
+  if (!cashierId) return res.status(503).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع أولًا.' });
   const parsed = z.object({ openingCashMinor: z.number().int().nonnegative().max(100000000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_OPENING_CASH' });
   if (db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_ALREADY_OPEN' });
   const id = crypto.randomUUID(); const openedAt = new Date().toISOString();
-  db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name) values(?,?,?,?,?)').run(id,cashierId,openedAt,parsed.data.openingCashMinor,process.env.BRANCH_CASHIER_NAME || null);
+  db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name) values(?,?,?,?,?)').run(id,cashierId,openedAt,parsed.data.openingCashMinor,staff?.displayName || process.env.BRANCH_CASHIER_NAME || null);
   addOutbox('shift.opened',{shiftId:id,cashierId,deviceId:process.env.BRANCH_DEVICE_ID||'device-local',openedAt,openingCashMinor:parsed.data.openingCashMinor});
   res.status(201).json({ id, openedAt, openingCashMinor: parsed.data.openingCashMinor });
 });
@@ -169,7 +433,7 @@ app.post('/v1/shifts/close', (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_ACTUAL_CASH' });
   const shift = db.prepare('select * from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
   if (!shift) return res.status(409).json({ error: 'NO_OPEN_SHIFT' });
-  const cashSales = db.prepare("select coalesce(sum(p.amount_minor),0) total from sale_payments p join sales s on s.id=p.sale_id where p.method='cash' and s.training=0 and s.occurred_at>=?").get(shift.opened_at) as any;
+  const cashSales = db.prepare("select coalesce(sum(p.amount_minor),0) total from sale_payments p join sales s on s.id=p.sale_id where p.method='cash' and s.occurred_at>=?").get(shift.opened_at) as any;
   const expected = Number(shift.opening_cash_minor) + Number(cashSales.total);
   const variance = parsed.data.actualCashMinor - expected;
   const closedAt = new Date().toISOString();
@@ -179,13 +443,14 @@ app.post('/v1/shifts/close', (req, res) => {
 });
 
 app.post('/v1/attendance', (req, res) => {
-  const employeeId = process.env.BRANCH_ATTENDANCE_EMPLOYEE_ID;
-  if (!employeeId) return res.status(503).json({ error: 'BRANCH_ATTENDANCE_EMPLOYEE_ID_NOT_CONFIGURED' });
+  const staff = staffOf(req)?.staff;
+  const employeeId = staff?.userId || process.env.BRANCH_ATTENDANCE_EMPLOYEE_ID;
+  if (!employeeId) return res.status(503).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع أولًا.' });
   const parsed = z.object({ eventType: z.enum(['clock_in','clock_out']), reason: z.string().max(200).optional() }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_ATTENDANCE_EVENT' });
   const last = db.prepare('select event_type from attendance where employee_id=? order by occurred_at desc limit 1').get(employeeId) as any;
-  if (parsed.data.eventType === 'clock_in' && last?.event_type === 'clock_in') return res.status(409).json({ error: 'ALREADY_CLOCKED_IN' });
-  if (parsed.data.eventType === 'clock_out' && (!last || last.event_type === 'clock_out')) return res.status(409).json({ error: 'NOT_CLOCKED_IN' });
+  if (parsed.data.eventType === 'clock_in' && last?.event_type === 'clock_in') return res.status(409).json({ error: 'ALREADY_CLOCKED_IN', message: 'انت مسجل حضور بالفعل.' });
+  if (parsed.data.eventType === 'clock_out' && (!last || last.event_type === 'clock_out')) return res.status(409).json({ error: 'NOT_CLOCKED_IN', message: 'مفيش حضور مسجل للانصراف.' });
   const id = crypto.randomUUID(); const occurredAt = new Date().toISOString();
   db.prepare('insert into attendance(id,employee_id,event_type,occurred_at,clock_source,points,reason) values(?,?,?,?,?,?,?)').run(id,employeeId,parsed.data.eventType,occurredAt,'branch-pos',0,parsed.data.reason||null);
   addOutbox('attendance.recorded',{eventId:id,employeeId,eventType:parsed.data.eventType,occurredAt,clockSource:'branch-pos',reason:parsed.data.reason||null});
@@ -196,8 +461,8 @@ app.get('/v1/sync/outbox', (_req, res) => res.json(db.prepare("select * from out
 
 
 // --- ESC/POS printing -------------------------------------------------------------------
-// The POS screen rasterises the receipt (576 dots, 203dpi) and posts the packed bitmap here; the
-// agent builds the ESC/POS job and sends it straight to the printer. No browser print dialog.
+// The screen rasterises the receipt (576 dots, 203dpi) and posts the packed bitmap here; the agent
+// builds the ESC/POS job and sends it straight to the printer. No browser print dialog.
 app.get('/v1/receipt/template', (_req, res) => {
   const row = db.prepare("select value from meta where key='receipt_template'").get() as any;
   let template: any = null;
@@ -233,6 +498,25 @@ app.post('/v1/print/receipt', async (req, res) => {
     const job = buildReceiptJob(parsed.data.bitmap, cfg, { qr: sale.invoice_no });
     const result = await sendJob(job, cfg);
     res.json({ printed: true, invoiceNo: sale.invoice_no, reprint: Boolean(parsed.data.reprint), ...result });
+  } catch (error) {
+    res.status(502).json({ error: 'PRINT_FAILED', message: error instanceof Error ? error.message : 'PRINT_FAILED' });
+  }
+});
+
+/** A receipt for an invoice that lives on the server (any sale of this branch), printed the same way. */
+app.post('/v1/print/bitmap', async (req, res) => {
+  const cfg = printerConfig();
+  if (!cfg) return res.status(409).json({ error: 'PRINTER_NOT_CONFIGURED' });
+  const parsed = z.object({
+    invoiceNo: z.string().min(1).max(64),
+    reprint: z.boolean().optional(),
+    bitmap: z.object({ width: z.number().int(), height: z.number().int(), data: z.string().min(16).max(2000000) }),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_PRINT_JOB' });
+  try {
+    const job = buildReceiptJob(parsed.data.bitmap, cfg, { qr: parsed.data.invoiceNo });
+    const result = await sendJob(job, cfg);
+    res.json({ printed: true, invoiceNo: parsed.data.invoiceNo, reprint: Boolean(parsed.data.reprint), ...result });
   } catch (error) {
     res.status(502).json({ error: 'PRINT_FAILED', message: error instanceof Error ? error.message : 'PRINT_FAILED' });
   }

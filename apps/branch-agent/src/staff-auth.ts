@@ -1,0 +1,180 @@
+/**
+ * The branch account signs in on the till.
+ *
+ * Same email and password as the website. Online the password is checked by Supabase exactly the way
+ * the admin site checks it, and the session's tokens are kept server-side so the screens can read the
+ * same data as the website. A scrypt hash of the password is cached so the till still opens with the
+ * same password when the internet is down.
+ *
+ * Nothing here is a second account system: one person, one branch account, one set of data.
+ */
+import crypto from 'node:crypto';
+import { db } from './db.js';
+import { supabaseAnonKey, supabaseUrl } from './config.js';
+
+export type StaffIdentity = { userId: string; email: string; displayName: string | null; role: string; branchId: string | null; companyId: string | null };
+
+export type StaffSession = {
+  staff: StaffIdentity;
+  accessToken: string;
+  expiresAt: string;
+  offline: boolean;
+};
+
+const SESSION_HOURS = 12;
+// How long a cached password keeps working with no internet. Short on purpose: a password changed
+// on the website has to win within a week, not a month.
+const OFFLINE_DAYS = 7;
+
+export const STAFF_SIGNIN_ENABLED = process.env.BRANCH_STAFF_SIGNIN !== '0';
+
+export function hashPassword(password: string, salt: string, iterations: number): string {
+  return crypto.scryptSync(password.normalize('NFKC'), salt, 32, { N: iterations, r: 8, p: 1 }).toString('hex');
+}
+
+export function sha256(value: string) {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+export function rememberCredential(staff: StaffIdentity, password: string) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const iterations = 16384;
+  const hash = hashPassword(password, salt, iterations);
+  db.prepare(`insert into staff_credentials(user_id,email,display_name,role,branch_id,password_hash,salt,iterations,verified_at)
+    values(?,?,?,?,?,?,?,?,?)
+    on conflict(user_id) do update set email=excluded.email,display_name=excluded.display_name,role=excluded.role,
+      branch_id=excluded.branch_id,password_hash=excluded.password_hash,salt=excluded.salt,iterations=excluded.iterations,verified_at=excluded.verified_at`)
+    .run(staff.userId, staff.email.toLowerCase(), staff.displayName, staff.role, staff.branchId, hash, salt, iterations, new Date().toISOString());
+}
+
+export function verifyCachedCredential(email: string, password: string): StaffIdentity | null {
+  const row = db.prepare('select * from staff_credentials where email=?').get(email.toLowerCase()) as any;
+  if (!row) return null;
+  const verifiedAt = Date.parse(row.verified_at || '');
+  if (!Number.isFinite(verifiedAt) || Date.now() - verifiedAt > OFFLINE_DAYS * 86_400_000) return null;
+  const candidate = Buffer.from(hashPassword(password, row.salt, Number(row.iterations)), 'hex');
+  const expected = Buffer.from(row.password_hash, 'hex');
+  if (candidate.length !== expected.length || !crypto.timingSafeEqual(candidate, expected)) return null;
+  return { userId: row.user_id, email: row.email, displayName: row.display_name, role: row.role, branchId: row.branch_id, companyId: null };
+}
+
+type Tokens = { accessToken: string; refreshToken: string; accessExpiresAt: string };
+
+export function openSession(staff: StaffIdentity, tokens?: Tokens) {
+  // An offline sign-in keeps the last access token the account had, so a screen can still try the
+  // network and fall back to the saved copy instead of refusing to open.
+  if (!tokens) {
+    const previous = db.prepare("select access_token,refresh_token,access_expires_at from staff_sessions where user_id=? and access_token is not null order by created_at desc limit 1").get(staff.userId) as any;
+    if (previous?.access_token) tokens = { accessToken: previous.access_token, refreshToken: previous.refresh_token || '', accessExpiresAt: previous.access_expires_at || '' };
+  }
+  const token = crypto.randomBytes(32).toString('hex');
+  const id = crypto.randomUUID();
+  const now = new Date();
+  db.prepare(`insert into staff_sessions(id,user_id,email,display_name,role,branch_id,company_id,token_hash,access_token,refresh_token,access_expires_at,created_at,expires_at,offline_until,revoked_at)
+    values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,null)`)
+    .run(id, staff.userId, staff.email, staff.displayName, staff.role, staff.branchId, staff.companyId,
+      sha256(token), tokens?.accessToken || null, tokens?.refreshToken || null, tokens?.accessExpiresAt || null,
+      now.toISOString(), new Date(now.getTime() + SESSION_HOURS * 3_600_000).toISOString(),
+      new Date(now.getTime() + OFFLINE_DAYS * 86_400_000).toISOString());
+  return { token, expiresAt: new Date(now.getTime() + SESSION_HOURS * 3_600_000).toISOString(), staff: publicStaff(staff) };
+}
+
+function publicStaff(staff: StaffIdentity) {
+  return { userId: staff.userId, email: staff.email, displayName: staff.displayName, role: staff.role, branchId: staff.branchId, companyId: staff.companyId };
+}
+
+export function closeSession(token: string) {
+  db.prepare('update staff_sessions set revoked_at=? where token_hash=? and revoked_at is null').run(new Date().toISOString(), sha256(token));
+}
+
+function sessionRow(token?: string) {
+  if (!token) return null;
+  const row = db.prepare('select * from staff_sessions where token_hash=? and revoked_at is null').get(sha256(token)) as any;
+  if (!row) return null;
+  if (Date.parse(row.expires_at) <= Date.now()) return null;
+  return row;
+}
+
+/** The signed-in person for this request, with a usable access token for the website's own data. */
+export async function resolveStaff(token?: string): Promise<StaffSession | null> {
+  const row = sessionRow(token);
+  if (!row) return null;
+  const staff: StaffIdentity = { userId: row.user_id, email: row.email || '', displayName: row.display_name, role: row.role, branchId: row.branch_id, companyId: row.company_id };
+  let accessToken = row.access_token as string | null;
+  const expiresAt = row.access_expires_at ? Date.parse(row.access_expires_at) : 0;
+  let offline = false;
+  if (row.refresh_token && (!accessToken || !expiresAt || expiresAt - Date.now() < 60_000)) {
+    const refreshed = await refreshTokens(row.refresh_token);
+    if (refreshed) {
+      accessToken = refreshed.accessToken;
+      db.prepare('update staff_sessions set access_token=?,refresh_token=?,access_expires_at=? where id=?')
+        .run(refreshed.accessToken, refreshed.refreshToken, refreshed.accessExpiresAt, row.id);
+    } else if (!accessToken || (expiresAt && expiresAt <= Date.now())) {
+      offline = true;
+    }
+  }
+  if (!accessToken) offline = true;
+  return { staff, accessToken: accessToken || '', expiresAt: row.expires_at, offline };
+}
+
+async function refreshTokens(refreshToken: string): Promise<Tokens | null> {
+  if (!supabaseUrl() || !supabaseAnonKey()) return null;
+  try {
+    const response = await fetch(`${supabaseUrl()}/auth/v1/token?grant_type=refresh_token`, {
+      method: 'POST',
+      headers: { apikey: supabaseAnonKey(), 'content-type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return null;
+    const body = await response.json() as { access_token?: string; refresh_token?: string; expires_in?: number };
+    if (!body.access_token) return null;
+    return {
+      accessToken: body.access_token,
+      refreshToken: body.refresh_token || refreshToken,
+      accessExpiresAt: new Date(Date.now() + Number(body.expires_in || 3600) * 1000).toISOString(),
+    };
+  } catch { return null; }
+}
+
+/** Check the password with Supabase the way the website does, then read the person's profile. */
+export async function verifyOnline(email: string, password: string): Promise<{ staff?: StaffIdentity; tokens?: Tokens; error?: string; offline?: boolean }> {
+  if (!supabaseUrl() || !supabaseAnonKey()) return { offline: true };
+  try {
+    const tokenResponse = await fetch(`${supabaseUrl()}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: { apikey: supabaseAnonKey(), 'content-type': 'application/json' },
+      body: JSON.stringify({ email: email.toLowerCase(), password }),
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (tokenResponse.status === 400 || tokenResponse.status === 401) return { error: 'INVALID_CREDENTIALS' };
+    if (!tokenResponse.ok) return { offline: true };
+    const session = await tokenResponse.json() as { access_token?: string; refresh_token?: string; expires_in?: number; user?: { id?: string } };
+    if (!session.access_token || !session.user?.id) return { error: 'INVALID_CREDENTIALS' };
+    const profileResponse = await fetch(`${supabaseUrl()}/rest/v1/profiles?select=full_name,role,branch_id,company_id,active&id=eq.${session.user.id}`, {
+      headers: { apikey: supabaseAnonKey(), Authorization: `Bearer ${session.access_token}` },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!profileResponse.ok) return { offline: true };
+    const rows = await profileResponse.json() as any[];
+    const profile = rows?.[0];
+    if (!profile) return { error: 'NO_PROFILE' };
+    if (profile.active === false) return { error: 'ACCOUNT_INACTIVE' };
+    const deviceBranch = process.env.BRANCH_ID || '';
+    if (deviceBranch && profile.branch_id && profile.branch_id !== deviceBranch) return { error: 'WRONG_BRANCH' };
+    if (!profile.branch_id && !['super_admin', 'admin', 'accountant'].includes(String(profile.role))) return { error: 'WRONG_BRANCH' };
+    return {
+      staff: {
+        userId: session.user.id, email: email.toLowerCase(), displayName: profile.full_name || null,
+        role: String(profile.role), branchId: profile.branch_id || null, companyId: profile.company_id || null,
+      },
+      tokens: {
+        accessToken: session.access_token,
+        refreshToken: session.refresh_token || '',
+        accessExpiresAt: new Date(Date.now() + Number(session.expires_in || 3600) * 1000).toISOString(),
+      },
+    };
+  } catch {
+    return { offline: true };
+  }
+}

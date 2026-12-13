@@ -2,6 +2,7 @@ const { app, BrowserWindow, Tray, Menu, nativeImage, dialog, ipcMain } = require
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 const dotenv = require('dotenv');
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
@@ -14,7 +15,9 @@ let settingsWin;
 let tray;
 let server;
 let quitting = false;
+let sessionToken = '';
 const api = `http://127.0.0.1:${process.env.BRANCH_PORT || 4317}`; // evaluated after settings are applied
+const iconPath = path.join(__dirname, 'assets', 'brand', 'brand-mark.png');
 
 function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
@@ -30,6 +33,11 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/receipt\/template$/,
     /^\/v1\/print\/status$/,
     /^\/v1\/print\/printers$/,
+    /^\/v1\/auth\/session$/,
+    /^\/v1\/cloud\/context$/,
+    /^\/v1\/cloud\/(?:stock|availability|transfers|returns|attendance|shifts|branches)(?:\?[^#]*)?$/,
+    /^\/v1\/cloud\/sales(?:\?[^#]*)?$/,
+    /^\/v1\/cloud\/sales\/[0-9a-f-]{36}$/i,
   ].some((rule) => rule.test(pathname));
   if (method === 'POST') return [
     /^\/v1\/sales$/,
@@ -37,10 +45,11 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/customers$/,
     /^\/v1\/shifts\/(?:open|close)$/,
     /^\/v1\/attendance$/,
-    /^\/v1\/print\/receipt$/,
-    /^\/v1\/print\/test$/,
-    /^\/v1\/print\/config$/,
+    /^\/v1\/print\/(?:receipt|bitmap|test|config)$/,
     /^\/v1\/receipt\/template$/,
+    /^\/v1\/auth\/(?:login|logout)$/,
+    /^\/v1\/cloud\/transfers$/,
+    /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/(?:receive|refuse)$/i,
   ].some((rule) => rule.test(pathname));
   return false;
 }
@@ -68,14 +77,54 @@ ipcMain.handle('branch:request', async (event, input) => {
     }
     const response = await fetch(url, {
       method,
-      headers: { 'content-type': 'application/json', 'x-branch-token': process.env.BRANCH_LOCAL_TOKEN },
+      headers: {
+        'content-type': 'application/json',
+        'x-branch-token': process.env.BRANCH_LOCAL_TOKEN,
+        ...(sessionToken ? { 'x-session-token': sessionToken } : {}),
+      },
       ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(20000),
     });
     const data = await response.json().catch(() => ({ error: 'INVALID_LOCAL_RESPONSE' }));
     return { ok: response.ok, status: response.status, data };
   } catch (error) {
     return { ok: false, status: 503, data: { error: 'LOCAL_SERVICE_UNAVAILABLE', message: error?.message || 'تعذر الاتصال بالخدمة المحلية.' } };
+  }
+});
+
+/** The renderer holds the local session token for the signed-in person; the main process adds it to every call. */
+ipcMain.handle('branch:session', (event, token) => {
+  if (!win || event.sender.id !== win.webContents.id) return { ok: false };
+  sessionToken = typeof token === 'string' ? token.slice(0, 200) : '';
+  return { ok: true };
+});
+
+/**
+ * A4 invoices and any other paper the website lays out as HTML: rendered in an off-screen window and
+ * sent to the printer the cashier picks. The 80mm receipt keeps its own ESC/POS path.
+ */
+ipcMain.handle('print:document', async (event, payload) => {
+  if (!win || event.sender.id !== win.webContents.id) return { ok: false, error: 'UNTRUSTED_RENDERER' };
+  const html = typeof payload?.html === 'string' ? payload.html : '';
+  if (!html || html.length > 400_000) return { ok: false, error: 'INVALID_DOCUMENT' };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'biggest-doc-'));
+  const file = path.join(dir, 'document.html');
+  fs.writeFileSync(file, html, 'utf8');
+  const printer = BrowserWindow.getAllWindows().length;
+  const printWindow = new BrowserWindow({
+    show: false, width: 900, height: 1000, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  try {
+    await printWindow.loadFile(file);
+    const pageSize = payload?.format === 'receipt' ? { width: 80000, height: 297000 } : 'A4';
+    const done = await new Promise((resolve) => {
+      printWindow.webContents.print({ silent: false, printBackground: true, pageSize }, (success, reason) => resolve({ success, reason }));
+    });
+    return { ok: done.success !== false, reason: done.reason || null, printer };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'PRINT_FAILED' };
+  } finally {
+    setTimeout(() => { if (!printWindow.isDestroyed()) printWindow.destroy(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }, 1500);
   }
 });
 
@@ -123,7 +172,7 @@ ipcMain.handle('settings:pick-folder', async (event) => {
 ipcMain.handle('settings:relaunch', (event) => { if (!settingsSenderOk(event)) return; app.relaunch(); quitting = true; app.exit(0); });
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.focus(); return; }
-  settingsWin = new BrowserWindow({ width: 900, height: 780, autoHideMenuBar: true, title: 'إعدادات برنامج الفرع',
+  settingsWin = new BrowserWindow({ width: 900, height: 800, autoHideMenuBar: true, title: 'إعدادات برنامج الفرع', icon: iconPath,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload-settings.cjs') } });
   settingsWin.loadFile(path.join(__dirname, 'ui', 'settings.html'));
   settingsWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -132,8 +181,8 @@ function openSettings() {
 function showWindow() { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 function createWindow() {
   win = new BrowserWindow({
-    width: 1440, height: 920, minWidth: 760, minHeight: 650, show: false,
-    autoHideMenuBar: true,
+    width: 1440, height: 920, minWidth: 900, minHeight: 650, show: false,
+    autoHideMenuBar: true, icon: iconPath, backgroundColor: '#f4f5f2',
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs') },
   });
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
@@ -149,6 +198,7 @@ app.whenReady().then(async () => {
     app.quit(); return;
   }
   app.setLoginItemSettings({ openAtLogin: true });
+  if (process.platform === 'darwin' && fs.existsSync(iconPath)) app.dock?.setIcon(iconPath);
   const serverPath = path.join(__dirname, 'dist', 'server.js');
   if (!fs.existsSync(serverPath)) {
     await dialog.showMessageBox({ type: 'error', title: 'ملفات البرنامج غير مكتملة', message: 'لم يتم العثور على dist/server.js. شغّل أمر بناء برنامج الفرع أولًا.' });
@@ -159,12 +209,11 @@ app.whenReady().then(async () => {
   try {
     await waitForServer();
     createWindow();
-    const iconPath = path.join(__dirname, 'assets', 'brand', 'brand-mark.png');
     const icon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
     tray = new Tray(icon);
-    tray.setToolTip('BIGGEST · Branch POS');
+    tray.setToolTip('BIGGEST · برنامج الفرع');
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'فتح نقطة البيع', click: showWindow },
+      { label: 'فتح البرنامج', click: showWindow },
       { label: 'إعدادات البرنامج (للمسؤول)', click: openSettings },
       { type: 'separator' },
       { label: 'إغلاق البرنامج', click: () => { quitting = true; app.quit(); } },

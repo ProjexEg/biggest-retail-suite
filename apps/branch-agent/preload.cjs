@@ -6,4 +6,6 @@ contextBridge.exposeInMainWorld('branchConfig', Object.freeze({
     method: options.method === 'POST' ? 'POST' : 'GET',
     body: options.body ?? null,
   }),
+  setSession: (token) => ipcRenderer.invoke('branch:session', token),
+  printDocument: (html, format) => ipcRenderer.invoke('print:document', { html, format }),
 }));

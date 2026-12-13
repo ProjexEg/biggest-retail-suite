@@ -3,6 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
+// Shipped with the installer: the same API and the same Supabase project the website uses.
+let shipped = {};
+try { shipped = JSON.parse(fs.readFileSync(path.join(__dirname, 'cloud.config.json'), 'utf8')); } catch { shipped = {}; }
+
 function settingsDir(app) {
   return path.join(process.env.ProgramData || app.getPath('userData'), 'BIGGEST', 'Branch');
 }
@@ -13,7 +17,9 @@ function defaults(app) {
     dataDir: process.env.BRANCH_DATA_DIR || path.join(process.env.ProgramData || app.getPath('userData'), 'RetailSuite', 'Branch'),
     backupDir: process.env.BRANCH_BACKUP_DIR || '',
     port: Number(process.env.BRANCH_PORT || 4317),
-    cloudApiUrl: process.env.CLOUD_API_URL || '',
+    cloudApiUrl: process.env.CLOUD_API_URL || shipped.apiUrl || '',
+    supabaseUrl: process.env.BRANCH_SUPABASE_URL || shipped.supabaseUrl || '',
+    supabaseAnonKey: process.env.BRANCH_SUPABASE_ANON_KEY || shipped.supabaseAnonKey || '',
     branchId: process.env.BRANCH_ID || '',
     locationId: process.env.BRANCH_LOCATION_ID || '',
     deviceId: process.env.BRANCH_DEVICE_ID || '',
@@ -75,6 +81,9 @@ function validate(input, current) {
   next.printerDrawer = (input.printerDrawer === true || input.printerDrawer === 'on');
   next.cloudApiUrl = str('cloudApiUrl').replace(/\/$/, '');
   if (next.cloudApiUrl && !/^https?:\/\//i.test(next.cloudApiUrl)) throw new Error('رابط الـ API يجب أن يبدأ بـ https://');
+  next.supabaseUrl = str('supabaseUrl').replace(/\/$/, '');
+  if (next.supabaseUrl && !/^https?:\/\//i.test(next.supabaseUrl)) throw new Error('رابط قاعدة البيانات يجب أن يبدأ بـ https://');
+  next.supabaseAnonKey = str('supabaseAnonKey', 400);
   const uuid = /^[0-9a-f-]{36}$/i;
   for (const [key, label] of [['branchId', 'معرّف الفرع'], ['locationId', 'معرّف موقع المخزون']]) {
     next[key] = str(key);
@@ -94,6 +103,7 @@ function applyToEnv(settings) {
   const map = {
     BRANCH_DATA_DIR: settings.dataDir, BRANCH_BACKUP_DIR: settings.backupDir, BRANCH_PORT: String(settings.port),
     CLOUD_API_URL: settings.cloudApiUrl, BRANCH_ID: settings.branchId, BRANCH_LOCATION_ID: settings.locationId,
+    BRANCH_SUPABASE_URL: settings.supabaseUrl, BRANCH_SUPABASE_ANON_KEY: settings.supabaseAnonKey,
     BRANCH_DEVICE_ID: settings.deviceId, BRANCH_DEVICE_TOKEN: settings.deviceToken,
     BRANCH_BACKUP_ENCRYPTION_KEY: settings.backupKey, BRANCH_LOCAL_TOKEN: settings.localToken,
     BRANCH_PRINTER_TRANSPORT: settings.printerTransport || '', BRANCH_PRINTER_QUEUE: settings.printerQueue || '',

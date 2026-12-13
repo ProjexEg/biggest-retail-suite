@@ -1,7 +1,10 @@
 import { db } from './db.js';
 import { runBootstrap, readProgress } from './bootstrap.js';
+import { apiUrl } from './config.js';
+import { onSyncSignal } from './sync-signal.js';
 
-const api = process.env.CLOUD_API_URL?.replace(/\/$/, '');
+// The API address ships inside the installer (cloud.config.json), so a fresh install syncs with no setup.
+const api = apiUrl();
 const deviceId = process.env.BRANCH_DEVICE_ID;
 const branchId = process.env.BRANCH_ID;
 const token = process.env.BRANCH_DEVICE_TOKEN;
@@ -131,11 +134,20 @@ async function pullChanges(): Promise<boolean> {
   return applied > 0;
 }
 
-// A cycle that moved nothing goes quiet for a minute; a cycle that pushed or pulled
-// something comes straight back in 15 seconds. A failing cycle retries at the fast rate.
-// This is what keeps the cloud request count inside the free daily allowance.
+// How often the till talks to the server.
+//
+// The loop is deliberately lazy: a quiet till must not spend the day asking "anything new?".
+//   - after a push or a pull that moved something: 15s (there is probably more to collect)
+//   - quiet: the wait doubles from 1 minute up to 10 minutes, so a till that is on all day
+//     makes about 150 requests instead of 1,400
+//   - failing (no internet): backs off to 5 minutes instead of retrying every 15s
+//   - a local sale/return/shift/attendance/customer write wakes the loop at once, so the
+//     long quiet wait never delays real work
 const ACTIVE_DELAY_MS = 15_000;
-const IDLE_DELAY_MS = 60_000;
+const IDLE_DELAY_MIN_MS = 60_000;
+const IDLE_DELAY_MAX_MS = 600_000;
+const ERROR_DELAY_MIN_MS = 30_000;
+const ERROR_DELAY_MAX_MS = 300_000;
 
 async function syncOnce(): Promise<boolean> {
   if (running || !api || !deviceId || !branchId || !token) return false;
@@ -155,9 +167,58 @@ async function syncOnce(): Promise<boolean> {
 }
 
 export function startSync() {
-  const tick = async () => {
-    const hadWork = await syncOnce();
-    setTimeout(() => { void tick(); }, hadWork ? ACTIVE_DELAY_MS : IDLE_DELAY_MS);
+  let timer: NodeJS.Timeout | null = null;
+  let idleDelay = IDLE_DELAY_MIN_MS;
+  let errorDelay = ERROR_DELAY_MIN_MS;
+  let running = false;
+
+  const schedule = (delay: number) => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { void tick(); }, Math.max(1_000, delay));
   };
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    let hadWork = false;
+    try {
+      hadWork = await syncOnce();
+      errorDelay = ERROR_DELAY_MIN_MS;
+    } catch {
+      hadWork = false;
+    } finally {
+      running = false;
+    }
+    if (hadWork) {
+      idleDelay = IDLE_DELAY_MIN_MS;
+      schedule(ACTIVE_DELAY_MS);
+      return;
+    }
+    const lastError = getState('last_error');
+    const lastAttempt = getState('last_attempt');
+    const failed = Boolean(lastError && lastAttempt && lastAttempt >= (getState('last_success') || ''));
+    if (failed) {
+      schedule(errorDelay);
+      errorDelay = Math.min(ERROR_DELAY_MAX_MS, errorDelay * 2);
+      return;
+    }
+    schedule(idleDelay);
+    idleDelay = Math.min(IDLE_DELAY_MAX_MS, idleDelay * 2);
+  };
+
+  // A sale, a return, a shift or an attendance punch wakes the loop straight away.
+  let pendingWake = false;
+  onSyncSignal(() => {
+    if (running) { pendingWake = true; return; }
+    idleDelay = IDLE_DELAY_MIN_MS;
+    errorDelay = ERROR_DELAY_MIN_MS;
+    schedule(800);
+  });
+  setInterval(() => {
+    if (!pendingWake) return;
+    pendingWake = false;
+    if (!running) { idleDelay = IDLE_DELAY_MIN_MS; schedule(800); }
+  }, 5_000);
+
   void tick();
 }

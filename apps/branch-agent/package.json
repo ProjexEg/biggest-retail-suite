@@ -1,6 +1,6 @@
 {
   "name": "@suite/branch-agent",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "private": true,
   "type": "module",
   "main": "main.cjs",
@@ -42,18 +42,25 @@
       "dist/**/*",
       "ui/**/*",
       "assets/**/*",
+      "cloud.config.json",
       "main.cjs",
       "preload.cjs",
       "preload-settings.cjs",
       "settings.cjs"
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": true,
-      "allowToChangeInstallationDirectory": true
-    }
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "shortcutName": "BIGGEST"
+    },
+    "icon": "build/icon.png"
   }
 }

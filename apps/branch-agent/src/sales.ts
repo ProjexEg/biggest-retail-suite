@@ -7,7 +7,8 @@ export type SaleInput = {
   lines: { variantId: string; quantity: number; unitPriceMinor: number }[];
   paidMinor: number;
   payments?: { method: 'cash'|'card'|'instapay'|'wallet'|'other'; amountMinor: number; reference?: string }[];
-  training?: boolean;
+  /** The signed-in person, so the invoice names who took it. */
+  cashier?: { id?: string; name?: string };
 };
 
 export const createSale = db.transaction((input: SaleInput) => {
@@ -28,7 +29,7 @@ export const createSale = db.transaction((input: SaleInput) => {
       .get(line.variantId, getBranchLocationId()) as any;
     if (!stock || !stock.active) throw new Error('الصنف غير موجود أو موقوف في هذا الفرع');
     if (stock.on_hand - stock.reserved < line.quantity) throw new Error('الكمية غير كافية في مخزون الفرع');
-    if (!input.training && stock.offline_quota < line.quantity) throw new Error('تجاوزت حصة البيع دون اتصال؛ يلزم تحديث حصة هذا الصنف من الإدارة');
+    if (stock.offline_quota < line.quantity) throw new Error('تجاوزت حصة البيع دون اتصال؛ يلزم تحديث حصة هذا الصنف من الإدارة');
     total += line.quantity * line.unitPriceMinor;
   }
   if (!Number.isSafeInteger(total)) throw new Error('قيمة الفاتورة أكبر من الحد الآمن');
@@ -36,37 +37,36 @@ export const createSale = db.transaction((input: SaleInput) => {
   if (payments.some((p) => !Number.isSafeInteger(p.amountMinor) || p.amountMinor < 0)) throw new Error('بيانات وسيلة الدفع غير صحيحة');
   const paymentTotal = payments.reduce((sum, item) => sum + item.amountMinor, 0);
   if (paymentTotal !== input.paidMinor || input.paidMinor > total) throw new Error('إجمالي وسائل الدفع لا يطابق المبلغ المدفوع أو يتجاوز قيمة الفاتورة');
-  if (!input.training && input.paidMinor < total) throw new Error('الفاتورة غير مسددة بالكامل؛ لا يمكن ترحيل البيع بهذه الإعدادات');
+  if (input.paidMinor < total) throw new Error('الفاتورة غير مسددة بالكامل؛ لا يمكن ترحيل البيع بهذه الإعدادات');
   if (input.customerId && !db.prepare('select id from customers where id=?').get(input.customerId)) throw new Error('العميل غير موجود محليًا');
 
   const saleId = crypto.randomUUID();
   const now = new Date().toISOString();
-  const shiftRow = db.prepare('select cashier_name from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
-  const cashierName = (shiftRow && shiftRow.cashier_name) || process.env.BRANCH_CASHIER_NAME || null;
-  db.prepare('insert into sales(id,invoice_no,customer_id,total_minor,paid_minor,status,training,occurred_at,cashier_name) values(?,?,?,?,?,?,?,?,?)')
-    .run(saleId, input.invoiceNo, input.customerId || null, total, input.paidMinor, 'posted', input.training ? 1 : 0, now, cashierName);
+  const shiftRow = db.prepare('select cashier_name,cashier_id from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
+  const cashierName = input.cashier?.name || (shiftRow && shiftRow.cashier_name) || process.env.BRANCH_CASHIER_NAME || null;
+  const cashierId = input.cashier?.id || (shiftRow && shiftRow.cashier_id) || process.env.BRANCH_CASHIER_ID || null;
+  db.prepare('insert into sales(id,invoice_no,customer_id,total_minor,paid_minor,status,training,occurred_at,cashier_name,cashier_id) values(?,?,?,?,?,?,?,?,?,?)')
+    .run(saleId, input.invoiceNo, input.customerId || null, total, input.paidMinor, 'posted', 0, now, cashierName, cashierId);
   const insertLine = db.prepare('insert into sale_lines(id,sale_id,variant_id,quantity,unit_price_minor) values(?,?,?,?,?)');
   const insertPayment = db.prepare('insert into sale_payments(id,sale_id,method,amount_minor,reference) values(?,?,?,?,?)');
   const move = db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)');
   const update = db.prepare('update stock_balances set on_hand=on_hand-?,offline_quota=offline_quota-? where variant_id=? and location_id=?');
   for (const line of lines) {
     insertLine.run(crypto.randomUUID(), saleId, line.variantId, line.quantity, line.unitPriceMinor);
-    if (!input.training) {
-      move.run(crypto.randomUUID(), line.variantId, getBranchLocationId(), -line.quantity, 'sale', saleId, now);
-      update.run(line.quantity, line.quantity, line.variantId, getBranchLocationId());
-    }
+    move.run(crypto.randomUUID(), line.variantId, getBranchLocationId(), -line.quantity, 'sale', saleId, now);
+    update.run(line.quantity, line.quantity, line.variantId, getBranchLocationId());
   }
   for (const payment of payments) insertPayment.run(crypto.randomUUID(), saleId, payment.method, payment.amountMinor, payment.reference || null);
-  if (!input.training) addOutbox('sale.posted', {
+  addOutbox('sale.posted', {
     saleId, invoiceNo: input.invoiceNo, totalMinor: total, paidMinor: input.paidMinor, customerId: input.customerId || null,
-    lines, payments, occurredAt: now, training: false,
+    lines, payments, occurredAt: now, cashierName, cashierId,
   });
-  return { saleId, totalMinor: total, paidMinor: input.paidMinor, training: !!input.training, occurredAt: now };
+  return { saleId, totalMinor: total, paidMinor: input.paidMinor, occurredAt: now };
 });
 
 export const createReturn = db.transaction((input: { saleId: string; documentNo: string; reason: string; lines: { variantId: string; quantity: number }[] }) => {
-  const sale = db.prepare('select * from sales where id=? and training=0').get(input.saleId) as any;
-  if (!sale) throw new Error('الفاتورة الأصلية غير موجودة أو تدريبية');
+  const sale = db.prepare('select * from sales where id=?').get(input.saleId) as any;
+  if (!sale) throw new Error('الفاتورة الأصلية غير موجودة');
   if (!input.lines.length || input.lines.length > 100 || input.reason.trim().length < 3) throw new Error('بيانات المرتجع غير مكتملة');
   const returnId = crypto.randomUUID();
   const now = new Date().toISOString();
