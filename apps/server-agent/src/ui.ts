@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import { configFile, hashPassword, loadConfig, randomSecret, saveConfig, validateConfig, verifyPassword, type ServerConfig } from './config.js';
+import { signIn as operatorSignIn, logAction } from './auth.js';
 
 /** Built-in management UI for the local server: status, backups, settings and logs. Bound to 127.0.0.1 only. */
 type Deps = {
@@ -40,6 +41,33 @@ export function uiRouter(deps: Deps): Router {
     return false;
   };
   const failed = (req: Request) => { const key = req.ip || 'local'; const a = attempts.get(key) || { count: 0, until: 0 }; a.count += 1; if (a.count >= 5) { a.until = Date.now() + 60_000; a.count = 0; } attempts.set(key, a); };
+
+  // The local-server account: a real person with a name, signed in with its own credentials.
+  router.post('/ui/api/operator/sign-in', express.json({ limit: '4kb' }), async (req, res) => {
+    if (limited(req, res)) return;
+    const fresh = loadConfig();
+    const email = String(req.body?.email || fresh.operatorEmail || '').trim();
+    const password = String(req.body?.password || '');
+    if (!fresh.supabaseUrl || !fresh.supabaseAnonKey) return res.status(422).json({ error: 'رابط قاعدة البيانات السحابية والمفتاح العام مطلوبان في الإعدادات أولًا.' });
+    if (!email || password.length < 8) return res.status(422).json({ error: 'اكتب بريد حساب مسؤول السيرفر وكلمة المرور.' });
+    try {
+      const session = await operatorSignIn({ supabaseUrl: fresh.supabaseUrl, supabaseAnonKey: fresh.supabaseAnonKey, cloudApiUrl: fresh.cloudApiUrl }, email, password);
+      fresh.operatorEmail = email; fresh.operatorSession = session; saveConfig(fresh); deps.config.operatorSession = session; deps.config.operatorEmail = email;
+      await logAction({ supabaseUrl: fresh.supabaseUrl, supabaseAnonKey: fresh.supabaseAnonKey, cloudApiUrl: fresh.cloudApiUrl }, session, 'server.signin', 'server_agent', null, {});
+      res.json({ ok: true, email: session.email, permissions: session.permissions });
+    } catch (error) { failed(req); res.status(401).json({ error: error instanceof Error ? error.message : 'تعذر الدخول.' }); }
+  });
+
+  router.get('/ui/api/operator/status', (_req, res) => {
+    const fresh = loadConfig();
+    const session = fresh.operatorSession;
+    res.json({ signedIn: Boolean(session?.accessToken), email: session?.email || fresh.operatorEmail || null, permissions: session?.permissions || [], fetchedAt: session?.fetchedAt || null });
+  });
+
+  router.post('/ui/api/operator/sign-out', (_req, res) => {
+    const fresh = loadConfig(); fresh.operatorSession = null; saveConfig(fresh); deps.config.operatorSession = null;
+    res.json({ ok: true });
+  });
 
   router.post('/ui/api/login', express.json({ limit: '4kb' }), (req, res) => {
     if (limited(req, res)) return;

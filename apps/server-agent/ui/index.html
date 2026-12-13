@@ -33,7 +33,15 @@ pre{background:#111c15;color:#cfe3d5;padding:14px;border-radius:12px;max-height:
     <p id="loginHint" style="color:var(--mut)"></p><button class="btn pri" id="loginBtn" style="width:100%">دخول</button></section>
   <div id="app" class="hide">
     <nav id="tabs"><button data-t="status" class="on">الحالة</button><button data-t="backups">النسخ الاحتياطية</button><button data-t="settings">الإعدادات</button><button data-t="logs">السجل</button></nav>
-    <section data-p="status"><div class="card"><h3>حالة الجهاز</h3><div class="kv" id="statusKv"></div></div></section>
+    <section data-p="status"><div class="card"><h3>حالة الجهاز</h3><div class="kv" id="statusKv"></div></div>
+      <div class="card"><h3>حساب مسؤول السيرفر</h3>
+        <p style="color:var(--mut);margin-top:0">حساب منفصل باسم صاحبه، بصلاحيات السيرفر فقط. الأدمن أو السوبر أدمن هو من ينشئه ويغيّر كلمة مروره. من غير إنترنت، كلمة مرور المسؤول المحلي تفتح الواجهة، والصلاحيات تفضل زي آخر مرة.</p>
+        <div id="opStatus" class="kv" style="margin-bottom:12px"></div>
+        <div class="grid"><label>بريد الحساب<input id="opEmail" dir="ltr" placeholder="server@company.com"></label>
+          <label>كلمة المرور<input id="opPass" type="password" autocomplete="current-password"></label></div>
+        <div class="row" style="margin-top:12px"><button class="btn pri" id="opSignIn">دخول بحساب مسؤول السيرفر</button><button class="btn" id="opSignOut">خروج</button></div>
+        <div id="opMsg" style="margin-top:10px"></div>
+      </div></section>
     <section data-p="backups" class="hide"><div class="card"><h3>نسخة احتياطية الآن</h3><div class="row">
       <button class="btn pri" data-b="daily">يومية</button><button class="btn" data-b="weekly">أسبوعية</button><button class="btn" data-b="monthly">شهرية</button></div></div>
       <div class="card"><h3>النسخ الموجودة</h3><table><thead><tr><th>الملف</th><th>الحجم</th><th>التاريخ</th><th></th></tr></thead><tbody id="bkRows"></tbody></table></div>
@@ -113,5 +121,10 @@ $('#rsGo').onclick=async()=>{const dry=$('#rsDry').checked;if(!dry&&!confirm('س
 $('#genTok').onclick=async()=>{const r=await api('/ui/api/generate-secret',{method:'POST'});$('#form').elements.apiToken.type='text';$('#form').elements.apiToken.value=r.secret};
 $('#restart').onclick=async()=>{if(!confirm('سيُعاد تشغيل السيرفر الآن. إن لم يكن مثبتًا كخدمة فشغّله يدويًا من جديد. متابعة؟'))return;try{await api('/ui/api/restart',{method:'POST'});say('جارٍ إعادة التشغيل…');setTimeout(()=>location.reload(),4000)}catch(x){say(x.message,'err')}};
 boot();
+const opSay=(t,bad)=>{const n=document.getElementById('opMsg');n.innerHTML=`<div class="pill ${bad?'bad':'ok'}">${t}</div>`;setTimeout(()=>{n.innerHTML=''},7000)};
+async function opStatus(){try{const r=await fetch('/ui/api/operator/status');const s=await r.json();document.getElementById('opStatus').innerHTML=`<span>الحالة</span><span>${s.signedIn?'<span class="pill ok">مسجل</span>':'<span class="pill bad">غير مسجل</span>'}</span><span>الحساب</span><span dir="ltr">${s.email||'—'}</span><span>الصلاحيات</span><span dir="ltr">${(s.permissions||[]).join(', ')||'—'}</span>`;if(s.email)document.getElementById('opEmail').value=s.email}catch(e){}}
+document.getElementById('opSignIn').onclick=async()=>{const email=document.getElementById('opEmail').value.trim(),password=document.getElementById('opPass').value;const r=await fetch('/ui/api/operator/sign-in',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password})});const b=await r.json();if(r.ok){opSay('تم الدخول بحساب '+b.email+' · '+(b.permissions||[]).length+' صلاحية');document.getElementById('opPass').value=''}else opSay(b.error||'تعذر الدخول.',true);opStatus()};
+document.getElementById('opSignOut').onclick=async()=>{await fetch('/ui/api/operator/sign-out',{method:'POST'});opSay('تم الخروج.');opStatus()};
+opStatus();
 </script>
 </body></html>
