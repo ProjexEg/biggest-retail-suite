@@ -1,0 +1,75 @@
+// The PC provisions itself on first sign-in.
+//
+// A branch account registers the machine it is standing at with register_own_device, so the till can
+// download its catalogue and sell offline with no admin step and nothing for the cashier to click.
+// The device id and token live in the local database, so a restart keeps the same identity.
+import crypto from 'node:crypto';
+import os from 'node:os';
+import { db } from './db.js';
+import { rpc } from './cloud.js';
+import { signalSync } from './sync-signal.js';
+import type { StaffSession } from './staff-auth.js';
+
+const meta = (key: string) => (db.prepare('select value from meta where key=?').get(key) as any)?.value as string | undefined;
+const setMeta = (key: string, value: string) => db.prepare("insert into meta(key,value) values(?,?) on conflict(key) do update set value=excluded.value").run(key, value);
+
+/** Put the saved device identity into the environment the sync loop reads. */
+export function loadDeviceIdentity() {
+  const id = meta('device_id');
+  const token = meta('device_token');
+  const branch = meta('branch_id');
+  if (id) process.env.BRANCH_DEVICE_ID = id;
+  if (token) process.env.BRANCH_DEVICE_TOKEN = token;
+  if (branch && !process.env.BRANCH_ID) process.env.BRANCH_ID = branch;
+  return { id: id || null, token: token || null };
+}
+
+function readableName() {
+  const host = os.hostname().replace(/[^A-Za-z0-9-]/g, '-').slice(0, 30) || 'pc';
+  return `برنامج الفرع — ${host}`;
+}
+
+function newDeviceId() {
+  const host = os.hostname().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20) || 'pc';
+  return `pos-${host}-${crypto.randomBytes(3).toString('hex')}`;
+}
+
+/**
+ * Register this PC for the signed-in branch. Safe to call on every sign-in: it does nothing once the
+ * machine has an identity, and re-registering the same PC only refreshes its token on the server.
+ */
+export async function ensureDeviceRegistered(session: StaffSession): Promise<{ registered: boolean; id: string | null; error?: string }> {
+  const existing = loadDeviceIdentity();
+  if (session.staff.branchId) {
+    setMeta('branch_id', session.staff.branchId);
+    if (!process.env.BRANCH_ID) process.env.BRANCH_ID = session.staff.branchId;
+  }
+  if (existing.id && existing.token) { signalSync(); return { registered: true, id: existing.id }; }
+  if (!session.accessToken) return { registered: false, id: null, error: 'CLOUD_OFFLINE' };
+  const deviceId = existing.id || newDeviceId();
+  const token = crypto.randomBytes(32).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  try {
+    await rpc('register_own_device', { p_device_id: deviceId, p_token_hash: tokenHash, p_device_name: readableName() }, session.accessToken);
+    setMeta('device_id', deviceId);
+    setMeta('device_token', token);
+    setMeta('device_registered_at', new Date().toISOString());
+    process.env.BRANCH_DEVICE_ID = deviceId;
+    process.env.BRANCH_DEVICE_TOKEN = token;
+    if (!process.env.BRANCH_ID && session.staff.branchId) process.env.BRANCH_ID = session.staff.branchId;
+    // Start downloading the catalogue now instead of waiting for the next idle tick.
+    signalSync();
+    return { registered: true, id: deviceId };
+  } catch (error) {
+    setMeta('device_registration_error', (error instanceof Error ? error.message : 'REGISTER_FAILED').slice(0, 300));
+    return { registered: false, id: null, error: error instanceof Error ? error.message : 'REGISTER_FAILED' };
+  }
+}
+
+export function deviceStatus() {
+  return {
+    id: meta('device_id') || null,
+    registeredAt: meta('device_registered_at') || null,
+    error: meta('device_registration_error') || null,
+  };
+}

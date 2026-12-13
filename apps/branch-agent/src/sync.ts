@@ -2,12 +2,16 @@ import { db } from './db.js';
 import { runBootstrap, readProgress } from './bootstrap.js';
 import { apiUrl } from './config.js';
 import { onSyncSignal } from './sync-signal.js';
+import { loadDeviceIdentity } from './device.js';
 
 // The API address ships inside the installer (cloud.config.json), so a fresh install syncs with no setup.
-const api = apiUrl();
-const deviceId = process.env.BRANCH_DEVICE_ID;
-const branchId = process.env.BRANCH_ID;
-const token = process.env.BRANCH_DEVICE_TOKEN;
+// Read on every cycle, not once at import: the PC registers itself at first sign-in, after the
+// process has already started, and the loop has to pick that identity up without a restart.
+const identity = () => ({
+  deviceId: process.env.BRANCH_DEVICE_ID || '',
+  branchId: process.env.BRANCH_ID || '',
+  token: process.env.BRANCH_DEVICE_TOKEN || '',
+});
 let running = false;
 
 function setState(key: string, value: string) {
@@ -17,7 +21,7 @@ function getState(key: string) {
   return (db.prepare('select value from sync_state where key=?').get(key) as any)?.value as string | undefined;
 }
 function requestOptions(extra: RequestInit = {}): RequestInit {
-  return { ...extra, signal: AbortSignal.timeout(25_000), headers: { 'content-type': 'application/json', 'x-device-token': token || '', ...(extra.headers || {}) } };
+  return { ...extra, signal: AbortSignal.timeout(25_000), headers: { 'content-type': 'application/json', 'x-device-token': identity().token, ...(extra.headers || {}) } };
 }
 async function jsonRequest(url: string, options: RequestInit = {}) {
   const response = await fetch(url, requestOptions(options));
@@ -28,9 +32,10 @@ async function jsonRequest(url: string, options: RequestInit = {}) {
 
 async function bootstrap() {
   if (getState('bootstrapped') === '1') return;
+  const { deviceId, branchId } = identity();
   await runBootstrap({
-    db, deviceId: deviceId!, branchId: branchId!,
-    request: (path, init) => jsonRequest(`${api}${path}`, init?.body === undefined ? { method: init?.method } : { method: init?.method || 'POST', body: JSON.stringify(init.body) }),
+    db, deviceId, branchId,
+    request: (path, init) => jsonRequest(`${apiUrl()}${path}`, init?.body === undefined ? { method: init?.method } : { method: init?.method || 'POST', body: JSON.stringify(init.body) }),
     unsynced: unsyncedNetSales,
     onProgress: (p) => setState('bootstrap_progress', JSON.stringify(p)),
   });
@@ -59,9 +64,9 @@ async function pushPending(): Promise<boolean> {
     .all(new Date().toISOString()) as any[];
   if (!events.length) return false;
   try {
-    await jsonRequest(`${api}/v1/sync/push`, {
+    await jsonRequest(`${apiUrl()}/v1/sync/push`, {
       method: 'POST',
-      body: JSON.stringify({ deviceId, branchId, events: events.map((e) => ({ id:e.id,type:e.event_type,payload:JSON.parse(e.payload),createdAt:e.created_at })) }),
+      body: JSON.stringify({ deviceId: identity().deviceId, branchId: identity().branchId, events: events.map((e) => ({ id:e.id,type:e.event_type,payload:JSON.parse(e.payload),createdAt:e.created_at })) }),
     });
     const mark = db.prepare("update outbox set status='synced',last_error=null,next_attempt_at=null where id=?");
     const tx = db.transaction(() => events.forEach((event) => mark.run(event.id)));
@@ -122,7 +127,8 @@ async function pullChanges(): Promise<boolean> {
   // drain the whole backlog (500 changes per request) instead of one batch per cycle
   for (let batch = 0; batch < 200; batch++) {
     const cursor = Number(getState('cursor') || 0);
-    const result = await jsonRequest(`${api}/v1/sync/pull?deviceId=${encodeURIComponent(deviceId!)}&cursor=${cursor}`, { headers: { 'x-device-token': token || '' } });
+    const { deviceId } = identity();
+    const result = await jsonRequest(`${apiUrl()}/v1/sync/pull?deviceId=${encodeURIComponent(deviceId)}&cursor=${cursor}`, { headers: { 'x-device-token': identity().token } });
     const changes = result.changes || [];
     db.transaction(() => {
       applyChanges(changes, locationId);
@@ -150,7 +156,9 @@ const ERROR_DELAY_MIN_MS = 30_000;
 const ERROR_DELAY_MAX_MS = 300_000;
 
 async function syncOnce(): Promise<boolean> {
-  if (running || !api || !deviceId || !branchId || !token) return false;
+  loadDeviceIdentity(); // the PC may have provisioned itself after this process started
+  const { deviceId, branchId, token } = identity();
+  if (running || !apiUrl() || !deviceId || !branchId || !token) return false;
   running = true;
   try {
     await bootstrap();

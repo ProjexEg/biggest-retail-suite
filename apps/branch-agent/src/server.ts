@@ -12,6 +12,7 @@ import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueue
 import { STAFF_SIGNIN_ENABLED, closeSession, openSession, rememberCredential, resolveStaff, verifyCachedCredential, verifyOnline, type StaffSession } from './staff-auth.js';
 import { CloudError, q, rpc, selectRows } from './cloud.js';
 import { mirrorAge, queueTransfer, queuedTransfers, readMirror, readMirrorOne, refreshMirror } from './mirror.js';
+import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity } from './device.js';
 import { apiUrl, supabaseReady } from './config.js';
 
 const app = express();
@@ -57,9 +58,14 @@ app.post('/v1/auth/login', async (req, res) => {
     rememberCredential(online.staff, parsed.data.password);
     if (!process.env.BRANCH_ID && online.staff.branchId) process.env.BRANCH_ID = online.staff.branchId;
     const session = openSession(online.staff, online.tokens);
-    // Start the offline copy right away, in the background: the first screen should already have data.
-    void resolveStaff(session.token).then((fresh) => (fresh ? refreshMirror(fresh, { force: true }) : null)).catch(() => null);
-    return res.json(session);
+    // Provision this PC and start the offline copy before answering, so a fresh install can sell
+    // straight away and the first screen already has data.
+    const fresh = await resolveStaff(session.token);
+    if (fresh) {
+      const device = await ensureDeviceRegistered(fresh);
+      if (device.registered) await refreshMirror(fresh, { force: true });
+    }
+    return res.json({ ...session, device: deviceStatus() });
   }
   if (online.error === 'INVALID_CREDENTIALS') return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'البريد أو كلمة المرور غير صحيحة.' });
   if (online.error === 'ACCOUNT_INACTIVE') return res.status(403).json({ error: 'ACCOUNT_INACTIVE', message: 'الحساب موقوف — كلم الإدارة.' });
@@ -87,7 +93,12 @@ const staffOf = (req: express.Request) => (req as any).staff as StaffSession | u
 app.get('/v1/auth/session', async (req, res) => {
   const session = staffOf(req);
   if (!session) return res.status(401).json({ error: 'SIGN_IN_REQUIRED' });
-  res.json({ staff: session.staff, expiresAt: session.expiresAt, offline: session.offline, cloud: supabaseReady() });
+  // A session restored from the last run provisions the PC too, in case the first sign-in was offline.
+  if (session.accessToken && !deviceStatus().id) {
+    const device = await ensureDeviceRegistered(session);
+    if (device.registered) void refreshMirror(session, { force: true }).catch(() => null);
+  }
+  res.json({ staff: session.staff, expiresAt: session.expiresAt, offline: session.offline, cloud: supabaseReady(), device: deviceStatus() });
 });
 
 // --- The website's own data, read with the signed-in person's token ---------------------
@@ -283,6 +294,7 @@ app.get('/health', (_req, res) => res.json({
   lastError: (db.prepare("select value from sync_state where key='last_error'").get() as any)?.value || null,
   cloud: supabaseReady(),
   apiUrl: apiUrl() || null,
+  device: deviceStatus(),
 }));
 
 app.get('/v1/summary', (_req, res) => {
@@ -550,6 +562,7 @@ app.post('/v1/print/test', async (_req, res) => {
 const port = Number(process.env.BRANCH_PORT || 4317);
 app.listen(port, '127.0.0.1', () => {
   console.log(`Branch Agent listening on 127.0.0.1:${port}`);
+  loadDeviceIdentity();
   startSync();
   startLocalBackup();
 });
