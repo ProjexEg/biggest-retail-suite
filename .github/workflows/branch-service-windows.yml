@@ -1,0 +1,47 @@
+name: Branch Service (Windows installer)
+
+# Packages apps/branch-agent/standalone — the till's local service (127.0.0.1:4317) as its own program.
+# The cashier app is untouched and keeps starting its own copy.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['branch-service-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.20.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        shell: pwsh
+        run: pnpm install --frozen-lockfile --filter @suite/branch-agent... 2>&1 | Tee-Object -FilePath ci-install.log
+      - name: Rebuild native modules for Electron
+        shell: pwsh
+        run: pnpm --filter @suite/branch-agent rebuild:native 2>&1 | Tee-Object -FilePath ci-rebuild.log
+      - name: Build and package the service installer
+        shell: pwsh
+        run: pnpm --filter @suite/branch-agent package:service 2>&1 | Tee-Object -FilePath ci-package.log
+      - name: List the installer that was produced
+        shell: pwsh
+        run: Get-ChildItem -Recurse apps/branch-agent/release-standalone -Filter *.exe | Select-Object FullName, Length
+      - name: Attach the installer to a release
+        if: startsWith(github.ref, 'refs/tags/branch-service-v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $file = Get-ChildItem -Recurse apps/branch-agent/release-standalone -Filter 'Retail.Suite.Branch.Service.Setup.*.exe' | Select-Object -First 1
+          if (-not $file) { throw 'no installer produced' }
+          gh release view $tag 2>$null; if ($LASTEXITCODE -ne 0) { gh release create $tag --title "Branch Service $tag" --notes "BIGGEST branch service installer" }
+          gh release upload $tag $file.FullName --clobber
