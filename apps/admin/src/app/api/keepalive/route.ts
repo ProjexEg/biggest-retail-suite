@@ -4,28 +4,37 @@ export const dynamic = 'force-dynamic';
 
 // The Supabase free plan pauses a project after a week without API activity, which would
 // take the whole suite down while nobody is using it (a holiday week, a quiet branch).
-// This route makes one cheap read a day so the project never goes idle.
+// This route makes one cheap call a day so the project never goes idle. It calls the API
+// health endpoint because that reads the database with the service key: the publishable
+// key the browser uses is not granted SELECT on the catalogue tables, so pinging those
+// would come back 401 even though the project is healthy.
 export async function GET() {
-  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
-  const key = (
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    ''
-  ).trim();
-  if (!url || !key) {
-    return NextResponse.json({ ok: false, reason: 'supabase env missing' }, { status: 500 });
-  }
+  const apiUrl = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+  const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim().replace(/\/+$/, '');
   const started = Date.now();
+
+  if (apiUrl) {
+    try {
+      const res = await fetch(`${apiUrl}/v1/health`, { cache: 'no-store' });
+      const body = await res.json().catch(() => null);
+      return NextResponse.json({
+        ok: res.ok,
+        via: 'api',
+        status: res.status,
+        database: Boolean((body as any)?.ok),
+        ms: Date.now() - started,
+      });
+    } catch (error) {
+      // fall through to the direct ping below
+    }
+  }
+
+  if (!supabaseUrl) {
+    return NextResponse.json({ ok: false, reason: 'no api or supabase url configured' }, { status: 500 });
+  }
   try {
-    // The publishable key is not a JWT, so it goes in apikey only; older anon keys also
-    // need the Authorization header.
-    const headers: Record<string, string> = { apikey: key };
-    if (!key.startsWith('sb_publishable_')) headers.Authorization = `Bearer ${key}`;
-    const res = await fetch(`${url}/rest/v1/feature_flags?select=key&limit=1`, {
-      headers,
-      cache: 'no-store',
-    });
-    return NextResponse.json({ ok: res.ok, status: res.status, ms: Date.now() - started });
+    const res = await fetch(`${supabaseUrl}/rest/v1/`, { cache: 'no-store' });
+    return NextResponse.json({ ok: res.ok, via: 'supabase', status: res.status, ms: Date.now() - started });
   } catch (error) {
     return NextResponse.json({ ok: false, reason: (error as Error).message }, { status: 502 });
   }
