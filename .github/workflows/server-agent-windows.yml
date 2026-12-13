@@ -42,6 +42,36 @@ jobs:
             ci-rebuild.log
             ci-package.log
           if-no-files-found: ignore
+      - name: Upgrade over the previous release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dir = "$env:ProgramFiles\BIGGEST Local Server"
+          $prevDir = Join-Path $env:RUNNER_TEMP 'prev'
+          New-Item -ItemType Directory -Force -Path $prevDir | Out-Null
+          gh release download server-agent-v2.5.1 --pattern '*.exe' --dir $prevDir --clobber
+          $prev = Get-ChildItem $prevDir -Filter '*.exe' | Select-Object -First 1
+          if (-not $prev) { throw 'previous installer not found' }
+          Write-Host "installing previous: $($prev.Name)"
+          Start-Process -FilePath $prev.FullName -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 8
+          if (-not (Test-Path $dir)) { throw "previous install missing: $dir" }
+          $new = Get-ChildItem -Recurse apps/*/release* -Filter 'Retail.Suite.Local.Server.Setup.*.exe' | Select-Object -First 1
+          if (-not $new) { throw 'no new installer to upgrade with' }
+          Write-Host "upgrading with: $($new.Name)"
+          Start-Process -FilePath $new.FullName -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 8
+          if (-not (Test-Path $dir)) { throw "upgrade removed the program folder: $dir" }
+          $icon = Get-ChildItem $dir -Recurse -Filter 'icon.ico' | Select-Object -First 1
+          if (-not $icon) { throw 'icon missing after upgrade' }
+          $uninstaller = Get-ChildItem $dir -Filter 'Uninstall*.exe' | Select-Object -First 1
+          if (-not $uninstaller) { throw 'uninstaller missing after upgrade' }
+          Write-Host "upgrade check passed: $($icon.FullName) survived, uninstaller present"
+          Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 8
+          if (Test-Path $dir) { throw "uninstall after upgrade left files: $dir" }
+          Write-Host 'uninstall after upgrade passed'
       - name: Install and uninstall check
         shell: pwsh
         run: |
