@@ -221,7 +221,7 @@ export function StockTable({ db, companyId, locations, refreshKey, role }: { db:
     { key: 'on', header: 'الرصيد الفعلي', sort: 'on_hand', render: (r) => <span className={Number(r.on_hand) <= 0 ? 'score-negative' : ''}>{Number(r.on_hand || 0)}</span>, exportValue: (r) => Number(r.on_hand || 0) },
     { key: 'res', header: 'المحجوز', sort: 'reserved', render: (r) => Number(r.reserved || 0), exportValue: (r) => Number(r.reserved || 0) },
     { key: 'av', header: 'المتاح', sort: 'available_quantity', render: (r) => <b>{Number(r.available_quantity ?? (Number(r.on_hand || 0) - Number(r.reserved || 0)))}</b>, exportValue: (r) => Number(r.available_quantity ?? 0) },
-    { key: 'req', header: '', render: (r) => <RequestFromLocation db={db} variantId={r.variant_id} toLocationId={r.location_id} /> },
+    { key: 'req', header: '', render: (r) => (Number(r.available_quantity ?? (Number(r.on_hand || 0) - Number(r.reserved || 0))) > 0 ? null : <RequestFromLocation db={db} variantId={r.variant_id} toLocationId={r.location_id} />) },
   ];
   const filters: FilterDef[] = [
     { key: 'loc', label: 'الموقع', kind: 'select', column: 'location_id', options: locations.map((l) => ({ value: l.id, label: l.name })) },
