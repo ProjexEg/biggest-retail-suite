@@ -1,6 +1,6 @@
 {
   "name": "@suite/branch-agent",
-  "version": "2.6.1",
+  "version": "2.7.0",
   "private": true,
   "type": "module",
   "main": "main.cjs",
@@ -59,7 +59,11 @@
       "installerIcon": "assets/brand/icon.ico",
       "uninstallerIcon": "assets/brand/icon.ico",
       "installerHeaderIcon": "assets/brand/icon.ico",
-      "shortcutName": "BIGGEST"
+      "shortcutName": "BIGGEST",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "include": "installer.nsh"
     },
     "icon": "assets/brand/icon.png"
   }

@@ -21,6 +21,35 @@ const iconPath = path.join(__dirname, 'assets', 'brand', 'icon.png');
 
 function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
+/**
+ * Moving the data folder carries the data with it: the copy happens at start-up, before the local
+ * service opens the database, so nothing is read or written while it is being copied. If the target
+ * already holds a database the move is skipped rather than overwriting a branch's records.
+ */
+function applyPendingDataMove() {
+  const pending = currentSettings.pendingDataMove;
+  if (!pending || !pending.from || !pending.to || pending.from === pending.to) return;
+  const names = ['branch.sqlite', 'branch.sqlite-wal', 'branch.sqlite-shm', 'printer-config.json'];
+  try {
+    fs.mkdirSync(pending.to, { recursive: true });
+    if (fs.existsSync(path.join(pending.to, 'branch.sqlite'))) {
+      dialog.showMessageBox({ type: 'warning', title: 'لم يتم نقل البيانات', message: 'المجلد الجديد فيه قاعدة بيانات بالفعل، فتم الاحتفاظ بالمجلد القديم.' });
+    } else {
+      for (const name of names) {
+        const from = path.join(pending.from, name);
+        if (fs.existsSync(from)) fs.copyFileSync(from, path.join(pending.to, name));
+      }
+    }
+  } catch (error) {
+    dialog.showMessageBox({ type: 'error', title: 'تعذر نقل البيانات', message: String(error?.message || error) });
+  } finally {
+    const next = { ...currentSettings };
+    delete next.pendingDataMove;
+    settingsStore.save(app, next);
+    currentSettings = next;
+  }
+}
+
 function isAllowedLocalPath(pathname, method) {
   if (method === 'GET') return [
     /^\/v1\/summary$/,
@@ -157,6 +186,8 @@ ipcMain.handle('settings:save', (event, payload) => {
     const fresh = settingsStore.load(app);
     if (fresh.adminPinHash && !settingsStore.verifyPin(String(payload?.pin || ''), fresh.adminPinHash)) return { ok: false, error: 'رمز المسؤول غير صحيح.' };
     const next = settingsStore.validate(payload?.values || {}, fresh);
+    // A folder change is applied on the next start, by copying, not by re-downloading anything.
+    if (next.dataDir !== fresh.dataDir) next.pendingDataMove = { from: fresh.dataDir, to: next.dataDir };
     if (payload?.newPin) { if (String(payload.newPin).length < 6) throw new Error('رمز المسؤول يجب ألا يقل عن 6 خانات.'); next.adminPinHash = settingsStore.hashPin(String(payload.newPin)); }
     fs.mkdirSync(next.dataDir, { recursive: true });
     if (next.backupDir) fs.mkdirSync(next.backupDir, { recursive: true });
@@ -193,6 +224,8 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
+  applyPendingDataMove();
+  settingsStore.applyToEnv(currentSettings);
   if (!process.env.BRANCH_LOCAL_TOKEN || process.env.BRANCH_LOCAL_TOKEN.length < 32) {
     await dialog.showMessageBox({ type: 'warning', title: 'إعداد الحماية مطلوب', message: 'أضف BRANCH_LOCAL_TOKEN بطول 32 حرفًا على الأقل إلى ملف .env قبل تشغيل نقطة البيع.' });
     app.quit(); return;

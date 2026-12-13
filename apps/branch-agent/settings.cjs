@@ -16,6 +16,8 @@ function defaults(app) {
   return {
     dataDir: process.env.BRANCH_DATA_DIR || path.join(process.env.ProgramData || app.getPath('userData'), 'RetailSuite', 'Branch'),
     backupDir: process.env.BRANCH_BACKUP_DIR || '',
+    // Off by default: the data folder only becomes editable once an admin turns it on for this PC.
+    allowDataDirChange: process.env.BRANCH_ALLOW_DATA_DIR_CHANGE === '1',
     port: Number(process.env.BRANCH_PORT || 4317),
     cloudApiUrl: process.env.CLOUD_API_URL || shipped.apiUrl || '',
     supabaseUrl: process.env.BRANCH_SUPABASE_URL || shipped.supabaseUrl || '',
@@ -64,7 +66,12 @@ function verifyPin(pin, stored) {
 function validate(input, current) {
   const str = (k, max = 600) => (typeof input[k] === 'string' ? input[k].trim().slice(0, max) : current[k] || '');
   const next = { ...current };
-  next.dataDir = path.resolve(str('dataDir') || current.dataDir);
+  next.allowDataDirChange = input.allowDataDirChange === undefined
+    ? current.allowDataDirChange === true
+    : (input.allowDataDirChange === true || input.allowDataDirChange === 'on');
+  // A folder change only counts while an admin has allowed it; otherwise the saved folder stays.
+  const requestedDataDir = path.resolve(str('dataDir') || current.dataDir);
+  next.dataDir = next.allowDataDirChange ? requestedDataDir : current.dataDir;
   next.backupDir = str('backupDir') ? path.resolve(str('backupDir')) : '';
   const port = Number(input.port ?? current.port);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('المنفذ يجب أن يكون بين 1024 و65535.');
