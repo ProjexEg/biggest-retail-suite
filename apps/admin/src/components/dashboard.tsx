@@ -140,7 +140,7 @@ export default function Dashboard(){
     }
     if(!result.data){
       setProfileSetupRequired(true);
-      setProfileSetupError('الحساب موجود في Supabase Auth، لكن لا يوجد له سجل موظف في public.profiles. أضف سجل الملف من SQL المرفق أو اطلب من السوبر أدمن إنشاء حسابك.');
+      setProfileSetupError('هذا الحساب غير مهيأ: تم إنشاؤه في نظام الدخول لكن بلا سجل موظف نشط. اطلب من السوبر أدمن إعادة الدعوة من لوحة الفروع والموظفين، أو تنشيط الملف ثم سجّل الدخول من جديد.');
       setProfile(null);setAuthReady(true);return;
     }
     setProfileSetupRequired(false);setProfileSetupError('');setLoginError('');setProfile(result.data);setAuthReady(true);
