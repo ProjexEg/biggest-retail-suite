@@ -9,6 +9,7 @@ import { createSale, createReturn } from './sales.js';
 import { startSync } from './sync.js';
 import { startLocalBackup } from './backup.js';
 import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueues, savePrinterConfig } from './printer.js';
+import { STAFF_SIGNIN_ENABLED, closeSession, openSession, rememberCredential, resolveSession, verifyCachedCredential, verifyOnline } from './staff-auth.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -24,6 +25,41 @@ app.use((req, res, next) => {
   if (!token || !req.get('x-branch-token') || !safeEqual(req.get('x-branch-token')!, token)) return res.status(401).json({ error: 'UNAUTHORIZED' });
   next();
 });
+// Staff sign-in (BRANCH_STAFF_SIGNIN=1): the person at the till signs in with their own account and
+// staff routes require that session. The device token above still gates the whole API.
+const STAFF_ROUTES = [/^\/v1\/sales/, /^\/v1\/returns/, /^\/v1\/customers/, /^\/v1\/shifts/, /^\/v1\/attendance/, /^\/v1\/catalog\//, /^\/v1\/summary$/];
+const sessionOf = (req: express.Request) => resolveSession(req.get('x-session-token') || undefined);
+app.use((req, res, next) => {
+  if (!STAFF_SIGNIN_ENABLED || !STAFF_ROUTES.some((pattern) => pattern.test(req.path))) return next();
+  const session = sessionOf(req);
+  if (!session) return res.status(401).json({ error: 'SIGN_IN_REQUIRED' });
+  (req as any).staff = session.staff;
+  next();
+});
+app.post('/v1/auth/login', async (req, res) => {
+  const parsed = z.object({ email: z.string().trim().email().max(200), password: z.string().min(1).max(200) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_SIGN_IN' });
+  const online = await verifyOnline(parsed.data.email, parsed.data.password);
+  if (online.staff) {
+    rememberCredential(online.staff, parsed.data.password);
+    return res.json(openSession(online.staff));
+  }
+  if (online.error === 'INVALID_CREDENTIALS') return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+  if (online.error) return res.status(403).json({ error: online.error });
+  const cached = verifyCachedCredential(parsed.data.email, parsed.data.password);
+  if (!cached) return res.status(401).json({ error: 'SIGN_IN_NEEDS_INTERNET' });
+  return res.json({ ...openSession(cached), offline: true });
+});
+app.post('/v1/auth/logout', (req, res) => {
+  closeSession(req.get('x-session-token') || '');
+  res.json({ ok: true });
+});
+app.get('/v1/auth/session', (req, res) => {
+  const session = sessionOf(req);
+  if (!session) return res.status(401).json({ error: 'SIGN_IN_REQUIRED' });
+  res.json(session);
+});
+
 function safeEqual(a: string, b: string) {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
@@ -95,7 +131,8 @@ app.post('/v1/sales', (req, res) => {
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_SALE', details: parsed.error.flatten() });
   if (!parsed.data.training && !db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_REQUIRED', message: 'يجب فتح وردية قبل تسجيل البيع.' });
-  try { return res.status(201).json(createSale(parsed.data)); }
+  const staff = (req as any).staff as { userId: string; displayName: string | null } | undefined;
+  try { return res.status(201).json(createSale({ ...parsed.data, cashier: staff ? { id: staff.userId, name: staff.displayName || undefined } : undefined })); }
   catch (error) { return res.status(409).json({ error: (error as Error).message }); }
 });
 
@@ -154,13 +191,14 @@ app.get('/v1/shifts/current', (_req, res) => {
   res.json(shift || null);
 });
 app.post('/v1/shifts/open', (req, res) => {
-  const cashierId = process.env.BRANCH_CASHIER_ID;
+  const staff = (req as any).staff as { userId: string; displayName: string | null } | undefined;
+  const cashierId = staff?.userId || process.env.BRANCH_CASHIER_ID;
   if (!cashierId) return res.status(503).json({ error: 'BRANCH_CASHIER_ID_NOT_CONFIGURED' });
   const parsed = z.object({ openingCashMinor: z.number().int().nonnegative().max(100000000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_OPENING_CASH' });
   if (db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_ALREADY_OPEN' });
   const id = crypto.randomUUID(); const openedAt = new Date().toISOString();
-  db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name) values(?,?,?,?,?)').run(id,cashierId,openedAt,parsed.data.openingCashMinor,process.env.BRANCH_CASHIER_NAME || null);
+  db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name) values(?,?,?,?,?)').run(id,cashierId,openedAt,parsed.data.openingCashMinor,staff?.displayName || process.env.BRANCH_CASHIER_NAME || null);
   addOutbox('shift.opened',{shiftId:id,cashierId,deviceId:process.env.BRANCH_DEVICE_ID||'device-local',openedAt,openingCashMinor:parsed.data.openingCashMinor});
   res.status(201).json({ id, openedAt, openingCashMinor: parsed.data.openingCashMinor });
 });

@@ -8,6 +8,8 @@ export type SaleInput = {
   paidMinor: number;
   payments?: { method: 'cash'|'card'|'instapay'|'wallet'|'other'; amountMinor: number; reference?: string }[];
   training?: boolean;
+  /** The signed-in person, when staff sign-in is on. Falls back to the shift/settings cashier. */
+  cashier?: { id?: string; name?: string };
 };
 
 export const createSale = db.transaction((input: SaleInput) => {
@@ -41,10 +43,11 @@ export const createSale = db.transaction((input: SaleInput) => {
 
   const saleId = crypto.randomUUID();
   const now = new Date().toISOString();
-  const shiftRow = db.prepare('select cashier_name from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
-  const cashierName = (shiftRow && shiftRow.cashier_name) || process.env.BRANCH_CASHIER_NAME || null;
-  db.prepare('insert into sales(id,invoice_no,customer_id,total_minor,paid_minor,status,training,occurred_at,cashier_name) values(?,?,?,?,?,?,?,?,?)')
-    .run(saleId, input.invoiceNo, input.customerId || null, total, input.paidMinor, 'posted', input.training ? 1 : 0, now, cashierName);
+  const shiftRow = db.prepare('select cashier_name,cashier_id from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
+  const cashierName = input.cashier?.name || (shiftRow && shiftRow.cashier_name) || process.env.BRANCH_CASHIER_NAME || null;
+  const cashierId = input.cashier?.id || (shiftRow && shiftRow.cashier_id) || process.env.BRANCH_CASHIER_ID || null;
+  db.prepare('insert into sales(id,invoice_no,customer_id,total_minor,paid_minor,status,training,occurred_at,cashier_name,cashier_id) values(?,?,?,?,?,?,?,?,?,?)')
+    .run(saleId, input.invoiceNo, input.customerId || null, total, input.paidMinor, 'posted', input.training ? 1 : 0, now, cashierName, cashierId);
   const insertLine = db.prepare('insert into sale_lines(id,sale_id,variant_id,quantity,unit_price_minor) values(?,?,?,?,?)');
   const insertPayment = db.prepare('insert into sale_payments(id,sale_id,method,amount_minor,reference) values(?,?,?,?,?)');
   const move = db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)');
