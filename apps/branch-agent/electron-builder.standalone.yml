@@ -13,6 +13,11 @@ files:
   - package.json
   - node_modules/better-sqlite3/**/*
 asar: true
+# The branch package's entry is the till UI; this build starts the service shell instead.
+extraMetadata:
+  main: standalone/main.cjs
+  name: biggest-branch-service
+  description: BIGGEST branch service (local till service on 127.0.0.1:4317)
 win:
   target:
     - target: nsis
