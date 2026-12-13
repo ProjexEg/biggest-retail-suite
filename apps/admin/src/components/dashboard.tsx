@@ -31,28 +31,28 @@ type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'sale
 type NavItem = { key:ModuleKey; label:string; icon:any; group:string; roles:string[] };
 const ALL_ROLES=['super_admin','admin','branch_manager','stock_keeper','accountant','cashier'];
 const nav:NavItem[] = [
-  {key:'overview',label:'نظرة عامة',icon:LayoutDashboard,group:'الرئيسية',roles:ALL_ROLES},
+  {key:'overview',label:'نظرة عامة',icon:LayoutDashboard,group:'الرئيسية',roles:['super_admin','admin','stock_keeper','accountant','cashier']},
   {key:'models',label:'الموديلات والمنتجات',icon:Package,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
   {key:'labels',label:'طباعة QR والباركود',icon:Command,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
   {key:'intake',label:'إدخال البضاعة',icon:ArrowDownToLine,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
-  {key:'stock',label:'المخازن والأرصدة',icon:Boxes,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
+  {key:'stock',label:'المخازن والأرصدة',icon:Boxes,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','branch_manager']},
   {key:'transfers',label:'التحويلات',icon:Truck,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','branch_manager']},
   {key:'sales',label:'الفواتير والمبيعات',icon:ShoppingCart,group:'المبيعات والعملاء',roles:['super_admin','admin','branch_manager','accountant','cashier']},
   {key:'returns',label:'المرتجعات والاستبدال',icon:RefreshCw,group:'المبيعات والعملاء',roles:['super_admin','admin','branch_manager','cashier']},
-  {key:'orders',label:'الطلبات الإلكترونية',icon:ShoppingBag,group:'المبيعات والعملاء',roles:['super_admin','admin','branch_manager']},
+  {key:'orders',label:'الطلبات الإلكترونية',icon:ShoppingBag,group:'المبيعات والعملاء',roles:['super_admin','admin']},
   {key:'customers',label:'العملاء',icon:Users,group:'المبيعات والعملاء',roles:['super_admin','admin','branch_manager','accountant']},
   {key:'branches',label:'الفروع والموظفون',icon:Store,group:'الفريق والمالية',roles:['super_admin','admin']},
   {key:'quotas',label:'تجهيز أجهزة الفروع',icon:Boxes,group:'الفريق والمالية',roles:['super_admin','admin','stock_keeper']},
   {key:'attendance',label:'الحضور والنقاط',icon:CalendarClock,group:'الفريق والمالية',roles:ALL_ROLES},
   {key:'shifts',label:'ورديات الكاشير',icon:Clock3,group:'الفريق والمالية',roles:['super_admin','admin','branch_manager','accountant','cashier']},
   {key:'finance',label:'الخزائن والمصروفات',icon:Wallet,group:'الفريق والمالية',roles:['super_admin','admin','accountant']},
-  {key:'reports',label:'التقارير',icon:FileBarChart,group:'الإدارة والتقارير',roles:['super_admin','admin','branch_manager','accountant']},
+  {key:'reports',label:'التقارير',icon:FileBarChart,group:'الإدارة والتقارير',roles:['super_admin','admin','accountant']},
   {key:'permissions',label:'الصلاحيات والتصاريح',icon:ShieldCheck,group:'الإدارة والتقارير',roles:['super_admin','admin']},
   {key:'audit',label:'سجل النشاط',icon:ClipboardCheck,group:'الإدارة والتقارير',roles:['super_admin','admin']},
   {key:'settings',label:'الإعدادات',icon:Settings,group:'الإدارة والتقارير',roles:['super_admin','admin']},
-  {key:'approvals',label:'الموافقات والصلاحيات',icon:ShieldCheck,group:'الحوكمة',roles:['super_admin','admin','branch_manager','accountant']},
-  {key:'team_admin',label:'الموظفون والحضور (إدارة)',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin','branch_manager']},
-  {key:'attendance_ops',label:'إجازات وعطلات واعتراضات',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin','branch_manager']},
+  {key:'approvals',label:'الموافقات والصلاحيات',icon:ShieldCheck,group:'الحوكمة',roles:['super_admin','admin','accountant']},
+  {key:'team_admin',label:'الموظفون والحضور (إدارة)',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin']},
+  {key:'attendance_ops',label:'إجازات وعطلات واعتراضات',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin']},
   {key:'system_admin',label:'إعدادات النظام المتقدمة',icon:Settings,group:'الحوكمة',roles:['super_admin','admin']},
 ];
 const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
@@ -195,7 +195,7 @@ export default function Dashboard(){
   async function runMutation(action:()=>Promise<any>,message:string){setBusy(true);setError('');try{const result=await action();if(result?.error)throw new Error(result.error.message||result.error);notify(message);setShowCreate(false);await loadData();return true}catch(e){setError(e instanceof Error?e.message:'تعذر تنفيذ العملية.');return false}finally{setBusy(false)}}
   const filtered=useMemo(()=>rows.filter((row:any)=>JSON.stringify(row).toLowerCase().includes(search.toLowerCase())),[rows,search]);
   const allowed=nav.filter(item=>item.roles.includes(profile?.role||''));
-  const currentModule:ModuleKey=allowed.some(item=>item.key===active)?active:'overview';
+  const currentModule:ModuleKey=allowed.some(item=>item.key===active)?active:(allowed[0]?.key||'overview');
   const groups=[...new Set(allowed.map(x=>x.group))];
 
   if(!authReady)return <div className="auth-stage"><div className="auth-card"><div className="auth-spinner"/>جارٍ التحقق من الجلسة…</div></div>;
@@ -204,7 +204,7 @@ export default function Dashboard(){
   if(!profile)return <div className="auth-stage"><motion.div className="auth-card auth-card-wide" initial={{opacity:0,y:12}} animate={{opacity:1,y:0}}><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">BIGGEST · RETAIL OPERATIONS</span><h1>تسجيل الدخول</h1><p>ادخل إلى مساحة إدارة الشركة والفروع.</p><form onSubmit={signIn} className="auth-form" noValidate><label>البريد الإلكتروني<input required type="email" value={login.email} onChange={e=>setLogin({...login,email:e.target.value})} placeholder="name@company.com" autoComplete="username"/></label><label>كلمة المرور<input required type="password" value={login.password} onChange={e=>setLogin({...login,password:e.target.value})} placeholder="••••••••••" autoComplete="current-password"/></label>{loginError&&<div className="inline-error">{loginError}</div>}<button className="primary-action" disabled={loginBusy}>{loginBusy?'جارٍ التحقق…':'دخول آمن'} <ArrowLeft size={16}/></button></form><small>لا يوجد تسجيل ذاتي أو رسائل تفعيل. يتم إنشاء أول سوبر أدمن يدويًا، والحسابات التالية من لوحة الإدارة.</small></motion.div></div>;
 
   const meta=titleMap[currentModule];
-  const roleLabel=({super_admin:'سوبر أدمن',admin:'مدير نظام',branch_manager:'مدير فرع',stock_keeper:'مسؤول مخزون',accountant:'محاسب',cashier:'كاشير'} as Record<string,string>)[profile.role]||'موظف';
+  const roleLabel=({super_admin:'سوبر أدمن',admin:'مدير نظام',branch_manager:'فرع',stock_keeper:'مسؤول مخزون',accountant:'محاسب',cashier:'كاشير'} as Record<string,string>)[profile.role]||'موظف';
   const showRole=roleLabel.trim()!==String(profile.full_name||'').trim();
   return <DbContext.Provider value={{db,companyId:profile.company_id}}><BusyContext.Provider value={busy}><div className="admin-shell" dir="rtl">
     <aside className={`admin-sidebar ${mobileOpen?'expanded':''}`}><div className="admin-brand"><img src="/brand/brand-mark.png" alt="BIGGEST"/><div><b>BIGGEST</b><small>RETAIL CONTROL CENTER</small></div><button className="sidebar-close" onClick={()=>setMobileOpen(false)}><X size={17}/></button></div>
