@@ -57,18 +57,6 @@ jobs:
         shell: pwsh
         run: Get-ChildItem -Recurse apps/branch-agent/release -Filter *.exe | Select-Object FullName, Length
 
-      - name: Attach the installer to a release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: branch-agent-latest
-          name: Branch Agent — Windows installer
-          body: |
-            Windows installer for the BIGGEST branch (till) program.
-            Download the .exe and run it on the till PC, then fill the settings window
-            (branch id, location id, device id, device token, printer) from the admin.
-          files: apps/branch-agent/release/*.exe
-          fail_on_unmatched_files: true
-
       # Install, upgrade over the previous release, and uninstall — the only way to test this without
       # a Windows machine. Runs before the release is attached, so an asset on the release means it passed.
       - name: Upgrade over the previous release
@@ -76,7 +64,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $dir = Join-Path $env:ProgramFiles 'BIGGEST Branch'
+          $dir = Join-Path $env:ProgramFiles 'Retail Suite Branch'
           $prevDir = Join-Path $env:RUNNER_TEMP 'prev'
           New-Item -ItemType Directory -Force -Path $prevDir | Out-Null
           gh release download branch-agent-latest --pattern 'Retail.Suite.Branch.Setup.2.8.0.exe' --dir $prevDir --clobber
@@ -85,7 +73,9 @@ jobs:
           Write-Host "installing previous: $($prev.Name) ($($prev.Length) bytes)"
           Start-Process -FilePath $prev.FullName -ArgumentList '/S' -Wait
           Start-Sleep -Seconds 10
-          if (-not (Test-Path $dir)) { throw "previous install missing: $dir" }
+          if (-not (Test-Path $dir)) { $dir = (Get-ChildItem $env:ProgramFiles -Directory | Where-Object { Get-ChildItem $_.FullName -Filter 'Uninstall*.exe' -ErrorAction SilentlyContinue } | Select-Object -First 1).FullName }
+          if (-not $dir -or -not (Test-Path $dir)) { throw "previous install missing (looked under $env:ProgramFiles)" }
+          Write-Host "program folder: $dir" 
           $new = Get-ChildItem apps/branch-agent/release -Filter 'Retail.Suite.Branch.Setup.*.exe' | Select-Object -First 1
           if (-not $new) { throw 'no new installer to upgrade with' }
           Write-Host "upgrading with: $($new.Name) ($($new.Length) bytes)"
@@ -103,6 +93,18 @@ jobs:
           Start-Sleep -Seconds 10
           if (Test-Path $dir) { throw "uninstall after upgrade left files: $dir" }
           Write-Host 'uninstall after upgrade passed'
+
+      - name: Attach the installer to a release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: branch-agent-latest
+          name: Branch Agent — Windows installer
+          body: |
+            Windows installer for the BIGGEST branch (till) program.
+            Download the .exe and run it on the till PC, then fill the settings window
+            (branch id, location id, device id, device token, printer) from the admin.
+          files: apps/branch-agent/release/*.exe
+          fail_on_unmatched_files: true
 
       - name: Upload the installer as a build artifact
         continue-on-error: true
