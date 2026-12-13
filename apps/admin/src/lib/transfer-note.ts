@@ -3,6 +3,7 @@
  * Same visual language as the receipt: monochrome, Arabic first, the transfer number big enough
  * to match the paper against the screen when the goods arrive.
  */
+import { printHtml } from './invoice-document';
 export type TransferNoteLine = { sku?: string | null; name?: string | null; size?: string | null; color?: string | null; sent?: number | null; received?: number | null };
 export type TransferNote = {
   documentNo: string;
@@ -137,11 +138,5 @@ export function transferNoteReceiptHtml(note: TransferNote, companyName = 'إذ�
 export type TransferNoteFormat = 'a4' | 'receipt';
 
 export function printTransferNote(note: TransferNote, companyName?: string, format: TransferNoteFormat = 'a4') {
-  const frame = window.open('', '_blank', format === 'receipt' ? 'width=420,height=900' : 'width=900,height=1000');
-  if (!frame) return false;
-  frame.document.write(format === 'receipt' ? transferNoteReceiptHtml(note, companyName) : transferNoteHtml(note, companyName));
-  frame.document.close();
-  frame.focus();
-  setTimeout(() => { frame.print(); }, 250);
-  return true;
+  return printHtml(format === 'receipt' ? transferNoteReceiptHtml(note, companyName) : transferNoteHtml(note, companyName), format);
 }

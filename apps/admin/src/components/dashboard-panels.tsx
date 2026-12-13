@@ -107,7 +107,7 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
 export type BranchForm = { code: string; name: string };
 // What each stored role is called in the product. The stored values stay as they are (RLS reads them).
 const ROLE_NAMES: Record<string, string> = {
-  super_admin: 'سوبر أدمن', admin: 'أدمن', branch_manager: 'فرع', stock_keeper: 'مسؤول المخزن', accountant: 'محاسب', cashier: 'كاشير',
+  super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch_manager: 'مدير فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير',
 };
 
 export type StaffForm = { email: string; fullName: string; password: string; role: string; branchId: string };

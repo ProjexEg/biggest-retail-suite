@@ -73,11 +73,25 @@ export function invoiceReceiptHtml(inv: Invoice, companyName = 'BIGGEST'): strin
 }
 
 export type DocumentFormat = 'a4' | 'receipt';
-export function printInvoice(inv: Invoice, companyName?: string, format: DocumentFormat = 'a4') {
-  const frame = window.open('', '_blank', format === 'receipt' ? 'width=420,height=900' : 'width=900,height=1000');
-  if (!frame) return false;
-  frame.document.write(format === 'receipt' ? invoiceReceiptHtml(inv, companyName) : invoiceHtml(inv, companyName));
-  frame.document.close(); frame.focus();
-  setTimeout(() => frame.print(), 250);
+/** Print through a hidden iframe so a blocked popup can never swallow the document. */
+export function printHtml(html: string, format: DocumentFormat = 'a4') {
+  const previous = document.getElementById('biggest-print-frame');
+  if (previous) previous.remove();
+  const frame = document.createElement('iframe');
+  frame.id = 'biggest-print-frame';
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = `position:fixed;top:0;left:-10000px;border:0;${format === 'receipt' ? 'width:420px;height:900px;' : 'width:900px;height:1000px;'}`;
+  document.body.appendChild(frame);
+  const doc = frame.contentDocument;
+  if (!doc) { frame.remove(); return false; }
+  doc.open(); doc.write(html); doc.close();
+  setTimeout(() => {
+    try { frame.contentWindow?.focus(); frame.contentWindow?.print(); } catch { /* printing is the browser's call */ }
+    setTimeout(() => frame.remove(), 60_000);
+  }, 250);
   return true;
+}
+
+export function printInvoice(inv: Invoice, companyName?: string, format: DocumentFormat = 'a4') {
+  return printHtml(format === 'receipt' ? invoiceReceiptHtml(inv, companyName) : invoiceHtml(inv, companyName), format);
 }
