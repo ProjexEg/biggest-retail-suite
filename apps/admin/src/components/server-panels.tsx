@@ -225,11 +225,10 @@ export function StockTable({ db, companyId, locations, refreshKey, role }: { db:
   ];
   const filters: FilterDef[] = [
     { key: 'loc', label: 'الموقع', kind: 'select', column: 'location_id', options: locations.map((l) => ({ value: l.id, label: l.name })) },
-    { key: 'sku', label: 'SKU', kind: 'text', column: 'variants.sku' },
     { key: 'size', label: 'المقاس', kind: 'text', column: 'variants.size' },
   ];
   return <ServerTable db={db} table="inventory_balances" select="location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants!inner(sku,size,color_name,models(name,code))" base={[['company_id', 'eq', companyId]]}
-    columns={columns} filters={filters} defaultSort={{ column: 'on_hand', asc: false }} tieBreakers={['location_id', 'variant_id']} rowKey={(r) => `${r.location_id}:${r.variant_id}`} refreshKey={refreshKey} exportName="stock-balances" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper'}
+    columns={columns} filters={filters} searchRelation={{ table: 'variants', columns: ['sku', 'barcode'] }} searchPlaceholder="ابحث بكود الصنف أو الباركود…" defaultSort={{ column: 'on_hand', asc: false }} tieBreakers={['location_id', 'variant_id']} rowKey={(r) => `${r.location_id}:${r.variant_id}`} refreshKey={refreshKey} exportName="stock-balances" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper'}
     emptyTitle="لا توجد أرصدة" emptyHint="تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون." rowClassName={(r) => Number(r.on_hand) <= 0 ? 'row-alert' : undefined} />;
 }
 
