@@ -228,7 +228,7 @@ export function StockTable({ db, companyId, locations, refreshKey, role }: { db:
     { key: 'size', label: 'المقاس', kind: 'text', column: 'variants.size' },
   ];
   return <ServerTable db={db} table="inventory_balances" select="location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants!inner(sku,size,color_name,models(name,code))" base={[['company_id', 'eq', companyId]]}
-    columns={columns} filters={filters} defaultSort={{ column: 'on_hand', asc: true }} tieBreakers={['location_id', 'variant_id']} rowKey={(r) => `${r.location_id}:${r.variant_id}`} refreshKey={refreshKey} exportName="stock-balances" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper'}
+    columns={columns} filters={filters} defaultSort={{ column: 'on_hand', asc: false }} tieBreakers={['location_id', 'variant_id']} rowKey={(r) => `${r.location_id}:${r.variant_id}`} refreshKey={refreshKey} exportName="stock-balances" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper'}
     emptyTitle="لا توجد أرصدة" emptyHint="تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون." rowClassName={(r) => Number(r.on_hand) <= 0 ? 'row-alert' : undefined} />;
 }
 
@@ -721,11 +721,13 @@ export function SettingsVersionsTable({ db, companyId, refreshKey }: { db: any; 
  * What a branch may see of the other branches: availability only, never the central warehouse.
  * Picking a row starts a request FROM that branch TO the user's own branch.
  */
+const AVAILABILITY_PAGE_SIZE = 25;
 export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPick: (fromLocationId: string, variantId: string) => void; myLocationId?: string | null }) {
   const [rows, setRows] = useState<any[]>([]);
   const [info, setInfo] = useState<Record<string, { sku?: string; name?: string; size?: string; color?: string }>>({});
   const [locations, setLocations] = useState<Record<string, string>>({});
   const [query, setQuery] = useState('');
+  const [pagesState, setPages] = useState<Record<string, number>>({});
   const [err, setErr] = useState('');
   useEffect(() => {
     let live = true;
@@ -752,24 +754,38 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
   }, [db]);
   const filtered = rows.filter((r) => { const s = query.trim(); if (!s) return true; const v = info[r.variant_id] || {}; return [v.sku, v.name, v.size, v.color, r.branch_name].some((x) => String(x || '').toLowerCase().includes(s.toLowerCase())); });
   const grouped = filtered.reduce((acc: Record<string, any[]>, row) => { (acc[row.branch_name] = acc[row.branch_name] || []).push(row); return acc; }, {});
+  const pages = pagesState;
   // Until migration 0036 runs the function does not exist; the section stays out of the way instead of showing a raw error.
   if (err === '__NO_RPC__') return null;
   return <Panel title="المتاح في الفروع التانية" sub="الفرع بيشوف متاح الفروع بس - مش المخزن المركزي. اختار صنف وابدأ طلب تحويل منه لفرعك.">
     <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث بالكود أو الصنف أو الفرع…" style={{ maxWidth: 360, marginBottom: 12 }} />
     {err && <div className="notice error" role="alert">{err}</div>}
     {!err && !rows.length && <p className="form-hint">لا يوجد رصيد متاح في الفروع التانية الآن.</p>}
-    {Object.entries(grouped).map(([branch, list]) => <div key={branch} style={{ marginBottom: 14 }}>
-      <h3 style={{ fontSize: 14, margin: '0 0 6px' }}>{branch}</h3>
-      <div className="table-scroll"><table className="pro-table"><thead><tr><th>الكود</th><th>الصنف</th><th>المقاس</th><th>اللون</th><th>المتاح</th><th></th></tr></thead><tbody>
-        {list.map((r) => <tr key={`${r.branch_id}-${r.variant_id}`}>
-          <td className="code-text" dir="ltr">{info[r.variant_id]?.sku || '—'}</td>
-          <td>{info[r.variant_id]?.name || '—'}</td>
-          <td>{info[r.variant_id]?.size || '—'}</td>
-          <td>{info[r.variant_id]?.color || '—'}</td>
-          <td><b>{Number(r.available)}</b></td>
-          <td><button type="button" className="secondary-action" onClick={() => onPick(locations[r.branch_id] || '', r.variant_id)}>اطلب من الفرع</button></td>
-        </tr>)}
-      </tbody></table></div>
-    </div>)}
+    {Object.entries(grouped).map(([branch, list]) => {
+      const page = pages[branch] || 1;
+      const pageCount = Math.max(1, Math.ceil(list.length / AVAILABILITY_PAGE_SIZE));
+      const current = Math.min(page, pageCount);
+      const visible = list.slice((current - 1) * AVAILABILITY_PAGE_SIZE, current * AVAILABILITY_PAGE_SIZE);
+      return <div key={branch} style={{ marginBottom: 14 }}>
+        <h3 style={{ fontSize: 14, margin: '0 0 6px' }}>{branch} <small style={{ fontWeight: 400, color: '#7d8981' }}>· {list.length.toLocaleString('ar-EG')} صنف متاح</small></h3>
+        <div className="table-scroll"><table className="pro-table"><thead><tr><th>الكود</th><th>الصنف</th><th>المقاس</th><th>اللون</th><th>المتاح</th><th></th></tr></thead><tbody>
+          {visible.map((r) => <tr key={`${r.branch_id}-${r.variant_id}`}>
+            <td className="code-text" dir="ltr">{info[r.variant_id]?.sku || '—'}</td>
+            <td>{info[r.variant_id]?.name || '—'}</td>
+            <td>{info[r.variant_id]?.size || '—'}</td>
+            <td>{info[r.variant_id]?.color || '—'}</td>
+            <td><b>{Number(r.available)}</b></td>
+            <td><button type="button" className="secondary-action" onClick={() => onPick(locations[r.branch_id] || '', r.variant_id)}>اطلب من الفرع</button></td>
+          </tr>)}
+        </tbody></table></div>
+        {pageCount > 1 && <div className="srv-pager">
+          <small>صفحة {current.toLocaleString('ar-EG')} من {pageCount.toLocaleString('ar-EG')} · {(list.length).toLocaleString('ar-EG')} صنف</small>
+          <div className="srv-pages">
+            <button type="button" className="table-action" disabled={current <= 1} onClick={() => setPages((p) => ({ ...p, [branch]: current - 1 }))}>السابق</button>
+            <button type="button" className="table-action" disabled={current >= pageCount} onClick={() => setPages((p) => ({ ...p, [branch]: current + 1 }))}>التالي</button>
+          </div>
+        </div>}
+      </div>;
+    })}
   </Panel>;
 }

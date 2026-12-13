@@ -84,6 +84,13 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
   const [values, setValues] = useState<Record<string, string>>({});
   const [sort, setSort] = useState(defaultSort);
   const [loading, setLoading] = useState(true);
+  // A slow query should say it is still working, not look frozen on a spinner.
+  const [slowLoad, setSlowLoad] = useState(false);
+  useEffect(() => {
+    if (!loading) { setSlowLoad(false); return; }
+    const timer = setTimeout(() => setSlowLoad(true), 4000);
+    return () => clearTimeout(timer);
+  }, [loading]);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<Record<string, T>>({});
   const [exporting, setExporting] = useState(false);
@@ -254,7 +261,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
           </tbody>
         </table>
         {!loading && !error && rows.length === 0 && <div className="empty-row"><b>{emptyTitle}</b><small>{emptyHint}</small></div>}
-        {loading && rows.length === 0 && <div className="loading-line"><span />جارٍ التحميل…</div>}
+        {loading && rows.length === 0 && <div className="loading-line"><span />{slowLoad ? 'الاستعلام بياخد وقت أطول من المعتاد… الصفحة شغالة، استنى شوية.' : 'جارٍ التحميل…'}</div>}
       </div>
 
       <div className="srv-pager">
