@@ -367,7 +367,18 @@ window.OFFICE = (function () {
     const permitButton = `<div class="row-actions" style="margin-top:12px"><button class="btn primary" id="printPermitBtn">طباعة إذن A4</button></div>`;
     $('transferBody').innerHTML = `
       <div class="notice">${stateHtml(row.status)} · من ${esc(row.from?.name || '—')} إلى ${esc(row.to?.name || '—')} · ${date(row.created_at)}</div>
-      <div class="table-wrap" style="max-height:none"><table class="grid"><thead><tr><th>الصنف</th><th>الكود</th><th>المقاس</th><th>اللون</th><th>مُرسل</th><th>مُستلم</th></tr></thead><tbody>${lines || '<tr><td colspan="6">لا أسطر</td></tr>'}</tbody></table></div>${permitButton}`;
+      <div class="table-wrap" style="max-height:none"><table class="grid"><thead><tr><th>الصنف</th><th>الكود</th><th>المقاس</th><th>اللون</th><th>مُرسل</th><th>مُستلم</th></tr></thead><tbody>${lines || '<tr><td colspan="6">لا أسطر</td></tr>'}</tbody></table></div>
+      <div id="transferTimeline" class="notice" style="margin-top:12px">جارٍ تحميل مراحل التحويل…</div>${permitButton}`;
+    void (async () => {
+      const host = document.getElementById('transferTimeline');
+      try {
+        const data = await api(`/v1/cloud/transfers/${row.id}/timeline`);
+        const stages = data.stages || [];
+        host.innerHTML = stages.length
+          ? `<b style="display:block;margin-bottom:6px">مراحل التحويل</b>${stages.map((stage, index) => `<div style="display:flex;gap:8px;padding:3px 0"><span class="state ${index === stages.length - 1 ? 'green' : ''}">${index + 1}</span><span>${esc(stage.label)}${stage.who ? ' — ' + esc(stage.who) : ''}${stage.note ? ' · ' + esc(stage.note) : ''} <small style="color:#6a7c70">${stage.at ? date(stage.at) : ''}</small></span></div>`).join('')}`
+          : `<b>مراحل التحويل</b>${data.offline ? ' — التتبع التفصيلي يحتاج إنترنت، والحالة الحالية: ' + esc(row.status) : ' — لا مراحل مسجلة بعد.'}`;
+      } catch (error) { host.textContent = 'تعذر تحميل مراحل التحويل: ' + error.message; }
+    })();
     $('transferSubmit').classList.add('hidden');
     $('printPermitBtn').onclick = async () => {
       const result = await window.branchConfig.printDocument(window.PERMIT.html(row, context?.company?.name), 'a4');
@@ -632,7 +643,7 @@ window.OFFICE = (function () {
       if (!within(row.opened_at, range)) return false;
       return matches(text, row.profiles?.full_name);
     });
-    renderPaged('shiftsList', filtered, (row) => `<tr>
+    const pageRows = renderPaged('shiftsList', filtered, (row, index) => `<tr>
       <td>${esc(row.profiles?.full_name || '—')}</td>
       <td>${esc(row.branches?.name || '—')}</td>
       <td>${date(row.opened_at)}</td>
@@ -642,8 +653,50 @@ window.OFFICE = (function () {
       <td>${row.closed_at ? money(row.actual_cash_minor) : '—'}</td>
       <td>${row.closed_at ? money(row.variance_minor) : '—'}</td>
       <td>${!row.closed_at ? '—' : row.reviewed_at ? `<span class="state green" title="${esc(row.review_note || '')}">تمت المراجعة</span>` : '<span class="state grey">لم تُراجع</span>'}</td>
-    </tr>`, '<tr><td colspan="9"><div class="empty"><b>لا توجد ورديات</b>تظهر الورديات بعد أول فتح وردية من نقطة البيع.</div></td></tr>', () => loadShifts(false).catch(() => {}));
+      <td class="row-actions">${!row.closed_at ? `<button class="btn small danger" data-force-close="${index}">إغلاق إداري</button>` : !row.reviewed_at ? `<button class="btn small" data-review="${index}">مراجعة</button>` : '—'}</td>
+    </tr>`, '<tr><td colspan="10"><div class="empty"><b>لا توجد ورديات</b>تظهر الورديات بعد أول فتح وردية من نقطة البيع.</div></td></tr>', () => loadShifts(false).catch(() => {}));
     bindFilters('shifts', () => loadShifts(false).catch(() => {}));
+    $('shiftsList').querySelectorAll('[data-review]').forEach((button) => {
+      button.onclick = () => openShiftDialog('review', pageRows[Number(button.dataset.review)]);
+    });
+    $('shiftsList').querySelectorAll('[data-force-close]').forEach((button) => {
+      button.onclick = () => openShiftDialog('force', pageRows[Number(button.dataset.forceClose)]);
+    });
+  }
+
+  // Reviewing a closed shift or closing a forgotten one — the same two actions the site offers.
+  function openShiftDialog(kind, row) {
+    if (!row) return;
+    const review = kind === 'review';
+    const needsReason = !review || Number(row.variance_minor || 0) !== 0;
+    const veil = document.createElement('div');
+    veil.className = 'veil open';
+    veil.innerHTML = `<div class="dialog"><div class="dialog-head"><h3>${review ? `مراجعة وردية ${esc(row.profiles?.full_name || '')}` : 'إغلاق إداري لوردية مفتوحة'}</h3><button data-x>×</button></div>
+      <div class="form">
+        <div class="notice">المتوقع ${money(row.expected_cash_minor)} · الفعلي ${money(row.actual_cash_minor)} · الفرق ${money(row.variance_minor)}</div>
+        ${review ? '' : `<label class="field"><span>النقد الفعلي (ج.م)</span><input id="shiftCash" type="number" min="0" step="0.01" value="${(Number(row.actual_cash_minor || 0) / 100).toFixed(2)}"/></label>`}
+        <label class="field"><span>${needsReason ? (review ? 'سبب الفرق / قرار المراجعة (مطلوب)' : 'سبب الإغلاق الإداري (مطلوب)') : 'ملاحظة (اختياري)'}</span><input id="shiftNote" placeholder="${review ? 'مثال: فرق ١٢ ج.م بسبب فكة ناقصة' : 'مثال: الكاشير نسي الإغلاق نهاية اليوم'}"/></label>
+        <div id="shiftError" class="notice error" style="display:none"></div>
+      </div>
+      <div class="dialog-actions"><button class="btn" data-x>إلغاء</button><button class="btn primary" id="shiftSubmit">${review ? 'اعتماد المراجعة' : 'إغلاق إداري'}</button></div></div>`;
+    document.body.appendChild(veil);
+    const close = () => veil.remove();
+    veil.querySelectorAll('[data-x]').forEach((button) => { button.onclick = close; });
+    veil.querySelector('#shiftSubmit').onclick = async () => {
+      const note = veil.querySelector('#shiftNote').value.trim();
+      const error = veil.querySelector('#shiftError');
+      if (needsReason && note.length < 5) { error.textContent = 'السبب مطلوب (٥ أحرف على الأقل).'; error.style.display = 'block'; return; }
+      try {
+        if (review) await api(`/v1/cloud/shifts/${row.id}/review`, { method: 'POST', body: JSON.stringify({ note }) });
+        else {
+          const cash = Math.round(Number(veil.querySelector('#shiftCash').value || 0) * 100);
+          await api(`/v1/cloud/shifts/${row.id}/force-close`, { method: 'POST', body: JSON.stringify({ actualCashMinor: cash, reason: note }) });
+        }
+        close();
+        P.message(review ? 'تم اعتماد مراجعة الوردية.' : 'تم إغلاق الوردية إداريًا.');
+        await loadShifts();
+      } catch (err) { error.textContent = err.message; error.style.display = 'block'; }
+    };
   }
 
   // --- branches --------------------------------------------------------------------------

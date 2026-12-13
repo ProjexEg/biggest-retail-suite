@@ -257,6 +257,71 @@ app.post('/v1/cloud/transfers/:id/refuse', async (req, res) => {
   } catch (error) { cloudFailure(res, error); }
 });
 
+/**
+ * The stages of one transfer, the way the site shows them: built from the audit log and the stock
+ * movements, fetched only when someone opens the transfer (no extra read on every refresh). Offline,
+ * the stages we can know from the transfer itself are still shown.
+ */
+app.get('/v1/cloud/transfers/:id/timeline', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  const id = String(req.params.id || '');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'INVALID_ID', message: 'رقم التحويل غير صالح.' });
+  try {
+    const [audit, movements] = await Promise.all([
+      selectRows(`audit_logs?select=action,created_at,after_data,actor:profiles!audit_logs_actor_id_fkey(full_name)&entity=eq.transfer&entity_id=eq.${id}&order=created_at`, session.accessToken),
+      selectRows(`stock_movements?select=kind,created_at,quantity_delta&reference_type=eq.transfer&reference_id=eq.${id}&order=created_at`, session.accessToken),
+    ]);
+    const LABELS: Record<string, string> = {
+      'transfer.created': 'تم إنشاء الطلب', 'transfer.approved': 'اعتماد الطلب',
+      'transfer.dispatched': 'طلع للتسليم', 'transfer.received': 'تم الاستلام', 'transfer.refused': 'رفض الطلب',
+    };
+    const stages: Array<{ key: string; label: string; at: string | null; who: string | null; note?: string }> = [];
+    for (const row of Array.isArray(audit) ? audit : []) {
+      const label = LABELS[row.action];
+      if (!label) continue;
+      const after = row.after_data || {};
+      stages.push({
+        key: `${row.action}-${row.created_at}`, label, at: row.created_at, who: row.actor?.full_name || null,
+        note: row.action === 'transfer.refused' ? String(after.reason || '')
+          : row.action === 'transfer.received' ? (after.status === 'completed' ? 'استلام كامل' : 'استلام جزئي') : '',
+      });
+    }
+    for (const move of Array.isArray(movements) ? movements : []) {
+      stages.push({ key: `move-${move.created_at}-${move.kind}`, label: move.kind === 'transfer_out' ? 'طلع للتسليم (حركة المخزون)' : 'تم الاستلام (حركة المخزون)', at: move.created_at, who: null, note: `${Number(move.quantity_delta || 0)} قطعة` });
+    }
+    stages.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+    res.json({ stages, offline: false });
+  } catch (error) {
+    if (error instanceof CloudError) return res.json({ stages: [], offline: true, message: 'التتبع التفصيلي يحتاج إنترنت.' });
+    cloudFailure(res, error);
+  }
+});
+
+/** Reviewing a closed shift, and closing a forgotten one administratively — the site's two actions. */
+app.post('/v1/cloud/shifts/:id/review', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  const note = String(req.body?.note || '').trim();
+  if (note.length > 0 && note.length < 5) return res.status(400).json({ error: 'REASON_REQUIRED', message: 'السبب مطلوب (٥ أحرف على الأقل).' });
+  try {
+    await rpc('review_cash_shift', { p_shift: req.params.id, p_note: note || null }, session.accessToken);
+    await refreshMirror(session, { force: true });
+    res.json({ ok: true });
+  } catch (error) { cloudFailure(res, error); }
+});
+
+app.post('/v1/cloud/shifts/:id/force-close', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  const reason = String(req.body?.reason || '').trim();
+  const cash = Number(req.body?.actualCashMinor);
+  if (reason.length < 5) return res.status(400).json({ error: 'REASON_REQUIRED', message: 'السبب مطلوب (٥ أحرف على الأقل).' });
+  if (!Number.isFinite(cash) || cash < 0) return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'النقد الفعلي غير صالح.' });
+  try {
+    await rpc('force_close_cash_shift', { p_shift: req.params.id, p_actual_cash_minor: Math.round(cash), p_reason: reason }, session.accessToken);
+    await refreshMirror(session, { force: true });
+    res.json({ ok: true });
+  } catch (error) { cloudFailure(res, error); }
+});
+
 /** What is waiting on the device to be sent, so the screens can show it as «قيد الإرسال». */
 app.get('/v1/cloud/queue', (req, res) => {
   if (!staffOf(req)) return res.status(401).json({ error: 'SIGN_IN_REQUIRED' });

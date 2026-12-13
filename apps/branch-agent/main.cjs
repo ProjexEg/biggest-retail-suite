@@ -71,6 +71,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/backup\/summary$/,
     /^\/v1\/cloud\/sales(?:\?[^#]*)?$/,
     /^\/v1\/cloud\/sales\/[0-9a-f-]{36}$/i,
+    /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/timeline$/i,
   ].some((rule) => rule.test(pathname));
   if (method === 'POST') return [
     /^\/v1\/sales$/,
@@ -84,6 +85,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/cloud\/(?:transfers|mirror)$/,
     /^\/v1\/backup\/snapshot$/,
     /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/(?:receive|refuse)$/i,
+    /^\/v1\/cloud\/shifts\/[0-9a-f-]{36}\/(?:review|force-close)$/i,
   ].some((rule) => rule.test(pathname));
   return false;
 }
