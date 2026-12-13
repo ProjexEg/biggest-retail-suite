@@ -50,11 +50,11 @@ function recordFailedEvents(events: any[], error: Error) {
   tx();
 }
 
-async function pushPending() {
+async function pushPending(): Promise<boolean> {
   const events = db.prepare(`select id,event_type,payload,created_at from outbox
     where status in ('pending','failed') and (next_attempt_at is null or next_attempt_at<=?) order by created_at limit 100`)
     .all(new Date().toISOString()) as any[];
-  if (!events.length) return;
+  if (!events.length) return false;
   try {
     await jsonRequest(`${api}/v1/sync/push`, {
       method: 'POST',
@@ -63,6 +63,7 @@ async function pushPending() {
     const mark = db.prepare("update outbox set status='synced',last_error=null,next_attempt_at=null where id=?");
     const tx = db.transaction(() => events.forEach((event) => mark.run(event.id)));
     tx();
+    return true;
   } catch (error) {
     recordFailedEvents(events,error as Error);
     throw error;
@@ -111,10 +112,11 @@ function applyChanges(changes: any[], locationId: string) {
   }
 }
 
-async function pullChanges() {
+async function pullChanges(): Promise<boolean> {
   const locationId = (db.prepare("select value from meta where key='branch_location_id'").get() as any)?.value;
   if (!locationId) throw new Error('Branch location is not provisioned');
-  // drain the whole backlog (500 changes per request) instead of one batch per 15-second cycle
+  let applied = 0;
+  // drain the whole backlog (500 changes per request) instead of one batch per cycle
   for (let batch = 0; batch < 200; batch++) {
     const cursor = Number(getState('cursor') || 0);
     const result = await jsonRequest(`${api}/v1/sync/pull?deviceId=${encodeURIComponent(deviceId!)}&cursor=${cursor}`, { headers: { 'x-device-token': token || '' } });
@@ -123,26 +125,39 @@ async function pullChanges() {
       applyChanges(changes, locationId);
       if (result.nextCursor !== undefined) setState('cursor', String(result.nextCursor));
     })();
-    if (changes.length < 500) return;
+    applied += changes.length;
+    if (changes.length < 500) return applied > 0;
   }
+  return applied > 0;
 }
 
-async function syncOnce() {
-  if (running || !api || !deviceId || !branchId || !token) return;
+// A cycle that moved nothing goes quiet for a minute; a cycle that pushed or pulled
+// something comes straight back in 15 seconds. A failing cycle retries at the fast rate.
+// This is what keeps the cloud request count inside the free daily allowance.
+const ACTIVE_DELAY_MS = 15_000;
+const IDLE_DELAY_MS = 60_000;
+
+async function syncOnce(): Promise<boolean> {
+  if (running || !api || !deviceId || !branchId || !token) return false;
   running = true;
   try {
     await bootstrap();
-    await pushPending();
-    await pullChanges();
+    const pushed = await pushPending();
+    const pulled = await pullChanges();
     setState('last_success',new Date().toISOString());
+    return pushed || pulled;
   } catch (error) {
     console.error('[sync]',(error as Error).message);
     setState('last_error',(error as Error).message.slice(0,500));
     setState('last_attempt',new Date().toISOString());
+    return true;
   } finally { running = false; }
 }
 
 export function startSync() {
-  void syncOnce();
-  setInterval(() => { void syncOnce(); },15_000);
+  const tick = async () => {
+    const hadWork = await syncOnce();
+    setTimeout(() => { void tick(); }, hadWork ? ACTIVE_DELAY_MS : IDLE_DELAY_MS);
+  };
+  void tick();
 }
