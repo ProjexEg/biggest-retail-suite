@@ -588,6 +588,47 @@ app.post('/v1/admin/staff/create', async c => {
   return c.json({ ok: true, userId, email: parsed.data.email.toLowerCase(), role: parsed.data.role, emailSent: false }, 201);
 });
 
+// Local-server account: an admin sets a new password for a server_operator. The password is never
+// logged, never returned, and the action is written to the audit trail naming both people.
+app.post('/v1/server-operator/reset-password', async c => {
+  const auth = await authorizedCompanyAdmin(c);
+  if ('error' in auth) return authFailure(c, auth.error);
+  if (!['super_admin','admin'].includes(auth.profile.role)) {
+    return c.json(jsonError('FORBIDDEN', 403, 'تغيير كلمة مرور مسؤول السيرفر متاح للأدمن فقط.'), 403);
+  }
+  const schema = z.object({
+    userId: z.string().uuid(),
+    newPassword: z.string().min(12).max(128),
+  }).strict();
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json(jsonError('INVALID_RESET_DETAILS', 400, 'كلمة المرور الجديدة لازم تكون ١٢ حرف على الأقل.'), 400);
+  }
+  const { data: target, error: targetError } = await auth.db.from('profiles')
+    .select('id,role,company_id,active')
+    .eq('id', parsed.data.userId)
+    .eq('company_id', auth.profile.company_id)
+    .maybeSingle();
+  if (targetError || !target) return c.json(jsonError('USER_NOT_FOUND', 404, 'الحساب غير موجود داخل شركتك.'), 404);
+  if (target.role !== 'server_operator') return c.json(jsonError('NOT_A_SERVER_OPERATOR', 422, 'الحساب ده مش مسؤول سيرفر.'), 422);
+
+  const { error: updateError } = await auth.db.auth.admin.updateUserById(parsed.data.userId, { password: parsed.data.newPassword });
+  if (updateError) {
+    const message = updateError.message || 'تعذر تحديث كلمة المرور.';
+    const weak = /weak|short|least/i.test(message);
+    return c.json(jsonError(weak ? 'PASSWORD_TOO_WEAK' : 'PASSWORD_RESET_FAILED', weak ? 422 : 500, weak ? 'كلمة المرور ضعيفة، اختر كلمة أقوى.' : message), weak ? 422 : 500);
+  }
+  await auth.db.from('audit_logs').insert({
+    company_id: auth.profile.company_id,
+    actor_id: auth.profile.id,
+    action: 'server.password_reset',
+    entity: 'profile',
+    entity_id: parsed.data.userId,
+    after_data: { by: auth.profile.id, at: new Date().toISOString() },
+  });
+  return c.json({ ok: true, userId: parsed.data.userId }, 200);
+});
+
 // Public diagnostics: says what is misconfigured without leaking secrets. Use it when the store shows 503.
 app.get('/v1/health', async c => {
   // The detailed checks name internal tables, the company id and the configured key type, so they are
