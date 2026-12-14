@@ -439,3 +439,11 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
   .ops-tabs{flex-wrap:wrap;overflow-x:visible}
   .ops-tabs button{flex:1 1 calc(50% - 3px);min-width:0;text-align:center;padding:9px 6px}
 }
+
+/* Phones: sortable column headers were 20px tall and the pager numbers 25px wide, both below a comfortable thumb
+   target. The cover badge on product cards was 7px text and unreadable. */
+@media (max-width:560px){
+  .srv-sort{display:inline-flex;align-items:center;min-height:30px}
+  .srv-pages .table-action{min-width:32px;min-height:32px;padding:0 6px}
+}
+.cover-tag,.model-image-thumb .cover-tag{font-size:9px}
