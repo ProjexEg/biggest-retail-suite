@@ -14,7 +14,7 @@ import { startLocalBackup } from './backup.js';
 import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueues, savePrinterConfig } from './printer.js';
 import { STAFF_SIGNIN_ENABLED, closeSession, openSession, rememberCredential, resolveStaff, verifyCachedCredential, verifyOnline, type StaffSession } from './staff-auth.js';
 import { CloudError, q, rpc, selectRows } from './cloud.js';
-import { mirrorAge, queueTransfer, queuedTransfers, readMirror, readMirrorOne, refreshMirror } from './mirror.js';
+import { mirrorAge, pendingReplayCount, queueTransfer, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
 import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity } from './device.js';
 import { apiUrl, supabaseReady } from './config.js';
 
@@ -94,9 +94,13 @@ app.use(async (req, res, next) => {
   const session = await resolveStaff(sessionToken(req));
   if (!session) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع.' });
   (req as any).staff = session;
+  rememberSession(session);
   next();
 });
 const staffOf = (req: express.Request) => (req as any).staff as StaffSession | undefined;
+// The newest session seen on this PC, so the replay timer has a token to work with.
+let lastActiveSession: StaffSession | null = null;
+const rememberSession = (session: StaffSession | undefined) => { if (session?.accessToken) lastActiveSession = session; };
 
 app.get('/v1/auth/session', async (req, res) => {
   const session = staffOf(req);
@@ -178,7 +182,10 @@ function cachedContext() {
 /** One shape for every mirrored screen: the rows, when they were pulled, and whether we are offline. */
 async function serveMirror(req: express.Request, res: express.Response, table: 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances') {
   const session = requireStaff(req, res); if (!session) return;
+  rememberSession(session);
   const refresh = session.accessToken ? await refreshMirror(session, { force: req.query.refresh === '1' }) : { ok: false, error: 'CLOUD_OFFLINE' };
+  // We just talked to the cloud, so anything the branch accepted while offline goes now, not on the tick.
+  if (refresh.ok && session.accessToken && pendingReplayCount() > 0) void replayNow(session).catch(() => null);
   const rows = readMirror(table);
   const age = mirrorAge();
   if (!rows.length && !refresh.ok) {
@@ -680,6 +687,13 @@ app.post('/v1/print/test', async (_req, res) => {
 });
 
 const port = Number(process.env.BRANCH_PORT || 4317);
+// Whatever the branch accepted offline goes out on the first chance, not on the ten-minute mirror tick.
+setInterval(() => {
+  const session = lastActiveSession;
+  if (!session?.accessToken || pendingReplayCount() === 0) return;
+  void replayNow(session).catch(() => null);
+}, 20_000);
+
 app.listen(port, '127.0.0.1', () => {
   console.log(`Branch Agent listening on 127.0.0.1:${port}`);
   loadDeviceIdentity();

@@ -160,6 +160,25 @@ export function queueTransfer(payload: { fromLocationId: string; toLocationId: s
   return id;
 }
 
+/**
+ * A branch that reconnects must not wait for the ten-minute mirror tick to send what it already
+ * accepted. Any request that reaches the cloud calls this; it sends the queue once, in order, and a
+ * slow retry (the mirror refresh) still covers whatever keeps failing.
+ */
+let replayRunning: Promise<{ sent: number; rejected: number }> | null = null;
+export function replayNow(session: StaffSession): Promise<{ sent: number; rejected: number }> {
+  if (replayRunning) return replayRunning;
+  replayRunning = (async () => {
+    try { return await replayQueued(session); }
+    finally { replayRunning = null; }
+  })();
+  return replayRunning;
+}
+
+export function pendingReplayCount(): number {
+  return Number((db.prepare("select count(*) n from cloud_outbox where status='pending'").get() as any)?.n || 0);
+}
+
 export function queuedTransfers() {
   return db.prepare("select id,kind,payload,created_at,status,attempts,last_error from cloud_outbox where status in ('pending','rejected') order by created_at desc limit 50").all();
 }
