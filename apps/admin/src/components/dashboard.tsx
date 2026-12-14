@@ -179,7 +179,7 @@ export default function Dashboard(){
     setProfileSetupRequired(false);setProfileSetupError('');setLoginError('');setProfile(result.data);setAuthReady(true);
   }
   const loadData=useCallback(async()=>{
-    if(!db||!profile)return;setBusy(true);setError('');setVersion(v=>v+1);
+    if(!db||!profile)return;setBusy(true);setError('');
     try{
       const jobs:Record<ModuleKey,()=>Promise<any>>={
         overview:async()=>{const [sales,models,customers,orders,stock]=await Promise.all([db.from('sales').select('id,total_minor,status').eq('company_id',profile.company_id).eq('training',false).order('occurred_at',{ascending:false}).limit(200),db.from('models').select('id').eq('company_id',profile.company_id).eq('active',true),db.from('customers').select('id').eq('company_id',profile.company_id),db.from('online_orders').select('id').eq('company_id',profile.company_id),db.from('inventory_balances').select('on_hand').eq('company_id',profile.company_id)]);const sum=(sales.data||[]).reduce((n:number,x:any)=>n+Number(x.total_minor||0),0);setOverview({sales:sum,invoices:sales.data?.length||0,models:models.data?.length||0,customers:customers.data?.length||0,orders:orders.data?.length||0,stockUnits:(stock.data||[]).reduce((n:number,x:any)=>n+Number(x.on_hand||0),0),pendingSync:0});return {data:sales.data||[],error:sales.error||models.error||customers.error||orders.error||stock.error};},
@@ -188,7 +188,9 @@ export default function Dashboard(){
         labels:()=>db.from('variants').select('id,sku,size,color_name,barcode,models(name,code)').eq('active',true).limit(1000),
         models:()=>{let q=db.from('models').select('id,code,name,slug,category_id,description,base_price_minor,compare_at_minor,seo_title,seo_description,published,featured,is_new_arrival,audience,fit_segment,cost_minor,active,created_at,categories(name),variants(id,sku,size,color_name,active,barcode,template_version),model_images(id,storage_key,sort_order)',{count:'exact'}).eq('company_id',profile.company_id);const s=modelQ.current.search;if(s)q=q.or(`name.ilike.%${s}%,code.ilike.%${s}%`);const from=(modelQ.current.page-1)*24;return q.order('code',{ascending:true}).order('id',{ascending:true}).range(from,from+23)},
         intake:()=>db.from('stock_intakes').select('id,document_no,status,created_at,locations(name),stock_intake_lines(quantity,variants(sku,size,color_name))').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(200),
-        stock:()=>db.from('inventory_balances').select('location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants(sku,size,color_name,models(name,code))').eq('company_id',profile.company_id).order('on_hand',{ascending:true}).limit(5000),
+        // The stock screen renders its own paged table (StockTable); this module-level query pulled 5,000 rows
+        // with joins and was thrown away, and it was one of the duplicate inventory_balances requests per open.
+        stock:()=>Promise.resolve({data:[],error:null}),
         transfers:()=>db.from('transfers').select('id,document_no,status,created_at,from:locations!transfers_from_location_fkey(name),to:locations!transfers_to_location_fkey(name),transfer_lines(variant_id,quantity_sent,quantity_received,variants(sku,size,color_name))').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(250),
         sales:()=>db.from('sales').select('id,invoice_no,total_minor,paid_minor,status,occurred_at,branches(name),customers(name,phone_last4),sale_lines(quantity,unit_price_minor,variants(sku,size,color_name,models(name)))').eq('company_id',profile.company_id).eq('training',false).order('occurred_at',{ascending:false}).limit(300),
         returns:()=>db.from('returns').select('id,document_no,reason,created_at,branches(name),original_sale_id,return_lines(quantity,refund_minor,variants(sku))').order('created_at',{ascending:false}).limit(200),
