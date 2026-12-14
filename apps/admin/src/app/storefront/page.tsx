@@ -283,6 +283,7 @@ export default function StorefrontSettingsPage() {
     {error && <div className="notice error">{error}</div>}{success && <div className="notice success"><Check size={15}/>{success}</div>}
     {profile && <section className="data-panel storefront-branch-directory"><div className="panel-heading"><div><b>إدارة الفروع الأساسية</b><small>تعديل الاسم وحالة الفرع يتطلب صلاحية مجموعة الفروع. كود الفرع ثابت حتى لا تتأثر الأكواد والحركات المرتبطة به.</small></div><div className="branch-head-actions"><span className="soft-tag">{branchRecords.length} فروع مسجلة</span><button className="primary-action compact" disabled={busy || !canEdit.branches || !Object.keys(branchEdits).length} onClick={()=>void saveAllBranches()}><Save size={14}/> حفظ تعديلات الفروع</button></div></div>{branchRecords.length ? <div className="storefront-branch-list">{branchRecords.map(branch => <article key={branch.id}><span className="branch-code" dir="ltr">{branch.code}</span><label>اسم الفرع<input value={branchEdits[branch.id]?.name ?? branch.name} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...(current[branch.id]||{active:branch.active}),name:event.target.value}}))}/></label><label className="branch-active-toggle"><input type="checkbox" checked={branchEdits[branch.id]?.active ?? branch.active} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...(current[branch.id]||{name:branch.name}),active:event.target.checked}}))}/> فرع نشط</label></article>)}</div> : <p className="form-hint">لا توجد فروع مسجلة. أنشئ الفروع من وحدة إدارة الفروع أولًا.</p>}</section>}
     {!profile && <div className="data-panel"><div className="panel-heading"><b>يلزم تسجيل الدخول</b></div><div style={{padding:20}}><Link href="/" className="primary-action">العودة إلى تسجيل الدخول</Link></div></div>}
+    {profile && <StoreStockPolicy db={db} companyId={profile.company_id} notify={setSuccess} />}
     {profile && <section className="data-panel readiness-panel"><div className="panel-heading"><div><b>جاهزية المتجر للنشر</b><small>فحص فعلي من البيانات المحفوظة</small></div><span className="soft-tag">{readiness.filter(item=>item.ok).length} / {readiness.length}</span></div>
       <ul className="readiness-list">{readiness.map(item=><li key={item.label} className={item.ok?'ok':'todo'}><span>{item.ok?'✓':'○'}</span><b>{item.label}</b>{!item.ok&&<button className="link-button" onClick={()=>selectGroup(item.group)}>أكمل الآن</button>}</li>)}</ul></section>}
     {profile && <>
@@ -350,4 +351,71 @@ function BranchDetailsEditor({ jsonText, onChange, disabled, branches }: { jsonT
     </>}
     <details className="setting-complex-field"><summary>عرض / تحرير JSON كامل عند الحاجة</summary><textarea dir="ltr" spellCheck={false} value={jsonText} disabled={disabled} onChange={event=>onChange(event.target.value)}/></details>
   </div>;
+}
+
+function StoreStockPolicy({ db, companyId, notify }: { db: any; companyId: string; notify: (m: string) => void }) {
+  const [policy, setPolicy] = useState<any>(null);
+  const [locs, setLocs] = useState<any[]>([]);
+  const [mode, setMode] = useState('4');
+  const [online, setOnline] = useState('');
+  const [hide, setHide] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    void (async () => {
+      const [p, l] = await Promise.all([
+        db.from('inventory_policy').select('mode,included_locations,safety_stock,hide_unavailable,allow_preorder').eq('company_id', companyId).maybeSingle(),
+        db.from('locations').select('id,name,kind').eq('company_id', companyId).eq('active', true).order('name'),
+      ]);
+      setLocs(l.data || []);
+      if (p.data) {
+        setPolicy(p.data);
+        setMode(String(p.data.mode ?? 4));
+        setOnline(p.data.included_locations?.[0] || (l.data || []).find((x: any) => x.kind === 'online')?.id || '');
+        setHide(p.data.hide_unavailable ?? true);
+      }
+    })();
+  }, [db, companyId]);
+  async function save() {
+    setBusy(true); setError('');
+    try {
+      const included = mode === '4' ? [online] : [];
+      const { error: rpcError } = await db.rpc('set_inventory_policy', {
+        p_mode: Number(mode), p_included: included,
+        p_safety: Number(policy?.safety_stock || 0), p_hide: hide, p_preorder: !!policy?.allow_preorder,
+      });
+      if (rpcError) { setError(rpcError.message.includes('GRANT_REQUIRED') ? 'تغيير مصدر مخزون المتجر عملية حساسة وتحتاج تصريحًا من السوبر أدمن. اطلب التصريح ثم أعد المحاولة.' : rpcError.message); return; }
+      notify('تم حفظ إعداد مخزون المتجر');
+    } finally { setBusy(false); }
+  }
+  const onlineLocations = locs.filter((l) => l.kind === 'online');
+  const options: [string, string, string][] = [
+    ['5', 'مخزون كل الفروع مجتمعًا', 'المتجر يبيع من مخزون كل الفروع معًا، والطلب يحجز ويخصم من مخزون الفرع الذي يحتوي القطعة. المخزن الرئيسي لا يدخل في الحساب.'],
+    ['1', 'مخزون المخزن الرئيسي', 'المتجر يبيع من المخزن الرئيسي فقط. مخزون الفروع لا يظهر في المتجر ولا يُخصم منه.'],
+    ['4', 'مخزون مخصص للمتجر الإلكتروني', 'المتجر يبيع من مخزون المتجر الإلكتروني وحده، ولا يمس مخزون الفروع ولا المخزن.'],
+  ];
+  return <section className="data-panel">
+    <div className="panel-heading"><div><b>مصدر مخزون المتجر الإلكتروني</b><small>يحدد من أين يقرأ المتجر الرصيد الظاهر، ومن أين يخصم الطلب. التغيير يُسجل في سجل النشاط ويمكن الرجوع عنه بتغيير الخيار.</small></div>
+      <span className="soft-tag">الوضع الحالي: {({ '1': 'المخزن الرئيسي', '2': 'مواقع محددة', '3': 'كل المواقع', '4': 'مخصص للمتجر', '5': 'كل الفروع' } as Record<string,string>)[String(policy?.mode ?? 4)]}</span></div>
+    {error && <div className="notice error" role="alert">{error}</div>}
+    <div className="storefront-editor-body">
+      {options.map(([value, label, note]) => <label key={value} style={{ display: 'block', marginBottom: 10 }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="stock-source" checked={mode === value} onChange={() => setMode(value)} /> <b>{label}</b></span>
+        <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>{note}</small>
+      </label>)}
+      {mode === '4' && <label className="form-field"><span>موقع مخزون المتجر</span>
+        <select value={online} onChange={(e) => setOnline(e.target.value)}>
+          <option value="">اختر الموقع</option>
+          {onlineLocations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+        </select></label>}
+      <div style={{ marginTop: 14 }}>
+        <b>عند نفاد المقاس</b>
+        <label style={{ display: 'block', marginTop: 8 }}><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="oos" checked={!hide} onChange={() => setHide(false)} /> <span>يظهر المنتج ومكتوب عليه «خلصان» ولا يمكن طلبه</span></span>
+          <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>يبقى المنتج في المتجر ويُرى السعر، لكن زر الشراء معطّل.</small></label>
+        <label style={{ display: 'block', marginTop: 8 }}><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="oos" checked={hide} onChange={() => setHide(true)} /> <span>يختفي المنتج من المتجر تمامًا</span></span>
+          <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>المقاس النافد لا يظهر في صفحة المنتج ولا في نتائج البحث.</small></label>
+      </div>
+      <div style={{ marginTop: 14 }}><button className="primary-action" disabled={busy || (mode === '4' && !online)} onClick={() => void save()}>{busy ? 'جارٍ الحفظ…' : 'حفظ إعداد المخزون'}</button></div>
+    </div>
+  </section>;
 }

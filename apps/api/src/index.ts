@@ -540,14 +540,14 @@ app.post('/v1/admin/staff/create', async c => {
     email: z.string().trim().email().max(254),
     fullName: z.string().trim().min(2).max(100),
     password: z.string().min(10).max(128),
-    role: z.enum(['admin','branch_manager','stock_keeper','accountant','cashier']),
+    role: z.enum(['admin','branch_manager','stock_keeper','accountant','cashier','online_manager']),
     branchId: z.string().uuid().nullable().optional(),
   }).strict();
   const parsed = schema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json(jsonError('INVALID_STAFF_DETAILS', 400, 'راجع الاسم والبريد وكلمة المرور والدور.'), 400);
   if (parsed.data.role === 'admin' && auth.profile.role !== 'super_admin') return c.json(jsonError('ROLE_ESCALATION_FORBIDDEN', 403, 'إنشاء مدير نظام جديد متاح للسوبر أدمن فقط.'), 403);
   const branchId = parsed.data.branchId || null;
-  if (!['accountant','admin'].includes(parsed.data.role) && !branchId) return c.json(jsonError('BRANCH_REQUIRED', 400, 'يجب تحديد الفرع لهذا الدور.'), 400);
+  if (!['accountant','admin','online_manager'].includes(parsed.data.role) && !branchId) return c.json(jsonError('BRANCH_REQUIRED', 400, 'يجب تحديد الفرع لهذا الدور.'), 400);
   if (branchId) {
     const { data: branch, error: branchError } = await auth.db.from('branches').select('id').eq('id', branchId).eq('company_id', auth.profile.company_id).maybeSingle();
     if (branchError || !branch) return c.json(jsonError('INVALID_BRANCH', 422, 'الفرع غير موجود داخل شركتك.'), 422);
@@ -586,6 +586,114 @@ app.post('/v1/admin/staff/create', async c => {
     after_data: { email: parsed.data.email.toLowerCase(), fullName: parsed.data.fullName, role: parsed.data.role, emailConfirmed: true },
   });
   return c.json({ ok: true, userId, email: parsed.data.email.toLowerCase(), role: parsed.data.role, emailSent: false }, 201);
+});
+
+// Staff accounts: the email lives only in Supabase Auth, so the console needs this route to show it and
+// to change it. Never returns a password, never logs one.
+app.get('/v1/admin/staff/accounts', async c => {
+  const auth = await authorizedCompanyAdmin(c);
+  if ('error' in auth) return authFailure(c, auth.error);
+  const { data: profiles, error: listError } = await auth.db.from('profiles')
+    .select('id,full_name,role,branch_id,active,custom_role_id')
+    .eq('company_id', auth.profile.company_id)
+    .order('full_name');
+  if (listError) return c.json(jsonError('STAFF_LIST_FAILED', 422, listError.message), 422);
+  const auth_users = new Map<string, { email: string; confirmed: string | null; lastSignIn: string | null }>();
+  for (let page = 1; page <= 25; page += 1) {
+    const { data, error: pageError } = await auth.db.auth.admin.listUsers({ page, perPage: 200 });
+    if (pageError) break;
+    for (const u of data.users) auth_users.set(u.id, { email: u.email || '', confirmed: u.email_confirmed_at || null, lastSignIn: u.last_sign_in_at || null });
+    if (data.users.length < 200) break;
+  }
+  const rows = (profiles || [])
+    .filter(p => auth.profile.role === 'super_admin' || p.role !== 'server_operator')
+    .map(p => ({
+      id: p.id, fullName: p.full_name, role: p.role, branchId: p.branch_id, active: p.active, customRoleId: p.custom_role_id,
+      email: auth_users.get(p.id)?.email || null,
+      emailConfirmedAt: auth_users.get(p.id)?.confirmed || null,
+      lastSignInAt: auth_users.get(p.id)?.lastSignIn || null,
+    }));
+  return c.json({ ok: true, rows });
+});
+
+// Change an account's email or password. Authority: super admin for anyone; admin only for the roles
+// below it (never a super admin, never another admin). Changing your own needs your current password,
+// and a new email typed twice. A password change logs that account out of every device.
+app.post('/v1/admin/staff/credentials', async c => {
+  const auth = await authorizedCompanyAdmin(c);
+  if ('error' in auth) return authFailure(c, auth.error);
+  const schema = z.object({
+    userId: z.string().uuid(),
+    email: z.string().trim().email().max(254).optional(),
+    password: z.string().min(10).max(128).optional(),
+    confirmEmail: z.string().trim().email().max(254).optional(),
+    currentPassword: z.string().min(1).max(128).optional(),
+  }).strict();
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('INVALID_CREDENTIAL_REQUEST', 400, 'راجع البريد الإلكتروني (صيغة صحيحة) وكلمة المرور (١٠ أحرف على الأقل).'), 400);
+  const { userId, password, confirmEmail, currentPassword } = parsed.data;
+  const email = parsed.data.email?.toLowerCase();
+  if (!email && !password) return c.json(jsonError('NOTHING_TO_CHANGE', 400, 'لم يتم إدخال بريد أو كلمة مرور جديدة.'), 400);
+
+  const { data: target, error: targetError } = await auth.db.from('profiles')
+    .select('id,role,company_id,active,full_name')
+    .eq('id', userId).eq('company_id', auth.profile.company_id).maybeSingle();
+  if (targetError || !target) return c.json(jsonError('USER_NOT_FOUND', 404, 'الحساب غير موجود داخل شركتك.'), 404);
+
+  const me = auth.profile.role;
+  const isSelf = userId === auth.profile.id;
+  if (target.role === 'super_admin' && me !== 'super_admin') return c.json(jsonError('SUPER_ADMIN_REQUIRED', 403, 'تعديل حساب سوبر أدمن متاح للسوبر أدمن فقط.'), 403);
+  if (target.role === 'admin' && me !== 'super_admin') return c.json(jsonError('SUPER_ADMIN_REQUIRED', 403, 'تعديل حساب مدير نظام آخر متاح للسوبر أدمن فقط.'), 403);
+  if (email && target.role === 'server_operator' && me !== 'super_admin') return c.json(jsonError('SUPER_ADMIN_REQUIRED', 403, 'تغيير بريد مسؤول السيرفر متاح للسوبر أدمن فقط.'), 403);
+
+  const { data: currentUser } = await auth.db.auth.admin.getUserById(userId);
+  const currentEmail = currentUser?.user?.email || '';
+  if (!currentEmail) return c.json(jsonError('ACCOUNT_EMAIL_MISSING', 422, 'لا يوجد بريد مسجل لهذا الحساب في نظام الدخول.'), 422);
+
+  if (isSelf) {
+    if (!currentPassword) return c.json(jsonError('CURRENT_PASSWORD_REQUIRED', 403, 'لتغيير بيانات دخولك اكتب كلمة المرور الحالية أولًا.'), 403);
+    if (email && confirmEmail !== email) return c.json(jsonError('EMAIL_CONFIRM_MISMATCH', 400, 'اكتب البريد الجديد مرتين متطابقتين.'), 400);
+    const secret = c.env.SUPABASE_SECRET_KEY || c.env.SUPABASE_SERVICE_ROLE_KEY || '';
+    const verify = await fetch(`${c.env.SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: { apikey: secret, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: currentEmail, password: currentPassword }),
+    });
+    if (!verify.ok) return c.json(jsonError('CURRENT_PASSWORD_INVALID', 403, 'كلمة المرور الحالية غير صحيحة.'), 403);
+  }
+
+  let emailChanged = false;
+  let passwordChanged = false;
+  let sessionsRevoked = 0;
+  if (email) {
+    const { error } = await auth.db.auth.admin.updateUserById(userId, { email, email_confirm: true });
+    if (error) {
+      const message = error.message || 'تعذر تحديث البريد.';
+      const duplicate = /already|registered|exists|duplicate/i.test(message);
+      return c.json(jsonError(duplicate ? 'ACCOUNT_ALREADY_EXISTS' : 'EMAIL_UPDATE_FAILED', duplicate ? 409 : 422, duplicate ? 'هذا البريد مرتبط بحساب آخر بالفعل.' : message), duplicate ? 409 : 422);
+    }
+    emailChanged = true;
+    await auth.db.from('audit_logs').insert({
+      company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'staff.email_changed', entity: 'profile', entity_id: userId,
+      before_data: { email: currentEmail }, after_data: { email, by: auth.profile.id, at: new Date().toISOString() },
+    });
+  }
+  if (password) {
+    const { error } = await auth.db.auth.admin.updateUserById(userId, { password });
+    if (error) {
+      const message = error.message || 'تعذر تحديث كلمة المرور.';
+      const weak = /weak|short|least|pwned/i.test(message);
+      return c.json(jsonError(weak ? 'PASSWORD_TOO_WEAK' : 'PASSWORD_UPDATE_FAILED', weak ? 422 : 500, weak ? 'كلمة المرور ضعيفة. اختر كلمة أقوى.' : message), weak ? 422 : 500);
+    }
+    passwordChanged = true;
+    const { data: revoked } = await auth.db.rpc('revoke_user_sessions', { p_user: userId });
+    sessionsRevoked = typeof revoked === 'number' ? revoked : 0;
+    await auth.db.from('audit_logs').insert({
+      company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'staff.password_changed', entity: 'profile', entity_id: userId,
+      after_data: { by: auth.profile.id, at: new Date().toISOString(), sessionsRevoked },
+    });
+  }
+  return c.json({ ok: true, emailChanged, passwordChanged, sessionsRevoked, email: email || null }, 200);
 });
 
 // Local-server account: an admin sets a new password for a server_operator. The password is never
@@ -702,10 +810,12 @@ app.get('/v1/store/catalog', async c => {
   if (policyError) console.error('[store] inventory_policy failed', withHint(policyError.message, c.env));
   if (policyError || !policy) return c.json(jsonError('INVENTORY_POLICY_NOT_CONFIGURED', 503, policyError ? 'تعذر قراءة سياسة المخزون: ' + withHint(policyError.message, c.env) : 'سياسة مخزون المتجر غير مهيأة. راجع إعدادات المخزون قبل نشر الكتالوج.'), 503);
   let locationIds: string[] = [];
-  if (policy.mode === 1 || policy.mode === 3 || policy.mode === 2 || policy.mode === 4) {
+  if (policy.mode === 1 || policy.mode === 3 || policy.mode === 2 || policy.mode === 4 || policy.mode === 5) {
     let locationQuery = db.from('locations').select('id').eq('company_id', companyId).eq('active', true);
     if (policy.mode === 1) locationQuery = locationQuery.eq('kind', 'main_warehouse');
     if (policy.mode === 2) locationQuery = locationQuery.in('id', (policy.included_locations || []).filter((id: unknown) => typeof id === 'string'));
+    // Mode 5: the branches combined. Never the warehouse, never the online room.
+    if (policy.mode === 5) locationQuery = locationQuery.eq('kind', 'branch');
     if (policy.mode === 4) {
       const selected = c.env.STORE_LOCATION_ID || policy.included_locations?.[0];
       if (!selected || (policy.included_locations?.length && !policy.included_locations.includes(selected))) {

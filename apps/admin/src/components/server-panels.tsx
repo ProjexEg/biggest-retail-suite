@@ -17,7 +17,7 @@ const ADMIN_ROLES = ['super_admin', 'admin', 'accountant'];
 export function SalesPanel({ db, companyId, role }: { db: any; companyId: string; role: string }) {
   const [branches, setBranches] = useState<{ value: string; label: string }[]>([]);
   const [open, setOpen] = useState<any>(null);
-  useEffect(() => { db.from('branches').select('id,name').eq('company_id', companyId).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name })))); }, [db, companyId]);
+  useEffect(() => { db.from('branches').select('id,name').eq('company_id', companyId).eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name })))); }, [db, companyId]);
   const filters: FilterDef[] = [
     { key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches },
     { key: 'status', label: 'الحالة', kind: 'select', column: 'status', options: [{ value: 'posted', label: 'مرحّلة' }, { value: 'void', label: 'ملغاة' }] },
@@ -408,7 +408,7 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
   const canAct = ['super_admin', 'admin', 'accountant', 'branch_manager'].includes(role);
-  useEffect(() => { db.from('branches').select('id,name').order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name })))); }, [db]);
+  useEffect(() => { db.from('branches').select('id,name').eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name })))); }, [db]);
 
   async function run(label: string, fn: () => Promise<any>) {
     setBusy(true); setError(''); setOk('');
