@@ -100,7 +100,10 @@ async function replayQueued(session: StaffSession): Promise<{ sent: number; reje
       sent++;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'TRANSFER_FAILED';
-      const offline = error instanceof CloudError && (error.status >= 500 || /fetch failed|timeout|network/i.test(error.code));
+      // A plain TypeError from fetch ("fetch failed"), a 5xx, or a timeout all mean the branch is still
+      // offline: keep the row pending and try again. Only a real business refusal from the server (a 4xx
+      // that names a rule) is a rejection. Getting this wrong is how a shop loses a request it accepted.
+      const offline = !(error instanceof CloudError) || error.status >= 500 || /fetch failed|timeout|network|ECONN|ENOTFOUND/i.test(`${error.code} ${message}`);
       if (offline) break; // still no connection: leave the rest queued
       db.prepare("update cloud_outbox set status='rejected',attempts=attempts+1,last_error=?,settled_at=? where id=?").run(message.slice(0, 300), new Date().toISOString(), item.id);
       rejected++;
