@@ -26,9 +26,12 @@ const setState = (key: string, value: string) => db.prepare('insert into mirror_
 type MirrorTable = 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances';
 
 /** The branch's own stock rows; the location comes from the context saved at sign-in. */
-export function balancesQuery(locationId: string) {
-  return `inventory_balances?select=location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants(id,sku,size,color_name,barcode,models(id,code,name,base_price_minor))&location_id=eq.${locationId}&order=on_hand.asc&limit=2000`;
+export function balancesQuery(locationId: string, withSizePrice = true) {
+  const sizePrice = withSizePrice ? 'price_minor,' : '';
+  return `inventory_balances?select=location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants(id,sku,size,color_name,barcode,${sizePrice}models(id,code,name,base_price_minor))&location_id=eq.${locationId}&order=on_hand.asc&limit=2000`;
 }
+/** A website whose schema has no per-size price yet answers 400 on that column; the product price still works. */
+const missingSizePrice = (error: unknown) => /price_minor/i.test(error instanceof Error ? error.message : String(error));
 function ownLocation(): string {
   return (db.prepare("select value from meta where key='branch_location_id'").get() as any)?.value || '';
 }
@@ -138,7 +141,13 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
       const tables = (Object.keys(QUERIES) as MirrorTable[]).filter((table) => table !== 'balances' || locationId);
       const results = await Promise.all(tables.map(async (table) => {
         const query = table === 'balances' ? balancesQuery(locationId) : QUERIES[table];
-        const rows = await selectRows(query, session.accessToken);
+        let rows: any;
+        try {
+          rows = await selectRows(query, session.accessToken);
+        } catch (error) {
+          if (table !== 'balances' || !missingSizePrice(error)) throw error;
+          rows = await selectRows(balancesQuery(locationId, false), session.accessToken);
+        }
         if (!Array.isArray(rows)) throw new Error(`MIRROR_BAD_RESPONSE:${table}`);
         return { table, rows };
       }));

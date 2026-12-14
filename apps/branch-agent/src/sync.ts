@@ -94,11 +94,12 @@ function unsyncedNetSales(): Map<string, number> {
   return net;
 }
 
-function applyChanges(changes: any[], locationId: string) {
+export function applyChanges(changes: any[], locationId: string) {
   const product = db.prepare(`insert into products(id,model_code,name,price_minor,active,updated_at) values(?,?,?,?,?,?)
     on conflict(id) do update set model_code=excluded.model_code,name=excluded.name,price_minor=excluded.price_minor,active=excluded.active,updated_at=excluded.updated_at`);
-  const variant = db.prepare(`insert into variants(id,product_id,sku,size,color,barcode,active) values(?,?,?,?,?,?,?)
-    on conflict(id) do update set product_id=excluded.product_id,sku=excluded.sku,size=excluded.size,color=excluded.color,barcode=excluded.barcode,active=excluded.active`);
+  // A size may carry its own price; when it does not, the product price is used at ring-up.
+  const variant = db.prepare(`insert into variants(id,product_id,sku,size,color,barcode,active,price_minor) values(?,?,?,?,?,?,?,?)
+    on conflict(id) do update set product_id=excluded.product_id,sku=excluded.sku,size=excluded.size,color=excluded.color,barcode=excluded.barcode,active=excluded.active,price_minor=excluded.price_minor`);
   const stock = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota) values(?,?,?,0,?)
     on conflict(variant_id,location_id) do update set on_hand=excluded.on_hand,offline_quota=excluded.offline_quota`);
   const customer = db.prepare(`insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)
@@ -111,7 +112,10 @@ function applyChanges(changes: any[], locationId: string) {
       else product.run(p.id,p.code,p.name,Number(p.base_price_minor||0),p.active?1:0,p.created_at||new Date().toISOString());
     } else if (change.entity === 'variants') {
       if (change.operation === 'DELETE') db.prepare('update variants set active=0 where id=?').run(change.entity_id);
-      else variant.run(p.id,p.model_id,p.sku,p.size,p.color_name,p.barcode||null,p.active?1:0);
+      else {
+        const sizePrice = p.price_minor === null || p.price_minor === undefined || p.price_minor === '' ? null : Number(p.price_minor);
+        variant.run(p.id,p.model_id,p.sku,p.size,p.color_name,p.barcode||null,p.active?1:0,Number.isFinite(sizePrice as number) ? sizePrice : null);
+      }
     } else if (change.entity === 'branch_offline_quotas') {
       if (change.operation === 'DELETE' || (p.valid_until && new Date(p.valid_until).getTime()<=Date.now())) stock.run(p.variant_id,locationId,0,0);
       else { const remaining=Math.max(0,Number(p.allocated||0)-Number(p.consumed||0)-(unsynced.get(p.variant_id)||0)); stock.run(p.variant_id,locationId,remaining,remaining); }

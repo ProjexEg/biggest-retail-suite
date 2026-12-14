@@ -410,7 +410,7 @@ app.get('/v1/catalog/search', async (req, res) => {
   if (!text) return res.json([]);
   const like = `%${text}%`;
   const local = db.prepare(`
-    select p.id,p.model_code,p.name,p.price_minor,v.id variant_id,v.sku,v.size,v.color,v.barcode,
+    select p.id,p.model_code,p.name,coalesce(v.price_minor,p.price_minor) price_minor,p.price_minor product_price_minor,v.price_minor size_price_minor,v.id variant_id,v.sku,v.size,v.color,v.barcode,
       coalesce(b.on_hand,0) on_hand,coalesce(b.reserved,0) reserved,
       max(0,coalesce(b.on_hand,0)-coalesce(b.reserved,0)) available
     from products p join variants v on v.product_id=p.id
@@ -424,20 +424,29 @@ app.get('/v1/catalog/search', async (req, res) => {
   if (!session?.accessToken || !session.staff.branchId) return res.json([]);
   try {
     const locationId = await ownLocationId(session);
-    const select = `select=id,sku,size,color_name,barcode,models!inner(id,code,name,base_price_minor,active),inventory_balances(location_id,on_hand,reserved)${locationId ? `&inventory_balances.location_id=eq.${q(locationId)}` : ''}&active=eq.true&models.active=eq.true&limit=40`;
+    const select = `select=id,sku,size,color_name,barcode,price_minor,models!inner(id,code,name,base_price_minor,active),inventory_balances(location_id,on_hand,reserved)${locationId ? `&inventory_balances.location_id=eq.${q(locationId)}` : ''}&active=eq.true&models.active=eq.true&limit=40`;
     const needle = q(text);
     // A scan matches the barcode or the SKU; typing a name needs the model. Two cheap queries beat one
     // clever one that PostgREST cannot combine across an embedded table.
-    let rows = await selectRows(`variants?${select}&or=(sku.ilike.*${needle}*,barcode.eq.${needle})`, session.accessToken);
+    // The size price column may not exist on an older website schema; retry without it and use the product price.
+    const withoutSizePrice = select.replace('price_minor,', '');
+    const rowsFor = async (query: string) => {
+      try { return await selectRows(query, session.accessToken); }
+      catch (error) { if (!/price_minor/i.test((error as Error).message || '')) throw error; return selectRows(query.replace(select, withoutSizePrice), session.accessToken); }
+    };
+    let rows = await rowsFor(`variants?${select}&or=(sku.ilike.*${needle}*,barcode.eq.${needle})`);
     if (!Array.isArray(rows) || !rows.length) {
-      rows = await selectRows(`variants?${select}&models.or=(name.ilike.*${needle}*,code.ilike.*${needle}*)`, session.accessToken);
+      rows = await rowsFor(`variants?${select}&models.or=(name.ilike.*${needle}*,code.ilike.*${needle}*)`);
     }
     res.json((rows || []).map((row: any) => {
       const balance = (row.inventory_balances || []).find((b: any) => !locationId || b.location_id === locationId) || {};
       const onHand = Number(balance.on_hand || 0);
       const reserved = Number(balance.reserved || 0);
       return {
-        id: row.models?.id, model_code: row.models?.code, name: row.models?.name, price_minor: Number(row.models?.base_price_minor || 0),
+        id: row.models?.id, model_code: row.models?.code, name: row.models?.name,
+        // A size can carry its own price; when it does not, the product price is the price.
+        price_minor: Number(row.price_minor ?? row.models?.base_price_minor ?? 0),
+        product_price_minor: Number(row.models?.base_price_minor || 0), size_price_minor: row.price_minor === null || row.price_minor === undefined ? null : Number(row.price_minor),
         variant_id: row.id, sku: row.sku, size: row.size, color: row.color_name, barcode: row.barcode,
         on_hand: onHand, reserved, available: Math.max(0, onHand - reserved),
       };

@@ -50,9 +50,12 @@ function upsertPage(deps: BootstrapDeps, entity: BootstrapEntity, items: any[], 
       on conflict(id) do update set model_code=excluded.model_code,name=excluded.name,price_minor=excluded.price_minor,active=excluded.active,updated_at=excluded.updated_at`);
     for (const p of items) st.run(p.id, p.code, p.name, Number(p.base_price_minor || 0), p.active ? 1 : 0, p.created_at || new Date().toISOString());
   } else if (entity === 'variants') {
-    const st = db.prepare(`insert into variants(id,product_id,sku,size,color,barcode,active) values(?,?,?,?,?,?,?)
-      on conflict(id) do update set product_id=excluded.product_id,sku=excluded.sku,size=excluded.size,color=excluded.color,barcode=excluded.barcode,active=excluded.active`);
-    for (const v of items) st.run(v.id, v.model_id, v.sku, v.size, v.color_name, v.barcode || null, v.active ? 1 : 0);
+    const st = db.prepare(`insert into variants(id,product_id,sku,size,color,barcode,active,price_minor) values(?,?,?,?,?,?,?,?)
+      on conflict(id) do update set product_id=excluded.product_id,sku=excluded.sku,size=excluded.size,color=excluded.color,barcode=excluded.barcode,active=excluded.active,price_minor=excluded.price_minor`);
+    for (const v of items) {
+      const sizePrice = v.price_minor === null || v.price_minor === undefined || v.price_minor === '' ? null : Number(v.price_minor);
+      st.run(v.id, v.model_id, v.sku, v.size, v.color_name, v.barcode || null, v.active ? 1 : 0, Number.isFinite(sizePrice as number) ? sizePrice : null);
+    }
   } else if (entity === 'customers') {
     const st = db.prepare(`insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)
       on conflict(phone_normalized) do update set name=case when excluded.updated_at>=customers.updated_at then excluded.name else customers.name end,updated_at=max(customers.updated_at,excluded.updated_at)`);
