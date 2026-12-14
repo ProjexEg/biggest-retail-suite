@@ -451,14 +451,24 @@ function storeSession(session: any) { cfg.operatorSession = session; try { saveC
 app.post('/v1/auth/sign-in', requireServerToken, async (req, res) => {
   const email = String(req.body?.email || cfg.operatorEmail || '').trim();
   const password = String(req.body?.password || '');
-  if (!email || password.length < 8) return res.status(400).json({ error: 'CREDENTIALS_REQUIRED', message: 'اكتب بريد حساب مسؤول السيرفر وكلمة المرور.' });
+  // Two different problems, two different answers: an empty field is not the same as a short password,
+  // and the person at the server PC should not have to guess which one they hit.
+  if (!email || !password) return res.status(400).json({ error: 'CREDENTIALS_REQUIRED', message: 'اكتب بريد حساب مسؤول السيرفر وكلمة المرور.' });
+  if (password.length < 8) return res.status(400).json({ error: 'PASSWORD_TOO_SHORT', message: 'كلمة المرور قصيرة — 8 أحرف على الأقل.' });
   try {
     const session = await operatorSignIn(authConfig(), email, password);
     storeSession(session);
     await logAction(authConfig(), session, 'server.signin', 'server_agent', os.hostname(), { userAgent: 'RetailSuiteServer' });
     res.json({ ok: true, email: session.email, permissions: session.permissions });
   } catch (error) {
-    res.status(401).json({ error: 'SIGNIN_FAILED', message: error instanceof Error ? error.message : 'تعذر الدخول.' });
+    const raw = error instanceof Error ? error.message : '';
+    // The website's own wording is English; the person in front of this PC reads Arabic.
+    const message = /invalid login credentials/i.test(raw)
+      ? 'البريد أو كلمة المرور غير صحيحة.'
+      : /fetch failed|network|ENOTFOUND|ECONN|timeout/i.test(raw)
+        ? 'تعذر الوصول للإنترنت. راجع الاتصال وحاول تاني.'
+        : (raw || 'تعذر الدخول.');
+    res.status(401).json({ error: 'SIGNIN_FAILED', message });
   }
 });
 
