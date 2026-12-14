@@ -4,8 +4,8 @@
 // selectable rows with bulk actions, CSV export of the filtered result, and explicit loading / empty / error states.
 // On phones the same table renders as stacked cards (see .srv-table in globals.css).
 
-import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, RefreshCw, Search, X } from 'lucide-react';
+import { Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight, Download, RefreshCw, Search, X } from 'lucide-react';
 import { cairoNextDay, cairoStartOfDay, csvCell, pageWindow, safeSearch } from '../lib/table-utils';
 
 export type Col<T = any> = {
@@ -16,6 +16,8 @@ export type Col<T = any> = {
   sort?: string;
   /** plain-text value used for CSV export; columns without it are skipped */
   exportValue?: (row: T) => string | number | null | undefined;
+  /** shown in the CSV but not as a column, for facts that moved into the row expander */
+  exportOnly?: boolean;
 };
 
 export type FilterDef = {
@@ -57,6 +59,9 @@ type Props<T> = {
   rowClassName?: (row: T) => string | undefined;
   /** unique columns appended to ORDER BY so equal sort values never lose or repeat rows across pages (default ['id']) */
   tieBreakers?: string[];
+  /** secondary facts for a row, revealed by its own expander so the visible columns stay narrow */
+  detail?: (row: T) => ReactNode;
+  /** column kept for CSV export but not shown in the table (nothing is lost from the export) */
 };
 
 export { pageWindow };
@@ -65,7 +70,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
   const {
     db, table, select, columns, base = [], filters = [], searchColumns = [], searchRelation, searchPlaceholder = 'بحث…', defaultSort,
     pageSizes = [10, 25, 50, 100], rowKey, onRowClick, refreshKey = 0, emptyTitle = 'لا توجد سجلات مطابقة',
-    emptyHint = 'غيّر البحث أو الفلاتر، أو أضف أول سجل.', exportName = 'export', canExport = false, bulkActions = [], toolbar, rowClassName, tieBreakers = ['id'],
+    emptyHint = 'غيّر البحث أو الفلاتر، أو أضف أول سجل.', exportName = 'export', canExport = false, bulkActions = [], toolbar, rowClassName, tieBreakers = ['id'], detail,
   } = props;
 
   const [rows, setRows] = useState<T[]>([]);
@@ -93,6 +98,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
   }, [loading]);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<Record<string, T>>({});
+  const [openDetail, setOpenDetail] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [reload, setReload] = useState(0);
   const [bulkRunning, setBulkRunning] = useState(false);
@@ -113,7 +119,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
   useEffect(() => { const t = window.setTimeout(() => setDebounced(safeSearch(search)), 300); return () => window.clearTimeout(t); }, [search]);
   useEffect(() => { setPage(1); }, [debounced, values, sort, pageSize, baseKey, table]);
   // a selection belongs to the result set it was made in: never carry it over to a different search / filter / sort
-  useEffect(() => { setSelected({}); }, [debounced, values, baseKey, table]);
+  useEffect(() => { setSelected({}); setOpenDetail(null); }, [debounced, values, baseKey, table]);
 
   const build = useCallback((withCount: boolean) => {
     let q = db.from(table).select(select, withCount ? { count: 'exact' } : undefined);
@@ -206,6 +212,8 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
     finally { setBulkRunning(false); }
   }
 
+  // columns kept only for the CSV never render a cell, so the visible ones are derived here
+  const shown = columns.filter((c) => !c.exportOnly);
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const to = Math.min(total, page * pageSize);
 
@@ -249,20 +257,29 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
       <div className={`table-scroll srv-table ${loading ? 'is-loading' : ''}`}>
         <table className="pro-table">
           <thead><tr>
+            {detail && <th className="srv-expand" aria-label="تفاصيل" />}
             {bulkActions.length > 0 && <th className="srv-check"><input type="checkbox" checked={allOnPage} onChange={toggleAll} aria-label="تحديد الكل" /></th>}
-            {columns.map((c) => (
+            {shown.map((c) => (
               <th key={c.key} aria-sort={c.sort && sort.column === c.sort ? (sort.asc ? 'ascending' : 'descending') : undefined}>
                 {c.sort ? <button type="button" className="srv-sort" onClick={() => setSort((s) => ({ column: c.sort!, asc: s.column === c.sort ? !s.asc : true }))}>{c.header}{sort.column === c.sort ? (sort.asc ? ' ▲' : ' ▼') : ''}</button> : c.header}
               </th>
             ))}
           </tr></thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={keyOf(row)} className={`${onRowClick ? 'srv-clickable' : ''} ${rowClassName?.(row) || ''}`} onClick={onRowClick ? () => onRowClick(row) : undefined}>
-                {bulkActions.length > 0 && <td className="srv-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={!!selected[keyOf(row)]} onChange={() => toggleOne(row)} aria-label="تحديد السجل" /></td>}
-                {columns.map((c) => <td key={c.key} data-label={c.header}>{c.render(row)}</td>)}
-              </tr>
-            ))}
+            {rows.map((row) => {
+              const rowId = keyOf(row);
+              const open = openDetail === rowId;
+              return (
+                <Fragment key={rowId}>
+                  <tr className={`${onRowClick ? 'srv-clickable' : ''} ${rowClassName?.(row) || ''}`} onClick={onRowClick ? () => onRowClick(row) : undefined}>
+                    {detail && <td className="srv-expand"><button type="button" className={open ? 'open' : ''} aria-expanded={open} aria-label={open ? 'إخفاء التفاصيل' : 'عرض التفاصيل'} onClick={(e) => { e.stopPropagation(); setOpenDetail(open ? null : rowId); }}><ChevronDown size={14} /></button></td>}
+                    {bulkActions.length > 0 && <td className="srv-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={!!selected[rowId]} onChange={() => toggleOne(row)} aria-label="تحديد السجل" /></td>}
+                    {shown.map((c) => <td key={c.key} data-label={c.header}>{c.render(row)}</td>)}
+                  </tr>
+                  {detail && open && <tr className="srv-detail"><td className="srv-detail-cell" colSpan={shown.length + (bulkActions.length > 0 ? 1 : 0) + 1}>{detail(row)}</td></tr>}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
         {!loading && !error && rows.length === 0 && <div className="empty-row"><b>{emptyTitle}</b><small>{emptyHint}</small></div>}

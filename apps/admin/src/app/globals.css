@@ -447,3 +447,37 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
   .srv-pages .table-action{min-width:32px;min-height:32px;padding:0 6px}
 }
 .cover-tag,.model-image-thumb .cover-tag{font-size:9px}
+
+/* Row expander: a narrow toggle column plus the detail row it opens. Secondary facts live there so the columns
+   that stay visible are narrow enough to fit a laptop screen without sideways scrolling. */
+.srv-expand{width:34px;padding-inline:0!important;text-align:center}
+.srv-expand button{border:1px solid #dce8de;background:#f4f8f4;color:#356b49;border-radius:7px;width:26px;height:26px;display:inline-grid;place-items:center;transition:transform .15s}
+.srv-expand button.open{transform:rotate(180deg);background:#e6f0e9}
+.srv-detail-cell{background:#fafcf9!important;padding:12px 16px!important;white-space:normal!important}
+.srv-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 20px;align-items:start}
+.srv-detail-grid>div{display:grid;gap:4px;min-width:0}
+.srv-detail-grid small{color:#819087;font-size:9px}
+.srv-detail-grid b{font-size:11px;color:#2f3b33;font-weight:600}
+.srv-detail-actions .model-row-actions{margin:0;flex-wrap:wrap}
+.model-detail-images{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+@media(max-width:800px){
+  .srv-table .pro-table td.srv-expand{justify-content:flex-end;padding:2px 2px 6px;border-bottom:0}
+  .srv-table .pro-table td.srv-expand::before{content:''}
+  .srv-table .pro-table tr.srv-detail{display:block;border:1px solid #edf0ec;border-radius:12px;margin:-4px 12px 10px;padding:0;background:#fafcf9}
+  .srv-table .pro-table tr.srv-detail>td{display:block;text-align:right;border:0;padding:10px 12px}
+  .srv-table .pro-table tr.srv-detail>td::before{content:''}
+}
+
+/* Pictures inside the row expander: each one becomes a small card (image above, its tools underneath) instead of
+   the cramped 34px strip it had as a table column. */
+.model-detail-images{display:flex;flex-wrap:wrap;align-items:flex-start;gap:14px}
+.srv-detail-cell .model-images{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:flex-start;gap:12px}
+/* Desktop only: on a phone the picture rows keep the compact layout they already have. */
+@media(min-width:801px){
+  .srv-detail-cell .model-image-thumb{width:128px;height:auto;border:0;border-radius:0;overflow:visible;background:transparent;display:grid;justify-items:center;gap:5px}
+  .srv-detail-cell .model-image-thumb img{width:58px;height:70px;border-radius:9px;border:1px solid #e0e7df;object-fit:cover}
+  .srv-detail-cell .model-image-thumb>span:not(.image-tools){width:58px;height:70px;border-radius:9px}
+  .srv-detail-cell .model-image-thumb .cover-tag{top:0;inset-inline-start:0;font-size:9px;padding:2px 5px;border-radius:8px 0 8px 0}
+  .srv-detail-cell .model-image-thumb .image-tools{width:100%;justify-content:center;flex-wrap:nowrap;gap:3px}
+  .srv-detail-cell .model-image-thumb .image-tools button{width:22px;height:22px;font-size:11px}
+}
