@@ -27,3 +27,6 @@ coverage
 .DS_Store
 .turbo
 coverage
+
+# the till's local database never belongs in the repo
+apps/branch-agent/data/
