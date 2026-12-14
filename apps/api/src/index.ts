@@ -1049,7 +1049,7 @@ app.get('/v1/sync/bootstrap/page', async c => {
   if (entity === 'models') {
     query = db.from('models').select('id,code,name,base_price_minor,active,created_at').eq('company_id', device.company_id);
   } else if (entity === 'variants') {
-    query = db.from('variants').select('id,model_id,sku,size,color_name,barcode,active,models!inner(company_id)').eq('models.company_id', device.company_id);
+    query = db.from('variants').select('id,model_id,sku,size,color_name,barcode,active,price_minor,models!inner(company_id)').eq('models.company_id', device.company_id);
   } else if (entity === 'customers') {
     query = db.from('customers').select('id,name,phone_normalized,phone_last4,updated_at').eq('company_id', device.company_id).is('merged_into', null);
   } else {
@@ -1060,7 +1060,7 @@ app.get('/v1/sync/bootstrap/page', async c => {
   const { data, error } = await query.order(keyColumn, { ascending: true }).limit(limit + 1);
   if (error) return c.json(jsonError('BOOTSTRAP_PAGE_FAILED', 503), 503);
   const hasMore = (data?.length || 0) > limit;
-  const rows = (hasMore ? data!.slice(0, limit) : data || []).map((row: any) => { if (entity === 'variants') { const { models: _models, ...rest } = row; return rest; } return row; });
+  const rows = (hasMore ? data!.slice(0, limit) : data || []).map((row: any) => { if (entity === 'variants') { const { models: _models, ...rest } = row; return { ...rest, priceMinor: rest.price_minor == null ? null : Number(rest.price_minor) }; } return row; });
   const items = entity === 'quotas'
     ? rows.map((q: any) => ({ variantId: q.variant_id, quantity: Math.max(0, Number(q.allocated) - Number(q.consumed)), validUntil: q.valid_until, version: q.version }))
     : rows;

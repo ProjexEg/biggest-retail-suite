@@ -359,12 +359,15 @@ function StoreStockPolicy({ db, companyId, notify }: { db: any; companyId: strin
   const [mode, setMode] = useState('4');
   const [online, setOnline] = useState('');
   const [hide, setHide] = useState(true);
+  const [holdMode, setHoldMode] = useState<'until_closed' | 'timed'>('until_closed');
+  const [holdValue, setHoldValue] = useState('20');
+  const [holdUnit, setHoldUnit] = useState<'minutes' | 'hours' | 'days'>('minutes');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     void (async () => {
       const [p, l] = await Promise.all([
-        db.from('inventory_policy').select('mode,included_locations,safety_stock,hide_unavailable,allow_preorder').eq('company_id', companyId).maybeSingle(),
+        db.from('inventory_policy').select('mode,included_locations,safety_stock,hide_unavailable,allow_preorder,hold_mode,hold_minutes').eq('company_id', companyId).maybeSingle(),
         db.from('locations').select('id,name,kind').eq('company_id', companyId).eq('active', true).order('name'),
       ]);
       setLocs(l.data || []);
@@ -373,6 +376,11 @@ function StoreStockPolicy({ db, companyId, notify }: { db: any; companyId: strin
         setMode(String(p.data.mode ?? 4));
         setOnline(p.data.included_locations?.[0] || (l.data || []).find((x: any) => x.kind === 'online')?.id || '');
         setHide(p.data.hide_unavailable ?? true);
+        setHoldMode(p.data.hold_mode === 'timed' ? 'timed' : 'until_closed');
+        const minutes = Number(p.data.hold_minutes ?? 20);
+        if (minutes % 1440 === 0) { setHoldUnit('days'); setHoldValue(String(minutes / 1440)); }
+        else if (minutes % 60 === 0) { setHoldUnit('hours'); setHoldValue(String(minutes / 60)); }
+        else { setHoldUnit('minutes'); setHoldValue(String(minutes)); }
       }
     })();
   }, [db, companyId]);
@@ -385,7 +393,10 @@ function StoreStockPolicy({ db, companyId, notify }: { db: any; companyId: strin
         p_safety: Number(policy?.safety_stock || 0), p_hide: hide, p_preorder: !!policy?.allow_preorder,
       });
       if (rpcError) { setError(rpcError.message.includes('GRANT_REQUIRED') ? 'تغيير مصدر مخزون المتجر عملية حساسة وتحتاج تصريحًا من السوبر أدمن. اطلب التصريح ثم أعد المحاولة.' : rpcError.message); return; }
-      notify('تم حفظ إعداد مخزون المتجر');
+      const minutes = holdUnit === 'days' ? Number(holdValue) * 1440 : holdUnit === 'hours' ? Number(holdValue) * 60 : Number(holdValue);
+      const { error: holdError } = await db.rpc('set_order_hold_policy', { p_mode: holdMode, p_minutes: holdMode === 'timed' ? Math.round(minutes || 0) : null });
+      if (holdError) { setError(holdError.message.includes('GRANT_REQUIRED') ? 'تغيير سياسة الحجز عملية حساسة وتحتاج تصريحًا من السوبر أدمن.' : holdError.message); return; }
+      notify('تم حفظ إعداد مخزون المتجر وسياسة حجز الطلبات');
     } finally { setBusy(false); }
   }
   const onlineLocations = locs.filter((l) => l.kind === 'online');
@@ -415,7 +426,22 @@ function StoreStockPolicy({ db, companyId, notify }: { db: any; companyId: strin
         <label style={{ display: 'block', marginTop: 8 }}><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="oos" checked={hide} onChange={() => setHide(true)} /> <span>يختفي المنتج من المتجر تمامًا</span></span>
           <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>المقاس النافد لا يظهر في صفحة المنتج ولا في نتائج البحث.</small></label>
       </div>
-      <div style={{ marginTop: 14 }}><button className="primary-action" disabled={busy || (mode === '4' && !online)} onClick={() => void save()}>{busy ? 'جارٍ الحفظ…' : 'حفظ إعداد المخزون'}</button></div>
+      <div style={{ marginTop: 16 }}>
+        <b>حجز مخزون الطلبات الإلكترونية</b>
+        <label style={{ display: 'block', marginTop: 8 }}><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="hold" checked={holdMode === 'until_closed'} onChange={() => setHoldMode('until_closed')} /> <span>الحجز يفضل لحد ما الطلب يتأكد ويتسلّم أو يتلغي</span></span>
+          <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>المقاس يفضل محجوز للعميل مهما طال الوقت، والمخزون مبيتحرّرش لوحده. لو الطلب اتساب مفتوح، هتلاقي تنبيه في شاشة الطلبات بعد 48 ساعة.</small></label>
+        <label style={{ display: 'block', marginTop: 8 }}><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="hold" checked={holdMode === 'timed'} onChange={() => setHoldMode('timed')} /> <span>الحجز ينتهي بعد مدة تحددها</span></span>
+          <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>لو الطلب لسه متأكدش في المدة دي، المخزون يرجع للبيع والطلب يفضل «جديد» لحد ما حد يأكده أو يلغيه.</small></label>
+        {holdMode === 'timed' && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, marginInlineStart: 26 }}>
+          <span className="form-hint">المدة</span>
+          <input type="number" min="1" dir="ltr" value={holdValue} onChange={(e) => setHoldValue(e.target.value)} style={{ width: 90, border: '1px solid #d9e2d8', borderRadius: 6, padding: '4px 8px' }} />
+          <select value={holdUnit} onChange={(e) => setHoldUnit(e.target.value as 'minutes' | 'hours' | 'days')} style={{ border: '1px solid #d9e2d8', borderRadius: 6, padding: '4px 8px' }}>
+            <option value="minutes">دقيقة</option><option value="hours">ساعة</option><option value="days">يوم</option>
+          </select>
+          <span className="form-hint">حتى 30 يومًا</span>
+        </div>}
+      </div>
+      <div style={{ marginTop: 14 }}><button className="primary-action" disabled={busy || (mode === '4' && !online) || (holdMode === 'timed' && !(Number(holdValue) > 0))} onClick={() => void save()}>{busy ? 'جارٍ الحفظ…' : 'حفظ إعداد المخزون'}</button></div>
     </div>
   </section>;
 }

@@ -60,6 +60,8 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   const [payNote, setPayNote] = useState('');
   const [note, setNote] = useState('');
   const [needsReserve, setNeedsReserve] = useState(false);
+  const activeHolds = reservations.filter((x) => x.status === 'active' && heldNow(x.expires_at));
+  const holdEnded = reservations.length > 0 && activeHolds.length === 0 && ['pending','confirmed','preparing','shipped'].includes(String(order?.status || ''));
   const canMove = ['super_admin', 'admin'].includes(role);
   const canPay = ['super_admin', 'admin'].includes(role);
   const canNote = canMove || canPay || role === 'branch_manager';
@@ -113,7 +115,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
           <div className="drawer-body">
             {error && <div className="inline-error" role="alert">{error}</div>}
             {ok && <div className="notice success">{ok}</div>}
-            {needsReserve && canMove && <button type="button" className="secondary-action" disabled={busy} onClick={() => run('أُعيد حجز المخزون', () => db.rpc('re_reserve_online_order', { p_order: id }), () => setNeedsReserve(false))}><RefreshCw size={14} /> إعادة حجز المخزون</button>}
+            {(needsReserve || holdEnded) && canMove && <button type="button" className="secondary-action" disabled={busy} onClick={() => run('أُعيد حجز المخزون', () => db.rpc('re_reserve_online_order', { p_order: id }), () => setNeedsReserve(false))}><RefreshCw size={14} /> إعادة حجز المخزون</button>}
 
             <div className="drawer-states">
               <Badge kind="status" value={order.status} labels={ORDER_STATUS} />
@@ -135,7 +137,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
                     <td data-label="الحجز">{r.length ? <span className="state green">محجوز</span> : ['cancelled', 'fulfilled'].includes(order.status) ? '—' : <span className="state amber">غير محجوز</span>}</td></tr>;
                 })}
               </tbody></table></div>
-              <dl className="kv"><dt>الإجمالي</dt><dd><b>{money(order.total_minor)}</b></dd><dt>المصدر</dt><dd>{order.source || '—'}{order.source_campaign ? ` · ${order.source_campaign}` : ''}</dd><dt>أُنشئ</dt><dd>{when(order.created_at)}</dd>{['pending','confirmed','preparing','shipped'].includes(order.status) && reservations.some(x=>x.status==='active') && <><dt>الحجز</dt><dd>مستمر حتى التسليم أو الإلغاء · منذ {hoursSince(order.created_at)} ساعة</dd></>}{order.status==='pending' && reservations.some(x=>x.status==='active') && hoursSince(order.created_at)>=48 && <><dt>ملاحظة</dt><dd><span className="state amber">طلب قديم لسه محجوز المخزون — راجعه وأكّده أو ألغيه</span></dd></>}</dl>
+              <dl className="kv"><dt>الإجمالي</dt><dd><b>{money(order.total_minor)}</b></dd><dt>المصدر</dt><dd>{order.source || '—'}{order.source_campaign ? ` · ${order.source_campaign}` : ''}</dd><dt>أُنشئ</dt><dd>{when(order.created_at)}</dd>{['pending','confirmed','preparing','shipped'].includes(order.status) && activeHolds.length>0 && <><dt>الحجز</dt><dd>{activeHolds.every((x:any)=>!x.expires_at||String(x.expires_at)==='infinity')?'مستمر حتى التسليم أو الإلغاء':`حتى ${when(activeHolds.map((x:any)=>x.expires_at).sort().at(-1))}`} · منذ {hoursSince(order.created_at)} ساعة</dd></>}{holdEnded && <><dt>الحجز</dt><dd><span className="state amber">انتهى الحجز ورجع المخزون للمتاح — استخدم إعادة حجز المخزون أو ألغِ الطلب</span></dd></>}{order.status==='pending' && reservations.some(x=>x.status==='active') && hoursSince(order.created_at)>=48 && <><dt>ملاحظة</dt><dd><span className="state amber">طلب قديم لسه محجوز المخزون — راجعه وأكّده أو ألغيه</span></dd></>}</dl>
             </section>
 
             {canMove && (NEXT_STATUS[order.status] || []).length > 0 && (
