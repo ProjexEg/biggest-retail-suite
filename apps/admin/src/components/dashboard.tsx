@@ -45,7 +45,7 @@ const nav:NavItem[] = [
   {key:'customers',label:'العملاء',icon:Users,group:'المبيعات والعملاء',roles:['super_admin','admin']},
   {key:'branches',label:'الفروع والموظفون',icon:Store,group:'الفريق والمالية',roles:['super_admin','admin']},
   {key:'quotas',label:'تجهيز أجهزة الفروع',icon:Boxes,group:'الفريق والمالية',roles:['super_admin','admin','stock_keeper']},
-  {key:'attendance',label:'الحضور والنقاط',icon:CalendarClock,group:'الفريق والمالية',roles:ALL_ROLES},
+  {key:'attendance',label:'الحضور والنقاط',icon:CalendarClock,group:'الفريق والمالية',roles:['super_admin','admin','branch_manager','stock_keeper']},
   {key:'shifts',label:'ورديات الكاشير',icon:Clock3,group:'الفريق والمالية',roles:['super_admin','admin','branch_manager']},
   {key:'finance',label:'الخزائن والمصروفات',icon:Wallet,group:'الفريق والمالية',roles:['super_admin','admin','branch_manager']},
   {key:'reports',label:'التقارير',icon:FileBarChart,group:'الإدارة والتقارير',roles:['super_admin','admin','branch_manager']},
