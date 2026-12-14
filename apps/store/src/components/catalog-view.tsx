@@ -21,8 +21,8 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
   const categoryOptions = ['الكل', ...Array.from(new Set(categories.map(c => c.name))).filter(name => products.some(product => product.category === name || product.categorySlug === name))];
   const sizeOptions = Array.from(new Set(products.flatMap(product => product.variants.map(variant => variant.size).filter(Boolean)))).sort((a,b) => a.localeCompare(b, 'en', {numeric:true}));
   const colorOptions = Array.from(new Set(products.flatMap(product => product.variants.map(variant => variant.color).filter(Boolean)))).sort((a,b) => a.localeCompare(b, 'ar'));
+  const needle = normalizeArabic(query);
   const visible = useMemo(() => {
-    const needle = normalizeArabic(query);
     // The SKU and the size are searchable too: a printed label carries the SKU, so scanning or typing it must land on
     // the piece it is stuck on, not on an empty page.
     let rows = needle ? products.filter(p => normalizeArabic(`${p.name} ${p.code} ${p.category} ${(p.variants||[]).map(v=>`${v.color} ${v.size} ${v.sku}`).join(' ')}`).includes(needle)) : products.slice();
@@ -49,7 +49,7 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
       <section className="catalog-results"><div className="catalog-results-top"><span>{formatNumber(visible.length)} نتيجة</span><span className={live ? 'catalog-live' : 'catalog-preview'}>{live ? 'الأسعار والمقاسات محدّثة' : 'تعذر تحميل الأسعار والمقاسات دلوقتي'}</span></div>
         {loading && <div className="catalog-loading">جارٍ تحديث المنتجات…</div>}
         {!live && error && <div className="catalog-notice">{error}</div>}
-        {visible.length ? <div className="fashion-product-grid">{visible.map((p,i) => <ProductCard key={p.id} product={p} index={i}/>)}</div> : noFiltersActive ? <EmptyState icon={<Search size={26}/>} title="لا توجد قطع هنا بعد" description="هذا التصنيف لا يحتوي على قطع منشورة حاليًا. تصفّح كل المنتجات، أو عد قريبًا بعد نزول الجديد." action={<a className="fashion-button dark" href="/shop">تصفح كل المنتجات</a>}/> : <EmptyState icon={<Search size={26}/>} title="لا توجد نتائج مطابقة" description="لم نجد قطعًا تطابق البحث أو عوامل التصفية المختارة. جرّب كلمة أخرى أو أزل التصفية لعرض كل المنتجات." action={<button type="button" className="fashion-button dark" onClick={() => { setQuery(''); setCategory(''); setSelectedSize(''); setSelectedColor(''); setMinPrice(''); setMaxPrice(''); setSort('featured'); }}>مسح كل عوامل التصفية</button>}/>}
+        {visible.length ? <div className="fashion-product-grid">{visible.map((p,i) => <ProductCard key={p.id} product={p} index={i} variantId={needle ? p.variants.find(v => normalizeArabic(v.sku) === needle)?.id : undefined}/>)}</div> : noFiltersActive ? <EmptyState icon={<Search size={26}/>} title="لا توجد قطع هنا بعد" description="هذا التصنيف لا يحتوي على قطع منشورة حاليًا. تصفّح كل المنتجات، أو عد قريبًا بعد نزول الجديد." action={<a className="fashion-button dark" href="/shop">تصفح كل المنتجات</a>}/> : <EmptyState icon={<Search size={26}/>} title="لا توجد نتائج مطابقة" description="لم نجد قطعًا تطابق البحث أو عوامل التصفية المختارة. جرّب كلمة أخرى أو أزل التصفية لعرض كل المنتجات." action={<button type="button" className="fashion-button dark" onClick={() => { setQuery(''); setCategory(''); setSelectedSize(''); setSelectedColor(''); setMinPrice(''); setMaxPrice(''); setSort('featured'); }}>مسح كل عوامل التصفية</button>}/>}
       </section>
     </div>
   </main>;
