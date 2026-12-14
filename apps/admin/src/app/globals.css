@@ -371,3 +371,25 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 @media (max-width:560px){.size-range-row{gap:5px}.size-range-row input{width:70px}}
 /* A label shows the printed code (EAN when the size has one) and the SKU underneath when they differ. */
 .product-label code.label-sku{font-size:7px;color:#7c8a80;margin-top:1px}
+
+/* Phone layout for the product image tools: each picture becomes its own row — thumbnail on one side, one clear
+   row of large actions beside it. Grid with an explicit thumbnail column so the actions get the rest of the width. */
+@media (max-width:560px){
+  .model-images{display:flex;flex-direction:column;align-items:stretch;gap:10px;min-width:0;width:100%}
+  .model-image-thumb{display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;column-gap:12px;width:100%;min-width:0}
+  .model-image-thumb img{width:48px;height:58px;border-radius:9px}
+  .model-image-thumb>span{width:48px;height:58px}
+  .model-image-thumb .cover-tag{top:2px;inset-inline-start:2px;font-size:8px;padding:2px 5px}
+  .model-image-thumb .image-tools{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:flex-start;gap:8px;margin-top:0;width:100%}
+  .model-image-thumb .image-tools button,
+  .model-image-thumb .image-tools button[aria-label="حذف الصورة"]{width:42px!important;height:42px!important;border-radius:12px!important;font-size:15px!important;flex:0 0 auto}
+  .model-image-thumb .image-tools button svg{width:17px;height:17px}
+  .model-image-thumb .image-tools button:disabled{opacity:.28}
+}
+@media (max-width:400px){
+  .model-image-thumb{grid-template-columns:44px minmax(0,1fr);column-gap:10px}
+  .model-image-thumb img,.model-image-thumb>span{width:44px;height:54px}
+  .model-image-thumb .image-tools{gap:6px}
+  .model-image-thumb .image-tools button,
+  .model-image-thumb .image-tools button[aria-label="حذف الصورة"]{width:38px!important;height:38px!important}
+}
