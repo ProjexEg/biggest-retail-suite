@@ -78,7 +78,7 @@ jobs:
           if (-not (Test-Path $dir)) { $dir = (Get-ChildItem $env:ProgramFiles -Directory | Where-Object { Get-ChildItem $_.FullName -Filter 'Uninstall*.exe' -ErrorAction SilentlyContinue } | Select-Object -First 1).FullName }
           if (-not $dir -or -not (Test-Path $dir)) { throw "previous install missing (looked under $env:ProgramFiles)" }
           Write-Host "program folder: $dir" 
-          $new = Get-ChildItem apps/branch-agent/release -Filter 'Retail.Suite.Branch.Setup.*.exe' | Select-Object -First 1
+          $new = Get-ChildItem apps/branch-agent/release -Filter '*Setup*.exe' | Select-Object -First 1
           if (-not $new) { throw 'no new installer to upgrade with' }
           Write-Host "upgrading with: $($new.Name) ($($new.Length) bytes)"
           Start-Process -FilePath $new.FullName -ArgumentList '/S' -Wait

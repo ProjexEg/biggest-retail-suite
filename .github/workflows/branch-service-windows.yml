@@ -71,7 +71,7 @@ jobs:
           Start-Process -FilePath $prev.FullName -ArgumentList '/S' -Wait
           Start-Sleep -Seconds 8
           if (-not (Test-Path $dir)) { throw "previous install missing: $dir" }
-          $new = Get-ChildItem -Recurse apps/*/release* -Filter 'Retail.Suite.Branch.Service.Setup.*.exe' | Select-Object -First 1
+          $new = Get-ChildItem -Recurse apps/branch-agent/release-standalone -Filter '*Setup*.exe' | Select-Object -First 1
           if (-not $new) { throw 'no new installer to upgrade with' }
           Write-Host "upgrading with: $($new.Name)"
           Start-Process -FilePath $new.FullName -ArgumentList '/S' -Wait
@@ -93,7 +93,7 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          $file = Get-ChildItem -Recurse apps/*/release* -Filter 'Retail.Suite.Branch.Service.Setup.*.exe' | Select-Object -First 1
+          $file = Get-ChildItem -Recurse apps/branch-agent/release-standalone -Filter '*Setup*.exe' | Select-Object -First 1
           if (-not $file) { throw 'no installer to test' }
           Write-Host "testing $($file.FullName) ($($file.Length) bytes)"
           Start-Process -FilePath $file.FullName -ArgumentList '/S' -Wait
