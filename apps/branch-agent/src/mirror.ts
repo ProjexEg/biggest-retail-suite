@@ -96,6 +96,7 @@ async function replayQueued(session: StaffSession): Promise<{ sent: number; reje
         p_from: payload.fromLocationId, p_to: payload.toLocationId, p_document_no: null,
         p_lines: payload.lines,
       }, session.accessToken);
+      console.log(`[replay] sent ${item.id}`);
       db.prepare("update cloud_outbox set status='sent',settled_at=? where id=?").run(new Date().toISOString(), item.id);
       sent++;
     } catch (error) {
@@ -104,7 +105,8 @@ async function replayQueued(session: StaffSession): Promise<{ sent: number; reje
       // offline: keep the row pending and try again. Only a real business refusal from the server (a 4xx
       // that names a rule) is a rejection. Getting this wrong is how a shop loses a request it accepted.
       const offline = !(error instanceof CloudError) || error.status >= 500 || /fetch failed|timeout|network|ECONN|ENOTFOUND/i.test(`${error.code} ${message}`);
-      if (offline) break; // still no connection: leave the rest queued
+      if (offline) { console.log(`[replay] still offline, keeping ${item.id} queued: ${message.slice(0, 120)}`); break; } // leave the rest queued
+      console.log(`[replay] rejected ${item.id}: ${message.slice(0, 120)}`);
       db.prepare("update cloud_outbox set status='rejected',attempts=attempts+1,last_error=?,settled_at=? where id=?").run(message.slice(0, 300), new Date().toISOString(), item.id);
       rejected++;
     }

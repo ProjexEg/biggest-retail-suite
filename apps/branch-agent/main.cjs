@@ -348,7 +348,15 @@ app.whenReady().then(async () => {
     await dialog.showMessageBox({ type: 'error', title: 'ملفات البرنامج غير مكتملة', message: 'لم يتم العثور على dist/server.js. شغّل أمر بناء برنامج الفرع أولًا.' });
     app.quit(); return;
   }
-  server = spawn(process.execPath, [serverPath], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_ENV: 'production' }, stdio: 'ignore', windowsHide: true });
+  // The service keeps a log on the PC: a sync that stops working has to be readable, not guessed.
+  const logPath = path.join(currentSettings.dataDir || app.getPath('userData'), 'service.log');
+  let logStream = null;
+  try { fs.mkdirSync(path.dirname(logPath), { recursive: true }); logStream = fs.createWriteStream(logPath, { flags: 'a' }); } catch { logStream = null; }
+  server = spawn(process.execPath, [serverPath], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_ENV: 'production' },
+    stdio: logStream ? ['ignore', logStream, logStream] : 'ignore',
+    windowsHide: true,
+  });
   server.on('exit', (code) => { if (!quitting && code !== 0) dialog.showMessageBox({ type: 'error', title: 'توقفت خدمة الفرع', message: `تم إيقاف الخدمة المحلية برمز ${code ?? 'غير معروف'}.` }); });
   try {
     await waitForServer();
