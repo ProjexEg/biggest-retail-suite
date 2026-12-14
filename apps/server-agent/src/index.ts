@@ -271,6 +271,45 @@ async function copyOffsite(file: string, label: string): Promise<string> {
 }
 
 /** Full backup pipeline used by the schedule, the API and the management UI: dump -> encrypt -> read back and verify -> prune -> offsite copy -> report. */
+
+/**
+ * A safekeeping copy of the product images, next to the database backup.
+ * The images live in Cloudflare R2 and are served through the API; this copies the bytes it can reach
+ * over HTTP into an encrypted folder with a manifest. It is NOT a restore into the products: R2 keeps
+ * the live copies, and the UI says so.
+ */
+async function captureMedia(dumpFile: string, startedAt: Date) {
+  if (!pool) throw new Error('MEDIA_NEEDS_DATABASE: لا يمكن قراءة قائمة الصور بدون قاعدة بيانات.');
+  const { rows } = await pool.query('select storage_key from model_images where storage_key is not null');
+  const folder = `${dumpFile}.media`;
+  fs.mkdirSync(folder, { recursive: true });
+  const base = (cfg.cloudApiUrl || '').replace(/\/$/, '');
+  const manifest: Array<{ key: string; url: string; bytes: number; file: string; sha256: string; error?: string }> = [];
+  for (const row of rows) {
+    const key = String(row.storage_key || '');
+    if (!key) continue;
+    const url = /^https?:\/\//i.test(key) ? key : `${base}/media/${key.replace(/^\/+/, '')}`;
+    const name = key.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120) || `image-${manifest.length}`;
+    try {
+      const response = await apiFetch(url, {}, 20000);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      const file = path.join(folder, `${name}.enc`);
+      fs.writeFileSync(file, encryptEnvelope(cfg.backupEncryptionKey, bytes));
+      manifest.push({ key, url, bytes: bytes.length, file: path.basename(file), sha256: crypto.createHash('sha256').update(bytes).digest('hex') });
+    } catch (error) {
+      manifest.push({ key, url, bytes: 0, file: '', sha256: '', error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  const manifestFile = path.join(folder, 'manifest.json');
+  const total = manifest.reduce((sum, item) => sum + item.bytes, 0);
+  fs.writeFileSync(manifestFile, JSON.stringify({
+    capturedAt: startedAt.toISOString(), source: 'Cloudflare R2 عبر الـ API', note: 'نسخة حفظ فقط — الصور الأصلية تفضل على السحابة، والاستعادة لا ترجعها للمنتجات.',
+    files: manifest, totalBytes: total, count: manifest.filter((item) => !item.error).length, failed: manifest.filter((item) => item.error).length,
+  }, null, 1), 'utf8');
+  return { folder, manifestFile, bytes: fs.statSync(manifestFile).size + manifest.reduce((sum, item) => sum + (item.file ? fs.statSync(path.join(folder, item.file)).size : 0), 0), count: manifest.filter((item) => !item.error).length, failed: manifest.filter((item) => item.error).length, total };
+}
+
 async function performBackup(label: BackupLabel) {
   const startedAt = new Date();
   let created: { file: string; bytes: number } | null = null;
@@ -278,11 +317,15 @@ async function performBackup(label: BackupLabel) {
     ensureDiskSpace();
     created = await createEncryptedBackup(label, startedAt);
     const verification = await verifyBackup(path.basename(created.file)); // a backup that cannot be read back is worth nothing
+    let media: Awaited<ReturnType<typeof captureMedia>> | null = null;
+    if (cfg.backupIncludeMedia) { try { media = await captureMedia(created.file, startedAt); } catch (error) { console.error('[media capture failed]', error instanceof Error ? error.message : String(error)); } }
     prune(label, keepFor(label));
     let offsite: string | undefined; let offsiteError: string | undefined;
     if (cfg.offsiteDir) { try { offsite = await copyOffsite(created.file, label); } catch (error) { offsiteError = error instanceof Error ? error.message : String(error); console.error('[offsite copy failed]', offsiteError); } }
-    await reportToCloud({ status: 'ok', label, file: path.basename(created.file), bytes: created.bytes, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), verified: true, error: offsiteError ? `offsite copy failed: ${offsiteError}` : undefined });
-    return { file: created.file, bytes: created.bytes, startedAt: startedAt.toISOString(), encrypted: true, verified: true, structural: verification.structural, tocEntries: verification.tocEntries, offsite, offsiteError };
+    await reportToCloud({ status: 'ok', label, file: path.basename(created.file), bytes: created.bytes, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), verified: true, error: offsiteError ? `offsite copy failed: ${offsiteError}` : undefined,
+      parts: [{ kind: 'database', name: path.basename(created.file), bytes: created.bytes }, ...(media ? [{ kind: 'media', name: path.basename(media.folder), bytes: media.bytes, files: media.count, failed: media.failed, bytesOfImages: media.total }] : [])],
+      note: media ? 'نسخة حفظ للصور فقط — الصور الأصلية على السحابة ولم تُرجع للمنتجات.' : 'قاعدة البيانات فقط.' });
+    return { file: created.file, bytes: created.bytes, startedAt: startedAt.toISOString(), encrypted: true, verified: true, structural: verification.structural, tocEntries: verification.tocEntries, offsite, offsiteError, media };
   } catch (error) {
     if (created) await fs.promises.rm(created.file, { force: true }).catch(() => undefined);
     await reportToCloud({ status: 'failed', label, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), error: error instanceof Error ? error.message : String(error) });

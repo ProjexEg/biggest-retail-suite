@@ -62,7 +62,15 @@ pre{background:#111c15;color:#cfe3d5;padding:14px;border-radius:12px;max-height:
         <label>مكان حفظ النسخ الاحتياطية<input name="backupDir" dir="ltr"><small>يُفضَّل قرص مختلف أو خارجي</small></label>
         <label>المنفذ (Port)<input name="port" type="number" min="1024" max="65535"></label>
         <label>المنطقة الزمنية<input name="timezone" dir="ltr"></label>
-        <label style="grid-column:1/-1">رابط قاعدة البيانات المحلية (PostgreSQL)<input name="localDatabaseUrl" dir="ltr" placeholder="postgresql://user:pass@127.0.0.1:5432/retail_mirror"><div class="row"><button type="button" class="btn" id="testDb">اختبار الاتصال</button></div></label>
+        <label style="grid-column:1/-1">محتوى النسخة الاحتياطية
+        <div class="row" style="gap:16px;font-weight:400;margin:6px 0">
+          <label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="radio" name="backupIncludeMedia" value="0" style="width:auto"> قاعدة البيانات فقط</label>
+          <label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="radio" name="backupIncludeMedia" value="1" style="width:auto"> قاعدة البيانات + صور المنتجات</label>
+        </div>
+        <small>قاعدة البيانات فقط: أصغر وأسرع، وفيه كل البيانات ما عدا ملفات الصور.<br>
+        + صور المنتجات: بيحفظ كمان نسخة حفظ مشفّرة من الصور، والصور الأصلية تفضل على السحابة (R2) — النسخة دي للحفظ فقط، ومش بترجع الصور للمنتجات.</small>
+      </label>
+      <label style="grid-column:1/-1">رابط قاعدة البيانات المحلية (PostgreSQL)<input name="localDatabaseUrl" dir="ltr" placeholder="postgresql://user:pass@127.0.0.1:5432/retail_mirror"><div class="row"><button type="button" class="btn" id="testDb">اختبار الاتصال</button></div></label>
         <label style="grid-column:1/-1">مسار pg_dump<input name="pgDumpPath" dir="ltr" placeholder="C:\Program Files\PostgreSQL\17\bin\pg_dump.exe"></label>
         <label>مفتاح تشفير النسخ<input name="backupEncryptionKey" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"><small>32 حرفًا على الأقل. احفظه في مكان آمن: بدونه لا تُفتح النسخ.</small></label>
         <label>رمز الـ API<input name="apiToken" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"></label>
@@ -104,7 +112,8 @@ function render(){const h=state.health||{},c=state.config;
  ['رمز الـ API',c.apiToken?'<span class="pill ok">مضبوط</span>':'<span class="pill bad">غير مضبوط</span>']].map(([a,b])=>`<span>${a}</span><span>${b}</span>`).join('');
  $('#rsFile').innerHTML=state.backups.map(b=>`<option value="${esc(b.file)}">${esc(b.file)}</option>`).join('');
  $('#bkRows').innerHTML=state.backups.length?state.backups.map(b=>`<tr><td dir="ltr">${esc(b.file)}</td><td>${size(b.bytes)}</td><td>${new Date(b.modifiedAt).toLocaleString('ar-EG')}</td><td><button class="btn" data-v="${esc(b.file)}">تحقق</button></td></tr>`).join(''):'<tr><td colspan="4">لا توجد نسخ بعد.</td></tr>';
- $('#cfgPath').textContent=state.runningConfigFile;const f=$('#form');for(const k of ['dataDir','backupDir','offsiteDir','cloudApiUrl','port','timezone','localDatabaseUrl','pgDumpPath','keepDaily','keepWeekly','keepMonthly','dailyCron','weeklyCron','monthlyCron'])f.elements[k].value=c[k]??''}
+ $('#cfgPath').textContent=state.runningConfigFile;const f=$('#form');for(const k of ['dataDir','backupDir','offsiteDir','cloudApiUrl','port','timezone','localDatabaseUrl','pgDumpPath','keepDaily','keepWeekly','keepMonthly','dailyCron','weeklyCron','monthlyCron'])f.elements[k].value=c[k]??''
+ const media=f.elements.backupIncludeMedia; if(media){const want=c.backupIncludeMedia?'1':'0';[...media].forEach(r=>{r.checked=r.value===want})}}
 $('#loginBtn').onclick=async()=>{try{await api('/ui/api/login',{method:'POST',body:{password:$('#pw').value}});$('#pw').value='';await load()}catch(e){say(e.message,'err')}};
 $('#pw').addEventListener('keydown',e=>{if(e.key==='Enter')$('#loginBtn').click()});
 $('#logout').onclick=async()=>{await api('/ui/api/logout',{method:'POST'});boot()};
@@ -112,7 +121,7 @@ $('#tabs').onclick=async e=>{const t=e.target.dataset.t;if(!t)return;$$('#tabs b
 document.addEventListener('click',async e=>{const b=e.target.dataset?.b,v=e.target.dataset?.v;
  if(b){e.target.disabled=true;say('جارٍ إنشاء النسخة… قد يستغرق دقائق.');try{const r=await api('/ui/api/backup',{method:'POST',body:{label:b}});say('تمت النسخة: '+esc(r.file||''));await load()}catch(x){say(x.message,'err')}e.target.disabled=false}
  if(v){try{await api('/ui/api/verify',{method:'POST',body:{file:v}});say('النسخة سليمة ويمكن فكّها.')}catch(x){say(x.message,'err')}}});
-$('#form').onsubmit=async e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.target).entries());for(const k of ['port','keepDaily','keepWeekly','keepMonthly'])body[k]=Number(body[k]);
+$('#form').onsubmit=async e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.target).entries());body.backupIncludeMedia=String(body.backupIncludeMedia||'0')==='1';for(const k of ['port','keepDaily','keepWeekly','keepMonthly'])body[k]=Number(body[k]);
  try{const r=await api('/ui/api/config',{method:'PUT',body});say('تم الحفظ. أعد تشغيل السيرفر لتسري التغييرات.');e.target.elements.newPassword.value='';e.target.elements.currentPassword.value='';e.target.elements.backupEncryptionKey.value='';e.target.elements.apiToken.value='';e.target.elements.cloudReportToken.value='';await load()}catch(x){say(x.message,'err')}};
 $('#testDb').onclick=async()=>{try{const r=await api('/ui/api/test-db',{method:'POST',body:{url:$('#form').elements.localDatabaseUrl.value}});say(esc(r.message))}catch(x){say(x.message,'err')}};
 $('#genKey').onclick=async()=>{const r=await api('/ui/api/generate-secret',{method:'POST'});$('#form').elements.backupEncryptionKey.type='text';$('#form').elements.backupEncryptionKey.value=r.secret;say('انسخ المفتاح واحفظه في مكان آمن قبل الحفظ.')};

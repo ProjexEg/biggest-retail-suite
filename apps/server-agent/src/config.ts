@@ -27,6 +27,8 @@ export type ServerConfig = {
   operatorEmail: string;
   /** access/refresh token and the last known permission set, so an offline PC keeps its bounds */
   operatorSession: { accessToken: string; refreshToken: string; userId: string; email: string; expiresAt: number; permissions: string[]; fetchedAt: string } | null;
+  /** What the backup carries: the database only, or the database plus a safekeeping copy of the product images. */
+  backupIncludeMedia: boolean;
   keepDaily: number;
   keepWeekly: number;
   keepMonthly: number;
@@ -61,6 +63,7 @@ function defaults(): ServerConfig {
     supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
     operatorEmail: process.env.SERVER_OPERATOR_EMAIL || '',
     operatorSession: null,
+    backupIncludeMedia: process.env.BACKUP_INCLUDE_MEDIA === '1',
     keepDaily: 7, keepWeekly: 4, keepMonthly: 12,
     dailyCron: '15 2 * * *', weeklyCron: '10 3 * * 0', monthlyCron: '20 4 1 * *',
     adminPasswordHash: '',
