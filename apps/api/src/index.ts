@@ -925,7 +925,16 @@ app.post('/v1/store/orders', async c => {
   });
   if (error) {
     const message = error.message || '';
-    if (message.includes('INSUFFICIENT_STOCK')) return c.json(jsonError('INSUFFICIENT_STOCK', 409, 'بعض القطع لم تعد متاحة بالكمية المطلوبة.'), 409);
+    if (message.includes('INSUFFICIENT_STOCK')) {
+      // create_store_order raises INSUFFICIENT_STOCK:<size>|<colour> so the customer is told which size went.
+      const detail = message.split('INSUFFICIENT_STOCK:')[1] || '';
+      const [size, color] = detail.split('|');
+      const label = [size, color].map(value => String(value || '').trim()).filter(Boolean).join(' ');
+      const text = label
+        ? `مقاس ${label} لم يعد متاحًا بالكمية المطلوبة. اختر مقاسًا آخر أو كمية أقل.`
+        : 'بعض القطع لم تعد متاحة بالكمية المطلوبة.';
+      return c.json(jsonError('INSUFFICIENT_STOCK', 409, text), 409);
+    }
     if (message.includes('UNKNOWN_VARIANT')) return c.json(jsonError('PRODUCT_NOT_FOUND', 409, 'أحد المنتجات لم يعد متاحًا.'), 409);
     if (message.includes('IDEMPOTENCY_CONFLICT')) return c.json(jsonError('DUPLICATE_ORDER', 409, 'تم استلام هذا الطلب بالفعل.'), 409);
     return c.json(jsonError('ORDER_FAILED', 422, 'تعذر تسجيل الطلب. حاول مرة أخرى.'), 422);

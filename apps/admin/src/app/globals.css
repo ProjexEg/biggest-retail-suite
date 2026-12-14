@@ -334,3 +334,17 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 .model-image-thumb .image-tools button{width:18px;height:18px;font-size:10px;line-height:1;display:grid;place-items:center;padding:0;border:1px solid #d9ded8;border-radius:4px;background:#f5f6f3;color:#5d6b62;cursor:pointer}
 .model-image-thumb .image-tools button:disabled{opacity:.35;cursor:default}
 .model-image-thumb .image-tools button[aria-label="حذف الصورة"]{width:22px;border-color:#e6d5d2;background:#fdf3f2;color:#a33c34}
+
+/* Product sizes in the catalog table and in the edit dialog: every product shows its own set. */
+.variant-summary{display:flex;flex-direction:column;gap:1px;min-width:96px}
+.variant-summary b{font-size:11px;color:#2c3a31;font-weight:600;line-height:1.35}
+.variant-summary small{font-size:9px;color:#8a968d}
+.model-variants-read{border:1px solid #e0e7df;border-radius:10px;background:#f8faf7;padding:8px 10px;margin-bottom:10px}
+.model-variants-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px}
+.model-variants-head b{font-size:11px;color:#1f2c25}
+.model-variants-head small{font-size:9px;color:#8a968d}
+.model-variants-list{display:flex;flex-wrap:wrap;gap:5px}
+.variant-chip{display:flex;align-items:baseline;gap:5px;border:1px solid #d9e2d8;border-radius:7px;background:#fff;padding:3px 7px}
+.variant-chip b{font-size:10px;color:#1f2b24}
+.variant-chip small{font-size:9px;color:#7c8a80}
+@media (max-width:560px){.variant-summary b{font-size:10px}.variant-chip{flex-direction:column;gap:0}}
