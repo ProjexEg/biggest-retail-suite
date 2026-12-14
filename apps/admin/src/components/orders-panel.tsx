@@ -6,6 +6,9 @@ import ServerTable, { Col, FilterDef } from './data-table';
 
 const money = (minor: unknown) => new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 2 }).format(Number(minor || 0) / 100);
 const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+/** A hold now belongs to the order until it is cancelled or delivered, so a missing or unreadable expiry means held. */
+const heldNow = (expiresAt: unknown) => { if (!expiresAt) return true; const t = new Date(String(expiresAt)).getTime(); return Number.isNaN(t) || t > Date.now(); };
+const hoursSince = (v: unknown) => { const t = new Date(String(v || '')).getTime(); return Number.isNaN(t) ? 0 : Math.max(0, Math.floor((Date.now() - t) / 3_600_000)); };
 
 export const ORDER_STATUS: Record<string, string> = { pending: 'جديد — بانتظار التأكيد', confirmed: 'مؤكد', preparing: 'قيد التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم', cancelled: 'ملغي' };
 export const PAYMENT_STATUS: Record<string, string> = { unpaid: 'غير مدفوع', awaiting_verification: 'بانتظار التحقق', paid: 'مدفوع (تم التحقق)', failed: 'فشل الدفع', refunded: 'تم الاسترداد' };
@@ -57,8 +60,10 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   const [payNote, setPayNote] = useState('');
   const [note, setNote] = useState('');
   const [needsReserve, setNeedsReserve] = useState(false);
+  const activeHolds = reservations.filter((x) => x.status === 'active' && heldNow(x.expires_at));
+  const holdEnded = reservations.length > 0 && activeHolds.length === 0 && ['pending','confirmed','preparing','shipped'].includes(String(order?.status || ''));
   const canMove = ['super_admin', 'admin'].includes(role);
-  const canPay = ['super_admin', 'admin', 'accountant'].includes(role);
+  const canPay = ['super_admin', 'admin'].includes(role);
   const canNote = canMove || canPay || role === 'branch_manager';
 
   const load = useCallback(async () => {
@@ -110,7 +115,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
           <div className="drawer-body">
             {error && <div className="inline-error" role="alert">{error}</div>}
             {ok && <div className="notice success">{ok}</div>}
-            {needsReserve && canMove && <button type="button" className="secondary-action" disabled={busy} onClick={() => run('أُعيد حجز المخزون', () => db.rpc('re_reserve_online_order', { p_order: id }), () => setNeedsReserve(false))}><RefreshCw size={14} /> إعادة حجز المخزون</button>}
+            {(needsReserve || holdEnded) && canMove && <button type="button" className="secondary-action" disabled={busy} onClick={() => run('أُعيد حجز المخزون', () => db.rpc('re_reserve_online_order', { p_order: id }), () => setNeedsReserve(false))}><RefreshCw size={14} /> إعادة حجز المخزون</button>}
 
             <div className="drawer-states">
               <Badge kind="status" value={order.status} labels={ORDER_STATUS} />
@@ -127,12 +132,12 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
             <section className="drawer-section"><h3>البنود</h3>
               <div className="table-scroll srv-table"><table className="pro-table"><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الحجز</th></tr></thead><tbody>
                 {(order.online_order_lines || []).map((l: any, i: number) => {
-                  const r = reservations.filter((x) => x.variant_id === l.variants?.id && x.status === 'active' && new Date(x.expires_at) > new Date());
+                  const r = reservations.filter((x) => x.variant_id === l.variants?.id && x.status === 'active' && heldNow(x.expires_at));
                   return <tr key={i}><td data-label="الصنف">{l.variants?.models?.name} <span className="code-text">{l.variants?.sku}</span><br /><small>{l.variants?.color_name} · {l.variants?.size}</small></td><td data-label="الكمية">{l.quantity}</td><td data-label="السعر">{money(l.unit_price_minor)}</td>
                     <td data-label="الحجز">{r.length ? <span className="state green">محجوز</span> : ['cancelled', 'fulfilled'].includes(order.status) ? '—' : <span className="state amber">غير محجوز</span>}</td></tr>;
                 })}
               </tbody></table></div>
-              <dl className="kv"><dt>الإجمالي</dt><dd><b>{money(order.total_minor)}</b></dd><dt>المصدر</dt><dd>{order.source || '—'}{order.source_campaign ? ` · ${order.source_campaign}` : ''}</dd><dt>أُنشئ</dt><dd>{when(order.created_at)}</dd></dl>
+              <dl className="kv"><dt>الإجمالي</dt><dd><b>{money(order.total_minor)}</b></dd><dt>المصدر</dt><dd>{order.source || '—'}{order.source_campaign ? ` · ${order.source_campaign}` : ''}</dd><dt>أُنشئ</dt><dd>{when(order.created_at)}</dd>{['pending','confirmed','preparing','shipped'].includes(order.status) && activeHolds.length>0 && <><dt>الحجز</dt><dd>{activeHolds.every((x:any)=>!x.expires_at||String(x.expires_at)==='infinity')?'مستمر حتى التسليم أو الإلغاء':`حتى ${when(activeHolds.map((x:any)=>x.expires_at).sort().at(-1))}`} · منذ {hoursSince(order.created_at)} ساعة</dd></>}{holdEnded && <><dt>الحجز</dt><dd><span className="state amber">انتهى الحجز ورجع المخزون للمتاح — استخدم إعادة حجز المخزون أو ألغِ الطلب</span></dd></>}{order.status==='pending' && reservations.some(x=>x.status==='active') && hoursSince(order.created_at)>=48 && <><dt>ملاحظة</dt><dd><span className="state amber">طلب قديم لسه محجوز المخزون — راجعه وأكّده أو ألغيه</span></dd></>}</dl>
             </section>
 
             {canMove && (NEXT_STATUS[order.status] || []).length > 0 && (
@@ -199,7 +204,7 @@ export default function OrdersPanel({ db, companyId, role }: { db: any; companyI
       <ServerTable db={db} table="online_orders" select="id,order_no,status,payment_status,shipping_status,total_minor,created_at,customers(name,phone_last4,governorate)"
         base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['order_no']} searchPlaceholder="رقم الطلب…"
         defaultSort={{ column: 'created_at', asc: false }} onRowClick={(r) => setOpenId(r.id)} refreshKey={refresh} exportName="online-orders"
-        canExport={['super_admin', 'admin', 'accountant'].includes(role)} emptyTitle="لا توجد طلبات إلكترونية" emptyHint="ستظهر هنا الطلبات القادمة من المتجر." />
+        canExport={['super_admin', 'admin'].includes(role)} emptyTitle="لا توجد طلبات إلكترونية" emptyHint="ستظهر هنا الطلبات القادمة من المتجر." />
       {openId && <OrderDrawer db={db} id={openId} role={role} onClose={() => setOpenId(null)} onChanged={() => setRefresh((n) => n + 1)} />}
     </section>
   );

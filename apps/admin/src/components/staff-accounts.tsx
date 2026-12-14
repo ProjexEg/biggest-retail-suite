@@ -1,0 +1,156 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+/**
+ * Account sign-in management: the email and the password of an account, and the custom role attached to it.
+ * The email lives only in Supabase Auth, so both the list and the change go through the API Worker, which holds
+ * the service key and enforces the rules: super admin for anyone, admin only for the roles below it, never an
+ * admin touching another admin, and your own credentials only with your current password.
+ */
+
+const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787';
+const ROLE_LABEL: Record<string, string> = {
+  super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch_manager: 'فرع', stock_keeper: 'مسؤول مخزون',
+  accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين', server_operator: 'مسؤول السيرفر',
+};
+const ERRORS: Record<string, string> = {
+  SUPER_ADMIN_REQUIRED: 'هذا الحساب لا يعدّله إلا السوبر أدمن.',
+  CURRENT_PASSWORD_REQUIRED: 'لتغيير بيانات دخولك اكتب كلمة المرور الحالية أولًا.',
+  CURRENT_PASSWORD_INVALID: 'كلمة المرور الحالية غير صحيحة.',
+  EMAIL_CONFIRM_MISMATCH: 'اكتب البريد الجديد مرتين متطابقتين.',
+  ACCOUNT_ALREADY_EXISTS: 'هذا البريد مرتبط بحساب آخر بالفعل.',
+  PASSWORD_TOO_WEAK: 'كلمة المرور ضعيفة. اختر كلمة أقوى.',
+  CANNOT_CHANGE_OWN_ROLE: 'لا يمكنك تغيير دورك المخصص لنفسك. اطلب من سوبر أدمن.',
+  ROLE_IN_USE: 'الدور مستخدم على حسابات؛ أزله عنهم أولًا.',
+  FORBIDDEN: 'لا تملك صلاحية هذا الإجراء.',
+  AUTH_REQUIRED: 'انتهت جلسة الدخول. سجّل الدخول من جديد.',
+  INVALID_SESSION: 'انتهت جلسة الدخول. سجّل الدخول من جديد.',
+  NOTHING_TO_CHANGE: 'لم يتم إدخال بريد أو كلمة مرور جديدة.',
+};
+const explain = (code: string | undefined, fallback: string) => (code && ERRORS[code]) || fallback;
+const when = (v: string | null) => (v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(v)) : '—');
+
+type Props = { db: any; profile: { id: string; company_id: string; role: string }; notify: (m: string) => void };
+
+export default function StaffAccountsPanel({ db, profile, notify }: Props) {
+  const [rows, setRows] = useState<any[]>([]);
+  const [roles, setRoles] = useState<any[]>([]);
+  const [branches, setBranches] = useState<any[]>([]);
+  const [query, setQuery] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<any | null>(null);
+  const [form, setForm] = useState({ email: '', confirmEmail: '', password: '', currentPassword: '' });
+  const [customRole, setCustomRole] = useState<string>('');
+  useEffect(() => { setCustomRole(selected?.customRoleId || ''); }, [selected]);
+
+  const token = useCallback(async () => {
+    const { data } = await db.auth.getSession();
+    return data.session?.access_token || '';
+  }, [db]);
+
+  const load = useCallback(async () => {
+    setErr('');
+    let response: Response;
+    try {
+      response = await fetch(`${API}/v1/admin/staff/accounts`, { headers: { Authorization: `Bearer ${await token()}` } });
+    } catch {
+      setErr('تعذر الوصول إلى خدمة الحسابات. تحقق من الاتصال ثم أعد المحاولة.');
+      return;
+    }
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) { setErr(explain(String(body.error || ''), body.message || 'تعذر تحميل الحسابات.')); return; }
+    setRows(body.rows || []);
+    const [roleRes, branchRes] = await Promise.all([
+      db.from('roles').select('id,key,name_ar,active').eq('company_id', profile.company_id).eq('active', true).order('name_ar'),
+      db.from('branches').select('id,name,active').eq('company_id', profile.company_id).order('name'),
+    ]);
+    setRoles(roleRes.data || []);
+    setBranches(branchRes.data || []);
+  }, [db, profile.company_id, token]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const branchName = (id: string | null) => branches.find((b) => b.id === id)?.name || '—';
+  const roleName = (id: string | null) => roles.find((r) => r.id === id)?.name_ar || '—';
+  const filtered = useMemo(() => rows.filter((r) => `${r.fullName} ${r.email || ''} ${ROLE_LABEL[r.role] || r.role}`.toLowerCase().includes(query.toLowerCase())), [rows, query]);
+
+  async function post(payload: Record<string, unknown>, okMessage: string) {
+    setBusy(true); setErr('');
+    try {
+      const response = await fetch(`${API}/v1/admin/staff/credentials`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` },
+        body: JSON.stringify(payload),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) { setErr(explain(String(body.error || ''), body.message || 'تعذر تنفيذ التغيير.')); return false; }
+      notify(body.passwordChanged && body.sessionsRevoked ? `${okMessage} — وتم إنهاء جلسات الحساب المفتوحة (${body.sessionsRevoked}).` : okMessage);
+      setForm({ email: '', confirmEmail: '', password: '', currentPassword: '' });
+      await load();
+      return true;
+    } finally { setBusy(false); }
+  }
+
+  async function saveCustomRole() {
+    if (!selected) return;
+    setBusy(true); setErr('');
+    try {
+      const { error } = await db.rpc('assign_custom_role', { p_user: selected.id, p_role: customRole || null });
+      if (error) { setErr(explain(String(error.message || ''), 'تعذر تعيين الدور المخصص.')); return; }
+      notify(customRole ? 'تم تعيين الدور المخصص' : 'تم إزالة الدور المخصص');
+      setSelected({ ...selected, customRoleId: customRole || null });
+      await load();
+    } finally { setBusy(false); }
+  }
+
+  const isSelf = selected?.id === profile.id;
+
+  return <>
+    <section className="data-panel">
+      <div className="panel-heading"><div><b>حسابات الدخول (البريد وكلمة المرور)</b><small>البريد وكلمة المرور يُداران من نظام الدخول مباشرة. تغيير كلمة المرور ينهي كل جلسات ذلك الحساب. لا يُعرض أي كلمة مرور هنا أبدًا.</small></div></div>
+      {err && <div className="notice error" role="alert">{err}</div>}
+      <label className="table-search" style={{ display: 'inline-flex', gap: 8, marginBottom: 12 }}>
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث بالاسم أو البريد…" />
+      </label>
+      <div className="table-scroll"><table className="pro-table">
+        <thead><tr><th>الاسم</th><th>البريد</th><th>الدور</th><th>الفرع</th><th>دور مخصص</th><th>الحالة</th><th>آخر دخول</th><th /></tr></thead>
+        <tbody>{filtered.length ? filtered.map((r) => <tr key={r.id}>
+          <td>{r.fullName}</td>
+          <td><span dir="ltr">{r.email || '—'}</span></td>
+          <td>{ROLE_LABEL[r.role] || r.role}</td>
+          <td>{branchName(r.branchId)}</td>
+          <td>{roleName(r.customRoleId)}</td>
+          <td>{r.active ? 'نشط' : 'موقوف'}</td>
+          <td>{when(r.lastSignInAt)}</td>
+          <td><button className="secondary-action" onClick={() => { setSelected(r); setErr(''); }}>إدارة الدخول</button></td>
+        </tr>) : <tr><td colSpan={8}>لا توجد حسابات.</td></tr>}</tbody>
+      </table></div>
+    </section>
+
+    {selected && <section className="data-panel">
+      <div className="panel-heading"><div><b>إدارة دخول: {selected.fullName}</b><small>{ROLE_LABEL[selected.role] || selected.role} · {selected.email || 'بلا بريد'} {isSelf ? '· هذا حسابك، ويلزم إدخال كلمة المرور الحالية' : ''}</small></div>
+        <button className="secondary-action" onClick={() => setSelected(null)}>إغلاق</button></div>
+      {err && <div className="notice error" role="alert">{err}</div>}
+      <div className="form-grid" style={{ display: 'grid', gap: 12 }}>
+        <label className="form-field"><span>البريد الإلكتروني الجديد</span><input dir="ltr" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={selected.email || 'name@company.com'} /></label>
+        {isSelf && <label className="form-field"><span>اكتب البريد الجديد مرة أخرى</span><input dir="ltr" type="email" value={form.confirmEmail} onChange={(e) => setForm({ ...form, confirmEmail: e.target.value })} /></label>}
+        <div><button className="primary-action" disabled={busy || !form.email} onClick={() => void post({ userId: selected.id, email: form.email.trim(), confirmEmail: form.confirmEmail.trim() || undefined, currentPassword: form.currentPassword || undefined }, 'تم تحديث البريد')}>حفظ البريد</button></div>
+
+        <label className="form-field"><span>كلمة مرور جديدة (١٠ أحرف على الأقل)</span><input dir="ltr" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
+        {isSelf && <label className="form-field"><span>كلمة المرور الحالية</span><input dir="ltr" type="password" autoComplete="current-password" value={form.currentPassword} onChange={(e) => setForm({ ...form, currentPassword: e.target.value })} /></label>}
+        <div><button className="primary-action" disabled={busy || form.password.length < 10} onClick={() => void post({ userId: selected.id, password: form.password, currentPassword: form.currentPassword || undefined }, 'تم تحديث كلمة المرور')}>حفظ كلمة المرور</button></div>
+
+        <label className="form-field"><span>دور مخصص (يضيف صلاحيات فوق الدور الأساسي)</span>
+          <select value={customRole} onChange={(e) => setCustomRole(e.target.value)} disabled={isSelf}>
+            <option value="">بدون دور مخصص</option>
+            {roles.map((r) => <option key={r.id} value={r.id}>{r.name_ar}</option>)}
+          </select>
+        </label>
+        <div><button className="secondary-action" disabled={busy || isSelf} onClick={() => void saveCustomRole()}>حفظ الدور المخصص</button>
+          {isSelf && <small className="form-hint" style={{ marginInlineStart: 8 }}>لا يمكنك تعديل دورك المخصص بنفسك.</small>}</div>
+      </div>
+    </section>}
+  </>;
+}

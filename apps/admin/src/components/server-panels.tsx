@@ -11,13 +11,13 @@ import { printInvoice, type Invoice } from '@/lib/invoice-document';
 const money = (minor: unknown) => new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 2 }).format(Number(minor || 0) / 100);
 const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v))) : '—';
 const dash = (v: unknown) => v == null || v === '' ? '—' : String(v);
-const ADMIN_ROLES = ['super_admin', 'admin', 'accountant'];
+const ADMIN_ROLES = ['super_admin', 'admin'];
 
 /* ------------------------------------------------------------------ Sales */
 export function SalesPanel({ db, companyId, role }: { db: any; companyId: string; role: string }) {
   const [branches, setBranches] = useState<{ value: string; label: string }[]>([]);
   const [open, setOpen] = useState<any>(null);
-  useEffect(() => { db.from('branches').select('id,name').eq('company_id', companyId).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name })))); }, [db, companyId]);
+  useEffect(() => { db.from('branches').select('id,name').eq('company_id', companyId).eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name })))); }, [db, companyId]);
   const filters: FilterDef[] = [
     { key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches },
     { key: 'status', label: 'الحالة', kind: 'select', column: 'status', options: [{ value: 'posted', label: 'مرحّلة' }, { value: 'void', label: 'ملغاة' }] },
@@ -407,8 +407,8 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
-  const canAct = ['super_admin', 'admin', 'accountant', 'branch_manager'].includes(role);
-  useEffect(() => { db.from('branches').select('id,name').order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name })))); }, [db]);
+  const canAct = ['super_admin', 'admin', 'branch_manager'].includes(role);
+  useEffect(() => { db.from('branches').select('id,name').eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name })))); }, [db]);
 
   async function run(label: string, fn: () => Promise<any>) {
     setBusy(true); setError(''); setOk('');
@@ -570,7 +570,7 @@ export function CashboxLedger({ db, refreshKey, role }: { db: any; refreshKey: n
   useEffect(() => {
     db.rpc('admin_cashbox_balances').then((r: any) => { if (r.error) setError(r.error.message.includes('FORBIDDEN') ? '' : r.error.message); else { setBalances(r.data || []); setBoxes((r.data || []).map((b: any) => ({ value: b.cashbox_id, label: b.cashbox_name }))); } });
   }, [db, refreshKey]);
-  if (!['super_admin', 'admin', 'accountant', 'branch_manager'].includes(role)) return null;
+  if (!['super_admin', 'admin', 'branch_manager'].includes(role)) return null;
   const columns: Col[] = [
     { key: 'box', header: 'الخزينة', render: (r) => <b>{dash(r.cashboxes?.name)}</b>, exportValue: (r) => r.cashboxes?.name },
     { key: 'kind', header: 'النوع', sort: 'kind', render: (r) => KIND_LABEL[r.kind] || r.kind, exportValue: (r) => KIND_LABEL[r.kind] },

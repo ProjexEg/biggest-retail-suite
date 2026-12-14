@@ -51,7 +51,13 @@ export function CheckoutPage() {
     setFieldErrors(problems);
     if (Object.keys(problems).length) { setError(''); return; }
     if (!live) { setError('الكتالوج غير متصل. لن نرسل طلبًا تجريبيًا أو نحفظه على أنه طلب حقيقي.'); return; }
-    if (!latestItems.length || latestItems.some(line => !line.variantId || (line.available !== undefined && line.quantity > line.available))) { setError('تغير توفر أحد المقاسات. ارجع إلى الحقيبة وراجع الكميات.'); return; }
+    const unavailable = latestItems.filter(line => !line.variantId || (line.available !== undefined && line.quantity > line.available));
+    if (!latestItems.length || unavailable.length) {
+      setError(unavailable.length
+        ? `مقاس ${unavailable.map(line => `${line.size} ${line.color}`.trim()).join(' و ')} لم يعد متاحًا بالكمية المطلوبة. ارجع إلى الحقيبة وراجع الكميات.`
+        : 'الحقيبة فارغة. أضف قطعة قبل إتمام الطلب.');
+      return;
+    }
     const api = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/,'');
     if (!api) { setError('رابط API غير مضبوط في إعدادات المتجر.'); return; }
     setBusy(true); inFlight.current = true;

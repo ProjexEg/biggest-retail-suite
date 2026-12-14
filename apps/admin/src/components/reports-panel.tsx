@@ -19,7 +19,7 @@ type Tab = 'sales' | 'attendance' | 'expenses';
 
 export default function ReportsPanel({ db, role }: { db: any; role: string }) {
   const today = useMemo(cairoToday, []);
-  const canExport = ['super_admin', 'admin', 'accountant'].includes(role);
+  const canExport = ['super_admin', 'admin', 'branch_manager'].includes(role);
   const canPickBranch = canExport;
   const [tab, setTab] = useState<Tab>('sales');
   const [from, setFrom] = useState(shift(today, -29));

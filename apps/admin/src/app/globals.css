@@ -306,3 +306,66 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 .notif-switch.on>span{right:22px;color:var(--green)}
 .notif-switch:disabled{opacity:.6;cursor:wait}
 @media(max-width:700px){.notif-row{padding:12px 14px}.notif-text b{font-size:10px}}
+/* store control page: the branch directory had no layout of its own, so the code, the name field,
+   the toggle and a repeated save button collided on one line. */
+.branch-head-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.storefront-branch-list{display:grid;gap:0;padding:4px 0}
+.storefront-branch-list article{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:16px;padding:14px 19px;border-bottom:1px solid #f0f2ef}
+.storefront-branch-list article:last-child{border-bottom:0}
+.storefront-branch-list label{display:grid;gap:6px;font-size:9px;color:#66736a;min-width:0}
+.storefront-branch-list input[type=text],.storefront-branch-list label>input:not([type=checkbox]){width:100%;border:1px solid #e1e7e1;border-radius:8px;padding:10px 12px;font-size:11px;color:#303932;background:#fff}
+.branch-code{font:700 11px 'DM Sans',Arial;color:#39684d;background:#eef4ef;border:1px solid #dce8de;border-radius:8px;padding:7px 10px;letter-spacing:.6px;white-space:nowrap}
+.branch-active-toggle{display:flex!important;align-items:center;gap:7px;white-space:nowrap;font-size:10px;color:#4b5b50}
+.storefront-image-upload{display:grid;gap:8px;padding:14px 16px;background:#f7f9f6;border:1px solid #e6ece6;border-radius:10px;margin-bottom:14px}
+.storefront-image-upload .upload-title{font-size:10px;font-weight:600;color:#3f5145}
+.storefront-image-upload small{font-size:9px;color:#8a938b}
+.storefront-image-upload .upload-current{font-size:9px;color:#6b7a70;overflow-wrap:anywhere}
+.upload-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:fit-content;border:1px solid #dce8de;background:#f0f6f1;color:#3d714f;border-radius:8px;padding:9px 13px;font-size:10px;cursor:pointer}
+.upload-button:hover{background:#e1efe4}
+.upload-button.disabled{opacity:.6;cursor:not-allowed}
+.upload-button input[type=file]{display:none}
+@media(max-width:700px){.storefront-branch-list article{grid-template-columns:1fr;gap:10px;align-items:stretch}.branch-code{width:fit-content}}
+.soft-tag-muted{background:#f4efe6;color:#8a6f45}
+.panel-heading .branch-head-actions{flex-direction:column;align-items:flex-end;gap:8px}
+
+/* product images: the first one is the store cover, and the two arrows move an image through the order */
+.model-image-thumb .cover-tag{position:absolute;top:-1px;inset-inline-start:-1px;background:#1f6b4a;color:#fff;font-size:7px;font-style:normal;line-height:1;padding:2px 4px;border-radius:6px 0 6px 0;z-index:2}
+.model-image-thumb .image-tools{display:flex;gap:2px;margin-top:2px}
+.model-image-thumb .image-tools button{width:18px;height:18px;font-size:10px;line-height:1;display:grid;place-items:center;padding:0;border:1px solid #d9ded8;border-radius:4px;background:#f5f6f3;color:#5d6b62;cursor:pointer}
+.model-image-thumb .image-tools button:disabled{opacity:.35;cursor:default}
+.model-image-thumb .image-tools button[aria-label="حذف الصورة"]{width:22px;border-color:#e6d5d2;background:#fdf3f2;color:#a33c34}
+
+/* Product sizes in the catalog table and in the edit dialog: every product shows its own set. */
+.variant-summary{display:flex;flex-direction:column;gap:1px;min-width:96px}
+.variant-summary b{font-size:11px;color:#2c3a31;font-weight:600;line-height:1.35}
+.variant-summary small{font-size:9px;color:#8a968d}
+.model-variants-read{border:1px solid #e0e7df;border-radius:10px;background:#f8faf7;padding:8px 10px;margin-bottom:10px}
+.model-variants-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px}
+.model-variants-head b{font-size:11px;color:#1f2c25}
+.model-variants-head small{font-size:9px;color:#8a968d}
+.model-variants-list{display:flex;flex-wrap:wrap;gap:5px}
+.variant-chip{display:flex;align-items:baseline;gap:5px;border:1px solid #d9e2d8;border-radius:7px;background:#fff;padding:3px 7px}
+.variant-chip b{font-size:10px;color:#1f2b24}
+.variant-chip small{font-size:9px;color:#7c8a80}
+@media (max-width:560px){.variant-summary b{font-size:10px}.variant-chip{flex-direction:column;gap:0}}
+.model-image-thumb .image-tools button[aria-label="اجعلها صورة الغلاف"]{color:#8a6a2f;border-color:#e6dcc4;background:#fdf9ef}
+.model-image-thumb .image-tools button[aria-label="اجعلها صورة الغلاف"]:hover{background:#f7eed8;color:#6d5322}
+@media (max-width:560px){
+  .model-images{gap:9px}
+  .model-image-thumb .image-tools{display:grid;grid-template-columns:repeat(2,20px);gap:2px;justify-items:center;margin-top:3px}
+  .model-image-thumb .image-tools button{width:20px!important;height:18px!important;font-size:10px!important}
+  .model-image-thumb .image-tools button[aria-label="حذف الصورة"]{width:20px!important}
+}
+.variant-chip .variant-price{display:flex;align-items:center;gap:3px;border-inline-start:1px solid #e2e8e0;padding-inline-start:6px;margin-inline-start:2px}
+.variant-chip .variant-price span{font-size:9px;color:#8a968d}
+.variant-chip .variant-price input{width:58px;border:1px solid #d9e2d8;border-radius:5px;padding:1px 4px;font-size:10px;text-align:center;background:#fff}
+.variant-chip .variant-price input::placeholder{color:#a9b3ac}
+.variant-chip .variant-price input:focus{outline:none;border-color:#1f6b4a}
+@media (max-width:560px){.variant-chip{flex-direction:row;align-items:center}.variant-chip .variant-price input{width:52px}}
+.size-range-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed #dfe6dd}
+.size-range-row>span{font-size:10px;color:#4b5a51;font-weight:600}
+.size-range-row select,.size-range-row input{border:1px solid #d9e2d8;border-radius:6px;padding:3px 6px;font-size:11px;background:#fff;min-width:62px}
+.size-range-row input{width:78px;text-align:center}
+.size-range-row .secondary-action{padding:3px 10px;font-size:11px}
+.size-range-row .range-note{font-size:9px;color:#1f6b4a;font-style:normal;margin-inline-start:4px}
+@media (max-width:560px){.size-range-row{gap:5px}.size-range-row input{width:70px}}

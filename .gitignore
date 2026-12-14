@@ -30,3 +30,5 @@ coverage
 
 # the till's local database never belongs in the repo
 apps/branch-agent/data/
+# wrangler dev keeps its local emulation state here; it is machine state, never source.
+**/.wrangler/

@@ -540,14 +540,14 @@ app.post('/v1/admin/staff/create', async c => {
     email: z.string().trim().email().max(254),
     fullName: z.string().trim().min(2).max(100),
     password: z.string().min(10).max(128),
-    role: z.enum(['admin','branch_manager','stock_keeper','accountant','cashier']),
+    role: z.enum(['admin','branch_manager','stock_keeper','online_manager']),
     branchId: z.string().uuid().nullable().optional(),
   }).strict();
   const parsed = schema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json(jsonError('INVALID_STAFF_DETAILS', 400, 'راجع الاسم والبريد وكلمة المرور والدور.'), 400);
   if (parsed.data.role === 'admin' && auth.profile.role !== 'super_admin') return c.json(jsonError('ROLE_ESCALATION_FORBIDDEN', 403, 'إنشاء مدير نظام جديد متاح للسوبر أدمن فقط.'), 403);
   const branchId = parsed.data.branchId || null;
-  if (!['accountant','admin'].includes(parsed.data.role) && !branchId) return c.json(jsonError('BRANCH_REQUIRED', 400, 'يجب تحديد الفرع لهذا الدور.'), 400);
+  if (!['admin','online_manager'].includes(parsed.data.role) && !branchId) return c.json(jsonError('BRANCH_REQUIRED', 400, 'يجب تحديد الفرع لهذا الدور.'), 400);
   if (branchId) {
     const { data: branch, error: branchError } = await auth.db.from('branches').select('id').eq('id', branchId).eq('company_id', auth.profile.company_id).maybeSingle();
     if (branchError || !branch) return c.json(jsonError('INVALID_BRANCH', 422, 'الفرع غير موجود داخل شركتك.'), 422);
@@ -586,6 +586,167 @@ app.post('/v1/admin/staff/create', async c => {
     after_data: { email: parsed.data.email.toLowerCase(), fullName: parsed.data.fullName, role: parsed.data.role, emailConfirmed: true },
   });
   return c.json({ ok: true, userId, email: parsed.data.email.toLowerCase(), role: parsed.data.role, emailSent: false }, 201);
+});
+
+// Staff accounts: the email lives only in Supabase Auth, so the console needs this route to show it and
+// to change it. Never returns a password, never logs one.
+app.get('/v1/admin/staff/accounts', async c => {
+  const auth = await authorizedCompanyAdmin(c);
+  if ('error' in auth) return authFailure(c, auth.error);
+  const { data: profiles, error: listError } = await auth.db.from('profiles')
+    .select('id,full_name,role,branch_id,active,custom_role_id')
+    .eq('company_id', auth.profile.company_id)
+    .order('full_name');
+  if (listError) return c.json(jsonError('STAFF_LIST_FAILED', 422, listError.message), 422);
+  const auth_users = new Map<string, { email: string; confirmed: string | null; lastSignIn: string | null }>();
+  for (let page = 1; page <= 25; page += 1) {
+    const { data, error: pageError } = await auth.db.auth.admin.listUsers({ page, perPage: 200 });
+    if (pageError) break;
+    for (const u of data.users) auth_users.set(u.id, { email: u.email || '', confirmed: u.email_confirmed_at || null, lastSignIn: u.last_sign_in_at || null });
+    if (data.users.length < 200) break;
+  }
+  const rows = (profiles || [])
+    .filter(p => (auth.profile.role === 'super_admin' || p.role !== 'server_operator')
+              && (auth.profile.role === 'super_admin' || p.role !== 'super_admin'))
+    .map(p => ({
+      id: p.id, fullName: p.full_name, role: p.role, branchId: p.branch_id, active: p.active, customRoleId: p.custom_role_id,
+      email: auth_users.get(p.id)?.email || null,
+      emailConfirmedAt: auth_users.get(p.id)?.confirmed || null,
+      lastSignInAt: auth_users.get(p.id)?.lastSignIn || null,
+    }));
+  return c.json({ ok: true, rows });
+});
+
+// Change an account's email or password. Authority: super admin for anyone; admin only for the roles
+// below it (never a super admin, never another admin). Changing your own needs your current password,
+// and a new email typed twice. A password change logs that account out of every device.
+app.post('/v1/admin/staff/credentials', async c => {
+  const auth = await authorizedCompanyAdmin(c);
+  if ('error' in auth) return authFailure(c, auth.error);
+  const schema = z.object({
+    userId: z.string().uuid(),
+    email: z.string().trim().email().max(254).optional(),
+    password: z.string().min(10).max(128).optional(),
+    confirmEmail: z.string().trim().email().max(254).optional(),
+    currentPassword: z.string().min(1).max(128).optional(),
+  }).strict();
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('INVALID_CREDENTIAL_REQUEST', 400, 'راجع البريد الإلكتروني (صيغة صحيحة) وكلمة المرور (١٠ أحرف على الأقل).'), 400);
+  const { userId, password, confirmEmail, currentPassword } = parsed.data;
+  const email = parsed.data.email?.toLowerCase();
+  if (!email && !password) return c.json(jsonError('NOTHING_TO_CHANGE', 400, 'لم يتم إدخال بريد أو كلمة مرور جديدة.'), 400);
+
+  const { data: target, error: targetError } = await auth.db.from('profiles')
+    .select('id,role,company_id,active,full_name')
+    .eq('id', userId).eq('company_id', auth.profile.company_id).maybeSingle();
+  if (targetError || !target) return c.json(jsonError('USER_NOT_FOUND', 404, 'الحساب غير موجود داخل شركتك.'), 404);
+
+  const me = auth.profile.role;
+  const isSelf = userId === auth.profile.id;
+  if (target.role === 'super_admin' && me !== 'super_admin') return c.json(jsonError('SUPER_ADMIN_REQUIRED', 403, 'تعديل حساب سوبر أدمن متاح للسوبر أدمن فقط.'), 403);
+  if (target.role === 'admin' && me !== 'super_admin') return c.json(jsonError('SUPER_ADMIN_REQUIRED', 403, 'تعديل حساب مدير نظام آخر متاح للسوبر أدمن فقط.'), 403);
+  if (email && target.role === 'server_operator' && me !== 'super_admin') return c.json(jsonError('SUPER_ADMIN_REQUIRED', 403, 'تغيير بريد مسؤول السيرفر متاح للسوبر أدمن فقط.'), 403);
+
+  const { data: currentUser } = await auth.db.auth.admin.getUserById(userId);
+  const currentEmail = currentUser?.user?.email || '';
+  if (!currentEmail) return c.json(jsonError('ACCOUNT_EMAIL_MISSING', 422, 'لا يوجد بريد مسجل لهذا الحساب في نظام الدخول.'), 422);
+
+  if (isSelf) {
+    if (!currentPassword) return c.json(jsonError('CURRENT_PASSWORD_REQUIRED', 403, 'لتغيير بيانات دخولك اكتب كلمة المرور الحالية أولًا.'), 403);
+    if (email && confirmEmail !== email) return c.json(jsonError('EMAIL_CONFIRM_MISMATCH', 400, 'اكتب البريد الجديد مرتين متطابقتين.'), 400);
+    const secret = c.env.SUPABASE_SECRET_KEY || c.env.SUPABASE_SERVICE_ROLE_KEY || '';
+    const verify = await fetch(`${c.env.SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: { apikey: secret, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: currentEmail, password: currentPassword }),
+    });
+    if (!verify.ok) return c.json(jsonError('CURRENT_PASSWORD_INVALID', 403, 'كلمة المرور الحالية غير صحيحة.'), 403);
+  }
+
+  let emailChanged = false;
+  let passwordChanged = false;
+  let sessionsRevoked = 0;
+  if (email) {
+    const { error } = await auth.db.auth.admin.updateUserById(userId, { email, email_confirm: true });
+    if (error) {
+      // Supabase answers a taken address with the generic "Error updating user", so look for the owner instead.
+      let duplicate = /already|registered|exists|duplicate/i.test(error.message || '');
+      if (!duplicate) {
+        for (let page = 1; page <= 25 && !duplicate; page += 1) {
+          const { data, error: listError } = await auth.db.auth.admin.listUsers({ page, perPage: 200 });
+          if (listError) break;
+          duplicate = data.users.some((u) => (u.email || '').toLowerCase() === email && u.id !== userId);
+          if (data.users.length < 200) break;
+        }
+      }
+      const message = duplicate ? 'هذا البريد مرتبط بحساب آخر بالفعل.' : (error.message || 'تعذر تحديث البريد.');
+      return c.json(jsonError(duplicate ? 'ACCOUNT_ALREADY_EXISTS' : 'EMAIL_UPDATE_FAILED', duplicate ? 409 : 422, message), duplicate ? 409 : 422);
+    }
+    emailChanged = true;
+    await auth.db.from('audit_logs').insert({
+      company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'staff.email_changed', entity: 'profile', entity_id: userId,
+      before_data: { email: currentEmail }, after_data: { email, by: auth.profile.id, at: new Date().toISOString() },
+    });
+  }
+  if (password) {
+    const { error } = await auth.db.auth.admin.updateUserById(userId, { password });
+    if (error) {
+      const message = error.message || 'تعذر تحديث كلمة المرور.';
+      const weak = /weak|short|least|pwned/i.test(message);
+      return c.json(jsonError(weak ? 'PASSWORD_TOO_WEAK' : 'PASSWORD_UPDATE_FAILED', weak ? 422 : 500, weak ? 'كلمة المرور ضعيفة. اختر كلمة أقوى.' : message), weak ? 422 : 500);
+    }
+    passwordChanged = true;
+    const { data: revoked, error: revokeError } = await auth.db.rpc('revoke_user_sessions', { p_user: userId });
+    sessionsRevoked = typeof revoked === 'number' ? revoked : 0;
+    // A failed revoke must not hide behind a 0: the password is already changed at this point.
+    if (revokeError) console.error('[staff] session revoke failed', revokeError.message);
+    await auth.db.from('audit_logs').insert({
+      company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'staff.password_changed', entity: 'profile', entity_id: userId,
+      after_data: { by: auth.profile.id, at: new Date().toISOString(), sessionsRevoked },
+    });
+  }
+  return c.json({ ok: true, emailChanged, passwordChanged, sessionsRevoked, email: email || null }, 200);
+});
+
+// Local-server account: an admin sets a new password for a server_operator. The password is never
+// logged, never returned, and the action is written to the audit trail naming both people.
+app.post('/v1/server-operator/reset-password', async c => {
+  const auth = await authorizedCompanyAdmin(c);
+  if ('error' in auth) return authFailure(c, auth.error);
+  if (!['super_admin','admin'].includes(auth.profile.role)) {
+    return c.json(jsonError('FORBIDDEN', 403, 'تغيير كلمة مرور مسؤول السيرفر متاح للأدمن فقط.'), 403);
+  }
+  const schema = z.object({
+    userId: z.string().uuid(),
+    newPassword: z.string().min(12).max(128),
+  }).strict();
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json(jsonError('INVALID_RESET_DETAILS', 400, 'كلمة المرور الجديدة لازم تكون ١٢ حرف على الأقل.'), 400);
+  }
+  const { data: target, error: targetError } = await auth.db.from('profiles')
+    .select('id,role,company_id,active')
+    .eq('id', parsed.data.userId)
+    .eq('company_id', auth.profile.company_id)
+    .maybeSingle();
+  if (targetError || !target) return c.json(jsonError('USER_NOT_FOUND', 404, 'الحساب غير موجود داخل شركتك.'), 404);
+  if (target.role !== 'server_operator') return c.json(jsonError('NOT_A_SERVER_OPERATOR', 422, 'الحساب ده مش مسؤول سيرفر.'), 422);
+
+  const { error: updateError } = await auth.db.auth.admin.updateUserById(parsed.data.userId, { password: parsed.data.newPassword });
+  if (updateError) {
+    const message = updateError.message || 'تعذر تحديث كلمة المرور.';
+    const weak = /weak|short|least/i.test(message);
+    return c.json(jsonError(weak ? 'PASSWORD_TOO_WEAK' : 'PASSWORD_RESET_FAILED', weak ? 422 : 500, weak ? 'كلمة المرور ضعيفة، اختر كلمة أقوى.' : message), weak ? 422 : 500);
+  }
+  await auth.db.from('audit_logs').insert({
+    company_id: auth.profile.company_id,
+    actor_id: auth.profile.id,
+    action: 'server.password_reset',
+    entity: 'profile',
+    entity_id: parsed.data.userId,
+    after_data: { by: auth.profile.id, at: new Date().toISOString() },
+  });
+  return c.json({ ok: true, userId: parsed.data.userId }, 200);
 });
 
 // Public diagnostics: says what is misconfigured without leaking secrets. Use it when the store shows 503.
@@ -661,10 +822,12 @@ app.get('/v1/store/catalog', async c => {
   if (policyError) console.error('[store] inventory_policy failed', withHint(policyError.message, c.env));
   if (policyError || !policy) return c.json(jsonError('INVENTORY_POLICY_NOT_CONFIGURED', 503, policyError ? 'تعذر قراءة سياسة المخزون: ' + withHint(policyError.message, c.env) : 'سياسة مخزون المتجر غير مهيأة. راجع إعدادات المخزون قبل نشر الكتالوج.'), 503);
   let locationIds: string[] = [];
-  if (policy.mode === 1 || policy.mode === 3 || policy.mode === 2 || policy.mode === 4) {
+  if (policy.mode === 1 || policy.mode === 3 || policy.mode === 2 || policy.mode === 4 || policy.mode === 5) {
     let locationQuery = db.from('locations').select('id').eq('company_id', companyId).eq('active', true);
     if (policy.mode === 1) locationQuery = locationQuery.eq('kind', 'main_warehouse');
     if (policy.mode === 2) locationQuery = locationQuery.in('id', (policy.included_locations || []).filter((id: unknown) => typeof id === 'string'));
+    // Mode 5: the branches combined. Never the warehouse, never the online room.
+    if (policy.mode === 5) locationQuery = locationQuery.eq('kind', 'branch');
     if (policy.mode === 4) {
       const selected = c.env.STORE_LOCATION_ID || policy.included_locations?.[0];
       if (!selected || (policy.included_locations?.length && !policy.included_locations.includes(selected))) {
@@ -681,7 +844,7 @@ app.get('/v1/store/catalog', async c => {
   let models: any[];
   try {
     models = await fetchAllRows(() => db.from('models')
-      .select('id,slug,code,name,description,base_price_minor,compare_at_minor,created_at,updated_at,featured,is_new_arrival,seo_title,seo_description,audience,fit_segment,categories(name,slug,description,cover_image_url,sort_order,active,storefront_visible,updated_at),model_images(id,storage_key,alt,sort_order),variants(id,sku,size,color_code,color_name,barcode,active)')
+      .select('id,slug,code,name,description,base_price_minor,compare_at_minor,created_at,updated_at,featured,is_new_arrival,seo_title,seo_description,audience,fit_segment,categories(name,slug,description,cover_image_url,sort_order,active,storefront_visible,updated_at),model_images(id,storage_key,alt,sort_order),variants(id,sku,size,color_code,color_name,barcode,active,price_minor)')
       .eq('company_id', companyId).eq('active', true).eq('published', true).eq('audience', 'men').eq('fit_segment', 'big_tall').order('created_at', { ascending: false }));
   } catch {
     return c.json(jsonError('CATALOG_UNAVAILABLE', 500), 500);
@@ -705,6 +868,8 @@ app.get('/v1/store/catalog', async c => {
     const modelVariants = (model.variants || []).filter((v: any) => v.active).map((v: any) => ({
       id: v.id, sku: v.sku, size: v.size, color: v.color_name, colorCode: v.color_code,
       available: Math.max(0, (stockByVariant.get(v.id) || 0) - (policy?.safety_stock || 0)),
+      // A size with its own price carries it; every other size keeps the product price.
+      ...(v.price_minor == null ? {} : { priceMinor: Number(v.price_minor) }),
     })).filter((v: any) => !policy?.hide_unavailable || v.available > 0);
     return {
       id: model.id, slug: model.slug || model.code?.toLowerCase(), code: model.code, name: model.name, category: model.categories?.name || 'ملابس رجالي', categorySlug: model.categories?.slug || '',
@@ -762,7 +927,16 @@ app.post('/v1/store/orders', async c => {
   });
   if (error) {
     const message = error.message || '';
-    if (message.includes('INSUFFICIENT_STOCK')) return c.json(jsonError('INSUFFICIENT_STOCK', 409, 'بعض القطع لم تعد متاحة بالكمية المطلوبة.'), 409);
+    if (message.includes('INSUFFICIENT_STOCK')) {
+      // create_store_order raises INSUFFICIENT_STOCK:<size>|<colour> so the customer is told which size went.
+      const detail = message.split('INSUFFICIENT_STOCK:')[1] || '';
+      const [size, color] = detail.split('|');
+      const label = [size, color].map(value => String(value || '').trim()).filter(Boolean).join(' ');
+      const text = label
+        ? `مقاس ${label} لم يعد متاحًا بالكمية المطلوبة. اختر مقاسًا آخر أو كمية أقل.`
+        : 'بعض القطع لم تعد متاحة بالكمية المطلوبة.';
+      return c.json(jsonError('INSUFFICIENT_STOCK', 409, text), 409);
+    }
     if (message.includes('UNKNOWN_VARIANT')) return c.json(jsonError('PRODUCT_NOT_FOUND', 409, 'أحد المنتجات لم يعد متاحًا.'), 409);
     if (message.includes('IDEMPOTENCY_CONFLICT')) return c.json(jsonError('DUPLICATE_ORDER', 409, 'تم استلام هذا الطلب بالفعل.'), 409);
     return c.json(jsonError('ORDER_FAILED', 422, 'تعذر تسجيل الطلب. حاول مرة أخرى.'), 422);
@@ -875,7 +1049,7 @@ app.get('/v1/sync/bootstrap/page', async c => {
   if (entity === 'models') {
     query = db.from('models').select('id,code,name,base_price_minor,active,created_at').eq('company_id', device.company_id);
   } else if (entity === 'variants') {
-    query = db.from('variants').select('id,model_id,sku,size,color_name,barcode,active,models!inner(company_id)').eq('models.company_id', device.company_id);
+    query = db.from('variants').select('id,model_id,sku,size,color_name,barcode,active,price_minor,models!inner(company_id)').eq('models.company_id', device.company_id);
   } else if (entity === 'customers') {
     query = db.from('customers').select('id,name,phone_normalized,phone_last4,updated_at').eq('company_id', device.company_id).is('merged_into', null);
   } else {
@@ -886,7 +1060,7 @@ app.get('/v1/sync/bootstrap/page', async c => {
   const { data, error } = await query.order(keyColumn, { ascending: true }).limit(limit + 1);
   if (error) return c.json(jsonError('BOOTSTRAP_PAGE_FAILED', 503), 503);
   const hasMore = (data?.length || 0) > limit;
-  const rows = (hasMore ? data!.slice(0, limit) : data || []).map((row: any) => { if (entity === 'variants') { const { models: _models, ...rest } = row; return rest; } return row; });
+  const rows = (hasMore ? data!.slice(0, limit) : data || []).map((row: any) => { if (entity === 'variants') { const { models: _models, ...rest } = row; return { ...rest, priceMinor: rest.price_minor == null ? null : Number(rest.price_minor) }; } return row; });
   const items = entity === 'quotas'
     ? rows.map((q: any) => ({ variantId: q.variant_id, quantity: Math.max(0, Number(q.allocated) - Number(q.consumed)), validUntil: q.valid_until, version: q.version }))
     : rows;
