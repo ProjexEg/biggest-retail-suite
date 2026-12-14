@@ -502,11 +502,21 @@ app.use(uiRouter({
 
 app.post('/admin/backup', requireServerToken, async (req, res) => {
   const label = req.body?.label;
-  if (label !== undefined && !['daily', 'weekly', 'monthly'].includes(label)) return res.status(400).json({ error: 'INVALID_BACKUP_LABEL' });
+  if (label !== undefined && !['daily', 'weekly', 'monthly'].includes(label)) {
+    return res.status(400).json({ error: 'INVALID_BACKUP_LABEL', message: 'نوع النسخة لازم يكون daily أو weekly أو monthly.' });
+  }
   try {
     res.json({ ok: true, ...(await performBackup(label || 'daily')) });
   } catch (error) {
-    res.status(503).json({ error: error instanceof Error ? error.message : 'BACKUP_FAILED' });
+    const raw = error instanceof Error ? error.message : 'BACKUP_FAILED';
+    // The screen in front of the operator is Arabic; pg_dump's own words go to the log, not the screen.
+    console.error(`[backup] failed: ${raw.slice(0, 400)}`);
+    const message = /connection refused|could not connect|could not translate host|timeout|no route to host|ENOTFOUND/i.test(raw)
+      ? 'تعذر الاتصال بقاعدة البيانات. راجع رابط القاعدة في الإعدادات واتأكد إن سيرفر القاعدة شغال.'
+      : /pg_dump|pg_restore/i.test(raw)
+        ? 'أداة النسخ الاحتياطي رجّعت خطأ. التفاصيل في سجل السيرفر.'
+        : raw;
+    res.status(503).json({ error: 'BACKUP_FAILED', message });
   }
 });
 
