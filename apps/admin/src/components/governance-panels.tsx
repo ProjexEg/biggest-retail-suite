@@ -21,7 +21,7 @@ type Db = any;
 type Profile = { id: string; company_id: string; branch_id: string | null; full_name: string; role: string };
 type Props = { db: Db; profile: Profile; notify: (m: string) => void };
 
-const ROLES = ['super_admin', 'admin', 'branch_manager', 'stock_keeper', 'accountant', 'cashier', 'online_manager'] as const;
+const ROLES = ['super_admin', 'admin', 'branch_manager', 'stock_keeper', 'online_manager'] as const;
 const ROLE_LABEL: Record<string, string> = {
   // The stored values are old names; what a user reads is the current model: no "branch manager", a branch user.
   super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch_manager: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين',
@@ -145,15 +145,17 @@ function Roles({ db, profile, isSuper, notify }: { db: Db; profile: { company_id
   const allowed = (role: string, perm: string) => rows.find((r) => r.role === role && r.permission === perm)?.allowed === true;
   // A grantor may only switch on what he holds himself; the database refuses anything else anyway.
   const canGrant = (perm: string) => isSuper || mine.includes(perm);
-  return <Box title="مصفوفة الصلاحيات حسب الدور" sub={isSuper ? 'اضغط على الخلية لتفعيل أو إيقاف الصلاحية. التغيير يُسجل في سجل النشاط.' : 'يمكنك تعديل صلاحيات أي دور عدا «مدير نظام» و«سوبر أدمن». لا تستطيع منح صلاحية لا تمتلكها أنت.'}>
+  // The super admin column exists only for a super admin: an admin neither sees it nor edits it.
+  const columns = isSuper ? [...ROLES] : ROLES.filter((r) => r !== 'super_admin');
+  return <Box title="مصفوفة الصلاحيات حسب الدور" sub={isSuper ? 'اضغط على الخلية لتفعيل أو إيقاف الصلاحية. التغيير يُسجل في سجل النشاط.' : 'يمكنك تعديل صلاحيات أي دور عدا «مدير نظام». لا تستطيع منح صلاحية لا تمتلكها أنت.'}>
     <ErrorLine text={err} />
-    <div className="table-scroll"><table className="pro-table"><thead><tr><th>الصلاحية</th>{ROLES.map((r) => <th key={r}>{ROLE_LABEL[r]}</th>)}</tr></thead>
-      <tbody>{perms.length ? perms.map((p) => <tr key={p}><td title={p}>{permissionLabel(p)}<br/><small dir="ltr" className="code-text">{p}</small></td>{ROLES.map((role) => {
+    <div className="table-scroll"><table className="pro-table"><thead><tr><th>الصلاحية</th>{columns.map((r) => <th key={r}>{ROLE_LABEL[r]}</th>)}</tr></thead>
+      <tbody>{perms.length ? perms.map((p) => <tr key={p}><td title={p}>{permissionLabel(p)}<br/><small dir="ltr" className="code-text">{p}</small></td>{columns.map((role) => {
         const on = allowed(role, p); const locked = role === 'super_admin' || (!isSuper && role === 'admin') || busy || (!on && !canGrant(p));
         return <td key={role} data-label={ROLE_LABEL[role]}><input type="checkbox" aria-label={`${ROLE_LABEL[role]} ${p}`} checked={on} disabled={locked}
           title={!on && !canGrant(p) && !isSuper ? 'لا تمتلك هذه الصلاحية، فلا يمكنك منحها' : undefined}
           onChange={() => run(() => db.rpc('set_role_permission', { p_role: role, p_permission: p, p_allowed: !on }), 'تم تحديث الصلاحية', load)} /></td>;
-      })}</tr>) : <tr><td colSpan={ROLES.length + 1}>لا توجد صلاحيات معرفة.</td></tr>}</tbody></table></div>
+      })}</tr>) : <tr><td colSpan={columns.length + 1}>لا توجد صلاحيات معرفة.</td></tr>}</tbody></table></div>
     <CustomRoles db={db} companyId={profile.company_id} permissions={perms} grantable={perms.filter(canGrant)} notify={notify} />
   </Box>;
 }
@@ -261,7 +263,7 @@ function Staff({ db, profile, notify }: Props) {
   const bn = (id: string | null) => branches.find((b) => b.id === id)?.name || '—';
   return <Box title="الموظفون" sub="تغيير الدور أو الفرع أو إيقاف الحساب عملية حساسة تخضع لمستوى الحوكمة.">
     <ErrorLine text={err} />
-    <ServerTable db={db} table="profiles" select="id,full_name,role,branch_id,active" base={[['company_id', 'eq', profile.company_id]]} refreshKey={tick}
+    <ServerTable db={db} table="profiles" select="id,full_name,role,branch_id,active" base={profile.role === 'super_admin' ? [['company_id', 'eq', profile.company_id]] : [['company_id', 'eq', profile.company_id], ['role', 'neq', 'super_admin']]} refreshKey={tick}
       searchColumns={['full_name']} searchPlaceholder="اسم الموظف…" defaultSort={{ column: 'full_name', asc: true }} exportName="staff" canExport emptyTitle="لا يوجد موظفون"
       columns={[
         { key: 'n', header: 'الاسم', sort: 'full_name', render: (r: any) => r.full_name, exportValue: (r: any) => r.full_name },

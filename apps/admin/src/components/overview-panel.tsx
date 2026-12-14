@@ -43,9 +43,9 @@ export default function OverviewPanel({ db, role, onNavigate }: { db: any; role:
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const canPickBranch = ['super_admin', 'admin', 'accountant'].includes(role);
+  const canPickBranch = ['super_admin', 'admin'].includes(role);
   // same permission that gates the finance module (#/finance): sales, profit and expense figures are finance data
-  const canFinance = ['super_admin', 'admin', 'accountant'].includes(role);
+  const canFinance = ['super_admin', 'admin', 'branch_manager'].includes(role);
 
   useEffect(() => {
     if (!db || !canPickBranch) return;

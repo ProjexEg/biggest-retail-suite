@@ -58,7 +58,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   const [note, setNote] = useState('');
   const [needsReserve, setNeedsReserve] = useState(false);
   const canMove = ['super_admin', 'admin'].includes(role);
-  const canPay = ['super_admin', 'admin', 'accountant'].includes(role);
+  const canPay = ['super_admin', 'admin'].includes(role);
   const canNote = canMove || canPay || role === 'branch_manager';
 
   const load = useCallback(async () => {
@@ -199,7 +199,7 @@ export default function OrdersPanel({ db, companyId, role }: { db: any; companyI
       <ServerTable db={db} table="online_orders" select="id,order_no,status,payment_status,shipping_status,total_minor,created_at,customers(name,phone_last4,governorate)"
         base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['order_no']} searchPlaceholder="رقم الطلب…"
         defaultSort={{ column: 'created_at', asc: false }} onRowClick={(r) => setOpenId(r.id)} refreshKey={refresh} exportName="online-orders"
-        canExport={['super_admin', 'admin', 'accountant'].includes(role)} emptyTitle="لا توجد طلبات إلكترونية" emptyHint="ستظهر هنا الطلبات القادمة من المتجر." />
+        canExport={['super_admin', 'admin'].includes(role)} emptyTitle="لا توجد طلبات إلكترونية" emptyHint="ستظهر هنا الطلبات القادمة من المتجر." />
       {openId && <OrderDrawer db={db} id={openId} role={role} onClose={() => setOpenId(null)} onChanged={() => setRefresh((n) => n + 1)} />}
     </section>
   );

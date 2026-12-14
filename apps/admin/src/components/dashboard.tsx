@@ -30,30 +30,30 @@ import ReportsPanel from './reports-panel';
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
 type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications';
 type NavItem = { key:ModuleKey; label:string; icon:any; group:string; roles:string[] };
-const ALL_ROLES=['super_admin','admin','branch_manager','stock_keeper','accountant','cashier'];
+const ALL_ROLES=['super_admin','admin','branch_manager','stock_keeper','online_manager'];
 const nav:NavItem[] = [
-  {key:'overview',label:'نظرة عامة',icon:LayoutDashboard,group:'الرئيسية',roles:['super_admin','admin','stock_keeper','accountant','cashier','online_manager']},
+  {key:'overview',label:'نظرة عامة',icon:LayoutDashboard,group:'الرئيسية',roles:['super_admin','admin','stock_keeper','online_manager']},
   {key:'models',label:'الموديلات والمنتجات',icon:Package,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
   {key:'labels',label:'طباعة QR والباركود',icon:Command,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
   {key:'intake',label:'إدخال البضاعة',icon:ArrowDownToLine,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
   {key:'stock',label:'المخازن والأرصدة',icon:Boxes,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','branch_manager']},
   {key:'transfers',label:'التحويلات',icon:Truck,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','branch_manager']},
-  {key:'sales',label:'الفواتير والمبيعات',icon:ShoppingCart,group:'المبيعات والعملاء',roles:['super_admin','admin','branch_manager','accountant','cashier']},
-  {key:'returns',label:'المرتجعات والاستبدال',icon:RefreshCw,group:'المبيعات والعملاء',roles:['super_admin','admin','branch_manager','cashier']},
+  {key:'sales',label:'الفواتير والمبيعات',icon:ShoppingCart,group:'المبيعات والعملاء',roles:['super_admin','admin','branch_manager']},
+  {key:'returns',label:'المرتجعات والاستبدال',icon:RefreshCw,group:'المبيعات والعملاء',roles:['super_admin','admin','branch_manager']},
   {key:'orders',label:'الطلبات الإلكترونية',icon:ShoppingBag,group:'المبيعات والعملاء',roles:['super_admin','admin','online_manager']},
   {key:'storefront',label:'إدارة المتجر الإلكتروني',icon:Store,group:'المبيعات والعملاء',roles:['super_admin','admin','online_manager']},
-  {key:'customers',label:'العملاء',icon:Users,group:'المبيعات والعملاء',roles:['super_admin','admin','accountant']},
+  {key:'customers',label:'العملاء',icon:Users,group:'المبيعات والعملاء',roles:['super_admin','admin']},
   {key:'branches',label:'الفروع والموظفون',icon:Store,group:'الفريق والمالية',roles:['super_admin','admin']},
   {key:'quotas',label:'تجهيز أجهزة الفروع',icon:Boxes,group:'الفريق والمالية',roles:['super_admin','admin','stock_keeper']},
   {key:'attendance',label:'الحضور والنقاط',icon:CalendarClock,group:'الفريق والمالية',roles:ALL_ROLES},
-  {key:'shifts',label:'ورديات الكاشير',icon:Clock3,group:'الفريق والمالية',roles:['super_admin','admin','branch_manager','accountant','cashier']},
-  {key:'finance',label:'الخزائن والمصروفات',icon:Wallet,group:'الفريق والمالية',roles:['super_admin','admin','accountant']},
-  {key:'reports',label:'التقارير',icon:FileBarChart,group:'الإدارة والتقارير',roles:['super_admin','admin','accountant']},
+  {key:'shifts',label:'ورديات الكاشير',icon:Clock3,group:'الفريق والمالية',roles:['super_admin','admin','branch_manager']},
+  {key:'finance',label:'الخزائن والمصروفات',icon:Wallet,group:'الفريق والمالية',roles:['super_admin','admin','branch_manager']},
+  {key:'reports',label:'التقارير',icon:FileBarChart,group:'الإدارة والتقارير',roles:['super_admin','admin','branch_manager']},
   {key:'permissions',label:'الصلاحيات والتصاريح',icon:ShieldCheck,group:'الإدارة والتقارير',roles:['super_admin','admin']},
-  {key:'audit',label:'سجل النشاط',icon:ClipboardCheck,group:'الإدارة والتقارير',roles:['super_admin','admin']},
+  {key:'audit',label:'سجل النشاط',icon:ClipboardCheck,group:'الإدارة والتقارير',roles:['super_admin','admin','branch_manager']},
   {key:'notifications',label:'إعدادات الإشعارات',icon:Bell,group:'الإدارة والتقارير',roles:['super_admin','admin']},
   {key:'settings',label:'الإعدادات',icon:Settings,group:'الإدارة والتقارير',roles:['super_admin','admin']},
-  {key:'approvals',label:'الموافقات والصلاحيات',icon:ShieldCheck,group:'الحوكمة',roles:['super_admin','admin','accountant']},
+  {key:'approvals',label:'الموافقات والصلاحيات',icon:ShieldCheck,group:'الحوكمة',roles:['super_admin','admin']},
   {key:'team_admin',label:'الموظفون والحضور (إدارة)',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin']},
   {key:'attendance_ops',label:'إجازات وعطلات واعتراضات',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin']},
   {key:'system_admin',label:'إعدادات النظام المتقدمة',icon:Settings,group:'الحوكمة',roles:['super_admin','admin']},
@@ -139,7 +139,7 @@ export default function Dashboard(){
   const [quotaForm,setQuotaForm]=useState({branch:'',variant:'',quantity:'1',days:'7'});
   const [adjustmentForm,setAdjustmentForm]=useState({location:'',variant:'',quantityDelta:'',reason:''});
   const [branchForm,setBranchForm]=useState({code:'',name:''});const [codeTemplate,setCodeTemplate]=useState<any>(null);const [codeAliases,setCodeAliases]=useState<any[]>([]);const [templateForm,setTemplateForm]=useState({separator:'-',modelLength:'4',modelKind:'numeric',colorLength:'2',colorKind:'numeric',sizeLength:'3',sizeKind:'alphanumeric',checkDigit:false,grant:''});
-  const [staffForm,setStaffForm]=useState({email:'',fullName:'',password:'',role:'cashier',branchId:''});
+  const [staffForm,setStaffForm]=useState({email:'',fullName:'',password:'',role:'branch_manager',branchId:''});
   const [expenseForm,setExpenseForm]=useState({branch:'',cashbox:'',category:'مصروفات تشغيلية',amount:'',description:''});
   const [showCreate,setShowCreate]=useState(false);const [filters,setFilters]=useState('all');const [canEditCatalog,setCanEditCatalog]=useState(false);
   const go=(key:ModuleKey)=>{setActive(key);setShowCreate(false);setSearch('');setMobileOpen(false);if(typeof window!=='undefined'&&window.location.hash!=='#/'+key)window.location.hash='#/'+key};

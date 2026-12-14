@@ -540,14 +540,14 @@ app.post('/v1/admin/staff/create', async c => {
     email: z.string().trim().email().max(254),
     fullName: z.string().trim().min(2).max(100),
     password: z.string().min(10).max(128),
-    role: z.enum(['admin','branch_manager','stock_keeper','accountant','cashier','online_manager']),
+    role: z.enum(['admin','branch_manager','stock_keeper','online_manager']),
     branchId: z.string().uuid().nullable().optional(),
   }).strict();
   const parsed = schema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json(jsonError('INVALID_STAFF_DETAILS', 400, 'راجع الاسم والبريد وكلمة المرور والدور.'), 400);
   if (parsed.data.role === 'admin' && auth.profile.role !== 'super_admin') return c.json(jsonError('ROLE_ESCALATION_FORBIDDEN', 403, 'إنشاء مدير نظام جديد متاح للسوبر أدمن فقط.'), 403);
   const branchId = parsed.data.branchId || null;
-  if (!['accountant','admin','online_manager'].includes(parsed.data.role) && !branchId) return c.json(jsonError('BRANCH_REQUIRED', 400, 'يجب تحديد الفرع لهذا الدور.'), 400);
+  if (!['admin','online_manager'].includes(parsed.data.role) && !branchId) return c.json(jsonError('BRANCH_REQUIRED', 400, 'يجب تحديد الفرع لهذا الدور.'), 400);
   if (branchId) {
     const { data: branch, error: branchError } = await auth.db.from('branches').select('id').eq('id', branchId).eq('company_id', auth.profile.company_id).maybeSingle();
     if (branchError || !branch) return c.json(jsonError('INVALID_BRANCH', 422, 'الفرع غير موجود داخل شركتك.'), 422);
@@ -606,7 +606,8 @@ app.get('/v1/admin/staff/accounts', async c => {
     if (data.users.length < 200) break;
   }
   const rows = (profiles || [])
-    .filter(p => auth.profile.role === 'super_admin' || p.role !== 'server_operator')
+    .filter(p => (auth.profile.role === 'super_admin' || p.role !== 'server_operator')
+              && (auth.profile.role === 'super_admin' || p.role !== 'super_admin'))
     .map(p => ({
       id: p.id, fullName: p.full_name, role: p.role, branchId: p.branch_id, active: p.active, customRoleId: p.custom_role_id,
       email: auth_users.get(p.id)?.email || null,
