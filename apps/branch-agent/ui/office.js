@@ -199,31 +199,35 @@ window.OFFICE = (function () {
   // fixed list of role names. A screen or an action the account has no permission for is not offered.
   let permissionCache = null;
   const permissionSet = () => new Set(((session && session.staff && session.staff.permissions) || []).map(String));
-  function can(prefix) {
-    const keys = permissionSet();
-    if (!keys.size) return true; // no matrix read (offline start): keep the screens the person had before
-    if (!prefix) return true;
-    for (const key of keys) if (key === prefix || key.startsWith(`${prefix}.`)) return true;
-    return false;
-  }
-  async function refreshPermissions() {
+  async function permissionKeys() {
+    const fromSession = permissionSet();
+    if (fromSession.size) { permissionCache = fromSession; return fromSession; }
     if (permissionCache && permissionCache.size) return permissionCache;
     try { const fresh = await api('/v1/auth/session'); permissionCache = new Set(((fresh.staff && fresh.staff.permissions) || []).map(String)); }
     catch { permissionCache = new Set(); }
     return permissionCache;
   }
-  function applyPermissions() {
+  function allowedWith(keys, prefix) {
+    if (!keys.size) return true; // no matrix read (offline start): keep what the person had
+    if (!prefix) return true;
+    for (const key of keys) if (key === prefix || key.startsWith(`${prefix}.`)) return true;
+    return false;
+  }
+  const can = (prefix) => allowedWith(permissionCache || permissionSet(), prefix);
+  let permissionRun = 0;
+  async function applyPermissions() {
     // The site's own screen set for a branch account: stock, transfers, sales, returns, attendance, shifts.
     // «الفروع» is an admin screen on the site, so the till shows it only to an account that manages staff.
     const map = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', branches: 'staff' };
-    const paint = () => document.querySelectorAll('[data-view]').forEach((button) => {
+    const run = ++permissionRun;
+    const keys = await permissionKeys();
+    if (run !== permissionRun) return; // a newer call already painted; never let an older one win
+    document.querySelectorAll('[data-view]').forEach((button) => {
       const need = map[button.dataset.view];
-      const allowed = need === undefined ? true : can(need);
+      const allowed = allowedWith(keys, need);
       button.classList.toggle('hidden', !allowed);
       button.disabled = !allowed;
     });
-    paint();
-    if (!permissionSet().size) void refreshPermissions().then((keys) => { if (keys.size) { permissionCache = keys; paint(); } });
   }
 
   // --- modules ---------------------------------------------------------------------------
@@ -233,7 +237,7 @@ window.OFFICE = (function () {
 
   function setView(next) {
     view = next;
-    applyPermissions();
+    void applyPermissions();
     document.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === next));
     const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'shiftsView', 'branchesView'];
     sections.forEach((id) => $(id).classList.toggle('hidden', id !== `${next}View`));
