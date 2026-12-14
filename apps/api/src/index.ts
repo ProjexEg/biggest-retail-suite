@@ -668,9 +668,18 @@ app.post('/v1/admin/staff/credentials', async c => {
   if (email) {
     const { error } = await auth.db.auth.admin.updateUserById(userId, { email, email_confirm: true });
     if (error) {
-      const message = error.message || 'تعذر تحديث البريد.';
-      const duplicate = /already|registered|exists|duplicate/i.test(message);
-      return c.json(jsonError(duplicate ? 'ACCOUNT_ALREADY_EXISTS' : 'EMAIL_UPDATE_FAILED', duplicate ? 409 : 422, duplicate ? 'هذا البريد مرتبط بحساب آخر بالفعل.' : message), duplicate ? 409 : 422);
+      // Supabase answers a taken address with the generic "Error updating user", so look for the owner instead.
+      let duplicate = /already|registered|exists|duplicate/i.test(error.message || '');
+      if (!duplicate) {
+        for (let page = 1; page <= 25 && !duplicate; page += 1) {
+          const { data, error: listError } = await auth.db.auth.admin.listUsers({ page, perPage: 200 });
+          if (listError) break;
+          duplicate = data.users.some((u) => (u.email || '').toLowerCase() === email && u.id !== userId);
+          if (data.users.length < 200) break;
+        }
+      }
+      const message = duplicate ? 'هذا البريد مرتبط بحساب آخر بالفعل.' : (error.message || 'تعذر تحديث البريد.');
+      return c.json(jsonError(duplicate ? 'ACCOUNT_ALREADY_EXISTS' : 'EMAIL_UPDATE_FAILED', duplicate ? 409 : 422, message), duplicate ? 409 : 422);
     }
     emailChanged = true;
     await auth.db.from('audit_logs').insert({
@@ -686,8 +695,10 @@ app.post('/v1/admin/staff/credentials', async c => {
       return c.json(jsonError(weak ? 'PASSWORD_TOO_WEAK' : 'PASSWORD_UPDATE_FAILED', weak ? 422 : 500, weak ? 'كلمة المرور ضعيفة. اختر كلمة أقوى.' : message), weak ? 422 : 500);
     }
     passwordChanged = true;
-    const { data: revoked } = await auth.db.rpc('revoke_user_sessions', { p_user: userId });
+    const { data: revoked, error: revokeError } = await auth.db.rpc('revoke_user_sessions', { p_user: userId });
     sessionsRevoked = typeof revoked === 'number' ? revoked : 0;
+    // A failed revoke must not hide behind a 0: the password is already changed at this point.
+    if (revokeError) console.error('[staff] session revoke failed', revokeError.message);
     await auth.db.from('audit_logs').insert({
       company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'staff.password_changed', entity: 'profile', entity_id: userId,
       after_data: { by: auth.profile.id, at: new Date().toISOString(), sessionsRevoked },
