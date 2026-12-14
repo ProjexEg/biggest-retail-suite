@@ -10,9 +10,9 @@ import { safeSearch } from '../lib/table-utils';
 
 export const DbContext = createContext<{ db: any; companyId: string } | null>(null);
 
-type VariantRow = { id: string; sku: string; size?: string; color_name?: string; barcode?: string | null; models?: { name?: string; code?: string } | null };
+type VariantRow = { id: string; model_id?: string; sku: string; size?: string; color_name?: string; barcode?: string | null; models?: { name?: string; code?: string } | null };
 const PAGE = 20;
-const SELECT = 'id,sku,size,color_name,barcode,models!inner(name,code,company_id)';
+const SELECT = 'id,model_id,sku,size,color_name,barcode,models!inner(name,code,company_id)';
 export const variantLabel = (v: VariantRow) => [v.sku, v.models?.name || v.models?.code, v.size, v.color_name].filter(Boolean).join(' · ');
 
 export async function searchVariants(db: any, companyId: string, term: string, from: number, size = PAGE): Promise<{ rows: VariantRow[]; more: boolean }> {

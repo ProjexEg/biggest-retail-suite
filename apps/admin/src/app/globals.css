@@ -369,3 +369,5 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 .size-range-row .secondary-action{padding:3px 10px;font-size:11px}
 .size-range-row .range-note{font-size:9px;color:#1f6b4a;font-style:normal;margin-inline-start:4px}
 @media (max-width:560px){.size-range-row{gap:5px}.size-range-row input{width:70px}}
+/* A label shows the printed code (EAN when the size has one) and the SKU underneath when they differ. */
+.product-label code.label-sku{font-size:7px;color:#7c8a80;margin-top:1px}

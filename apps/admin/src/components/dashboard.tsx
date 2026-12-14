@@ -44,7 +44,7 @@ const nav:NavItem[] = [
   {key:'storefront',label:'إدارة المتجر الإلكتروني',icon:Store,group:'المبيعات والعملاء',roles:['super_admin','admin','online_manager']},
   {key:'customers',label:'العملاء',icon:Users,group:'المبيعات والعملاء',roles:['super_admin','admin']},
   {key:'branches',label:'الفروع والموظفون',icon:Store,group:'الفريق والمالية',roles:['super_admin','admin']},
-  {key:'quotas',label:'تجهيز أجهزة الفروع',icon:Boxes,group:'الفريق والمالية',roles:['super_admin','admin','stock_keeper']},
+  {key:'quotas',label:'تجهيز أجهزة الفروع',icon:Boxes,group:'الفريق والمالية',roles:['super_admin','admin']},
   {key:'attendance',label:'الحضور والنقاط',icon:CalendarClock,group:'الفريق والمالية',roles:['super_admin','admin','branch_manager','stock_keeper']},
   {key:'shifts',label:'ورديات الكاشير',icon:Clock3,group:'الفريق والمالية',roles:['super_admin','admin','branch_manager']},
   {key:'finance',label:'الخزائن والمصروفات',icon:Wallet,group:'الفريق والمالية',roles:['super_admin','admin']},
@@ -316,23 +316,30 @@ function Modal({children,onClose,title}:{children:any;onClose:()=>void;title:str
 function Labels(_props:{variants?:any[]}) {
   const [variantId,setVariantId]=useState('');
   const [selected,setSelected]=useState<any|null>(null);
+  const [allSizes,setAllSizes]=useState<any[]|null>(null);
+  const [loadingAll,setLoadingAll]=useState(false);
+  const ctx=useContext(DbContext);
   const [count,setCount]=useState('1');
   const [paper,setPaper]=useState('50x30');
   const amount=Math.min(100,Math.max(1,Number(count)||1));
   return <>
     <Panel title="استوديو ملصقات SKU" sub="الملصق يحمل كود القطعة نفسه في QR وCode 128، ويظل قابلًا للقراءة دون اتصال.">
       <div className="label-toolbar">
-        <div className="form-field"><span>الصنف / المقاس / اللون</span><VariantPicker value={variantId} onChange={(id,row)=>{setVariantId(id);setSelected(id?row||null:null);}}/></div>
+        <div className="form-field"><span>الصنف / المقاس / اللون</span><VariantPicker value={variantId} onChange={(id,row)=>{setVariantId(id);setSelected(id?row||null:null);setAllSizes(null);}}/></div>
         <label>عدد الملصقات<input type="number" min="1" max="100" value={count} onChange={e=>setCount(e.target.value)}/></label>
         <label>مقاس الملصق<select value={paper} onChange={e=>setPaper(e.target.value)}><option value="50x30">50 × 30 مم</option><option value="40x25">40 × 25 مم</option></select></label>
-        <button className="primary-action" disabled={!selected} onClick={()=>window.print()}>طباعة الملصقات <ArrowLeft size={16}/></button>
+        <button className="primary-action" disabled={!selected} onClick={()=>window.print()}>طباعة الملصقات <ArrowLeft size={16}/></button><button className="secondary-action" disabled={!selected||loadingAll} onClick={async()=>{const modelId=(selected as any)?.model_id; if(!ctx?.db||!modelId)return; setLoadingAll(true); try{const {data}=await ctx.db.from('variants').select('id,sku,size,color_name,barcode,model_id').eq('model_id',modelId).eq('active',true).order('size').order('sku'); setAllSizes(data||[]);}finally{setLoadingAll(false);}}}>{loadingAll?'جارٍ التحميل…':'كل مقاسات المنتج'}</button>
       </div>
       <p className="form-hint">استخدمي سكانر 2D لقراءة QR أو سكانر خطي لقراءة Code 128. اختبري أول ورقة على الطابعة الفعلية واضبطي الهوامش على «بدون» قبل طباعة كمية كبيرة.</p>
     </Panel>
-    {selected&&<section className={`label-print-area paper-${paper}`} aria-label="معاينة الملصقات">{Array.from({length:amount},(_,index)=><ProductLabel key={`${selected.id}-${index}`} sku={selected.sku} name={selected.models?.name||selected.models?.code||'BIGGEST'} size={selected.size} color={selected.color_name}/>)}</section>}
+    {selected&&<section className={`label-print-area paper-${paper}`} aria-label="معاينة الملصقات">{(allSizes&&allSizes.length?allSizes:[selected]).flatMap((v:any)=>Array.from({length:amount},(_,index)=><ProductLabel key={`${v.id}-${index}`} sku={v.sku} name={selected.models?.name||selected.models?.code||'BIGGEST'} size={v.size} color={v.color_name}/>))}</section>}
+    {allSizes&&allSizes.length>0&&<p className="form-hint">المعاينة فيها {allSizes.length} قطعة (مقاس ولون) من {selected?.models?.name||selected?.models?.code} — {allSizes.reduce((n:number)=>n+amount,0)} ملصق. زر الطباعة يطبعهم كلهم.</p>}
   </>;
 }
 function ProductLabel({sku,name,size,color}:{sku:string;name:string;size:string;color:string}) {
+  // The label prints the SKU in the barcode and in the QR: it is unique per size and colour and always present.
+  // (Printing the size's EAN instead is waiting on his decision, so nothing here changes until he answers.)
+  const code = sku;
   const qr=useRef<HTMLCanvasElement>(null);
   const barcode=useRef<SVGSVGElement>(null);
   const [invalid,setInvalid]=useState(false);
@@ -340,7 +347,7 @@ function ProductLabel({sku,name,size,color}:{sku:string;name:string;size:string;
     let active=true;
     if(qr.current) void QRCode.toCanvas(qr.current,sku,{width:96,margin:1,errorCorrectionLevel:'M',color:{dark:'#14251d',light:'#ffffff'}}).catch(()=>{if(active)setInvalid(true)});
     if(barcode.current) {
-      try { JsBarcode(barcode.current,sku,{format:'CODE128',displayValue:false,margin:0,width:1.25,height:28,lineColor:'#14251d'}); }
+      try { JsBarcode(barcode.current,code,{format:'CODE128',displayValue:false,margin:0,width:1.25,height:28,lineColor:'#14251d'}); }
       catch { if(active)setInvalid(true); }
     }
     return ()=>{active=false};
