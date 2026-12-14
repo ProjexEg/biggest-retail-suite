@@ -210,11 +210,15 @@ export default function Dashboard(){
       const serverDriven=['quotas','attendance','permissions','settings','overview','sales','orders','customers','audit','notifications','attendance_ops','stock','transfers','finance','shifts','returns','reports','intake'];const result=serverDriven.includes(active)?{data:[],error:null}:await jobs[active]();if(result.error)throw new Error(result.error.message);setRows(result.data||[]);if(active==='models')setModelCount(result.count??0);
       // Reference data (locations, branches, cashboxes, staff, categories, the code template) is loaded once per
       // session instead of on every screen switch: it was six requests per switch for data that rarely changes.
-      if (!refsLoaded.current) {
+      // The reference lists are not needed to paint the screen that was just opened, so they load behind it:
+      // waiting for them made the first screen after login pay for the cashboxes list and every staff page.
+      if (!refsLoaded.current) void (async () => {
+        try {
         const [loc,branchRes,cashboxRes,staffAll,categoryRes]=await Promise.all([db.from('locations').select('id,name,kind,branch_id').eq('company_id',profile.company_id).eq('active',true),db.from('branches').select('id,name,code,active').eq('company_id',profile.company_id).eq('active',true),db.from('cashboxes').select('id,name,branch_id').eq('company_id',profile.company_id).eq('active',true),fetchAllPages<any>((from,to)=>db.from('profiles').select('id,full_name,role,branch_id,active').eq('company_id',profile.company_id).order('full_name').order('id').range(from,to)),db.from('categories').select('id,name').eq('company_id',profile.company_id).eq('active',true).order('name')]);
         setLocations(loc.data||[]);setCategories(categoryRes.data||[]);setBranches(branchRes.data||[]);setCashboxes(cashboxRes.data||[]);setEmployees(staffAll);const {data:template}=await db.from('code_templates').select('id,version,separator,parts,check_digit,created_at').eq('company_id',profile.company_id).eq('active',true).maybeSingle();setCodeTemplate(template||null);if(template){const {data:aliases}=await db.from('code_value_aliases').select('id,value_key,value_code,label,color_hex,active,used').eq('template_id',template.id).order('value_key').order('value_code');setCodeAliases(aliases||[]);const byKey=(key:string)=>template.parts?.find((part:any)=>part.key===key)||{};setTemplateForm(current=>({...current,separator:template.separator||'-',modelLength:String(byKey('model').length||4),modelKind:byKey('model').kind||'numeric',colorLength:String(byKey('color').length||2),colorKind:byKey('color').kind||'numeric',sizeLength:String(byKey('size').length||3),sizeKind:byKey('size').kind||'alphanumeric',checkDigit:!!template.check_digit}));}else setCodeAliases([]);
         refsLoaded.current = true;
-      }
+        } catch { /* reference lists retry on the next screen switch */ }
+      })();
     }catch(e){setError(e instanceof Error?e.message:'تعذر تحميل البيانات.');setRows([])}finally{setBusy(false)}
   },[db,profile,active]);
   useEffect(()=>{void loadData()},[loadData]);
