@@ -356,3 +356,16 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
   .model-image-thumb .image-tools button{width:20px!important;height:18px!important;font-size:10px!important}
   .model-image-thumb .image-tools button[aria-label="حذف الصورة"]{width:20px!important}
 }
+.variant-chip .variant-price{display:flex;align-items:center;gap:3px;border-inline-start:1px solid #e2e8e0;padding-inline-start:6px;margin-inline-start:2px}
+.variant-chip .variant-price span{font-size:9px;color:#8a968d}
+.variant-chip .variant-price input{width:58px;border:1px solid #d9e2d8;border-radius:5px;padding:1px 4px;font-size:10px;text-align:center;background:#fff}
+.variant-chip .variant-price input::placeholder{color:#a9b3ac}
+.variant-chip .variant-price input:focus{outline:none;border-color:#1f6b4a}
+@media (max-width:560px){.variant-chip{flex-direction:row;align-items:center}.variant-chip .variant-price input{width:52px}}
+.size-range-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed #dfe6dd}
+.size-range-row>span{font-size:10px;color:#4b5a51;font-weight:600}
+.size-range-row select,.size-range-row input{border:1px solid #d9e2d8;border-radius:6px;padding:3px 6px;font-size:11px;background:#fff;min-width:62px}
+.size-range-row input{width:78px;text-align:center}
+.size-range-row .secondary-action{padding:3px 10px;font-size:11px}
+.size-range-row .range-note{font-size:9px;color:#1f6b4a;font-style:normal;margin-inline-start:4px}
+@media (max-width:560px){.size-range-row{gap:5px}.size-range-row input{width:70px}}

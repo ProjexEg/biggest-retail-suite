@@ -844,7 +844,7 @@ app.get('/v1/store/catalog', async c => {
   let models: any[];
   try {
     models = await fetchAllRows(() => db.from('models')
-      .select('id,slug,code,name,description,base_price_minor,compare_at_minor,created_at,updated_at,featured,is_new_arrival,seo_title,seo_description,audience,fit_segment,categories(name,slug,description,cover_image_url,sort_order,active,storefront_visible,updated_at),model_images(id,storage_key,alt,sort_order),variants(id,sku,size,color_code,color_name,barcode,active)')
+      .select('id,slug,code,name,description,base_price_minor,compare_at_minor,created_at,updated_at,featured,is_new_arrival,seo_title,seo_description,audience,fit_segment,categories(name,slug,description,cover_image_url,sort_order,active,storefront_visible,updated_at),model_images(id,storage_key,alt,sort_order),variants(id,sku,size,color_code,color_name,barcode,active,price_minor)')
       .eq('company_id', companyId).eq('active', true).eq('published', true).eq('audience', 'men').eq('fit_segment', 'big_tall').order('created_at', { ascending: false }));
   } catch {
     return c.json(jsonError('CATALOG_UNAVAILABLE', 500), 500);
@@ -868,6 +868,8 @@ app.get('/v1/store/catalog', async c => {
     const modelVariants = (model.variants || []).filter((v: any) => v.active).map((v: any) => ({
       id: v.id, sku: v.sku, size: v.size, color: v.color_name, colorCode: v.color_code,
       available: Math.max(0, (stockByVariant.get(v.id) || 0) - (policy?.safety_stock || 0)),
+      // A size with its own price carries it; every other size keeps the product price.
+      ...(v.price_minor == null ? {} : { priceMinor: Number(v.price_minor) }),
     })).filter((v: any) => !policy?.hide_unavailable || v.available > 0);
     return {
       id: model.id, slug: model.slug || model.code?.toLowerCase(), code: model.code, name: model.name, category: model.categories?.name || 'ملابس رجالي', categorySlug: model.categories?.slug || '',
