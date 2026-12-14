@@ -105,6 +105,8 @@ jobs:
           tag_name: branch-agent-latest
           name: Branch Agent — Windows installer
           body: |
+            ${{ contains(github.ref_name, '-test') && '**TEST BUILD — not a release. Do not hand this to a shop.**' || '' }}
+            Built from tag `${{ github.ref_name }}`.
             Windows installer for the BIGGEST branch (till) program.
             Download the .exe and run it on the till PC, then fill the settings window
             (branch id, location id, device id, device token, printer) from the admin.
