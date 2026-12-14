@@ -348,3 +348,11 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 .variant-chip b{font-size:10px;color:#1f2b24}
 .variant-chip small{font-size:9px;color:#7c8a80}
 @media (max-width:560px){.variant-summary b{font-size:10px}.variant-chip{flex-direction:column;gap:0}}
+.model-image-thumb .image-tools button[aria-label="اجعلها صورة الغلاف"]{color:#8a6a2f;border-color:#e6dcc4;background:#fdf9ef}
+.model-image-thumb .image-tools button[aria-label="اجعلها صورة الغلاف"]:hover{background:#f7eed8;color:#6d5322}
+@media (max-width:560px){
+  .model-images{gap:9px}
+  .model-image-thumb .image-tools{display:grid;grid-template-columns:repeat(2,20px);gap:2px;justify-items:center;margin-top:3px}
+  .model-image-thumb .image-tools button{width:20px!important;height:18px!important;font-size:10px!important}
+  .model-image-thumb .image-tools button[aria-label="حذف الصورة"]{width:20px!important}
+}
