@@ -432,3 +432,10 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
   .form-modal hr{margin:16px 0 12px;border:0;border-top:1px solid #e3e9e2}
   .form-modal h2{font-size:18px;margin:6px 0 16px}
 }
+
+/* Phone: the ops/report tab strips hid their last tabs behind a sideways swipe with no hint that more existed.
+   They wrap into rows of two so every tab is visible at once. */
+@media (max-width:560px){
+  .ops-tabs{flex-wrap:wrap;overflow-x:visible}
+  .ops-tabs button{flex:1 1 calc(50% - 3px);min-width:0;text-align:center;padding:9px 6px}
+}
