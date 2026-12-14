@@ -52,7 +52,13 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
 
   const load = useCallback(async () => {
     setErr('');
-    const response = await fetch(`${API}/v1/admin/staff/accounts`, { headers: { Authorization: `Bearer ${await token()}` } });
+    let response: Response;
+    try {
+      response = await fetch(`${API}/v1/admin/staff/accounts`, { headers: { Authorization: `Bearer ${await token()}` } });
+    } catch {
+      setErr('تعذر الوصول إلى خدمة الحسابات. تحقق من الاتصال ثم أعد المحاولة.');
+      return;
+    }
     const body = await response.json().catch(() => ({}));
     if (!response.ok) { setErr(explain(String(body.error || ''), body.message || 'تعذر تحميل الحسابات.')); return; }
     setRows(body.rows || []);

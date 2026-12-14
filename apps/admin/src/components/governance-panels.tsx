@@ -150,7 +150,7 @@ function Roles({ db, profile, isSuper, notify }: { db: Db; profile: { company_id
     <div className="table-scroll"><table className="pro-table"><thead><tr><th>الصلاحية</th>{ROLES.map((r) => <th key={r}>{ROLE_LABEL[r]}</th>)}</tr></thead>
       <tbody>{perms.length ? perms.map((p) => <tr key={p}><td title={p}>{permissionLabel(p)}<br/><small dir="ltr" className="code-text">{p}</small></td>{ROLES.map((role) => {
         const on = allowed(role, p); const locked = role === 'super_admin' || (!isSuper && role === 'admin') || busy || (!on && !canGrant(p));
-        return <td key={role}><input type="checkbox" aria-label={`${ROLE_LABEL[role]} ${p}`} checked={on} disabled={locked}
+        return <td key={role} data-label={ROLE_LABEL[role]}><input type="checkbox" aria-label={`${ROLE_LABEL[role]} ${p}`} checked={on} disabled={locked}
           title={!on && !canGrant(p) && !isSuper ? 'لا تمتلك هذه الصلاحية، فلا يمكنك منحها' : undefined}
           onChange={() => run(() => db.rpc('set_role_permission', { p_role: role, p_permission: p, p_allowed: !on }), 'تم تحديث الصلاحية', load)} /></td>;
       })}</tr>) : <tr><td colSpan={ROLES.length + 1}>لا توجد صلاحيات معرفة.</td></tr>}</tbody></table></div>
