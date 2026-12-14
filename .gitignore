@@ -27,3 +27,6 @@ coverage
 .DS_Store
 .turbo
 coverage
+
+# wrangler dev keeps its local emulation state here; it is machine state, never source.
+**/.wrangler/
