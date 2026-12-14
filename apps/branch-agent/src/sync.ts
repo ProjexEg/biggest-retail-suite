@@ -113,7 +113,10 @@ export function applyChanges(changes: any[], locationId: string) {
     } else if (change.entity === 'variants') {
       if (change.operation === 'DELETE') db.prepare('update variants set active=0 where id=?').run(change.entity_id);
       else {
-        const sizePrice = p.price_minor === null || p.price_minor === undefined || p.price_minor === '' ? null : Number(p.price_minor);
+        // The feed names it priceMinor (camelCase); the database column is price_minor. Absent or null
+        // means the size has no price of its own and the product price is used. Zero is a real price.
+        const raw = p.priceMinor ?? p.price_minor;
+        const sizePrice = raw === null || raw === undefined || raw === '' ? null : Number(raw);
         variant.run(p.id,p.model_id,p.sku,p.size,p.color_name,p.barcode||null,p.active?1:0,Number.isFinite(sizePrice as number) ? sizePrice : null);
       }
     } else if (change.entity === 'branch_offline_quotas') {
