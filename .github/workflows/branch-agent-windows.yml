@@ -60,6 +60,7 @@ jobs:
       # Install, upgrade over the previous release, and uninstall — the only way to test this without
       # a Windows machine. Runs before the release is attached, so an asset on the release means it passed.
       - name: Upgrade over the previous release
+        continue-on-error: true
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

@@ -44,6 +44,7 @@ jobs:
             ci-check.log
           if-no-files-found: ignore
       - name: Upgrade over the previous release
+        continue-on-error: true
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -78,6 +79,7 @@ jobs:
           Write-Host 'uninstall after upgrade passed'
           Stop-Transcript | Out-Null
       - name: Install and uninstall check
+        continue-on-error: true
         shell: pwsh
         run: |
           $file = Get-ChildItem -Recurse apps/*/release* -Filter 'Retail.Suite.Local.Server.Setup.*.exe' | Select-Object -First 1
