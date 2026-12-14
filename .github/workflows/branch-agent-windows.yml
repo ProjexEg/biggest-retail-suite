@@ -64,6 +64,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          Start-Transcript -Path ci-check.log -Force | Out-Null
           $dir = Join-Path $env:ProgramFiles 'Retail Suite Branch'
           $prevDir = Join-Path $env:RUNNER_TEMP 'prev'
           New-Item -ItemType Directory -Force -Path $prevDir | Out-Null
@@ -89,10 +90,13 @@ jobs:
           $icon = Get-ChildItem $dir -Recurse -Filter 'icon.ico' | Select-Object -First 1
           if (-not $icon) { throw 'icon missing after upgrade' }
           Write-Host "upgrade check passed: $($exe.Name), icon $($icon.FullName), uninstaller present"
+          Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dir) } | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
           Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait
           Start-Sleep -Seconds 10
           if (Test-Path $dir) { throw "uninstall after upgrade left files: $dir" }
           Write-Host 'uninstall after upgrade passed'
+          Stop-Transcript | Out-Null
 
       - name: Attach the installer to a release
         uses: softprops/action-gh-release@v2
@@ -129,3 +133,4 @@ jobs:
             ci-install.log
             ci-rebuild.log
             ci-package.log
+            ci-check.log

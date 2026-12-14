@@ -53,12 +53,13 @@ jobs:
         run: |
           $tag = 'branch-service-ci-logs'
           gh release view $tag 2>$null; if ($LASTEXITCODE -ne 0) { gh release create $tag --title 'Branch service build logs' --notes 'Build logs from the branch service workflow' }
-          foreach ($f in @('ci-install.log','ci-rebuild.log','ci-package.log')) { if (Test-Path $f) { gh release upload $tag $f --clobber } }
+          foreach ($f in @('ci-install.log','ci-rebuild.log','ci-package.log','ci-check.log')) { if (Test-Path $f) { gh release upload $tag $f --clobber } }
       - name: Upgrade over the previous release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          Start-Transcript -Path ci-check.log -Force | Out-Null
           $dir = "$env:ProgramFiles\BIGGEST Branch Service"
           $prevDir = Join-Path $env:RUNNER_TEMP 'prev'
           New-Item -ItemType Directory -Force -Path $prevDir | Out-Null
@@ -80,10 +81,13 @@ jobs:
           $uninstaller = Get-ChildItem $dir -Filter 'Uninstall*.exe' | Select-Object -First 1
           if (-not $uninstaller) { throw 'uninstaller missing after upgrade' }
           Write-Host "upgrade check passed: $($icon.FullName) survived, uninstaller present"
+          Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dir) } | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
           Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait
           Start-Sleep -Seconds 8
           if (Test-Path $dir) { throw "uninstall after upgrade left files: $dir" }
           Write-Host 'uninstall after upgrade passed'
+          Stop-Transcript | Out-Null
       - name: Install and uninstall check
         shell: pwsh
         run: |
@@ -97,6 +101,8 @@ jobs:
           Get-ChildItem $dir | Select-Object Name, Length | Format-Table | Out-String | Write-Host
           $uninstaller = Get-ChildItem $dir -Filter 'Uninstall*.exe' | Select-Object -First 1
           if (-not $uninstaller) { throw 'no uninstaller in the install directory' }
+          Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dir) } | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
           Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait
           Start-Sleep -Seconds 8
           if (Test-Path $dir) { throw "uninstall left files behind: $dir" }
