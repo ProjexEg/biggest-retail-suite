@@ -12,7 +12,11 @@ import crypto from 'node:crypto';
 import { db } from './db.js';
 import { supabaseAnonKey, supabaseUrl, userAgent } from './config.js';
 
-export type StaffIdentity = { userId: string; email: string; displayName: string | null; role: string; branchId: string | null; companyId: string | null };
+export type StaffIdentity = {
+  userId: string; email: string; displayName: string | null; role: string; branchId: string | null; companyId: string | null;
+  /** What this account may actually do, from the company's own role matrix — never a hardcoded role list. */
+  permissions?: string[];
+};
 
 export type StaffSession = {
   staff: StaffIdentity;
@@ -70,9 +74,9 @@ export function openSession(staff: StaffIdentity, tokens?: Tokens) {
   const token = crypto.randomBytes(32).toString('hex');
   const id = crypto.randomUUID();
   const now = new Date();
-  db.prepare(`insert into staff_sessions(id,user_id,email,display_name,role,branch_id,company_id,token_hash,access_token,refresh_token,access_expires_at,created_at,expires_at,offline_until,revoked_at)
-    values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,null)`)
-    .run(id, staff.userId, staff.email, staff.displayName, staff.role, staff.branchId, staff.companyId,
+  db.prepare(`insert into staff_sessions(id,user_id,email,display_name,role,branch_id,company_id,permissions,token_hash,access_token,refresh_token,access_expires_at,created_at,expires_at,offline_until,revoked_at)
+    values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,null)`)
+    .run(id, staff.userId, staff.email, staff.displayName, staff.role, staff.branchId, staff.companyId, JSON.stringify(staff.permissions || []),
       sha256(token), tokens?.accessToken || null, tokens?.refreshToken || null, tokens?.accessExpiresAt || null,
       now.toISOString(), new Date(now.getTime() + SESSION_HOURS * 3_600_000).toISOString(),
       new Date(now.getTime() + OFFLINE_DAYS * 86_400_000).toISOString());
@@ -99,7 +103,9 @@ function sessionRow(token?: string) {
 export async function resolveStaff(token?: string): Promise<StaffSession | null> {
   const row = sessionRow(token);
   if (!row) return null;
-  const staff: StaffIdentity = { userId: row.user_id, email: row.email || '', displayName: row.display_name, role: row.role, branchId: row.branch_id, companyId: row.company_id };
+  let permissions: string[] = [];
+  try { permissions = JSON.parse(row.permissions || '[]'); } catch { permissions = []; }
+  const staff: StaffIdentity = { userId: row.user_id, email: row.email || '', displayName: row.display_name, role: row.role, branchId: row.branch_id, companyId: row.company_id, permissions };
   let accessToken = row.access_token as string | null;
   const expiresAt = row.access_expires_at ? Date.parse(row.access_expires_at) : 0;
   let offline = false;
@@ -137,6 +143,20 @@ async function refreshTokens(refreshToken: string): Promise<Tokens | null> {
   } catch { return null; }
 }
 
+/** The permission keys this account holds, through its role and any custom role the company gave it. */
+async function loadPermissions(accessToken: string, userId: string, profile: any): Promise<string[]> {
+  const keys = new Set<string>();
+  const get = async (path: string) => {
+    const response = await fetch(`${supabaseUrl()}/rest/v1/${path}`, { headers: { apikey: supabaseAnonKey(), Authorization: `Bearer ${accessToken}`, 'user-agent': userAgent() }, signal: AbortSignal.timeout(8000) });
+    if (!response.ok) return [];
+    const rows = await response.json().catch(() => []);
+    return Array.isArray(rows) ? rows : [];
+  };
+  if (profile?.role) for (const row of await get(`role_permissions?role=eq.${encodeURIComponent(String(profile.role))}&allowed=eq.true&select=permission`)) keys.add(row.permission);
+  if (profile?.custom_role_id) for (const row of await get(`role_permission_sets?role_id=eq.${profile.custom_role_id}&allowed=eq.true&select=permission`)) keys.add(row.permission);
+  return [...keys];
+}
+
 /** Check the password with Supabase the way the website does, then read the person's profile. */
 export async function verifyOnline(email: string, password: string): Promise<{ staff?: StaffIdentity; tokens?: Tokens; error?: string; offline?: boolean }> {
   if (!supabaseUrl() || !supabaseAnonKey()) return { offline: true };
@@ -151,7 +171,7 @@ export async function verifyOnline(email: string, password: string): Promise<{ s
     if (!tokenResponse.ok) return { offline: true };
     const session = await tokenResponse.json() as { access_token?: string; refresh_token?: string; expires_in?: number; user?: { id?: string } };
     if (!session.access_token || !session.user?.id) return { error: 'INVALID_CREDENTIALS' };
-    const profileResponse = await fetch(`${supabaseUrl()}/rest/v1/profiles?select=full_name,role,branch_id,company_id,active&id=eq.${session.user.id}`, {
+    const profileResponse = await fetch(`${supabaseUrl()}/rest/v1/profiles?select=full_name,role,branch_id,company_id,active,custom_role_id&id=eq.${session.user.id}`, {
       headers: { apikey: supabaseAnonKey(), Authorization: `Bearer ${session.access_token}`, 'user-agent': userAgent() },
       signal: AbortSignal.timeout(12_000),
     });
@@ -162,11 +182,13 @@ export async function verifyOnline(email: string, password: string): Promise<{ s
     if (profile.active === false) return { error: 'ACCOUNT_INACTIVE' };
     const deviceBranch = process.env.BRANCH_ID || '';
     if (deviceBranch && profile.branch_id && profile.branch_id !== deviceBranch) return { error: 'WRONG_BRANCH' };
-    if (!profile.branch_id && !['super_admin', 'admin', 'accountant'].includes(String(profile.role))) return { error: 'WRONG_BRANCH' };
+    // No hardcoded role names: a company-wide account is allowed, a branch account must match this PC.
+    // What it may do is decided by the company's permission matrix, read below.
+    const permissions = await loadPermissions(session.access_token, session.user.id, profile);
     return {
       staff: {
         userId: session.user.id, email: email.toLowerCase(), displayName: profile.full_name || null,
-        role: String(profile.role), branchId: profile.branch_id || null, companyId: profile.company_id || null,
+        role: String(profile.role), branchId: profile.branch_id || null, companyId: profile.company_id || null, permissions,
       },
       tokens: {
         accessToken: session.access_token,

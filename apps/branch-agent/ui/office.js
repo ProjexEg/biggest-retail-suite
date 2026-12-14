@@ -195,6 +195,26 @@ window.OFFICE = (function () {
     });
   }
 
+  // What this account may do comes from the company's own role matrix (read at sign-in), never from a
+  // fixed list of role names. A screen or an action the account has no permission for is not offered.
+  const permissionSet = () => new Set(((session && session.staff && session.staff.permissions) || []).map(String));
+  function can(prefix) {
+    const keys = permissionSet();
+    if (!keys.size) return true; // no matrix read (offline start): keep the screens the person had before
+    if (!prefix) return true;
+    for (const key of keys) if (key === prefix || key.startsWith(`${prefix}.`)) return true;
+    return false;
+  }
+  function applyPermissions() {
+    const map = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', branches: '' };
+    document.querySelectorAll('[data-view]').forEach((button) => {
+      const need = map[button.dataset.view];
+      const allowed = need === undefined ? true : can(need);
+      button.classList.toggle('hidden', !allowed);
+      button.disabled = !allowed;
+    });
+  }
+
   // --- modules ---------------------------------------------------------------------------
   document.querySelectorAll('[data-view]').forEach((button) => {
     button.addEventListener('click', () => setView(button.dataset.view));
@@ -202,6 +222,7 @@ window.OFFICE = (function () {
 
   function setView(next) {
     view = next;
+    applyPermissions();
     document.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === next));
     const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'shiftsView', 'branchesView'];
     sections.forEach((id) => $(id).classList.toggle('hidden', id !== `${next}View`));
@@ -289,8 +310,8 @@ window.OFFICE = (function () {
     const rowHtml = (row, index) => {
       const lines = row.transfer_lines || [];
       const pieces = lines.reduce((sum, line) => sum + Number(line.quantity_sent || 0), 0);
-      const canReceive = row.to?.id === mine && ['in_transit', 'partially_received'].includes(row.status);
-      const canRefuse = ['draft', 'approved', 'preparing'].includes(row.status) && (row.to?.id === mine || row.from?.id === mine);
+      const canReceive = can('stock') && row.to?.id === mine && ['in_transit', 'partially_received'].includes(row.status);
+      const canRefuse = can('stock') && ['draft', 'approved', 'preparing'].includes(row.status) && (row.to?.id === mine || row.from?.id === mine);
       return `<tr>
         <td><b class="code">${esc(row.document_no)}</b></td>
         <td>${esc(row.from?.name || '—')}</td>
@@ -653,7 +674,7 @@ window.OFFICE = (function () {
       <td>${row.closed_at ? money(row.actual_cash_minor) : '—'}</td>
       <td>${row.closed_at ? money(row.variance_minor) : '—'}</td>
       <td>${!row.closed_at ? '—' : row.reviewed_at ? `<span class="state green" title="${esc(row.review_note || '')}">تمت المراجعة</span>` : '<span class="state grey">لم تُراجع</span>'}</td>
-      <td class="row-actions">${!row.closed_at ? `<button class="btn small danger" data-force-close="${index}">إغلاق إداري</button>` : !row.reviewed_at ? `<button class="btn small" data-review="${index}">مراجعة</button>` : '—'}</td>
+      <td class="row-actions">${!can('shifts') ? '—' : !row.closed_at ? `<button class="btn small danger" data-force-close="${index}">إغلاق إداري</button>` : !row.reviewed_at ? `<button class="btn small" data-review="${index}">مراجعة</button>` : '—'}</td>
     </tr>`, '<tr><td colspan="10"><div class="empty"><b>لا توجد ورديات</b>تظهر الورديات بعد أول فتح وردية من نقطة البيع.</div></td></tr>', () => loadShifts(false).catch(() => {}));
     bindFilters('shifts', () => loadShifts(false).catch(() => {}));
     $('shiftsList').querySelectorAll('[data-review]').forEach((button) => {
@@ -703,15 +724,26 @@ window.OFFICE = (function () {
   async function loadBranches() {
     const rows = await api('/v1/cloud/branches');
     const locations = context?.locations || [];
-    renderPaged('branchesList', rows, (row) => {
-      const own = locations.filter((location) => location.branch_id === row.id);
+    // The main warehouse is a warehouse, not a branch: it is never listed here and never offered as one.
+    const branches = rows.filter((row) => !row.warehouse_only);
+    const warehouses = rows.filter((row) => row.warehouse_only);
+    const kindLabel = (location) => (location.kind === 'main_warehouse' || location.kind === 'warehouse' ? 'مخزن' : 'فرع');
+    renderPaged('branchesList', branches, (row) => {
+      const own = locations.filter((location) => location.branch_id === row.id && location.kind === 'branch');
       return `<tr>
         <td><span class="code">${esc(row.code || '—')}</span></td>
         <td><b>${esc(row.name)}</b>${row.id === context?.branch?.id ? ' <span class="state green">فرعك</span>' : ''}</td>
         <td>${row.active === false ? '<span class="state red">موقوف</span>' : '<span class="state green">نشط</span>'}</td>
-        <td>${own.map((location) => `${esc(location.name)} <small style="color:var(--muted)">(${location.kind === 'warehouse' ? 'مخزن' : 'فرع'})</small>`).join(' · ') || '—'}</td>
+        <td>${own.map((location) => `${esc(location.name)} <small style="color:var(--muted)">(${kindLabel(location)})</small>`).join(' · ') || '—'}</td>
       </tr>`;
     }, '<tr><td colspan="4"><div class="empty"><b>لا فروع</b></div></td></tr>', () => loadBranches().catch(() => {}));
+    const host = pagerHost('branchesList');
+    const note = warehouses.length
+      ? `<div class="notice" style="margin-top:10px">المخزن الرئيسي: <b>${warehouses.map((w) => esc((w.warehouse_names || []).join('، ') || w.name)).join(' · ')}</b> — مخزن، مش فرع. البضاعة منه تُطلب من شاشة المخازن بزر «طلب من المخزن».</div>`
+      : '';
+    host.insertAdjacentHTML('afterend', note);
+    const previous = host.nextElementSibling;
+    if (previous && previous.classList.contains('notice') && previous !== host.nextElementSibling) previous.remove();
   }
 
   // --- wiring ----------------------------------------------------------------------------

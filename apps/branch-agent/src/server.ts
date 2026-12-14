@@ -338,8 +338,20 @@ app.get('/v1/cloud/branches', async (req, res) => {
   const session = requireStaff(req, res); if (!session) return;
   try {
     if (!session.accessToken) throw new CloudError('CLOUD_OFFLINE', 503);
-    const rows = await selectRows('branches?select=id,code,name,active&order=name.asc&limit=200', session.accessToken);
-    res.json(rows || []);
+    const [rows, places] = await Promise.all([
+      selectRows('branches?select=id,code,name,active&order=name.asc&limit=200', session.accessToken),
+      selectRows('locations?select=id,branch_id,name,kind,active&limit=500', session.accessToken),
+    ]);
+    // A place that only has a warehouse is not a branch: the main warehouse is where stock is asked for,
+    // not a branch the till lists or offers. One extra read, only on the branches screen.
+    const locations = Array.isArray(places) ? places : [];
+    const annotated = (Array.isArray(rows) ? rows : []).map((branch: any) => {
+      const mine = locations.filter((location: any) => location.branch_id === branch.id && location.active !== false);
+      const branchPlaces = mine.filter((location: any) => location.kind === 'branch');
+      const warehouses = mine.filter((location: any) => location.kind === 'main_warehouse');
+      return { ...branch, warehouse_only: branchPlaces.length === 0 && warehouses.length > 0, warehouse_names: warehouses.map((w: any) => w.name) };
+    });
+    res.json(annotated);
   } catch (error) {
     const cached = cachedContext();
     if (cached?.branches) return res.json(cached.branches);

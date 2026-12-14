@@ -43,6 +43,8 @@ create index if not exists idx_sales_occurred on sales(occurred_at);
 create index if not exists idx_outbox_status_created on outbox(status,created_at);
 create index if not exists idx_stock_location_variant on stock_balances(location_id,variant_id);
 `);
+// Older databases predate the permission column on the session; add it in place.
+try { db.exec('alter table staff_sessions add column permissions text'); } catch { /* already there */ }
 try { db.exec('alter table sales add column cashier_name text'); } catch {}
 try { db.exec('alter table shifts add column cashier_name text'); } catch {}
 try { db.exec('alter table sales add column cashier_id text'); } catch {}
