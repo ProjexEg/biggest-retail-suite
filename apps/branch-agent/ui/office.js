@@ -197,6 +197,7 @@ window.OFFICE = (function () {
 
   // What this account may do comes from the company's own role matrix (read at sign-in), never from a
   // fixed list of role names. A screen or an action the account has no permission for is not offered.
+  let permissionCache = null;
   const permissionSet = () => new Set(((session && session.staff && session.staff.permissions) || []).map(String));
   function can(prefix) {
     const keys = permissionSet();
@@ -205,14 +206,24 @@ window.OFFICE = (function () {
     for (const key of keys) if (key === prefix || key.startsWith(`${prefix}.`)) return true;
     return false;
   }
+  async function refreshPermissions() {
+    if (permissionCache && permissionCache.size) return permissionCache;
+    try { const fresh = await api('/v1/auth/session'); permissionCache = new Set(((fresh.staff && fresh.staff.permissions) || []).map(String)); }
+    catch { permissionCache = new Set(); }
+    return permissionCache;
+  }
   function applyPermissions() {
-    const map = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', branches: '' };
-    document.querySelectorAll('[data-view]').forEach((button) => {
+    // The site's own screen set for a branch account: stock, transfers, sales, returns, attendance, shifts.
+    // «الفروع» is an admin screen on the site, so the till shows it only to an account that manages staff.
+    const map = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', branches: 'staff' };
+    const paint = () => document.querySelectorAll('[data-view]').forEach((button) => {
       const need = map[button.dataset.view];
       const allowed = need === undefined ? true : can(need);
       button.classList.toggle('hidden', !allowed);
       button.disabled = !allowed;
     });
+    paint();
+    if (!permissionSet().size) void refreshPermissions().then((keys) => { if (keys.size) { permissionCache = keys; paint(); } });
   }
 
   // --- modules ---------------------------------------------------------------------------

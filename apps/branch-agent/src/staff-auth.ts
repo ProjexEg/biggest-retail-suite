@@ -84,7 +84,8 @@ export function openSession(staff: StaffIdentity, tokens?: Tokens) {
 }
 
 function publicStaff(staff: StaffIdentity) {
-  return { userId: staff.userId, email: staff.email, displayName: staff.displayName, role: staff.role, branchId: staff.branchId, companyId: staff.companyId };
+  // permissions travel with the session: the screens decide from them, not from a role name.
+  return { userId: staff.userId, email: staff.email, displayName: staff.displayName, role: staff.role, branchId: staff.branchId, companyId: staff.companyId, permissions: staff.permissions || [] };
 }
 
 export function closeSession(token: string) {
