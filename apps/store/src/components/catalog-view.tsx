@@ -23,7 +23,9 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
   const colorOptions = Array.from(new Set(products.flatMap(product => product.variants.map(variant => variant.color).filter(Boolean)))).sort((a,b) => a.localeCompare(b, 'ar'));
   const visible = useMemo(() => {
     const needle = normalizeArabic(query);
-    let rows = needle ? products.filter(p => normalizeArabic(`${p.name} ${p.code} ${p.category} ${(p.variants||[]).map(v=>v.color).join(' ')}`).includes(needle)) : products.slice();
+    // The SKU and the size are searchable too: a printed label carries the SKU, so scanning or typing it must land on
+    // the piece it is stuck on, not on an empty page.
+    let rows = needle ? products.filter(p => normalizeArabic(`${p.name} ${p.code} ${p.category} ${(p.variants||[]).map(v=>`${v.color} ${v.size} ${v.sku}`).join(' ')}`).includes(needle)) : products.slice();
     if (category && category !== 'الكل') rows = rows.filter(p => p.category === category || p.categorySlug === category);
     if (selectedSize) rows = rows.filter(p => p.variants.some(variant => variant.size === selectedSize));
     if (selectedColor) rows = rows.filter(p => p.variants.some(variant => variant.color === selectedColor));
