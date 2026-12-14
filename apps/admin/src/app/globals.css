@@ -327,3 +327,10 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 @media(max-width:700px){.storefront-branch-list article{grid-template-columns:1fr;gap:10px;align-items:stretch}.branch-code{width:fit-content}}
 .soft-tag-muted{background:#f4efe6;color:#8a6f45}
 .panel-heading .branch-head-actions{flex-direction:column;align-items:flex-end;gap:8px}
+
+/* product images: the first one is the store cover, and the two arrows move an image through the order */
+.model-image-thumb .cover-tag{position:absolute;top:-1px;inset-inline-start:-1px;background:#1f6b4a;color:#fff;font-size:7px;font-style:normal;line-height:1;padding:2px 4px;border-radius:6px 0 6px 0;z-index:2}
+.model-image-thumb .image-tools{display:flex;gap:2px;margin-top:2px}
+.model-image-thumb .image-tools button{width:18px;height:18px;font-size:10px;line-height:1;display:grid;place-items:center;padding:0;border:1px solid #d9ded8;border-radius:4px;background:#f5f6f3;color:#5d6b62;cursor:pointer}
+.model-image-thumb .image-tools button:disabled{opacity:.35;cursor:default}
+.model-image-thumb .image-tools button[aria-label="حذف الصورة"]{width:22px;border-color:#e6d5d2;background:#fdf3f2;color:#a33c34}
