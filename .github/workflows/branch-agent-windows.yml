@@ -60,7 +60,6 @@ jobs:
       # Install, upgrade over the previous release, and uninstall — the only way to test this without
       # a Windows machine. Runs before the release is attached, so an asset on the release means it passed.
       - name: Upgrade over the previous release
-        continue-on-error: true
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,9 +87,14 @@ jobs:
           if (-not $exe) { throw 'program exe missing after upgrade' }
           $uninstaller = Get-ChildItem $dir -Filter 'Uninstall*.exe' | Select-Object -First 1
           if (-not $uninstaller) { throw 'uninstaller missing after upgrade' }
-          $icon = Get-ChildItem $dir -Recurse -Filter 'icon.ico' | Select-Object -First 1
-          if (-not $icon) { throw 'icon missing after upgrade' }
-          Write-Host "upgrade check passed: $($exe.Name), icon $($icon.FullName), uninstaller present"
+          # The icon is embedded in the program exe and packed inside app.asar; there is no loose
+          # icon.ico on disk, so the old check failed a healthy install. Ask Windows for the exe's icon.
+          Add-Type -AssemblyName System.Drawing
+          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($exe.FullName)
+          if (-not $icon) { throw "exe has no icon after upgrade: $($exe.Name)" }
+          $asar = Get-ChildItem (Join-Path $dir 'resources') -Filter 'app.asar' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $asar) { throw 'app.asar missing after upgrade' }
+          Write-Host "upgrade check passed: $($exe.Name), exe icon $($icon.Width)x$($icon.Height), app.asar $($asar.Length) bytes, uninstaller present"
           Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dir) } | Stop-Process -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 2
           Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait
@@ -100,6 +104,7 @@ jobs:
           Stop-Transcript | Out-Null
 
       - name: Attach the installer to a release
+        if: success()
         uses: softprops/action-gh-release@v2
         with:
           tag_name: branch-agent-latest
