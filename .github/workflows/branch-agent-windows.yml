@@ -111,6 +111,18 @@ jobs:
           files: apps/branch-agent/release/*.exe
           fail_on_unmatched_files: true
 
+      # The check log is evidence either way, so it is published on success too.
+      - name: Publish the install check log
+        if: always()
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: branch-agent-ci-logs
+          name: Branch Agent CI logs
+          body: Install, upgrade and uninstall check log from the most recent run.
+          prerelease: true
+          files: ci-check.log
+
       - name: Upload the installer as a build artifact
         continue-on-error: true
         uses: actions/upload-artifact@v4

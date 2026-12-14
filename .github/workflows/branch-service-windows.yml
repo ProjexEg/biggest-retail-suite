@@ -45,6 +45,18 @@ jobs:
             ci-rebuild.log
             ci-package.log
           if-no-files-found: ignore
+      # The check log is evidence either way, so it is published on success too.
+      - name: Publish the install check log
+        if: always()
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: branch-service-ci-logs
+          name: Branch service build logs
+          body: Install, upgrade and uninstall check log from the most recent run.
+          prerelease: true
+          files: ci-check.log
+
       - name: Publish logs on failure
         if: failure()
         shell: pwsh
