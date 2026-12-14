@@ -351,12 +351,22 @@ app.whenReady().then(async () => {
   // The service keeps a log on the PC: a sync that stops working has to be readable, not guessed.
   const logPath = path.join(currentSettings.dataDir || app.getPath('userData'), 'service.log');
   let logStream = null;
-  try { fs.mkdirSync(path.dirname(logPath), { recursive: true }); logStream = fs.createWriteStream(logPath, { flags: 'a' }); } catch { logStream = null; }
-  server = spawn(process.execPath, [serverPath], {
+  try {
+    fs.mkdirSync(path.dirname(logPath), { recursive: true });
+    logStream = fs.createWriteStream(logPath, { flags: 'a' });
+    // A log that cannot be written must never stop the till from opening: drop the stream and carry on.
+    logStream.on('error', () => { logStream = null; });
+  } catch { logStream = null; }
+  const startService = (stream) => spawn(process.execPath, [serverPath], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_ENV: 'production' },
-    stdio: logStream ? ['ignore', logStream, logStream] : 'ignore',
+    stdio: stream ? ['ignore', stream, stream] : 'ignore',
     windowsHide: true,
   });
+  try {
+    server = startService(logStream);
+  } catch {
+    server = startService(null);
+  }
   server.on('exit', (code) => { if (!quitting && code !== 0) dialog.showMessageBox({ type: 'error', title: 'توقفت خدمة الفرع', message: `تم إيقاف الخدمة المحلية برمز ${code ?? 'غير معروف'}.` }); });
   try {
     await waitForServer();

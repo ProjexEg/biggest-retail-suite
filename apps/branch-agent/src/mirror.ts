@@ -45,6 +45,22 @@ const QUERIES: Record<MirrorTable, string> = {
   balances: '', // built per branch at refresh time: balancesQuery(locationId)
 };
 
+// A screen that only ever sees the newest 200 rows is not the same screen as the website: the branch's
+// own invoices run past that. Read every page the account is allowed to see, up to a sane ceiling.
+const PAGE_SIZE = 500;
+const MAX_ROWS = 5000;
+async function selectAllRows(query: string, accessToken: string): Promise<any[]> {
+  const bare = query.replace(/&limit=\d+/, '');
+  const out: any[] = [];
+  for (let offset = 0; offset < MAX_ROWS; offset += PAGE_SIZE) {
+    const rows = await selectRows(`${bare}&limit=${PAGE_SIZE}&offset=${offset}`, accessToken);
+    if (!Array.isArray(rows)) throw new Error('MIRROR_BAD_RESPONSE');
+    out.push(...rows);
+    if (rows.length < PAGE_SIZE) break;
+  }
+  return out;
+}
+
 let running: Promise<{ ok: boolean; error?: string }> | null = null;
 
 export function mirrorAge(): { ageMs: number | null; fetchedAt: string | null; error: string | null } {
@@ -143,10 +159,10 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
         const query = table === 'balances' ? balancesQuery(locationId) : QUERIES[table];
         let rows: any;
         try {
-          rows = await selectRows(query, session.accessToken);
+          rows = await selectAllRows(query, session.accessToken);
         } catch (error) {
           if (table !== 'balances' || !missingSizePrice(error)) throw error;
-          rows = await selectRows(balancesQuery(locationId, false), session.accessToken);
+          rows = await selectAllRows(balancesQuery(locationId, false), session.accessToken);
         }
         if (!Array.isArray(rows)) throw new Error(`MIRROR_BAD_RESPONSE:${table}`);
         return { table, rows };
