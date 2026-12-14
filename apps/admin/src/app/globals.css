@@ -393,3 +393,8 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
   .model-image-thumb .image-tools button,
   .model-image-thumb .image-tools button[aria-label="حذف الصورة"]{width:38px!important;height:38px!important}
 }
+
+/* A disabled image action has to look switched off, not broken: dashed edge, flat fill, no hover. */
+.model-image-thumb .image-tools button:disabled{opacity:.45;cursor:not-allowed;background:#f4f5f2;border-style:dashed;border-color:#cfd6cd;color:#93a094}
+.model-image-thumb .image-tools button:disabled:hover{background:#f4f5f2;color:#93a094;border-color:#cfd6cd}
+@media (max-width:560px){.model-image-thumb .image-tools button:disabled{opacity:.5}}
