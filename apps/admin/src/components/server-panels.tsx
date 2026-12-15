@@ -871,3 +871,56 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
     {!err && filtered.length > limit && <button type="button" className="table-action" style={{ marginTop: 12 }} onClick={() => setLimit((current) => current + 12)}>عرض {Math.min(12, filtered.length - limit).toLocaleString('ar-EG')} نتيجة كمان</button>}
   </Panel>;
 }
+
+/* ------------------------------------------------- Two-step verification (optional) */
+/**
+ * Supabase TOTP enrolment, offered but never required: a person can turn it on and can turn it off,
+ * and an account without a factor signs in exactly as before. Nothing here can lock someone out on its own.
+ */
+export function MfaPanel({ db }: { db: any }) {
+  const [factors, setFactors] = useState<any[]>([]);
+  const [enrol, setEnrol] = useState<{ id: string; qr?: string; secret?: string } | null>(null);
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = async () => { const { data } = await db.auth.mfa.listFactors(); setFactors(data?.totp || []); };
+  useEffect(() => { void load(); }, [db]);
+  const start = async () => {
+    setError(''); setDone(''); setBusy(true);
+    try {
+      const { data, error: e } = await db.auth.mfa.enroll({ factorType: 'totp', friendlyName: `BIGGEST ${new Date().toISOString().slice(0, 10)}` });
+      if (e) throw e;
+      setEnrol({ id: data.id, qr: data.totp?.qr_code, secret: data.totp?.secret });
+    } catch (e: any) { setError(e?.message || 'تعذر بدء التفعيل.'); } finally { setBusy(false); }
+  };
+  const confirm = async () => {
+    if (!enrol) return; setError(''); setBusy(true);
+    try {
+      const { error: e } = await db.auth.mfa.challengeAndVerify({ factorId: enrol.id, code: code.trim() });
+      if (e) throw e;
+      setDone('تم تفعيل التحقق بخطوتين على هذا الحساب.'); setEnrol(null); setCode(''); await load();
+    } catch (e: any) { setError(e?.message || 'الكود غير صحيح.'); } finally { setBusy(false); }
+  };
+  const remove = async (id: string) => {
+    setError(''); setBusy(true);
+    try { const { error: e } = await db.auth.mfa.unenroll({ factorId: id }); if (e) throw e; setDone('تم إيقاف التحقق بخطوتين.'); await load(); }
+    catch (e: any) { setError(e?.message || 'تعذر الإيقاف.'); } finally { setBusy(false); }
+  };
+  return <Panel title="الأمان والتحقق بخطوتين" sub="اختياري: فعّله لو تحب تأكيد الدخول بكود من تطبيق المصادقة. الحساب من غيره بيدخل عادي، والإيقاف متاح في أي وقت.">
+    {error && <div className="notice error" role="alert">{error}</div>}
+    {done && <div className="notice success">{done}</div>}
+    {!enrol && <div className="settings-action-card"><span><b>تطبيق المصادقة (TOTP)</b><small>{factors.length ? `مفعّل على ${factors.length} جهاز` : 'غير مفعّل على هذا الحساب'}</small></span>
+      <button type="button" className="primary-action" disabled={busy} onClick={() => void start()}>تفعيل التحقق بخطوتين</button></div>}
+    {!!factors.length && <div className="table-scroll"><table className="pro-table"><thead><tr><th>الجهاز</th><th>أُضيف</th><th>الحالة</th><th/></tr></thead><tbody>
+      {factors.map((f) => <tr key={f.id}><td>{f.friendly_name || 'تطبيق مصادقة'}</td><td>{when(f.created_at)}</td><td>{f.status === 'verified' ? 'مفعّل' : f.status}</td><td><button type="button" className="table-action" disabled={busy} onClick={() => void remove(f.id)}>إيقاف</button></td></tr>)}
+    </tbody></table></div>}
+    {enrol && <div className="form-stack">
+      <p className="form-hint">امسح الكود بتطبيق المصادقة، وبعدها اكتب الكود المكوّن من ٦ أرقام لتأكيد التفعيل.</p>
+      {enrol.qr && <div style={{ background: '#fff', padding: 12, borderRadius: 12, width: 'fit-content' }}><img src={enrol.qr} alt="QR لتفعيل التحقق بخطوتين" width={180} height={180}/></div>}
+      {enrol.secret && <p className="form-hint">أو أدخل المفتاح يدويًا: <code dir="ltr">{enrol.secret}</code></p>}
+      <Field label="كود التحقق"><input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="123456"/></Field>
+      <div style={{ display: 'flex', gap: 8 }}><button type="button" className="primary-action" disabled={busy || code.trim().length < 6} onClick={() => void confirm()}>تأكيد التفعيل</button><button type="button" className="secondary-action" onClick={() => { setEnrol(null); setCode(''); }}>إلغاء</button></div>
+    </div>}
+  </Panel>;
+}
