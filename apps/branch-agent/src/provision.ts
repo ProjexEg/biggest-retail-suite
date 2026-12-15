@@ -77,9 +77,14 @@ export function importBundle(raw: unknown): { counts: Record<string, number> } {
   const tx = db.transaction(() => {
     setMeta.run('branch_id', branchId);
     setMeta.run('branch_location_id', locationId);
-    setMeta.run('device_id', deviceId);
-    setMeta.run('device_token', deviceToken);
-    setMeta.run('device_registered_at', new Date().toISOString());
+    // The bundle's device id and token belong to the PC that exported it. This machine must not take them
+    // over: two tills sharing one device identity would look like one till to the server, and their sales
+    // and attendance would merge. It gets its own identity at first contact instead, and until then it is
+    // enrolled-pending - which does not stop it selling, because everything it needs is already here.
+    setMeta.run('device_id', '');
+    setMeta.run('device_token', '');
+    setMeta.run('device_enrolment', 'pending');
+    setMeta.run('device_enrolment_source', `bundle:${deviceId}`);
     setMeta.run('provisioned_from_bundle', bundle.exportedAt || new Date().toISOString());
     for (const row of bundle.products) product.run(row.id, row.model_code, row.name, Number(row.price_minor || 0), row.active ? 1 : 0, row.updated_at || new Date().toISOString());
     for (const row of bundle.variants) variant.run(row.id, row.product_id, row.sku, row.size, row.color, row.barcode || null, row.active ? 1 : 0, row.price_minor === null || row.price_minor === undefined ? null : Number(row.price_minor));

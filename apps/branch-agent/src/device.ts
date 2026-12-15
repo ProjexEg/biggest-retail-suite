@@ -65,6 +65,8 @@ export async function ensureDeviceRegistered(session: StaffSession): Promise<{ r
     setMeta('device_id', deviceId);
     setMeta('device_token', token);
     setMeta('device_registered_at', new Date().toISOString());
+    // A machine that came from a provisioning bundle is enrolled-pending until this moment.
+    setMeta('device_enrolment', 'enrolled');
     process.env.BRANCH_DEVICE_ID = deviceId;
     process.env.BRANCH_DEVICE_TOKEN = token;
     if (!process.env.BRANCH_ID && session.staff.branchId) process.env.BRANCH_ID = session.staff.branchId;
@@ -78,8 +80,14 @@ export async function ensureDeviceRegistered(session: StaffSession): Promise<{ r
 }
 
 export function deviceStatus() {
+  const id = meta('device_id') || null;
+  const enrolment = meta('device_enrolment') || (id ? 'enrolled' : 'none');
   return {
-    id: meta('device_id') || null,
+    id,
+    enrolment,
+    // True while this PC still has to register itself: it came from a bundle and has not reached the
+    // server yet. Selling is unaffected; only the server-side registration waits for the first contact.
+    enrolmentPending: enrolment === 'pending',
     registeredAt: meta('device_registered_at') || null,
     error: meta('device_registration_error') || null,
   };
