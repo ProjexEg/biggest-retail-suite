@@ -122,10 +122,11 @@ window.OFFICE = (function () {
   async function afterSignIn() {
     hideAuth();
     const staff = session.staff || {};
-    // Reports and the branches list belong to the admin; a branch account never sees either entry,
-    // whatever the permission matrix grants it.
+    // Reports, the branches list and the shifts report belong to the admin; a branch account never
+    // sees those entries, whatever the permission matrix grants it. The till's own open/close shift
+    // stays: it is the header button, not this screen.
     if (!['super_admin', 'admin'].includes(staff.role || '')) {
-      for (const key of ['reports', 'branches']) {
+      for (const key of ['reports', 'branches', 'shifts']) {
         const button = document.querySelector(`[data-view="${key}"]`);
         if (button) { button.classList.add('hidden'); button.disabled = true; }
       }
@@ -282,9 +283,10 @@ window.OFFICE = (function () {
     // The site's own screen set for a branch account: stock, transfers, sales, returns, attendance, shifts.
     // «الفروع» is an admin screen on the site, so the till shows it only to an account that manages staff.
     const map = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', reports: 'reports', branches: 'staff' };
-    // Reports are the admin's, not the branch's. The permission matrix still grants reports.view to a
-    // branch account, so this screen is gated on the role itself and never appears for a branch.
-    const adminOnly = new Set(['reports', 'branches']);
+    // Reports, the branches list and the shifts report are the admin's, not the branch's. The permission
+    // matrix still grants reports.view and shifts.read to a branch account, so these screens are gated
+    // on the role itself and never appear for a branch.
+    const adminOnly = new Set(['reports', 'branches', 'shifts']);
     const run = ++permissionRun;
     const keys = await permissionKeys();
     if (run !== permissionRun) return; // a newer call already painted; never let an older one win
@@ -324,8 +326,7 @@ window.OFFICE = (function () {
       else if (name === 'sales') await loadSales();
       else if (name === 'returns') await loadReturns();
       else if (name === 'attendance') await loadAttendance();
-      else if (name === 'shifts') await loadShifts();
-      else if (name === 'reports' || name === 'branches') { if (!['super_admin', 'admin'].includes(session?.staff?.role || '')) { P.message('الشاشة دي للإدارة فقط.', 'error'); setView('sell'); return; } if (name === 'reports') await loadReports(); else await loadBranches(); }
+      else if (name === 'reports' || name === 'branches' || name === 'shifts') { if (!['super_admin', 'admin'].includes(session?.staff?.role || '')) { P.message('الشاشة دي للإدارة فقط.', 'error'); setView('sell'); return; } if (name === 'reports') await loadReports(); else if (name === 'branches') await loadBranches(); else await loadShifts(); }
     } catch (error) {
       renderError(name, error);
     }

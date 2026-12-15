@@ -89,7 +89,7 @@ function seedRows(locationId, otherLocationId) {
   };
 }
 
-function seedDatabase(dataDir, sessionToken) {
+function seedDatabase(dataDir, sessionToken, adminToken) {
   const Database = require(path.join(APP_DIR, 'node_modules', 'better-sqlite3'));
   const db = new Database(path.join(dataDir, 'branch.sqlite'));
   db.pragma('busy_timeout = 5000');
@@ -120,12 +120,14 @@ function seedDatabase(dataDir, sessionToken) {
     meta.run('branch_context', JSON.stringify(context));
     // No access token: every screen then serves the saved copy and the run never touches the network.
     db.prepare('delete from staff_sessions').run();
-    db.prepare(`insert into staff_sessions(id,user_id,email,display_name,role,branch_id,company_id,permissions,token_hash,access_token,refresh_token,access_expires_at,created_at,expires_at,offline_until,revoked_at)
+    const addSession = (token, role, email, name, perms) => db.prepare(`insert into staff_sessions(id,user_id,email,display_name,role,branch_id,company_id,permissions,token_hash,access_token,refresh_token,access_expires_at,created_at,expires_at,offline_until,revoked_at)
       values(?,?,?,?,?,?,?,?,?,null,null,null,?,?,?,null)`).run(
-      crypto.randomUUID(), '9b315ae6-634b-4e1d-8930-5d3d1ae89adc', 'smoke.branch@example.invalid', 'مدير الفرع (اختبار)',
-      'branch_manager', branchId, companyId, JSON.stringify(permissions),
-      crypto.createHash('sha256').update(sessionToken).digest('hex'),
+      crypto.randomUUID(), '9b315ae6-634b-4e1d-8930-5d3d1ae89adc', email, name, role, branchId, companyId, JSON.stringify(perms),
+      crypto.createHash('sha256').update(token).digest('hex'),
       now.toISOString(), new Date(now.getTime() + 86_400_000).toISOString(), new Date(now.getTime() + 30 * 86_400_000).toISOString());
+    addSession(sessionToken, 'branch_manager', 'smoke.branch@example.invalid', 'مدير الفرع (اختبار)', permissions);
+    // The admin screens are checked too: the branch gate must not have broken them for an admin.
+    addSession(adminToken, 'admin', 'smoke.admin@example.invalid', 'مدير نظام (اختبار)', ['stock.view', 'sales.view', 'attendance.view', 'shifts.view', 'reports.view', 'staff.view']);
     db.prepare('delete from cloud_rows').run();
     const insert = db.prepare('insert into cloud_rows(table_name,id,payload) values(?,?,?)');
     for (const [table, rows] of Object.entries(seedRows(locationId, otherLocationId))) {
@@ -220,6 +222,7 @@ async function main() {
   const port = await freePort();
   const debugPort = await freePort();
   const sessionToken = crypto.randomBytes(32).toString('hex');
+  const adminToken = crypto.randomBytes(32).toString('hex');
 
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
@@ -262,7 +265,7 @@ async function main() {
     if (!await waitForServer(port, 90_000)) throw new Error(`the local service never answered on port ${port}${exited !== null ? ` (app exited with ${exited})` : ''}`);
     note(`local service answered on port ${port}`);
 
-    seedDatabase(dataDir, sessionToken);
+    seedDatabase(dataDir, sessionToken, adminToken);
 
     const page = await waitForPage(debugPort, 60_000);
     if (!page) throw new Error('the till window never opened');
@@ -283,7 +286,7 @@ async function main() {
     if (!signedIn) throw new Error('the app never left the sign-in screen with the seeded session');
     note('signed in from the seeded branch session');
 
-    const screens = ['stock', 'transfers', 'sales', 'returns', 'attendance', 'shifts'];
+    const screens = ['stock', 'transfers', 'sales', 'returns', 'attendance'];
     const results = [];
     for (const name of screens) {
       // reload() is the same path the menu uses: it calls the screen's loader and renders the result.
@@ -316,15 +319,41 @@ async function main() {
     // The branch account must not reach the admin screens, however it is asked.
     const menu = await cdp.evaluate(`[...document.querySelectorAll('[data-view]')].filter((b) => !b.classList.contains('hidden')).map((b) => b.dataset.view).join(',')`);
     const shown = String(menu || '').split(',').filter(Boolean);
-    for (const adminView of ['reports', 'branches']) {
+    for (const adminView of ['reports', 'branches', 'shifts']) {
       if (shown.includes(adminView)) fail(`the ${adminView} screen is offered to a branch account (menu: ${shown.join(',')})`);
     }
     if (failures.length === 0) note(`menu for a branch account: ${shown.join(', ')}`);
 
-    for (const adminView of ['reports', 'branches']) {
+    for (const adminView of ['reports', 'branches', 'shifts']) {
       const answer = await cdp.evaluate(`(async () => { await window.OFFICE.reload(${JSON.stringify(adminView)}); await new Promise((r) => setTimeout(r, 600)); const view = document.querySelector('[data-view].active'); return view ? view.dataset.view : ''; })()`).catch(() => '');
       if (answer !== 'sell') fail(`forcing the ${adminView} screen left the app on "${answer}" instead of the till`);
       else note(`forcing ${adminView} bounced back to the till`);
+    }
+
+    // The same three screens, this time as an admin: gating them for a branch must not have broken them.
+    await cdp.evaluate(`localStorage.setItem('biggest.branch.session', ${JSON.stringify(adminToken)}); 'ok'`);
+    await cdp.send('Page.reload');
+    const adminIn = await (async () => { for (let attempt = 0; attempt < 60; attempt++) { await sleep(500); const state = await cdp.evaluate(`(() => { const screen = document.getElementById('authScreen'); return screen ? !screen.classList.contains('open') : false; })()`).catch(() => false); if (state) return true; } return false; })();
+    if (!adminIn) fail('the app did not accept the seeded admin session');
+    for (const adminView of ['reports', 'branches', 'shifts']) {
+      await cdp.evaluate(`window.OFFICE.reload(${JSON.stringify(adminView)})`).catch(() => null);
+      let rows = 0, errorText = '';
+      for (let attempt = 0; attempt < 40; attempt++) {
+        await sleep(250);
+        const state = await cdp.evaluate(`(() => {
+          const list = document.getElementById(${JSON.stringify(`${adminView}List`)});
+          if (!list) return { rows: 0, error: 'missing list' };
+          const body = [...list.querySelectorAll('tr')].filter((row) => !row.querySelector('.empty'));
+          const text = (list.innerText || '').replace(/\\s+/g, ' ');
+          const found = text.match(/تعذر تحميل البيانات|الشاشة دي تحتاج إنترنت[^]*/);
+          return { rows: body.length, error: found ? found[0].slice(0, 140) : '' };
+        })()`).catch(() => ({ rows: 0, error: '' }));
+        rows = state.rows; errorText = state.error;
+        if (errorText || rows > 0) break;
+      }
+      if (errorText) fail(`admin ${adminView}: the screen showed "${errorText}"`);
+      else if (rows < 1) fail(`admin ${adminView}: the screen drew no rows`);
+      else note(`admin ${adminView}: ${rows} row(s)`);
     }
 
     if (cdp.scriptErrors.length) {
