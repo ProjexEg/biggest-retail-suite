@@ -8,9 +8,13 @@ export function middleware(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const api = process.env.NEXT_PUBLIC_API_URL || 'https://retail-suite-api.biggest.workers.dev';
   const supabase = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://xegpvzfdrcreufgkuzzg.supabase.co';
+  // Next's dev runtime compiles modules with eval, so a nonce-only script-src stops the dev bundle from
+  // hydrating: buttons render but nothing responds. The production build never needs eval, so the exception
+  // is limited to development and the deployed policy is unchanged.
+  const devEval = process.env.NODE_ENV === 'production' ? '' : " 'unsafe-eval'";
   const csp = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://connect.facebook.net`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://connect.facebook.net${devEval}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     `img-src 'self' data: blob: https://pub-d2261e5d24b44836b200c522409791d7.r2.dev ${supabase}`,
     "font-src 'self' data: https://fonts.gstatic.com",
@@ -33,5 +37,9 @@ export function middleware(request: NextRequest) {
 export const config = {
   // /collections itself is prerendered and carries build-time hashes; only its sub-pages are dynamic, so
   // the nonce policy must not be attached to the index (two policies would fight and block the chunks).
-  matcher: ['/shop/:path*', '/products/:path*', '/search/:path*', '/collections/:slug+'],
+  // The dynamic store routes plus the eight light pages that render per request for the nonce.
+  matcher: [
+    '/shop/:path*', '/products/:path*', '/search/:path*', '/collections/:slug+',
+    '/about', '/contact', '/size-guide', '/cart', '/branches', '/shipping-returns', '/account', '/wishlist',
+  ],
 };
