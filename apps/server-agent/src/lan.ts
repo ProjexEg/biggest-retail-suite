@@ -53,7 +53,9 @@ export function lanRouter(options: { pool: Pool }) {
     const token = String(body.token || '');
     const branchId = String(body.branchId || '');
     const deviceName = String(body.deviceName || '').slice(0, 120) || null;
-    if (!/^[0-9a-f-]{36}$/i.test(deviceId) || token.length < 32 || !/^[0-9a-f-]{36}$/i.test(branchId)) {
+    // A till names itself (pos-<host>-<random>), so the id is checked the way the cloud API checks it:
+    // a bounded string, not a uuid. Requiring a uuid here rejected every machine the branch program creates.
+    if (!/^[A-Za-z0-9._-]{6,100}$/.test(deviceId) || token.length < 32 || !/^[0-9a-f-]{36}$/i.test(branchId)) {
       return res.status(400).json({ error: 'INVALID_REGISTRATION' });
     }
     try {

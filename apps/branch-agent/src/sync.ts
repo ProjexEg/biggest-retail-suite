@@ -87,7 +87,16 @@ const PUSH_BATCHES_PER_CYCLE = 20;
 async function pushBatchTo(target: { base: string; prefix: string }, events: any[]): Promise<void> {
   await jsonRequest(`${target.base}${target.prefix}/sync/push`, {
     method: 'POST',
-    body: JSON.stringify({ deviceId: identity().deviceId, branchId: identity().branchId, events: events.map((e) => ({ id: e.id, type: e.event_type, payload: JSON.parse(e.payload), createdAt: e.created_at })) }),
+    body: JSON.stringify({ deviceId: identity().deviceId, branchId: identity().branchId, events: events.map((e) => {
+      const payload = JSON.parse(e.payload);
+      // Events queued before this PC had an identity carry the placeholder 'device-local'. The server
+      // files them under the device that authenticated the push, but the payload should not keep a name
+      // that belongs to no machine: stamp the real one as it leaves.
+      if (payload && typeof payload === 'object' && ('deviceId' in payload) && (!payload.deviceId || payload.deviceId === 'device-local') && identity().deviceId) {
+        payload.deviceId = identity().deviceId;
+      }
+      return { id: e.id, type: e.event_type, payload, createdAt: e.created_at };
+    }) }),
   });
 }
 
