@@ -163,6 +163,45 @@ window.OFFICE = (function () {
     }
     return host;
   }
+  // The website sorts from the column header; the till only filtered. Same rows, same columns.
+  const sortState = {};
+  const SORT_ACCESSORS = {
+    stockList: [(r) => r.locations?.name || '', (r) => r.variants?.sku || '', (r) => r.variants?.models?.name || '', (r) => `${r.variants?.size || ''} ${r.variants?.color_name || ''}`, (r) => Number(r.on_hand || 0), (r) => Number(r.reserved || 0), (r) => Number(r.available_quantity ?? (Number(r.on_hand || 0) - Number(r.reserved || 0)))],
+    salesList: [(r) => r.invoice_no || '', (r) => r.customers?.name || '', (r) => (r.sale_lines || []).reduce((n, l) => n + Number(l.quantity || 0), 0), (r) => Number(r.total_minor || 0), (r) => Number(r.paid_minor || 0), (r) => r.status || '', (r) => Date.parse(r.occurred_at) || 0],
+    returnsList: [(r) => r.document_no || '', (r) => r.reason || '', (r) => Number(r.refund_minor || 0), (r) => Date.parse(r.created_at) || 0],
+    attendanceList: [(r) => r.profiles?.full_name || '', (r) => r.branches?.name || '', (r) => r.event_type || '', (r) => Number(r.points || 0), (r) => r.clock_source || '', (r) => r.reason || '', (r) => Date.parse(r.occurred_at) || 0],
+    shiftsList: [(r) => r.profiles?.full_name || '', (r) => r.branches?.name || '', (r) => Date.parse(r.opened_at) || 0, (r) => Date.parse(r.closed_at) || 0, (r) => Number(r.opening_cash_minor || 0), (r) => Number(r.expected_cash_minor || 0), (r) => Number(r.actual_cash_minor || 0), (r) => Number(r.variance_minor || 0)],
+    transfersList: [(r) => r.document_no || '', (r) => r.from?.name || '', (r) => r.to?.name || '', (r) => r.status || '', (r) => (r.transfer_lines || []).reduce((n, l) => n + Number(l.quantity_sent || 0), 0), (r) => Date.parse(r.created_at) || 0],
+  };
+  function sortRows(listId, rows) {
+    const state = sortState[listId];
+    const get = state && SORT_ACCESSORS[listId]?.[state.index];
+    if (!get) return rows;
+    const direction = state.dir === 'desc' ? -1 : 1;
+    return [...rows].sort((a, b) => {
+      const left = get(a), right = get(b);
+      if (typeof left === 'number' && typeof right === 'number') return (left - right) * direction;
+      return String(left ?? '').localeCompare(String(right ?? ''), 'ar') * direction;
+    });
+  }
+  function bindSort(listId, reload) {
+    const table = $(listId)?.closest('table');
+    if (!table) return;
+    table.querySelectorAll('thead th').forEach((th, index) => {
+      if (!SORT_ACCESSORS[listId]?.[index]) return;
+      th.style.cursor = 'pointer';
+      th.title = 'اضغط للترتيب';
+      const state = sortState[listId];
+      const mark = state && state.index === index ? (state.dir === 'asc' ? ' ▲' : ' ▼') : '';
+      th.textContent = th.textContent.replace(/ [▲▼]$/, '') + mark;
+      th.onclick = () => {
+        const current = sortState[listId];
+        sortState[listId] = { index, dir: current && current.index === index && current.dir === 'asc' ? 'desc' : 'asc' };
+        reload();
+      };
+    });
+  }
+
   function renderPaged(listId, rows, rowFn, emptyHtml, reload) {
     const total = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
     const page = Math.min(Math.max(1, pages[listId] || 1), total);
@@ -305,7 +344,8 @@ window.OFFICE = (function () {
     });
     const locationName = rows[0]?.locations?.name || ownLocation()?.name || 'مخزن الفرع';
     $('stockMeta').textContent = `${locationName} · ${rows.length} صنف · آخر تحديث ${ago(meta.ageMs)}${meta.offline ? ' · بدون إنترنت' : ''}`;
-    const slice = renderPaged('stockList', filtered, (row) => {
+    bindSort('stockList', () => loadStock().catch(() => {}));
+    const slice = renderPaged('stockList', sortRows('stockList', filtered), (row) => {
       const variant = row.variants || {};
       const available = Number(row.available_quantity ?? (Number(row.on_hand || 0) - Number(row.reserved || 0)));
       return `<tr class="${Number(row.on_hand || 0) <= 0 ? 'row-alert' : ''}">
@@ -386,9 +426,11 @@ window.OFFICE = (function () {
       if (!within(row.created_at, range)) return false;
       return matches(text, row.document_no, row.from?.name, row.to?.name);
     });
+    bindSort('transfersList', () => loadTransfers().catch(() => {}));
+    const sortedRows = sortRows('transfersList', filteredRows);
     const combined = [
       ...queued.filter((item) => !status && !text && !range.from && !range.to).map((item) => ({ queued: item })),
-      ...filteredRows.map((row) => ({ row, index: rows.indexOf(row) })),
+      ...sortedRows.map((row) => ({ row, index: rows.indexOf(row) })),
     ];
     const totalPages = Math.max(1, Math.ceil(combined.length / PAGE_SIZE));
     const page = Math.min(Math.max(1, pages.transfersList || 1), totalPages);
@@ -585,7 +627,8 @@ window.OFFICE = (function () {
       if (!within(row.occurred_at, range)) return false;
       return matches(text, row.invoice_no, row.customers?.name);
     });
-    const slice = renderPaged('salesList', filtered, (row, index) => {
+    bindSort('salesList', () => loadSales().catch(() => {}));
+    const slice = renderPaged('salesList', sortRows('salesList', filtered), (row, index) => {
       const pieces = (row.sale_lines || []).reduce((sum, line) => sum + Number(line.quantity || 0), 0);
       return `<tr>
       <td>${esc(row.branches?.name || context?.branch?.name || '—')}</td>
@@ -665,7 +708,8 @@ window.OFFICE = (function () {
     const text = ($('returnsSearch').value || '').trim().toLowerCase();
     const range = rangeOf('returns');
     const filtered = rows.filter((row) => within(row.created_at, range) && matches(text, row.document_no, row.reason));
-    renderPaged('returnsList', filtered, (row) => {
+    bindSort('returnsList', () => loadReturns().catch(() => {}));
+    renderPaged('returnsList', sortRows('returnsList', filtered), (row) => {
       const lines = row.return_lines || [];
       const refund = lines.reduce((sum, line) => sum + Number(line.refund_minor || 0), 0);
       const pieces = lines.reduce((sum, line) => sum + Number(line.quantity || 0), 0);
@@ -698,7 +742,8 @@ window.OFFICE = (function () {
       if (!within(row.occurred_at, range)) return false;
       return matches(text, row.profiles?.full_name);
     });
-    renderPaged('attendanceList', filtered, (row) => `<tr>
+    bindSort('attendanceList', () => loadAttendance().catch(() => {}));
+    renderPaged('attendanceList', sortRows('attendanceList', filtered), (row) => `<tr>
       <td>${esc(row.profiles?.full_name || '—')}</td>
       <td>${esc(row.branches?.name || context?.branch?.name || '—')}</td>
       <td>${stateHtml(row.event_type)}</td>
@@ -735,7 +780,8 @@ window.OFFICE = (function () {
       if (!within(row.opened_at, range)) return false;
       return matches(text, row.profiles?.full_name);
     });
-    const pageRows = renderPaged('shiftsList', filtered, (row, index) => `<tr>
+    bindSort('shiftsList', () => loadShifts().catch(() => {}));
+    const pageRows = renderPaged('shiftsList', sortRows('shiftsList', filtered), (row, index) => `<tr>
       <td>${esc(row.profiles?.full_name || '—')}</td>
       <td>${esc(row.branches?.name || '—')}</td>
       <td>${date(row.opened_at)}</td>
