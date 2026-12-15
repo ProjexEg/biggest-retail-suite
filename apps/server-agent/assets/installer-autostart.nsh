@@ -46,4 +46,13 @@
   Delete "$INSTDIR\server-watchdog.cmd"
   ; A second attempt now that the process is certainly gone; the uninstaller removes the rest.
   Delete "$INSTDIR\${AUTOSTART_EXE}"
+  ; Windows can hold the program's files for a few seconds after the process dies, which leaves an empty
+  ; folder behind. A short-lived helper removes whatever is left once the uninstaller has finished.
+  FileOpen $1 "$TEMP\biggest-uninstall-cleanup.cmd" w
+  FileWrite $1 '@echo off$\r$\n'
+  FileWrite $1 'ping -n 8 127.0.0.1 >nul$\r$\n'
+  FileWrite $1 'rmdir /s /q "$INSTDIR" 2>nul$\r$\n'
+  FileWrite $1 'del "%~f0" >nul 2>nul$\r$\n'
+  FileClose $1
+  nsExec::Exec 'cmd /c start "" /min "$TEMP\biggest-uninstall-cleanup.cmd"'
 !macroend

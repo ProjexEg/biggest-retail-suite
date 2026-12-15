@@ -33,6 +33,10 @@ function bootstrapLog(message) {
     try { fs.mkdirSync(path.dirname(target), { recursive: true }); fs.appendFileSync(target, line); return; } catch { /* try the next place */ }
   }
 }
+// No GPU work is needed for a server, and skipping it avoids GPU failures on a machine with nobody
+// signed in. This has to run before the app is ready, not inside whenReady, or Electron throws and the
+// service is never started.
+if (BACKGROUND) app.disableHardwareAcceleration();
 bootstrapLog(`start argv=${JSON.stringify(process.argv.slice(1))} background=${BACKGROUND} config=${CONFIG_FILE} exe=${process.execPath}`);
 process.on('uncaughtException', (error) => bootstrapLog(`uncaught: ${error && error.stack ? error.stack : String(error)}`));
 process.on('unhandledRejection', (reason) => bootstrapLog(`unhandled rejection: ${String(reason)}`));
@@ -125,9 +129,7 @@ app.whenReady().then(async () => {
   bootstrapLog(`ready: singleInstance=${singleInstance} port=${port()}`);
   if (!singleInstance) { bootstrapLog('another copy is already running; this one exits'); app.quit(); return; }
   if (BACKGROUND) {
-    // Started by the machine: run the service and stay out of the way. No GPU work is needed for a
-    // server, and skipping it avoids GPU failures on a machine with nobody signed in.
-    app.disableHardwareAcceleration();
+    // Started by the machine: run the service and stay out of the way.
     startServer();
     const ready = await waitForServer();
     logLine(ready ? 'background start: service answering' : 'background start: service did not answer yet');
