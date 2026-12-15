@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Copy, Plus, Users } from 'lucide-react';
+import { Copy, Plus, Search, Users } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
 import { normalizeEgypt } from '@/lib/phone';
@@ -841,45 +841,86 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
   // Only what the search returns: opening the panel must not dump every product in every branch.
   const term = query.trim();
   const filtered = term ? ordered.filter((r) => { const v = info[r.variant_id] || {}; return [v.sku, v.name, v.size, v.color, r.branch_name].some((x) => String(x || '').toLowerCase().includes(term.toLowerCase())); }) : [];
-  const grouped = filtered.reduce((acc: Record<string, any[]>, row) => { (acc[row.branch_name] = acc[row.branch_name] || []).push(row); return acc; }, {});
-  const pages = pagesState;
+  const [limit, setLimit] = useState(12);
+  const shown = filtered.slice(0, limit);
   // Until migration 0036 runs the function does not exist; the section stays out of the way instead of showing a raw error.
   if (err === '__NO_RPC__') return null;
-  return <Panel title="المتاح في الفروع التانية" sub="المتاح في الفروع التانية — أرقام المخزون بس، من غير أي مبيعات أو عملاء. لو الصنف مش في أي فرع، اطلبه من المخزن الأساسي من غير ما تشوف المتاح.">
-    <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث بالكود أو الصنف أو الفرع…" style={{ maxWidth: 360, marginBottom: 12 }} />
+  return <Panel title="اطلب صنف من فرع تاني" sub="ابحث بكود الصنف أو اسم الموديل أو اسم الفرع، وبعدها اطلبه من الفرع اللي عنده رصيد. الأرقام هنا متاح المخزون بس، من غير أي مبيعات أو عملاء.">
+    <label className="availability-search" htmlFor="availability-q"><Search size={16} aria-hidden="true"/><input id="availability-q" value={query} onChange={(e) => { setQuery(e.target.value); setLimit(12); }} placeholder="ابحث بكود الصنف أو اسمه أو اسم الفرع…" aria-label="بحث المتاح في الفروع" dir="auto" autoComplete="off"/></label>
     {err && <div className="notice error" role="alert">{err}</div>}
     {!err && !rows.length && <p className="form-hint">لا يوجد رصيد متاح في أي فرع أو في المخزن الرئيسي الآن.</p>}
     {!err && !!rows.length && !term && <p className="form-hint">اكتب كود الصنف أو اسمه أو اسم الفرع لعرض المتاح.</p>}
     {!err && !!rows.length && !!term && !filtered.length && <p className="form-hint">مفيش رصيد للصنف اللي بتدور عليه في الفروع ولا في المخزن الرئيسي. جرّب كود تاني أو شوف المخزون عندك.</p>}
-    {Object.entries(grouped).map(([branch, list]) => {
-      const page = pages[branch] || 1;
-      const pageCount = Math.max(1, Math.ceil(list.length / AVAILABILITY_PAGE_SIZE));
-      const current = Math.min(page, pageCount);
-      const visible = list.slice((current - 1) * AVAILABILITY_PAGE_SIZE, current * AVAILABILITY_PAGE_SIZE);
-      return <div key={branch} style={{ marginBottom: 14 }}>
-        <h3 style={{ fontSize: 14, margin: '0 0 6px' }}>
-          {list[0]?.location_kind === 'main_warehouse' ? 'المخزن الرئيسي' : branch}
-          {list[0]?.location_kind === 'main_warehouse' && <span className="soft-tag" style={{ marginRight: 8, fontSize: 8 }}>المخزن</span>}
-          <small style={{ fontWeight: 400, color: '#7d8981' }}> · {list.length.toLocaleString('ar-EG')} صنف متاح</small>
-        </h3>
-        <div className="table-scroll"><table className="pro-table"><thead><tr><th>الكود</th><th>الصنف</th><th>المقاس</th><th>اللون</th><th>المتاح</th><th></th></tr></thead><tbody>
-          {visible.map((r) => <tr key={`${r.branch_id}-${r.variant_id}`}>
-            <td className="code-text" dir="ltr">{info[r.variant_id]?.sku || '—'}</td>
-            <td>{info[r.variant_id]?.name || '—'}</td>
-            <td>{info[r.variant_id]?.size || '—'}</td>
-            <td>{info[r.variant_id]?.color || '—'}</td>
-            <td><b>{Number(r.available)}</b></td>
-            <td><button type="button" className="secondary-action" onClick={() => onPick(r.location_id || locations[r.branch_id] || '', r.variant_id)}>{r.location_kind === 'main_warehouse' ? 'اطلب من المخزن' : 'اطلب من الفرع'}</button></td>
-          </tr>)}
-        </tbody></table></div>
-        {pageCount > 1 && <div className="srv-pager">
-          <small>صفحة {current.toLocaleString('ar-EG')} من {pageCount.toLocaleString('ar-EG')} · {(list.length).toLocaleString('ar-EG')} صنف</small>
-          <div className="srv-pages">
-            <button type="button" className="table-action" disabled={current <= 1} onClick={() => setPages((p) => ({ ...p, [branch]: current - 1 }))}>السابق</button>
-            <button type="button" className="table-action" disabled={current >= pageCount} onClick={() => setPages((p) => ({ ...p, [branch]: current + 1 }))}>التالي</button>
+    {!err && !!filtered.length && <div className="availability-list">
+      {shown.map((r) => <div className="availability-row" key={`${r.branch_id}-${r.variant_id}`}>
+        <div className="availability-main">
+          <b dir="auto">{info[r.variant_id]?.name || 'صنف'}</b>
+          <div className="availability-meta">
+            <span className="code-text" dir="ltr">{info[r.variant_id]?.sku || '—'}</span>
+            {!!info[r.variant_id]?.size && <span className="soft-tag">{info[r.variant_id]?.size}</span>}
+            {!!info[r.variant_id]?.color && <span className="soft-tag soft-tag-muted">{info[r.variant_id]?.color}</span>}
+            <span>{r.location_kind === 'main_warehouse' ? 'المخزن الرئيسي' : r.branch_name}</span>
           </div>
-        </div>}
-      </div>;
-    })}
+        </div>
+        <div className="availability-side">
+          <span className="availability-qty"><b>{Number(r.available).toLocaleString('ar-EG')}</b><small>متاح</small></span>
+          <button type="button" className="secondary-action" onClick={() => onPick(r.location_id || locations[r.branch_id] || '', r.variant_id)}>{r.location_kind === 'main_warehouse' ? 'اطلب من المخزن' : 'اطلب من الفرع'}</button>
+        </div>
+      </div>)}
+    </div>}
+    {!err && filtered.length > limit && <button type="button" className="table-action" style={{ marginTop: 12 }} onClick={() => setLimit((current) => current + 12)}>عرض {Math.min(12, filtered.length - limit).toLocaleString('ar-EG')} نتيجة كمان</button>}
+  </Panel>;
+}
+
+/* ------------------------------------------------- Two-step verification (optional) */
+/**
+ * Supabase TOTP enrolment, offered but never required: a person can turn it on and can turn it off,
+ * and an account without a factor signs in exactly as before. Nothing here can lock someone out on its own.
+ */
+export function MfaPanel({ db }: { db: any }) {
+  const [factors, setFactors] = useState<any[]>([]);
+  const [enrol, setEnrol] = useState<{ id: string; qr?: string; secret?: string } | null>(null);
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = async () => { const { data } = await db.auth.mfa.listFactors(); setFactors(data?.totp || []); };
+  useEffect(() => { void load(); }, [db]);
+  const start = async () => {
+    setError(''); setDone(''); setBusy(true);
+    try {
+      const { data, error: e } = await db.auth.mfa.enroll({ factorType: 'totp', friendlyName: `BIGGEST ${new Date().toISOString().slice(0, 10)}` });
+      if (e) throw e;
+      setEnrol({ id: data.id, qr: data.totp?.qr_code, secret: data.totp?.secret });
+    } catch (e: any) { setError(e?.message || 'تعذر بدء التفعيل.'); } finally { setBusy(false); }
+  };
+  const confirm = async () => {
+    if (!enrol) return; setError(''); setBusy(true);
+    try {
+      const { error: e } = await db.auth.mfa.challengeAndVerify({ factorId: enrol.id, code: code.trim() });
+      if (e) throw e;
+      setDone('تم تفعيل التحقق بخطوتين على هذا الحساب.'); setEnrol(null); setCode(''); await load();
+    } catch (e: any) { setError(e?.message || 'الكود غير صحيح.'); } finally { setBusy(false); }
+  };
+  const remove = async (id: string) => {
+    setError(''); setBusy(true);
+    try { const { error: e } = await db.auth.mfa.unenroll({ factorId: id }); if (e) throw e; setDone('تم إيقاف التحقق بخطوتين.'); await load(); }
+    catch (e: any) { setError(e?.message || 'تعذر الإيقاف.'); } finally { setBusy(false); }
+  };
+  return <Panel title="الأمان والتحقق بخطوتين" sub="اختياري: فعّله لو تحب تأكيد الدخول بكود من تطبيق المصادقة. الحساب من غيره بيدخل عادي، والإيقاف متاح في أي وقت.">
+    {error && <div className="notice error" role="alert">{error}</div>}
+    {done && <div className="notice success">{done}</div>}
+    {!enrol && <div className="settings-action-card"><span><b>تطبيق المصادقة (TOTP)</b><small>{factors.length ? `مفعّل على ${factors.length} جهاز` : 'غير مفعّل على هذا الحساب'}</small></span>
+      <button type="button" className="primary-action" disabled={busy} onClick={() => void start()}>تفعيل التحقق بخطوتين</button></div>}
+    {!!factors.length && <div className="table-scroll"><table className="pro-table"><thead><tr><th>الجهاز</th><th>أُضيف</th><th>الحالة</th><th/></tr></thead><tbody>
+      {factors.map((f) => <tr key={f.id}><td>{f.friendly_name || 'تطبيق مصادقة'}</td><td>{when(f.created_at)}</td><td>{f.status === 'verified' ? 'مفعّل' : f.status}</td><td><button type="button" className="table-action" disabled={busy} onClick={() => void remove(f.id)}>إيقاف</button></td></tr>)}
+    </tbody></table></div>}
+    {enrol && <div className="form-stack">
+      <p className="form-hint">امسح الكود بتطبيق المصادقة، وبعدها اكتب الكود المكوّن من ٦ أرقام لتأكيد التفعيل.</p>
+      {enrol.qr && <div style={{ background: '#fff', padding: 12, borderRadius: 12, width: 'fit-content' }}><img src={enrol.qr} alt="QR لتفعيل التحقق بخطوتين" width={180} height={180}/></div>}
+      {enrol.secret && <p className="form-hint">أو أدخل المفتاح يدويًا: <code dir="ltr">{enrol.secret}</code></p>}
+      <Field label="كود التحقق"><input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="123456"/></Field>
+      <div style={{ display: 'flex', gap: 8 }}><button type="button" className="primary-action" disabled={busy || code.trim().length < 6} onClick={() => void confirm()}>تأكيد التفعيل</button><button type="button" className="secondary-action" onClick={() => { setEnrol(null); setCode(''); }}>إلغاء</button></div>
+    </div>}
   </Panel>;
 }

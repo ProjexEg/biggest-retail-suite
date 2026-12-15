@@ -496,3 +496,24 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
   .variant-chip .variant-sku-price span{max-width:none;font-size:11px}
   .variant-chip .variant-sku-price input{width:84px;height:30px;font-size:12px}
 }
+
+/* Transfer request: the search sits above the transfers table and reads as a list of requests. */
+.availability-search{display:flex;align-items:center;gap:10px;width:100%;max-width:440px;padding:11px 14px;border:1px solid var(--line,#dce2df);border-radius:14px;background:#fff}
+.availability-search:focus-within{border-color:#b7c9c0;box-shadow:0 0 0 3px #174b3d14}
+.availability-search svg{flex:none;color:#7d8981}
+.availability-search input{width:100%;border:0;outline:0;background:transparent;font:inherit;color:inherit}
+.availability-list{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.availability-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 15px;border:1px solid #e6ebe8;border-radius:14px;background:#fff}
+.availability-main{display:flex;flex-direction:column;gap:5px;min-width:0}
+.availability-main b{font-size:14px;line-height:1.5}
+.availability-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:#7d8981;font-size:12px}
+.availability-side{display:flex;align-items:center;gap:10px;flex:none}
+.availability-qty{display:flex;flex-direction:column;align-items:center;line-height:1.15}
+.availability-qty b{font-size:16px;color:#174b3d}
+.availability-qty small{font-size:10px;color:#7d8981}
+@media (max-width:560px){
+  .availability-search{max-width:none}
+  .availability-row{flex-direction:column;align-items:stretch;gap:10px}
+  .availability-side{justify-content:space-between}
+  .availability-side .secondary-action{flex:1}
+}

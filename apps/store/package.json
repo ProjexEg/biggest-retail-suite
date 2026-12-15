@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "node ../../scripts/sync-brand-assets.mjs && next dev -p 3001",
-    "build": "node ../../scripts/sync-brand-assets.mjs && next build",
+    "build": "node ../../scripts/sync-brand-assets.mjs && next build && node ../../scripts/csp-hashes.mjs .",
     "start": "next start -p 3001",
     "lint": "tsc --noEmit"
   },

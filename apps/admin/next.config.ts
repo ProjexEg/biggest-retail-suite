@@ -9,7 +9,14 @@ const securityHeaders = [
 
 const config: NextConfig = {
   async headers() {
-    return [{source: '/:path*', headers: securityHeaders}];
+    // Build output and the brand/icon files never change under the same name, so they are cached for a year.
+    // Everything else stays revalidated, which keeps the storefront content fresh.
+    return [
+      {source: '/_next/static/:path*', headers: [{key: 'Cache-Control', value: 'public, max-age=31536000, immutable'}]},
+      {source: '/icons/:path*', headers: [{key: 'Cache-Control', value: 'public, max-age=604800'}]},
+      {source: '/brand/:path*', headers: [{key: 'Cache-Control', value: 'public, max-age=604800'}]},
+      {source: '/:path*', headers: securityHeaders},
+    ];
   },
 };
 
