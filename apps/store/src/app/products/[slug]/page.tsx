@@ -72,6 +72,6 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   };
   return <>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, '\\u003c') }}/><script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbData).replace(/</g, '\\u003c') }}/>
-    <ProductDetail slug={slug} initialProduct={product} initialCatalog={{products: storeData.products, categories: storeData.categories, live: storeData.live}}/>
+    <ProductDetail product={product} live={storeData.live} related={storeData.products.filter(item => item.id !== product.id && item.category === product.category).slice(0, 4)}/>
   </>;
 }
