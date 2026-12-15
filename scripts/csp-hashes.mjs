@@ -28,7 +28,7 @@ const COMMON = {
     "img-src 'self' data: blob: https://xegpvzfdrcreufgkuzzg.supabase.co https://pub-d2261e5d24b44836b200c522409791d7.r2.dev",
     "font-src 'self' data: https://fonts.gstatic.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "connect-src 'self' https://xegpvzfdrcreufgkuzzg.supabase.co wss://xegpvzfdrcreufgkuzzg.supabase.co https://retail-suite-api.biggest.workers.dev",
+    "connect-src 'self' https://xegpvzfdrcreufgkuzzg.supabase.co wss://xegpvzfdrcreufgkuzzg.supabase.co https://retail-suite-api.biggest.workers.dev https://biggest-store.vercel.app",
     "frame-src 'none'",
     "script-src 'self'",
   ],
