@@ -900,15 +900,15 @@ window.OFFICE = (function () {
     const host = $('requestResults');
     const term = ($('requestSearch').value || '').trim();
     const run = ++requestRun;
-    if (!term) { host.innerHTML = ''; return; }
-    host.innerHTML = '<div class="notice">جارٍ البحث…</div>';
+    if (!term) { host.innerHTML = '<div class="request-hint">اكتب SKU أو باركود أو اسم موديل لعرض الأصناف اللي تقدر تطلبها.</div>'; return; }
+    host.innerHTML = '<div class="request-hint">جارٍ البحث…</div>';
     try {
       const found = await api(`/v1/catalog/search?q=${encodeURIComponent(term)}`);
       if (run !== requestRun) return;
       const list = Array.isArray(found) ? found : [];
       host.innerHTML = list.length
-        ? `<div class="notice">${list.length} نتيجة — اختار الصنف اللي عايز تطلبه.</div>` + list.map((row, index) => `<div class="request-row"><div><b>${esc(row.name || '')}</b> · <span class="code">${esc(row.sku || '')}</span> · ${esc(row.size || '')} / ${esc(row.color || '')}</div><button class="btn small primary" data-request="${index}">طلب</button></div>`).join('')
-        : '<div class="notice">مفيش نتائج بالكود ده. جرّب SKU أو باركود أو اسم موديل.</div>';
+        ? `<div class="request-count">${list.length} صنف — اختار اللي عايز تطلبه</div>` + list.map((row, index) => `<div class="request-row"><div class="request-meta"><b>${esc(row.name || '')}</b><span><span class="code">${esc(row.sku || '')}</span> · ${esc(row.size || '')} / ${esc(row.color || '')}</span></div><button class="btn small primary" data-request="${index}">طلب</button></div>`).join('')
+        : '<div class="request-hint">مفيش نتائج بالكود ده. جرّب SKU أو باركود أو اسم موديل.</div>';
       host.querySelectorAll('[data-request]').forEach((button) => {
         button.onclick = () => {
           const row = list[Number(button.dataset.request)];
@@ -924,11 +924,7 @@ window.OFFICE = (function () {
     clearTimeout(requestTimer);
     requestTimer = setTimeout(() => { searchForRequest().catch(() => {}); }, 250);
   });
-  $('newTransferBtn').onclick = () => {
-    setView('transfers');
-    $('requestSearch').focus();
-    P.message('ابحث عن الصنف بالـ SKU أو الباركود أو اسم الموديل.');
-  };
+
   // --- reports ---------------------------------------------------------------------------
   // The website gives a branch account a reports screen; the till had none. These are computed from
   // the same rows the till already mirrors, so a branch can read its numbers with the internet down.
