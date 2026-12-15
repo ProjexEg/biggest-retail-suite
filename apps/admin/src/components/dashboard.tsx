@@ -243,7 +243,12 @@ export default function Dashboard(){
           const raw:any=result.error;
           const text=typeof raw==='string'?raw:(raw?.message||raw?.details||raw?.hint||JSON.stringify(raw));
           throw new Error(String(text));
-        }notify(message);setShowCreate(false);await loadData();return true}catch(e){setError(friendlyDbError(e instanceof Error?e.message:String(e||'')));return false}finally{setBusy(false)}}
+        }notify(message);setShowCreate(false);await loadData();return true}catch(e){
+        // A refused RPC arrives as a plain object ({message, code, details}), not an Error: read its message
+        // instead of stringifying the object to "[object Object]", which hid the real reason.
+        const raw:any=e;
+        const text=typeof raw==='string'?raw:(raw?.message||raw?.error_description||raw?.details||raw?.hint||String(raw||''));
+        setError(friendlyDbError(String(text)));return false}finally{setBusy(false)}}
   const filtered=useMemo(()=>rows.filter((row:any)=>JSON.stringify(row).toLowerCase().includes(search.toLowerCase())),[rows,search]);
   const allowed=nav.filter(item=>item.roles.includes(profile?.role||''));
   // المخازن والأرصدة lists branches. The main warehouse is a stock location, not a branch, so it is not offered there.
