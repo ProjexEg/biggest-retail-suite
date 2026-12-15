@@ -107,7 +107,12 @@ if ($uninstaller) {
     Write-Host 'uninstaller did not exit within 120 s; stopping it'
     try { $process.Kill() } catch { }
   }
-  Start-Sleep -Seconds 20
+  # The folder can outlive the uninstaller by a few seconds while Windows releases the files; wait for it
+  # rather than sampling once, and say how long it took.
+  $gone = (Get-Date).AddSeconds(75)
+  while ((Get-Date) -lt $gone -and (Test-Path $Dir)) { Start-Sleep -Seconds 3 }
+  Write-Host "program folder gone: $(-not (Test-Path $Dir))"
+
 } else { Check 'uninstaller present' $false $Dir }
 Check 'boot task removed' (-not (TaskExists $Task))
 Check 'watchdog task removed' (-not (TaskExists "$Task Watchdog"))

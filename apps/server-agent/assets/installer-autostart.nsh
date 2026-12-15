@@ -48,10 +48,18 @@
   Delete "$INSTDIR\${AUTOSTART_EXE}"
   ; Windows can hold the program's files for a few seconds after the process dies, which leaves an empty
   ; folder behind. A short-lived helper removes whatever is left once the uninstaller has finished.
+  ; Windows can hold a program's files for a while after the process dies, so one attempt is not
+  ; enough: the helper keeps trying for a minute, and stops as soon as the folder is gone.
   FileOpen $1 "$TEMP\biggest-uninstall-cleanup.cmd" w
   FileWrite $1 '@echo off$\r$\n'
-  FileWrite $1 'ping -n 8 127.0.0.1 >nul$\r$\n'
+  FileWrite $1 'set /a tries=0$\r$\n'
+  FileWrite $1 ':again$\r$\n'
+  FileWrite $1 'ping -n 4 127.0.0.1 >nul$\r$\n'
+  FileWrite $1 'if not exist "$INSTDIR" goto done$\r$\n'
   FileWrite $1 'rmdir /s /q "$INSTDIR" 2>nul$\r$\n'
+  FileWrite $1 'set /a tries+=1$\r$\n'
+  FileWrite $1 'if %tries% LSS 20 goto again$\r$\n'
+  FileWrite $1 ':done$\r$\n'
   FileWrite $1 'del "%~f0" >nul 2>nul$\r$\n'
   FileClose $1
   nsExec::Exec 'cmd /c start "" /min "$TEMP\biggest-uninstall-cleanup.cmd"'
