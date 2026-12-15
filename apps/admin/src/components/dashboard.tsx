@@ -186,7 +186,7 @@ export default function Dashboard(){
     let disposed=false;let lastLoadedUser='';
     const loadFromSession=(session:any)=>{
       if(disposed)return;
-      if(!session?.user){lastLoadedUser='';setProfile(null);setAuthReady(true);return;}
+      if(!session?.user){lastLoadedUser='';setProfile(null);setAuthReady(true);document.documentElement.removeAttribute('data-session');return;}
       if(lastLoadedUser===session.user.id)return;
       lastLoadedUser=session.user.id;
       window.setTimeout(()=>{if(!disposed)void loadProfile(client,session.user);},0);
@@ -264,10 +264,15 @@ export default function Dashboard(){
 
   async function signIn(e:FormEvent){
     e.preventDefault();if(!db)return;setLoginBusy(true);setLoginError('');
+    // Read the fields, not React state: the card is on screen before hydration finishes, so the first
+    // keystrokes can arrive before any change handler has run.
+    const fields=new FormData(e.currentTarget as HTMLFormElement);
+    const email=String(fields.get('email')||'').trim();
+    const password=String(fields.get('password')||'');
     // Say it in Arabic: the browser's own bubble speaks the browser's language, not the shop's.
-    if(!login.email.trim()){setLoginBusy(false);setLoginError('اكتب البريد الإلكتروني.');return;}
-    if(!login.password){setLoginBusy(false);setLoginError('اكتب كلمة المرور.');return;}
-    try{const {error}=await db.auth.signInWithPassword({email:login.email.trim(),password:login.password});if(!error){
+    if(!email){setLoginBusy(false);setLoginError('اكتب البريد الإلكتروني.');return;}
+    if(!password){setLoginBusy(false);setLoginError('اكتب كلمة المرور.');return;}
+    try{const {error}=await db.auth.signInWithPassword({email,password});if(!error){
         // A verified authenticator turns the session into aal1 with aal2 next: ask for the code before the console.
         const { data: aal } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
         if (aal?.currentLevel === 'aal1' && aal?.nextLevel === 'aal2') {
@@ -310,7 +315,11 @@ export default function Dashboard(){
   const currentModule:ModuleKey=allowed.some(item=>item.key===active)?active:(allowed[0]?.key||'overview');
   const groups=[...new Set(allowed.map(x=>x.group))];
 
-  if(!authReady)return <div className="auth-stage"><div className="auth-card"><div className="auth-spinner"/>جارٍ التحقق من الجلسة…</div></div>;
+  const loginCard=(checking:boolean)=><div className="auth-stage">
+    <div className="auth-card auth-card-wide auth-pre auth-in"><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">BIGGEST · RETAIL OPERATIONS</span><h1>تسجيل الدخول</h1><p>ادخل إلى مساحة إدارة الشركة والفروع.</p><form onSubmit={signIn} className="auth-form" noValidate><label>البريد الإلكتروني<input name="email" required type="email" defaultValue={login.email} placeholder="name@company.com" autoComplete="username"/></label><label>كلمة المرور<input name="password" required type="password" defaultValue={login.password} placeholder="••••••••••" autoComplete="current-password"/></label>{loginError&&<div className="inline-error">{loginError}</div>}<button className="primary-action" disabled={loginBusy||checking}>{loginBusy||checking?'جارٍ التحقق…':'دخول آمن'} <ArrowLeft size={16}/></button></form><small>لا يوجد تسجيل ذاتي أو رسائل تفعيل. يتم إنشاء أول سوبر أدمن يدويًا، والحسابات التالية من لوحة الإدارة.</small></div>
+    <div className="auth-checking"><div className="auth-spinner"/>جارٍ التحقق من الجلسة…</div>
+  </div>;
+  if(!authReady)return loginCard(true);
   if(!db){const config=getSupabaseConfigStatus();return <div className="auth-stage"><div className="auth-card config-card"><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">ADMIN CONSOLE · CONNECTION SETUP</span><h1>إعداد اتصال لوحة الإدارة</h1><p>لم يتمكن التطبيق من قراءة إعدادات Supabase. أنشئ الملف <b>apps/admin/.env.local</b> بجوار package.json داخل مجلد تطبيق الإدارة، ثم أعد تشغيل خادم التطوير.</p><div className="env-snippet"><div><b>Project URL</b><code>NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co</code></div><div><b>Publishable key</b><code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...</code></div><small>يمكن استخدام NEXT_PUBLIC_SUPABASE_ANON_KEY بدل PUBLISHABLE_KEY للمشاريع القديمة.</small></div><div className="inline-error">{config.reason==='missing-url'?'رابط المشروع غير موجود. انسخه من Supabase → Project Settings → API.':config.reason==='missing-key'?'مفتاح النشر غير موجود. استخدم Publishable key أو anon public key.':config.reason==='invalid-key'?'تم إدخال مفتاح سري (Secret / Service Role). استخدم Publishable أو anon public فقط.':'رابط Supabase غير صحيح؛ تأكد أنه يبدأ بـ https:// وينتهي بـ supabase.co.'}</div><small>لا تضع SUPABASE_SERVICE_ROLE_KEY أو أي Secret Key في هذا الملف أو داخل المتصفح.</small></div></div>}
   if(profileSetupRequired&&!profile){return <div className="auth-stage"><div className="auth-card auth-card-wide auth-in"><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">ACCOUNT SETUP REQUIRED</span><h1>الحساب غير مرتبط بملف موظف</h1><p>تم تسجيل الدخول إلى Supabase Auth، لكن لا يوجد سجل مطابق في public.profiles.</p><div className="inline-error">{profileSetupError||'اطلب من السوبر أدمن إنشاء حسابك من لوحة الإدارة.'}</div><p>إذا كان هذا أول سوبر أدمن، نفّذ ملف <b>docs/CREATE-FIRST-SUPER-ADMIN.sql</b> من Supabase SQL Editor بعد إنشاء مستخدم Auth يدويًا دون إرسال بريد.</p><button className="auth-switch" type="button" onClick={async()=>{await db?.auth.signOut();setProfileSetupRequired(false);setProfileSetupError('');setProfile(null);setLoginError('');setAuthReady(true)}}>تسجيل الخروج والعودة للدخول</button></div></div>}
   if(mfa)return <div className="auth-stage"><div className="auth-card auth-card-wide"><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">TWO-STEP VERIFICATION</span><h1>كود التحقق</h1><p>افتح تطبيق المصادقة واكتب الكود المكوّن من ٦ أرقام.</p>
@@ -322,7 +331,7 @@ export default function Dashboard(){
       <button className="primary-action">تأكيد الدخول <ArrowLeft size={16}/></button>
       <button type="button" className="auth-switch" onClick={async () => { await db?.auth.signOut(); setMfa(null); }}>رجوع</button>
     </form></div></div>;
-  if(!profile)return <div className="auth-stage"><div className="auth-card auth-card-wide auth-in"><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">BIGGEST · RETAIL OPERATIONS</span><h1>تسجيل الدخول</h1><p>ادخل إلى مساحة إدارة الشركة والفروع.</p><form onSubmit={signIn} className="auth-form" noValidate><label>البريد الإلكتروني<input required type="email" value={login.email} onChange={e=>setLogin({...login,email:e.target.value})} placeholder="name@company.com" autoComplete="username"/></label><label>كلمة المرور<input required type="password" value={login.password} onChange={e=>setLogin({...login,password:e.target.value})} placeholder="••••••••••" autoComplete="current-password"/></label>{loginError&&<div className="inline-error">{loginError}</div>}<button className="primary-action" disabled={loginBusy}>{loginBusy?'جارٍ التحقق…':'دخول آمن'} <ArrowLeft size={16}/></button></form><small>لا يوجد تسجيل ذاتي أو رسائل تفعيل. يتم إنشاء أول سوبر أدمن يدويًا، والحسابات التالية من لوحة الإدارة.</small></div></div>;
+  if(!profile)return loginCard(false);
 
   const meta=titleMap[currentModule];
   const roleLabel=({super_admin:'سوبر أدمن',admin:'مدير نظام',branch_manager:'فرع',stock_keeper:'مسؤول مخزون',accountant:'محاسب',cashier:'كاشير',online_manager:'مسؤول أونلاين',server_operator:'مسؤول السيرفر المحلي'} as Record<string,string>)[profile.role]||'موظف';
