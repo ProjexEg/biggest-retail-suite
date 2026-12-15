@@ -252,9 +252,9 @@ for (const [action, rpcName] of [['approve', 'approve_stock_transfer'], ['dispat
     const id = String(req.params.id || '');
     if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'INVALID_TRANSFER' });
     try {
-      const status = await rpc(rpcName, { p_transfer: id }, session.accessToken);
+      await rpc(rpcName, { p_transfer: id }, session.accessToken);
       await refreshMirror(session, { force: true });
-      res.json({ status, queued: false });
+      res.json({ ok: true, action, queued: false });
     } catch (error) {
       const offline = !(error instanceof CloudError) || error.status >= 500 || /fetch failed|timed out|network|CLOUD_/i.test(error.code);
       if (offline) {
