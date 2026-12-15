@@ -18,10 +18,23 @@ function port() {
   return Number(process.env.SERVER_AGENT_PORT || 4399);
 }
 
+// --background: started by the machine itself (scheduled task at boot) instead of by a person. No
+// window, no tray, no dialogs - a dialog nobody can see would hang the start - and everything goes to
+// a log file. The Express service is kept alive here, so the machine has the server running even when
+// nobody is signed in.
+const BACKGROUND = process.argv.includes('--background');
 let win = null;
 let tray = null;
 let child = null;
 let quitting = false;
+let restartDelay = 2000;
+let restartTimer = null;
+
+function logLine(message) {
+  const line = `${new Date().toISOString()} ${message}\n`;
+  try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); fs.appendFileSync(path.join(CONFIG_DIR, 'server-agent.log'), line); } catch { /* logging must never stop the server */ }
+  if (!BACKGROUND) console.log(line.trim());
+}
 const url = () => `http://127.0.0.1:${port()}/`;
 
 async function waitForServer(timeoutMs = 25000) {
@@ -48,8 +61,23 @@ function startServer() {
     stdio: 'ignore',
     windowsHide: true,
   });
+  logLine(`service started (pid ${child.pid})`);
   child.on('exit', (code) => {
-    if (!quitting) dialog.showMessageBox({ type: 'error', title: 'توقفت خدمة النسخ الاحتياطي', message: `توقف السيرفر برمز ${code ?? 'غير معروف'}. افتح السجل من الواجهة أو أعد التشغيل.` });
+    if (quitting) return;
+    logLine(`service exited with ${code ?? 'unknown'}`);
+    if (!BACKGROUND) {
+      dialog.showMessageBox({ type: 'error', title: 'توقفت خدمة النسخ الاحتياطي', message: `توقف السيرفر برمز ${code ?? 'غير معروف'}. افتح السجل من الواجهة أو أعد التشغيل.` });
+      return;
+    }
+    // Nobody is watching in background mode, so the program brings the service back itself, backing
+    // off when it keeps dying so a broken configuration cannot spin the machine.
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => {
+      if (quitting) return;
+      logLine(`restarting the service after ${restartDelay} ms`);
+      startServer();
+      restartDelay = Math.min(restartDelay * 2, 60_000);
+    }, restartDelay);
   });
 }
 
@@ -73,6 +101,14 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
+  if (BACKGROUND) {
+    // Started by the machine: run the service and stay out of the way.
+    app.setLoginItemSettings({ openAtLogin: false });
+    startServer();
+    const ready = await waitForServer();
+    logLine(ready ? 'background start: service answering' : 'background start: service did not answer yet');
+    return;
+  }
   app.setLoginItemSettings({ openAtLogin: true });
   startServer();
   const ready = await waitForServer();
@@ -92,5 +128,5 @@ app.whenReady().then(async () => {
   tray.on('double-click', showWindow);
 });
 
-app.on('before-quit', () => { quitting = true; try { child?.kill(); } catch {} if (tray) tray.destroy(); });
+app.on('before-quit', () => { quitting = true; clearTimeout(restartTimer); try { child?.kill(); } catch {} if (tray) tray.destroy(); });
 app.on('window-all-closed', () => {});

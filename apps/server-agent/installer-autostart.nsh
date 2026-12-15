@@ -1,0 +1,42 @@
+; Machine-wide autostart for the local server, written so either installer can include it.
+;
+; The program must be running with nobody signed in and nobody opening it, so a scheduled task is the
+; mechanism: an ONSTART task as SYSTEM starts it at boot with no window (the program's --background
+; flag keeps it windowless), and a second task every two minutes starts it again if it is not running.
+; A Windows service would need a service wrapper around an Electron/Express program; this needs none.
+;
+; Usage from an installer's nsis.include:
+;   !include "installer-autostart.nsh"
+;   !define AUTOSTART_EXE "BIGGEST Local Server.exe"
+;   !define AUTOSTART_TASK "BIGGEST Local Server"
+; and its own customInstall/customUnInstall must call AutoStartRegister / AutoStartUnregister.
+
+!ifndef AUTOSTART_EXE
+  !define AUTOSTART_EXE "BIGGEST Local Server.exe"
+!endif
+!ifndef AUTOSTART_TASK
+  !define AUTOSTART_TASK "BIGGEST Local Server"
+!endif
+
+!macro AutoStartRegister
+  ; The boot task: as SYSTEM, highest privileges, hidden, no user needed.
+  nsExec::ExecToLog 'schtasks /Create /TN "${AUTOSTART_TASK}" /TR "\"$INSTDIR\${AUTOSTART_EXE}\" --background" /SC ONSTART /RU SYSTEM /RL HIGHEST /F'
+  ; The watchdog: every two minutes, start it only if it is not already running.
+  FileOpen $0 "$INSTDIR\server-watchdog.cmd" w
+  FileWrite $0 '@echo off$\r$\n'
+  FileWrite $0 'tasklist /FI "IMAGENAME eq ${AUTOSTART_EXE}" 2>nul | find /I "${AUTOSTART_EXE}" >nul$\r$\n'
+  FileWrite $0 'if errorlevel 1 start "" "$INSTDIR\${AUTOSTART_EXE}" --background$\r$\n'
+  FileClose $0
+  nsExec::ExecToLog 'schtasks /Create /TN "${AUTOSTART_TASK} Watchdog" /TR "\"$INSTDIR\server-watchdog.cmd\"" /SC MINUTE /MO 2 /RU SYSTEM /RL HIGHEST /F'
+  ; Start it now, so the machine is serving before anyone reboots.
+  nsExec::ExecToLog 'schtasks /Run /TN "${AUTOSTART_TASK}"'
+!macroend
+
+!macro AutoStartUnregister
+  nsExec::ExecToLog 'schtasks /End /TN "${AUTOSTART_TASK} Watchdog"'
+  nsExec::ExecToLog 'schtasks /End /TN "${AUTOSTART_TASK}"'
+  nsExec::ExecToLog 'schtasks /Delete /TN "${AUTOSTART_TASK} Watchdog" /F'
+  nsExec::ExecToLog 'schtasks /Delete /TN "${AUTOSTART_TASK}" /F'
+  nsExec::ExecToLog 'taskkill /IM "${AUTOSTART_EXE}" /F'
+  Delete "$INSTDIR\server-watchdog.cmd"
+!macroend
