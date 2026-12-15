@@ -61,11 +61,18 @@ function recordFailedEvents(events: any[], error: Error) {
   tx();
 }
 
-async function pushPending(): Promise<boolean> {
+// A shop that was offline for a week comes back with thousands of events. One batch of a hundred per
+// cycle would take an hour; this drains up to twenty batches (2,000 events) per cycle, oldest first, so
+// order is kept and nothing waits behind a slow loop. The server is idempotent by event id, so a batch
+// sent twice after a timeout cannot post a sale twice.
+const PUSH_BATCH = 100;
+const PUSH_BATCHES_PER_CYCLE = 20;
+
+async function pushBatch(): Promise<{ sent: number; more: boolean }> {
   const events = db.prepare(`select id,event_type,payload,created_at from outbox
-    where status in ('pending','failed','blocked') and (next_attempt_at is null or next_attempt_at<=?) order by created_at limit 100`)
-    .all(new Date().toISOString()) as any[];
-  if (!events.length) return false;
+    where status in ('pending','failed','blocked') and (next_attempt_at is null or next_attempt_at<=?) order by created_at limit ?`)
+    .all(new Date().toISOString(), PUSH_BATCH) as any[];
+  if (!events.length) return { sent: 0, more: false };
   try {
     await jsonRequest(`${apiUrl()}/v1/sync/push`, {
       method: 'POST',
@@ -74,11 +81,21 @@ async function pushPending(): Promise<boolean> {
     const mark = db.prepare("update outbox set status='synced',last_error=null,next_attempt_at=null where id=?");
     const tx = db.transaction(() => events.forEach((event) => mark.run(event.id)));
     tx();
-    return true;
+    return { sent: events.length, more: events.length === PUSH_BATCH };
   } catch (error) {
     recordFailedEvents(events,error as Error);
     throw error;
   }
+}
+
+async function pushPending(): Promise<boolean> {
+  let pushed = 0;
+  for (let batch = 0; batch < PUSH_BATCHES_PER_CYCLE; batch++) {
+    const result = await pushBatch();
+    pushed += result.sent;
+    if (!result.more) break;
+  }
+  return pushed > 0;
 }
 
 // Net quantity per variant that was sold/returned locally but is NOT yet confirmed by the server. A quota pulled from the cloud does

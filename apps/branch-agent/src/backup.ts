@@ -69,9 +69,7 @@ export async function snapshotNow(reason: string): Promise<string | null> {
     const pending = `${target}.partial`;
     fs.writeFileSync(pending, output, { flag: 'wx' });
     fs.renameSync(pending, target);
-    // Keep the last 7 days of snapshots; a busy day may produce several, so cap by count too.
-    const files = fs.readdirSync(dir).filter((file) => file.startsWith('branch-') && /\.sqlite(?:\.enc)?$/.test(file)).sort().reverse();
-    for (const file of files.slice(48)) fs.rmSync(path.join(dir, file), { force: true });
+    pruneOldRecoveryPoints(dir);
     salesSinceSnapshot = 0;
     console.log(`[backup] snapshot (${reason}) saved`, target, 'source:', databasePath);
     exportPendingOutbox(dir);
@@ -83,6 +81,24 @@ export async function snapshotNow(reason: string): Promise<string | null> {
     fs.rmSync(temporary, { force: true });
     snapshotRunning = false;
   }
+}
+
+/**
+ * Recovery points are kept by age, not by count: a branch that is offline for a month must still be able
+ * to rebuild a day from three weeks ago. BRANCH_BACKUP_KEEP_DAYS (30 by default) sets the window, and
+ * the newest three are always kept so a broken clock cannot wipe every copy.
+ */
+export function pruneOldRecoveryPoints(dir: string) {
+  const keepDays = Math.max(1, Number(process.env.BRANCH_BACKUP_KEEP_DAYS || 30));
+  const cutoff = Date.now() - keepDays * 86_400_000;
+  const files = fs.readdirSync(dir)
+    .filter((file) => /^(branch-.*\.sqlite(?:\.enc)?|outbox-.*\.json)$/.test(file))
+    .map((file) => ({ file, at: fs.statSync(path.join(dir, file)).mtimeMs }))
+    .sort((a, b) => b.at - a.at);
+  files.forEach((entry, index) => {
+    if (index < 3) return;
+    if (entry.at < cutoff) fs.rmSync(path.join(dir, entry.file), { force: true });
+  });
 }
 
 /** Called after every sale: a busy day gets a recovery point without waiting for the nightly run. */

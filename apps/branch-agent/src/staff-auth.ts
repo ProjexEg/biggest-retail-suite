@@ -26,9 +26,18 @@ export type StaffSession = {
 };
 
 const SESSION_HOURS = 12;
-// How long a cached password keeps working with no internet. Short on purpose: a password changed
-// on the website has to win within a week, not a month.
-const OFFLINE_DAYS = 7;
+// How long a cached password keeps working with no internet.
+//
+// A branch machine can be offline for weeks. Locking the till out of its own data because a password
+// was changed at head office while the shop had no internet is worse than the risk it guards against,
+// so the default is a year and BRANCH_OFFLINE_CREDENTIAL_DAYS can shorten or lengthen it. Past the
+// window the person still signs in - the till keeps trading - and the answer says the credential is
+// old so the screen can ask for a fresh sign-in at the first chance.
+const OFFLINE_DAYS_DEFAULT = 365;
+function offlineDays(): number {
+  const configured = Number(process.env.BRANCH_OFFLINE_CREDENTIAL_DAYS || OFFLINE_DAYS_DEFAULT);
+  return Number.isFinite(configured) && configured > 0 ? configured : OFFLINE_DAYS_DEFAULT;
+}
 
 export const STAFF_SIGNIN_ENABLED = process.env.BRANCH_STAFF_SIGNIN !== '0';
 
@@ -51,15 +60,22 @@ export function rememberCredential(staff: StaffIdentity, password: string) {
     .run(staff.userId, staff.email.toLowerCase(), staff.displayName, staff.role, staff.branchId, hash, salt, iterations, new Date().toISOString());
 }
 
-export function verifyCachedCredential(email: string, password: string): StaffIdentity | null {
+export type CachedCredential = StaffIdentity & { credentialAgeDays?: number; credentialExpired?: boolean };
+
+export function verifyCachedCredential(email: string, password: string): CachedCredential | null {
   const row = db.prepare('select * from staff_credentials where email=?').get(email.toLowerCase()) as any;
   if (!row) return null;
-  const verifiedAt = Date.parse(row.verified_at || '');
-  if (!Number.isFinite(verifiedAt) || Date.now() - verifiedAt > OFFLINE_DAYS * 86_400_000) return null;
   const candidate = Buffer.from(hashPassword(password, row.salt, Number(row.iterations)), 'hex');
   const expected = Buffer.from(row.password_hash, 'hex');
   if (candidate.length !== expected.length || !crypto.timingSafeEqual(candidate, expected)) return null;
-  return { userId: row.user_id, email: row.email, displayName: row.display_name, role: row.role, branchId: row.branch_id, companyId: null };
+  const identity: StaffIdentity = { userId: row.user_id, email: row.email, displayName: row.display_name, role: row.role, branchId: row.branch_id, companyId: null };
+  const verifiedAt = Date.parse(row.verified_at || '');
+  const ageDays = Number.isFinite(verifiedAt) ? (Date.now() - verifiedAt) / 86_400_000 : null;
+  if (ageDays !== null && ageDays > offlineDays()) {
+    // The password still matches; it is only old. The shop keeps selling and the screen says so.
+    return { ...identity, credentialAgeDays: Math.round(ageDays), credentialExpired: true };
+  }
+  return ageDays === null ? identity : { ...identity, credentialAgeDays: Math.round(ageDays) };
 }
 
 type Tokens = { accessToken: string; refreshToken: string; accessExpiresAt: string };
@@ -79,7 +95,7 @@ export function openSession(staff: StaffIdentity, tokens?: Tokens) {
     .run(id, staff.userId, staff.email, staff.displayName, staff.role, staff.branchId, staff.companyId, JSON.stringify(staff.permissions || []),
       sha256(token), tokens?.accessToken || null, tokens?.refreshToken || null, tokens?.accessExpiresAt || null,
       now.toISOString(), new Date(now.getTime() + SESSION_HOURS * 3_600_000).toISOString(),
-      new Date(now.getTime() + OFFLINE_DAYS * 86_400_000).toISOString());
+      new Date(now.getTime() + Math.max(offlineDays(), 1) * 86_400_000).toISOString());
   return { token, expiresAt: new Date(now.getTime() + SESSION_HOURS * 3_600_000).toISOString(), staff: publicStaff(staff) };
 }
 

@@ -14,6 +14,7 @@ import { startLocalBackup } from './backup.js';
 import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueues, savePrinterConfig } from './printer.js';
 import { STAFF_SIGNIN_ENABLED, closeSession, openSession, rememberCredential, resolveStaff, verifyCachedCredential, verifyOnline, type StaffSession } from './staff-auth.js';
 import { CloudError, q, rpc, selectRows } from './cloud.js';
+import { buildBundle, importBundle } from './provision.js';
 import { mirrorAge, mirrorRefreshWindowMs, pendingReplayCount, queueTransfer, queueTransferAction, queueWarehouseRequest, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
 import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity } from './device.js';
 import { apiUrl, supabaseReady } from './config.js';
@@ -82,7 +83,13 @@ app.post('/v1/auth/login', async (req, res) => {
   const cached = verifyCachedCredential(parsed.data.email, parsed.data.password);
   if (cached && !process.env.BRANCH_ID && cached.branchId) process.env.BRANCH_ID = cached.branchId;
   if (!cached) return res.status(401).json({ error: 'SIGN_IN_NEEDS_INTERNET', message: 'أول دخول على الجهاز يحتاج إنترنت. اتأكد من الاتصال وجرب تاني.' });
-  return res.json({ ...openSession(cached), offline: true });
+  // Never lock a working till out of its own data: an old credential still signs in, and the answer
+  // carries how old it is so the screen can ask for a fresh sign-in when the internet returns.
+  return res.json({
+    ...openSession(cached), offline: true,
+    credentialAgeDays: cached.credentialAgeDays ?? null,
+    credentialExpired: cached.credentialExpired === true,
+  });
 });
 app.post('/v1/auth/logout', (req, res) => {
   closeSession(sessionToken(req) || '');
@@ -162,6 +169,23 @@ async function fetchContext(session: StaffSession) {
   } catch { /* the copy is a convenience, never a failure */ }
   return context;
 }
+
+// Provisioning a branch PC that has never seen the internet. Export on a PC that has the data, carry the
+// file on a USB stick, import on the new one. The import needs only the device token, because a fresh PC
+// has no staff session yet; it carries no password and no session, so a person still signs in.
+app.get('/v1/cloud/provision-bundle', (req, res) => {
+  const session = requireStaff(req, res); if (!session) return;
+  try { res.json(buildBundle()); }
+  catch (error) { res.status(409).json({ error: 'PROVISION_NOT_READY', message: (error as Error).message }); }
+});
+app.post('/v1/provision/import', (req, res) => {
+  try {
+    const result = importBundle(req.body?.bundle ?? req.body);
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    res.status(400).json({ error: 'PROVISION_FAILED', message: (error as Error).message });
+  }
+});
 
 app.get('/v1/cloud/context', async (req, res) => {
   const session = requireStaff(req, res); if (!session) return;
