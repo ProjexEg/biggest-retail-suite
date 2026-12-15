@@ -73,6 +73,7 @@ function friendlyDbError(message: string): string {
     INVALID_QUANTITY: 'الكمية مش صح.',
     INVALID_VARIANT: 'الصنف مش موجود أو متوقف.',
     INVALID_DOCUMENT_NUMBER: 'رقم المستند غير صالح.',
+    MODEL_CODE_MUST_END_WITH_DIGITS: 'كود الموديل لازم ينتهي بأرقام — مثال: BG-0142.',
     ADJUSTMENT_BELOW_RESERVED_STOCK: 'الرصيد أقل من المحجوز — مش ممكن التسوية دي.',
     RETURN_QUANTITY_EXCEEDED: 'الكمية المرتجعة أكبر من اللي اتباع.',
     SALE_NOT_RETURNABLE: 'الفاتورة دي مش قابلة للاسترجاع.',
@@ -256,7 +257,7 @@ export default function Dashboard(){
   if(!profile)return <div className="auth-stage"><motion.div className="auth-card auth-card-wide" initial={{opacity:0,y:12}} animate={{opacity:1,y:0}}><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">BIGGEST · RETAIL OPERATIONS</span><h1>تسجيل الدخول</h1><p>ادخل إلى مساحة إدارة الشركة والفروع.</p><form onSubmit={signIn} className="auth-form" noValidate><label>البريد الإلكتروني<input required type="email" value={login.email} onChange={e=>setLogin({...login,email:e.target.value})} placeholder="name@company.com" autoComplete="username"/></label><label>كلمة المرور<input required type="password" value={login.password} onChange={e=>setLogin({...login,password:e.target.value})} placeholder="••••••••••" autoComplete="current-password"/></label>{loginError&&<div className="inline-error">{loginError}</div>}<button className="primary-action" disabled={loginBusy}>{loginBusy?'جارٍ التحقق…':'دخول آمن'} <ArrowLeft size={16}/></button></form><small>لا يوجد تسجيل ذاتي أو رسائل تفعيل. يتم إنشاء أول سوبر أدمن يدويًا، والحسابات التالية من لوحة الإدارة.</small></motion.div></div>;
 
   const meta=titleMap[currentModule];
-  const roleLabel=({super_admin:'سوبر أدمن',admin:'مدير نظام',branch_manager:'فرع',stock_keeper:'مسؤول مخزون',accountant:'محاسب',cashier:'كاشير',online_manager:'مسؤول أونلاين'} as Record<string,string>)[profile.role]||'موظف';
+  const roleLabel=({super_admin:'سوبر أدمن',admin:'مدير نظام',branch_manager:'فرع',stock_keeper:'مسؤول مخزون',accountant:'محاسب',cashier:'كاشير',online_manager:'مسؤول أونلاين',server_operator:'مسؤول السيرفر المحلي'} as Record<string,string>)[profile.role]||'موظف';
   const showRole=roleLabel.trim()!==String(profile.full_name||'').trim();
   return <DbContext.Provider value={{db,companyId:profile.company_id}}><BusyContext.Provider value={busy}><div className="admin-shell" dir="rtl">
     <aside className={`admin-sidebar ${mobileOpen?'expanded':''}`}><div className="admin-brand"><img src="/brand/brand-mark.png" alt="BIGGEST"/><div><b>BIGGEST</b><small>RETAIL CONTROL CENTER</small></div><button className="sidebar-close" onClick={()=>setMobileOpen(false)}><X size={17}/></button></div>
