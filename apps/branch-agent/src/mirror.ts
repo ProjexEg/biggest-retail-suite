@@ -111,7 +111,8 @@ async function replayQueued(session: StaffSession): Promise<{ sent: number; reje
   for (const item of pending) {
     const payload = JSON.parse(item.payload);
     try {
-      if (item.kind === 'transfer.approve') await rpc('approve_stock_transfer', { p_transfer: payload.transferId }, session.accessToken);
+      if (item.kind === 'transfer.request.warehouse') await rpc('request_from_warehouse', { p_variant: payload.variantId, p_quantity: payload.quantity }, session.accessToken);
+      else if (item.kind === 'transfer.approve') await rpc('approve_stock_transfer', { p_transfer: payload.transferId }, session.accessToken);
       else if (item.kind === 'transfer.dispatch') await rpc('dispatch_stock_transfer', { p_transfer: payload.transferId }, session.accessToken);
       else await rpc('create_stock_transfer', {
         p_from: payload.fromLocationId, p_to: payload.toLocationId, p_document_no: null,
@@ -190,6 +191,13 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
 export function queueTransferAction(action: 'approve' | 'dispatch', transferId: string) {
   const id = crypto.randomUUID();
   db.prepare("insert into cloud_outbox(id,kind,payload,created_at) values(?,?,?,?)").run(id, `transfer.${action}`, JSON.stringify({ transferId }), new Date().toISOString());
+  return id;
+}
+
+/** A blind request for the warehouse, recorded while offline and sent on reconnect. */
+export function queueWarehouseRequest(variantId: string, quantity: number) {
+  const id = crypto.randomUUID();
+  db.prepare("insert into cloud_outbox(id,kind,payload,created_at) values(?,?,?,?)").run(id, 'transfer.request.warehouse', JSON.stringify({ variantId, quantity }), new Date().toISOString());
   return id;
 }
 

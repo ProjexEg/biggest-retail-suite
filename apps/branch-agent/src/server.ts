@@ -14,7 +14,7 @@ import { startLocalBackup } from './backup.js';
 import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueues, savePrinterConfig } from './printer.js';
 import { STAFF_SIGNIN_ENABLED, closeSession, openSession, rememberCredential, resolveStaff, verifyCachedCredential, verifyOnline, type StaffSession } from './staff-auth.js';
 import { CloudError, q, rpc, selectRows } from './cloud.js';
-import { mirrorAge, pendingReplayCount, queueTransfer, queueTransferAction, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
+import { mirrorAge, pendingReplayCount, queueTransfer, queueTransferAction, queueWarehouseRequest, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
 import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity } from './device.js';
 import { apiUrl, supabaseReady } from './config.js';
 
@@ -239,6 +239,26 @@ app.post('/v1/cloud/transfers', async (req, res) => {
     if (offline) {
       const id = queueTransfer({ fromLocationId: parsed.data.fromLocationId, toLocationId, lines: parsed.data.lines });
       return res.status(202).json({ id, queued: true, message: 'الطلب محفوظ على الجهاز وهيتسجل أول ما النت يرجع.' });
+    }
+    cloudFailure(res, error);
+  }
+});
+
+// Asking the warehouse for an item the branch cannot see. The database has a dedicated function for
+// this: it picks the warehouse itself and reveals no stock numbers, which is the rule a branch lives by.
+app.post('/v1/cloud/warehouse-request', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  const parsed = z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(1000) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_REQUEST', message: 'راجع الصنف والكمية.' });
+  try {
+    const id = await rpc('request_from_warehouse', { p_variant: parsed.data.variantId, p_quantity: parsed.data.quantity }, session.accessToken);
+    await refreshMirror(session, { force: true });
+    res.status(201).json({ id, queued: false });
+  } catch (error) {
+    const offline = !(error instanceof CloudError) || error.status >= 500 || /fetch failed|timed out|network|CLOUD_/i.test(error.code);
+    if (offline) {
+      queueWarehouseRequest(parsed.data.variantId, parsed.data.quantity);
+      return res.status(202).json({ queued: true, message: 'الطلب محفوظ على الجهاز وهيتسجل أول ما النت يرجع.' });
     }
     cloudFailure(res, error);
   }
