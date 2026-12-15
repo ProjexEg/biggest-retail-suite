@@ -616,10 +616,10 @@ export function CashboxLedger({ db, refreshKey, role }: { db: any; refreshKey: n
   ];
   return (
     <>
-      <Panel title="أرصدة الخزائن" sub="الرصيد = الافتتاحي + المبيعات والإيرادات والتحويلات الواردة − المصروفات والمرتجعات والتحويلات الصادرة">
+      <Panel title="أرصدة الخزائن" sub="الرصيد = الافتتاحي + المبيعات والإيرادات والتحويلات الواردة − المصروفات والمرتجعات والتحويلات الصادرة. الخزينة المغلقة تظهر للعرض فقط ولا تُستخدم في تسجيل مصروف جديد.">
         {error && <div className="inline-error">{error}</div>}
         <div className="table-scroll srv-table"><table className="pro-table"><thead><tr><th>الخزينة</th><th>الفرع</th><th>الرصيد</th><th>الحركات</th><th>آخر حركة</th></tr></thead><tbody>
-          {balances.map((b) => <tr key={b.cashbox_id}><td data-label="الخزينة"><b>{b.cashbox_name}</b></td><td data-label="الفرع">{dash(b.branch_name)}</td><td data-label="الرصيد"><b className={Number(b.balance_minor) < 0 ? 'score-negative' : ''}>{money(b.balance_minor)}</b></td><td data-label="الحركات">{Number(b.movements)}</td><td data-label="آخر حركة">{when(b.last_movement)}</td></tr>)}
+          {balances.map((b) => <tr key={b.cashbox_id} className={b.cashbox_active === false ? 'row-closed' : ''}><td data-label="الخزينة"><b>{b.cashbox_name}</b>{b.cashbox_active === false && <span className="state grey closed-tag">مغلق</span>}{b.cashbox_active !== false && b.branch_active === false && <span className="state grey closed-tag">فرع مغلق</span>}</td><td data-label="الفرع">{dash(b.branch_name)}</td><td data-label="الرصيد"><b className={Number(b.balance_minor) < 0 ? 'score-negative' : ''}>{money(b.balance_minor)}</b></td><td data-label="الحركات">{Number(b.movements)}</td><td data-label="آخر حركة">{when(b.last_movement)}</td></tr>)}
         </tbody></table>{balances.length === 0 && <div className="empty-row"><b>لا توجد خزائن</b></div>}</div>
       </Panel>
       <Panel title="سجل حركة الخزائن" sub="كل حركة نقدية مرتبطة بالمصروف أو المبيعات أو المرتجعات أو التحويل الذي أنشأها">

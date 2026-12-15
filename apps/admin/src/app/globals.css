@@ -522,3 +522,8 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 .row-wa{display:inline-grid;place-items:center;width:30px;height:30px;border:1px solid #dcdbd3;border-radius:4px;color:#1f7a4d;background:#fff}
 .row-wa:hover{background:#eef6f0;border-color:#bfd9c9}
 .muted{color:#a3a49c}
+
+/* A closed cashbox still holds money, so it stays on the balances screen, marked and read-only. */
+.closed-tag{margin-inline-start:6px;font-size:8px}
+.pro-table tr.row-closed td{color:#8a938b;background:#fbfbfa}
+.pro-table tr.row-closed .code-text{color:#8a938b}
