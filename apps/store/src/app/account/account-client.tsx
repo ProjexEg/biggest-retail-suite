@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 
 type TrackedItem = { name: string; code: string; color: string; size: string; quantity: number; unitPriceMinor: number };
 type OrderStatus = { orderNo: string; status: string; paymentStatus?: string; shippingStatus?: string; totalMinor: number; createdAt: string; reservedUntil?: string | null; items?: TrackedItem[] };
-const labels: Record<string,string> = { pending:'في انتظار التأكيد', confirmed:'تم التأكيد', preparing:'قيد التجهيز', ready:'جاهز للشحن', shipped:'تم الشحن', delivered:'تم التسليم', fulfilled:'تم التسليم', cancelled:'ملغي' };
+const labels: Record<string,string> = { pending:'في انتظار التأكيد', confirmed:'تم التأكيد', preparing:'قيد التجهيز', ready:'جاهز للشحن', shipped:'تم الشحن', delivered:'تم التسليم', fulfilled:'تم التسليم', cancelled:'ملغي', returned:'مرتجع' };
 
 export default function AccountPage() {
   const [orderNo,setOrderNo]=useState(''); const [phone,setPhone]=useState(''); const [busy,setBusy]=useState(false); const [error,setError]=useState(''); const [result,setResult]=useState<OrderStatus|null>(null);
