@@ -22,6 +22,13 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      # A first line in the proof log, before anything can fail. Without it a run that dies in an early
+      # step leaves no trace at all and the gate is unreadable from outside.
+      - name: Mark the run in the proof log
+        shell: pwsh
+        run: |
+          "autostart proof started: ${{ github.ref_name }} at ${{ github.sha }} on $(Get-Date -Format o)" | Out-File -FilePath ci-autostart.log -Encoding utf8
+
       - name: Install dependencies
         shell: pwsh
         run: pnpm install --frozen-lockfile --filter @suite/server-agent... 2>&1 | Tee-Object -FilePath ci-install.log
