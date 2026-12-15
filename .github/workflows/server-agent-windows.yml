@@ -179,6 +179,16 @@ jobs:
           gh release view $tag 2>$null; if ($LASTEXITCODE -ne 0) { gh release create $tag --title "Local Server $tag" --notes "BIGGEST local server installer" }
           gh release upload $tag $file.FullName --clobber
 
+      # A red proof must reach the run result, after the evidence is published.
+      - name: Gate on the autostart proof
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ci-autostart.log)) { throw 'autostart proof produced no log' }
+          Get-Content ci-autostart.log | Write-Host
+          if (-not (Select-String -Path ci-autostart.log -Pattern 'AUTOSTART CHECK PASSED' -Quiet)) {
+            throw 'the program did not prove it starts by itself at boot'
+          }
+
       # The job records how it ended in a branch, so the result can be read without Actions access: the
       # build token here can read and write contents but not workflow runs.
       - name: Record how the job ended
@@ -202,13 +212,3 @@ jobs:
           git add -f ci-status.txt
           git commit -m "ci status: ${{ github.ref_name }} ${{ job.status }}"
           git push --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-status
-
-      # A red proof must reach the run result, after the evidence is published.
-      - name: Gate on the autostart proof
-        shell: pwsh
-        run: |
-          if (-not (Test-Path ci-autostart.log)) { throw 'autostart proof produced no log' }
-          Get-Content ci-autostart.log | Write-Host
-          if (-not (Select-String -Path ci-autostart.log -Pattern 'AUTOSTART CHECK PASSED' -Quiet)) {
-            throw 'the program did not prove it starts by itself at boot'
-          }
