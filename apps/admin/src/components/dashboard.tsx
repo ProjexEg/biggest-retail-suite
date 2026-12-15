@@ -1,9 +1,7 @@
 'use client';
 
-import { FormEvent, Fragment, ReactNode, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
-import JsBarcode from 'jsbarcode';
-import QRCode from 'qrcode';
+import { ComponentType, FormEvent, Fragment, ReactNode, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUpFromLine, BarChart3, Bell, Boxes, CalendarClock,
   Check, ChevronDown, CircleHelp, ClipboardCheck, Clock3, Command, FileBarChart, FileText, Filter, Gauge,
@@ -11,21 +9,53 @@ import {
   ShoppingCart, Star, Store, Trash2, Truck, Users, Wallet, Wifi, WifiOff, X
 } from 'lucide-react';
 import { getSupabase, getSupabaseConfigStatus } from '@/lib/supabase';
-import {
-  Attendance, Branches, Finance, Intake, Permissions,
-  Quotas, Returns, Stock, Transfers,
-} from './dashboard-panels';
-import { ApprovalsPanel, SystemAdminPanel, TeamAdminPanel } from './governance-panels';
-import OverviewPanel from './overview-panel';
-import OrdersPanel from './orders-panel';
-import NotificationSettings from './notification-settings';
 import NotificationBell from './notification-bell';
-import { AuditPanel, BranchAvailability, CashboxLedger, MfaPanel, BackupRunsPanel, CustomersPanel, ExpensesTable, QuarantinePanel, SyncConflictsPanel, IntakeTable, ModelsPager, ReturnsTable, SalesPanel, ShiftsPanel, StockTable, TransfersTable, QuotasTable, AttendanceEventsTable, PermissionGrantsTable, SettingsVersionsTable } from './server-panels';
 import VariantPicker, { DbContext, BusyContext } from './variant-picker';
 import { fetchAllPages } from '../lib/table-utils';
-import AttendanceOpsPanel from './attendance-ops-panel';
-import AttendanceBoard from './attendance-board';
-import ReportsPanel from './reports-panel';
+
+// Every screen below is its own chunk, fetched the first time it is opened. The login screen and the
+// shell used to ship the whole console (panels, tables, charts, barcode and QR encoders) before the
+// first field could be typed; now they ship what they draw.
+function ScreenLoading(){return <div className="loading-line"><span/>جارٍ تحميل الشاشة…</div>}
+const screen=<P,>(loader:()=>Promise<ComponentType<P>>)=>dynamic(loader,{ssr:false,loading:()=> <ScreenLoading/>});
+const Attendance=screen(()=>import('./dashboard-panels').then(m=>m.Attendance));
+const Branches=screen(()=>import('./dashboard-panels').then(m=>m.Branches));
+const Finance=screen(()=>import('./dashboard-panels').then(m=>m.Finance));
+const Intake=screen(()=>import('./dashboard-panels').then(m=>m.Intake));
+const Permissions=screen(()=>import('./dashboard-panels').then(m=>m.Permissions));
+const Quotas=screen(()=>import('./dashboard-panels').then(m=>m.Quotas));
+const Returns=screen(()=>import('./dashboard-panels').then(m=>m.Returns));
+const Stock=screen(()=>import('./dashboard-panels').then(m=>m.Stock));
+const Transfers=screen(()=>import('./dashboard-panels').then(m=>m.Transfers));
+const ApprovalsPanel=screen(()=>import('./governance-panels').then(m=>m.ApprovalsPanel));
+const SystemAdminPanel=screen(()=>import('./governance-panels').then(m=>m.SystemAdminPanel));
+const TeamAdminPanel=screen(()=>import('./governance-panels').then(m=>m.TeamAdminPanel));
+const OverviewPanel=screen(()=>import('./overview-panel').then(m=>m.default));
+const OrdersPanel=screen(()=>import('./orders-panel').then(m=>m.default));
+const NotificationSettings=screen(()=>import('./notification-settings').then(m=>m.default));
+const AuditPanel=screen(()=>import('./server-panels').then(m=>m.AuditPanel));
+const BranchAvailability=screen(()=>import('./server-panels').then(m=>m.BranchAvailability));
+const CashboxLedger=screen(()=>import('./server-panels').then(m=>m.CashboxLedger));
+const MfaPanel=screen(()=>import('./server-panels').then(m=>m.MfaPanel));
+const BackupRunsPanel=screen(()=>import('./server-panels').then(m=>m.BackupRunsPanel));
+const CustomersPanel=screen(()=>import('./server-panels').then(m=>m.CustomersPanel));
+const ExpensesTable=screen(()=>import('./server-panels').then(m=>m.ExpensesTable));
+const QuarantinePanel=screen(()=>import('./server-panels').then(m=>m.QuarantinePanel));
+const SyncConflictsPanel=screen(()=>import('./server-panels').then(m=>m.SyncConflictsPanel));
+const IntakeTable=screen(()=>import('./server-panels').then(m=>m.IntakeTable));
+const ModelsPager=screen(()=>import('./server-panels').then(m=>m.ModelsPager));
+const ReturnsTable=screen(()=>import('./server-panels').then(m=>m.ReturnsTable));
+const SalesPanel=screen(()=>import('./server-panels').then(m=>m.SalesPanel));
+const ShiftsPanel=screen(()=>import('./server-panels').then(m=>m.ShiftsPanel));
+const StockTable=screen(()=>import('./server-panels').then(m=>m.StockTable));
+const TransfersTable=screen(()=>import('./server-panels').then(m=>m.TransfersTable));
+const QuotasTable=screen(()=>import('./server-panels').then(m=>m.QuotasTable));
+const AttendanceEventsTable=screen(()=>import('./server-panels').then(m=>m.AttendanceEventsTable));
+const PermissionGrantsTable=screen(()=>import('./server-panels').then(m=>m.PermissionGrantsTable));
+const SettingsVersionsTable=screen(()=>import('./server-panels').then(m=>m.SettingsVersionsTable));
+const AttendanceOpsPanel=screen(()=>import('./attendance-ops-panel').then(m=>m.default));
+const AttendanceBoard=screen(()=>import('./attendance-board').then(m=>m.default));
+const ReportsPanel=screen(()=>import('./reports-panel').then(m=>m.default));
 
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
 type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications'|'security';
@@ -282,7 +312,7 @@ export default function Dashboard(){
 
   if(!authReady)return <div className="auth-stage"><div className="auth-card"><div className="auth-spinner"/>جارٍ التحقق من الجلسة…</div></div>;
   if(!db){const config=getSupabaseConfigStatus();return <div className="auth-stage"><div className="auth-card config-card"><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">ADMIN CONSOLE · CONNECTION SETUP</span><h1>إعداد اتصال لوحة الإدارة</h1><p>لم يتمكن التطبيق من قراءة إعدادات Supabase. أنشئ الملف <b>apps/admin/.env.local</b> بجوار package.json داخل مجلد تطبيق الإدارة، ثم أعد تشغيل خادم التطوير.</p><div className="env-snippet"><div><b>Project URL</b><code>NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co</code></div><div><b>Publishable key</b><code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...</code></div><small>يمكن استخدام NEXT_PUBLIC_SUPABASE_ANON_KEY بدل PUBLISHABLE_KEY للمشاريع القديمة.</small></div><div className="inline-error">{config.reason==='missing-url'?'رابط المشروع غير موجود. انسخه من Supabase → Project Settings → API.':config.reason==='missing-key'?'مفتاح النشر غير موجود. استخدم Publishable key أو anon public key.':config.reason==='invalid-key'?'تم إدخال مفتاح سري (Secret / Service Role). استخدم Publishable أو anon public فقط.':'رابط Supabase غير صحيح؛ تأكد أنه يبدأ بـ https:// وينتهي بـ supabase.co.'}</div><small>لا تضع SUPABASE_SERVICE_ROLE_KEY أو أي Secret Key في هذا الملف أو داخل المتصفح.</small></div></div>}
-  if(profileSetupRequired&&!profile){return <div className="auth-stage"><motion.div className="auth-card auth-card-wide" initial={{opacity:0,y:12}} animate={{opacity:1,y:0}}><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">ACCOUNT SETUP REQUIRED</span><h1>الحساب غير مرتبط بملف موظف</h1><p>تم تسجيل الدخول إلى Supabase Auth، لكن لا يوجد سجل مطابق في public.profiles.</p><div className="inline-error">{profileSetupError||'اطلب من السوبر أدمن إنشاء حسابك من لوحة الإدارة.'}</div><p>إذا كان هذا أول سوبر أدمن، نفّذ ملف <b>docs/CREATE-FIRST-SUPER-ADMIN.sql</b> من Supabase SQL Editor بعد إنشاء مستخدم Auth يدويًا دون إرسال بريد.</p><button className="auth-switch" type="button" onClick={async()=>{await db?.auth.signOut();setProfileSetupRequired(false);setProfileSetupError('');setProfile(null);setLoginError('');setAuthReady(true)}}>تسجيل الخروج والعودة للدخول</button></motion.div></div>}
+  if(profileSetupRequired&&!profile){return <div className="auth-stage"><div className="auth-card auth-card-wide auth-in"><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">ACCOUNT SETUP REQUIRED</span><h1>الحساب غير مرتبط بملف موظف</h1><p>تم تسجيل الدخول إلى Supabase Auth، لكن لا يوجد سجل مطابق في public.profiles.</p><div className="inline-error">{profileSetupError||'اطلب من السوبر أدمن إنشاء حسابك من لوحة الإدارة.'}</div><p>إذا كان هذا أول سوبر أدمن، نفّذ ملف <b>docs/CREATE-FIRST-SUPER-ADMIN.sql</b> من Supabase SQL Editor بعد إنشاء مستخدم Auth يدويًا دون إرسال بريد.</p><button className="auth-switch" type="button" onClick={async()=>{await db?.auth.signOut();setProfileSetupRequired(false);setProfileSetupError('');setProfile(null);setLoginError('');setAuthReady(true)}}>تسجيل الخروج والعودة للدخول</button></div></div>}
   if(mfa)return <div className="auth-stage"><div className="auth-card auth-card-wide"><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">TWO-STEP VERIFICATION</span><h1>كود التحقق</h1><p>افتح تطبيق المصادقة واكتب الكود المكوّن من ٦ أرقام.</p>
     <form className="auth-form" onSubmit={async (e) => { e.preventDefault(); const code = mfa.code.trim(); if (code.length < 6) { setMfa({ ...mfa, error: 'اكتب الكود كامل.' }); return; }
       const { error } = await db!.auth.mfa.challengeAndVerify({ factorId: mfa.factorId, code });
@@ -292,7 +322,7 @@ export default function Dashboard(){
       <button className="primary-action">تأكيد الدخول <ArrowLeft size={16}/></button>
       <button type="button" className="auth-switch" onClick={async () => { await db?.auth.signOut(); setMfa(null); }}>رجوع</button>
     </form></div></div>;
-  if(!profile)return <div className="auth-stage"><motion.div className="auth-card auth-card-wide" initial={{opacity:0,y:12}} animate={{opacity:1,y:0}}><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">BIGGEST · RETAIL OPERATIONS</span><h1>تسجيل الدخول</h1><p>ادخل إلى مساحة إدارة الشركة والفروع.</p><form onSubmit={signIn} className="auth-form" noValidate><label>البريد الإلكتروني<input required type="email" value={login.email} onChange={e=>setLogin({...login,email:e.target.value})} placeholder="name@company.com" autoComplete="username"/></label><label>كلمة المرور<input required type="password" value={login.password} onChange={e=>setLogin({...login,password:e.target.value})} placeholder="••••••••••" autoComplete="current-password"/></label>{loginError&&<div className="inline-error">{loginError}</div>}<button className="primary-action" disabled={loginBusy}>{loginBusy?'جارٍ التحقق…':'دخول آمن'} <ArrowLeft size={16}/></button></form><small>لا يوجد تسجيل ذاتي أو رسائل تفعيل. يتم إنشاء أول سوبر أدمن يدويًا، والحسابات التالية من لوحة الإدارة.</small></motion.div></div>;
+  if(!profile)return <div className="auth-stage"><div className="auth-card auth-card-wide auth-in"><img src="/brand/logo-black.png" alt="BIGGEST"/><span className="eyebrow">BIGGEST · RETAIL OPERATIONS</span><h1>تسجيل الدخول</h1><p>ادخل إلى مساحة إدارة الشركة والفروع.</p><form onSubmit={signIn} className="auth-form" noValidate><label>البريد الإلكتروني<input required type="email" value={login.email} onChange={e=>setLogin({...login,email:e.target.value})} placeholder="name@company.com" autoComplete="username"/></label><label>كلمة المرور<input required type="password" value={login.password} onChange={e=>setLogin({...login,password:e.target.value})} placeholder="••••••••••" autoComplete="current-password"/></label>{loginError&&<div className="inline-error">{loginError}</div>}<button className="primary-action" disabled={loginBusy}>{loginBusy?'جارٍ التحقق…':'دخول آمن'} <ArrowLeft size={16}/></button></form><small>لا يوجد تسجيل ذاتي أو رسائل تفعيل. يتم إنشاء أول سوبر أدمن يدويًا، والحسابات التالية من لوحة الإدارة.</small></div></div>;
 
   const meta=titleMap[currentModule];
   const roleLabel=({super_admin:'سوبر أدمن',admin:'مدير نظام',branch_manager:'فرع',stock_keeper:'مسؤول مخزون',accountant:'محاسب',cashier:'كاشير',online_manager:'مسؤول أونلاين',server_operator:'مسؤول السيرفر المحلي'} as Record<string,string>)[profile.role]||'موظف';
@@ -398,11 +428,16 @@ function ProductLabel({sku,name,size,color}:{sku:string;name:string;size:string;
   const [invalid,setInvalid]=useState(false);
   useEffect(()=>{
     let active=true;
-    if(qr.current) void QRCode.toCanvas(qr.current,sku,{width:96,margin:1,errorCorrectionLevel:'M',color:{dark:'#14251d',light:'#ffffff'}}).catch(()=>{if(active)setInvalid(true)});
-    if(barcode.current) {
-      try { JsBarcode(barcode.current,code,{format:'CODE128',displayValue:false,margin:0,width:1.25,height:28,lineColor:'#14251d'}); }
-      catch { if(active)setInvalid(true); }
-    }
+    // The two encoders are only needed when a label is drawn, so they load with this screen, not with the console.
+    void (async()=>{
+      const [{default:QRCode},{default:JsBarcode}]=await Promise.all([import('qrcode'),import('jsbarcode')]);
+      if(!active) return;
+      if(qr.current) void QRCode.toCanvas(qr.current,sku,{width:96,margin:1,errorCorrectionLevel:'M',color:{dark:'#14251d',light:'#ffffff'}}).catch(()=>{if(active)setInvalid(true)});
+      if(barcode.current) {
+        try { JsBarcode(barcode.current,code,{format:'CODE128',displayValue:false,margin:0,width:1.25,height:28,lineColor:'#14251d'}); }
+        catch { if(active)setInvalid(true); }
+      }
+    })().catch(()=>{if(active)setInvalid(true)});
     return ()=>{active=false};
   },[sku]);
   return <article className="product-label"><div className="label-copy"><b>BIGGEST</b><strong>{name}</strong><small>{color} · {size}</small><svg ref={barcode} className="label-barcode"/><code>{sku}</code></div><div className="label-qr-wrap">{invalid?<span>تحقق من الكود</span>:<canvas ref={qr} aria-label={`QR ${sku}`}/>}</div></article>;
