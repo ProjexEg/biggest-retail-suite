@@ -67,7 +67,11 @@ async function waitForServer(timeoutMs = 25000) {
 }
 
 function startServer() {
-  const entry = path.join(ROOT, 'dist', 'index.js');
+  // Inside the installer the program lives in app.asar, which is an archive, not a folder: it cannot be a
+  // working directory, and a plain Node process cannot run a script from inside it. The service's files
+  // are unpacked next to it (see asarUnpack), so the service starts from real files on disk.
+  const unpacked = ROOT.includes('app.asar') ? ROOT.replace('app.asar', 'app.asar.unpacked') : ROOT;
+  const entry = path.join(unpacked, 'dist', 'index.js');
   if (!fs.existsSync(entry)) {
     logLine(`service entry missing: ${entry}`);
     if (!BACKGROUND) dialog.showMessageBox({ type: 'error', title: 'ملفات البرنامج غير مكتملة', message: 'لم يتم العثور على dist/index.js داخل البرنامج.' });
@@ -78,13 +82,14 @@ function startServer() {
   // module or a bad config left nothing behind but "service exited with 1".
   const serviceLog = fs.createWriteStream(path.join(CONFIG_DIR, 'service-output.log'), { flags: 'a' });
   child = spawn(process.execPath, [entry], {
-    cwd: ROOT,
+    cwd: unpacked,
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_ENV: 'production' },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
   child.stdout.pipe(serviceLog);
   child.stderr.pipe(serviceLog);
+  child.on('error', (error) => bootstrapLog(`the service could not be started: ${error && error.message ? error.message : String(error)}`));
   logLine(`service started (pid ${child.pid})`);
   child.on('exit', (code) => {
     bootstrapLog(`service exited with ${code ?? 'unknown'}`);

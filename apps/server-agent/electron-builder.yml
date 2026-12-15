@@ -12,6 +12,12 @@ files:
   - assets/**/*
   - package.json
 asar: true
+# The service runs as its own Node process, so its files must exist on disk rather than inside the
+# archive: a Node process cannot execute a script from inside app.asar.
+asarUnpack:
+  - dist/**/*
+  - ui/**/*
+  - assets/**/*
 win:
   target:
     - target: nsis
