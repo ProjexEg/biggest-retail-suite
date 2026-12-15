@@ -10,7 +10,7 @@ const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: '
 const heldNow = (expiresAt: unknown) => { if (!expiresAt) return true; const t = new Date(String(expiresAt)).getTime(); return Number.isNaN(t) || t > Date.now(); };
 const hoursSince = (v: unknown) => { const t = new Date(String(v || '')).getTime(); return Number.isNaN(t) ? 0 : Math.max(0, Math.floor((Date.now() - t) / 3_600_000)); };
 
-export const ORDER_STATUS: Record<string, string> = { pending: 'جديد — بانتظار التأكيد', confirmed: 'مؤكد', preparing: 'قيد التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم', cancelled: 'ملغي' };
+export const ORDER_STATUS: Record<string, string> = { pending: 'جديد — بانتظار التأكيد', confirmed: 'مؤكد', preparing: 'قيد التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم', cancelled: 'ملغي', returned: 'مرتجع' };
 export const PAYMENT_STATUS: Record<string, string> = { unpaid: 'غير مدفوع', awaiting_verification: 'بانتظار التحقق', paid: 'مدفوع (تم التحقق)', failed: 'فشل الدفع', refunded: 'تم الاسترداد' };
 export const SHIPPING_STATUS: Record<string, string> = { not_shipped: 'لم يُشحن', preparing: 'قيد التجهيز', shipped: 'في الطريق', delivered: 'تم التسليم', returned: 'مرتجع' };
 const PAY_METHODS: Record<string, string> = { cash_on_delivery: 'الدفع عند الاستلام', instapay: 'إنستاباي', vodafone_cash: 'فودافون كاش', bank_transfer: 'تحويل بنكي', other: 'أخرى' };
