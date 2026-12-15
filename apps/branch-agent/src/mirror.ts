@@ -23,8 +23,12 @@ create table if not exists mirror_state(key text primary key, value text not nul
 const state = (key: string) => (db.prepare('select value from mirror_state where key=?').get(key) as any)?.value as string | undefined;
 const setState = (key: string, value: string) => db.prepare('insert into mirror_state(key,value) values(?,?) on conflict(key) do update set value=excluded.value').run(key, value);
 
-type MirrorTable = 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees';
+type MirrorTable = 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees' | 'schedule' | 'points';
 
+/** Today's rota: which shift each person is on, so the attendance card can show its window. */
+export function scheduleQuery(weekday: number) {
+  return `employee_weekly_schedule?select=employee_id,off_day,weekday,attendance_schedules(name,start_time,end_time)&weekday=eq.${weekday}&limit=500`;
+}
 /** The branch's own staff, so the attendance screen lists people who never clocked in as the website does. */
 export function employeesQuery(branchId: string) {
   return `profiles?select=id,full_name,role,branch_id,active&branch_id=eq.${branchId}&order=full_name.asc&limit=500`;
@@ -48,6 +52,8 @@ const QUERIES: Record<MirrorTable, string> = {
   transfers: 'transfers?select=id,document_no,status,created_at,from:locations!transfers_from_location_fkey(id,name,branch_id),to:locations!transfers_to_location_fkey(id,name,branch_id),transfer_lines(variant_id,quantity_sent,quantity_received,variants(sku,size,color_name,models(name)))&order=created_at.desc&limit=100',
   balances: '', // built per branch at refresh time: balancesQuery(locationId)
   employees: '', // built per branch at refresh time: employeesQuery(branchId)
+  schedule: '', // built per day at refresh time: scheduleQuery(weekday)
+  points: '', // read through the attendance_month_report function, not a select
 };
 
 // A screen that only ever sees the newest 200 rows is not the same screen as the website: the branch's
@@ -163,9 +169,19 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
         }
       }
       const branchId = session.staff.branchId || '';
+      const weekday = new Date().getDay();
       const tables = (Object.keys(QUERIES) as MirrorTable[]).filter((table) => (table !== 'balances' || locationId) && (table !== 'employees' || branchId));
       const results = await Promise.all(tables.map(async (table) => {
-        const query = table === 'balances' ? balancesQuery(locationId) : table === 'employees' ? employeesQuery(branchId) : QUERIES[table];
+        if (table === 'points') {
+          // The month's points come from the website's own report function: same numbers, same meaning.
+          const now = new Date();
+          const rows = await rpc('attendance_month_report', { p_year: now.getFullYear(), p_month: now.getMonth() + 1, p_branch: null, p_cumulative: false }, session.accessToken);
+          return { table, rows: Array.isArray(rows) ? rows : [] };
+        }
+        const query = table === 'balances' ? balancesQuery(locationId)
+          : table === 'employees' ? employeesQuery(branchId)
+          : table === 'schedule' ? scheduleQuery(weekday)
+          : QUERIES[table];
         let rows: any;
         try {
           rows = await selectAllRows(query, session.accessToken);

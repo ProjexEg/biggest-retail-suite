@@ -742,6 +742,16 @@ window.OFFICE = (function () {
     // The branch's staff list, so people who never clocked in still get a card - as on the website.
     let roster = [];
     try { roster = (await fetchMirror('employees')).rows || []; } catch { roster = []; }
+    let rota = [];
+    try { rota = (await fetchMirror('schedule')).rows || []; } catch { rota = []; }
+    let monthPoints = [];
+    try { monthPoints = (await fetchMirror('points')).rows || []; } catch { monthPoints = []; }
+    const shiftOf = (employeeId) => {
+      const row = rota.find((item) => item.employee_id === employeeId && !item.off_day && item.attendance_schedules);
+      const shift = row?.attendance_schedules;
+      return shift ? `${String(shift.start_time || '').slice(0, 5)} – ${String(shift.end_time || '').slice(0, 5)}` : '';
+    };
+    const pointsOf = (employeeId) => monthPoints.find((row) => (row.employee_id || row.id) === employeeId) || null;
     freshnessLine(meta, 'attendanceMeta');
     const today = new Date().toISOString().slice(0, 10);
     const mine = rows.filter((row) => row.employee_id === session?.staff?.userId);
@@ -787,9 +797,16 @@ window.OFFICE = (function () {
     $('attendanceGrid').innerHTML = list.length
       ? list.map((person) => {
         const state = stateOf(person);
-        const chips = Object.entries(person.counts).map(([type, count]) => `<span class="att-chip ${type === 'clock_in' ? 'in' : type === 'clock_out' ? 'out' : ''}">${count}</span>`).join('') || '<span class="att-chip">0</span>';
-        return `<div class="att-card"><div class="att-card-head"><b>${esc(person.name)}</b><span class="state ${state === 'in' ? 'green' : state === 'out' ? 'grey' : 'amber'}">${labelOf(state)}</span></div>
-          <div class="att-card-meta">آخر حركة: ${person.last ? date(person.last) : '—'} · النقاط: ${person.points}</div>
+        const month = pointsOf(person.id) || {};
+        const shiftWindow = shiftOf(person.id);
+        const chips = [
+          ['green', 'في الموعد', Number(month.green_count || 0)],
+          ['blue', 'تبكير', Number(month.blue_count || 0)],
+          ['red', 'تأخير', Number(month.red_count || 0)],
+          ['grey', 'غياب', Number(month.absence_count || 0)],
+        ].map(([tone, title, value]) => `<span class="att-chip ${tone}" title="${title}">${value}</span>`).join('');
+        return `<div class="att-card ${state === 'in' ? 'is-in' : ''}"><div class="att-card-head"><b>${esc(person.name)}</b><span class="state ${state === 'in' ? 'green' : state === 'out' ? 'grey' : 'amber'}">${labelOf(state)}</span></div>
+          <div class="att-card-meta"><span>الشيفت: ${shiftWindow ? esc(shiftWindow) : '—'}</span><span>النقاط: <b>${Number(month.points || 0)}</b></span></div>
           <div class="att-chips">${chips}</div></div>`;
       }).join('')
       : '<div class="request-hint">لا توجد حركات حضور بعد. سجّل حضورك من «إجراء جديد».</div>';
