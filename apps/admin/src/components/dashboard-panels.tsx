@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { Fragment, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import VariantPicker, { BusyContext } from './variant-picker';
 import { useContext } from 'react';
 import {
-  ArrowDownToLine, Boxes, Check, Clock3, Plus, RefreshCw, ShieldCheck,
+  ArrowDownToLine, Boxes, Check, ChevronDown, Clock3, Plus, RefreshCw, ShieldCheck,
   Truck, Users, Wallet, X,
 } from 'lucide-react';
 
@@ -19,9 +19,17 @@ const text = (value: unknown, fallback = '—') => value == null || value === ''
 export function Panel({ title, sub, tools, children }: { title: string; sub?: string; tools?: ReactNode; children: ReactNode }) {
   return <section className="data-panel"><div className="panel-heading"><div><b>{title}</b>{sub && <small>{sub}</small>}</div>{tools}</div>{children}</section>;
 }
-export function Table({ headers, rows, empty = 'لا توجد بيانات مسجلة حتى الآن' }: { headers: string[]; rows: ReactNode[][]; empty?: string }) {
+export function Table({ headers, rows, details, empty = 'لا توجد بيانات مسجلة حتى الآن' }: { headers: string[]; rows: ReactNode[][]; details?: (ReactNode | null)[]; empty?: string }) {
   const loading = useContext(BusyContext);
-  return <div className="table-scroll"><table className="pro-table"><thead><tr>{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{rows.length ? rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex} data-label={headers[cellIndex]}>{cell ?? '—'}</td>)}</tr>) : loading ? <tr><td colSpan={headers.length}><div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div></td></tr> : <tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>;
+  const [openRow, setOpenRow] = useState<number | null>(null);
+  return <div className="table-scroll"><table className="pro-table"><thead><tr>{details && <th className="srv-expand" aria-label="تفاصيل" />}{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{rows.length ? rows.map((row, rowIndex) => {
+    const hasDetail = !!details && !!details[rowIndex];
+    const open = openRow === rowIndex;
+    return <Fragment key={rowIndex}>
+      <tr>{details && <td className="srv-expand">{hasDetail && <button type="button" className={open ? 'open' : ''} aria-expanded={open} aria-label={open ? 'إخفاء التفاصيل' : 'عرض التفاصيل'} onClick={() => setOpenRow(open ? null : rowIndex)}><ChevronDown size={14}/></button>}</td>}{row.map((cell, cellIndex) => <td key={cellIndex} data-label={headers[cellIndex]}>{cell ?? '—'}</td>)}</tr>
+      {hasDetail && open && <tr className="srv-detail"><td className="srv-detail-cell" colSpan={headers.length + 1}>{details[rowIndex]}</td></tr>}
+    </Fragment>;
+  }) : loading ? <tr><td colSpan={headers.length}><div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div></td></tr> : <tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>;
 }
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="form-field"><span>{label}</span>{children}</label>;

@@ -371,3 +371,113 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 @media (max-width:560px){.size-range-row{gap:5px}.size-range-row input{width:70px}}
 /* A label shows the printed code (EAN when the size has one) and the SKU underneath when they differ. */
 .product-label code.label-sku{font-size:7px;color:#7c8a80;margin-top:1px}
+
+/* Phone layout for the product image tools: each picture becomes its own row — thumbnail on one side, one clear
+   row of large actions beside it. Grid with an explicit thumbnail column so the actions get the rest of the width. */
+@media (max-width:560px){
+  .model-images{display:flex;flex-direction:column;align-items:stretch;gap:10px;min-width:0;width:100%}
+  .model-image-thumb{display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;column-gap:12px;width:100%;min-width:0}
+  .model-image-thumb img{width:48px;height:58px;border-radius:9px}
+  .model-image-thumb>span{width:48px;height:58px}
+  .model-image-thumb .cover-tag{top:2px;inset-inline-start:2px;font-size:8px;padding:2px 5px}
+  .model-image-thumb .image-tools{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:flex-start;gap:8px;margin-top:0;width:100%}
+  .model-image-thumb .image-tools button,
+  .model-image-thumb .image-tools button[aria-label="حذف الصورة"]{width:42px!important;height:42px!important;border-radius:12px!important;font-size:15px!important;flex:0 0 auto}
+  .model-image-thumb .image-tools button svg{width:17px;height:17px}
+  .model-image-thumb .image-tools button:disabled{opacity:.28}
+}
+@media (max-width:400px){
+  .model-image-thumb{grid-template-columns:44px minmax(0,1fr);column-gap:10px}
+  .model-image-thumb img,.model-image-thumb>span{width:44px;height:54px}
+  .model-image-thumb .image-tools{gap:6px}
+  .model-image-thumb .image-tools button,
+  .model-image-thumb .image-tools button[aria-label="حذف الصورة"]{width:38px!important;height:38px!important}
+}
+
+/* A disabled image action has to look switched off, not broken: dashed edge, flat fill, no hover. */
+.model-image-thumb .image-tools button:disabled{opacity:.45;cursor:not-allowed;background:#f4f5f2;border-style:dashed;border-color:#cfd6cd;color:#93a094}
+.model-image-thumb .image-tools button:disabled:hover{background:#f4f5f2;color:#93a094;border-color:#cfd6cd}
+@media (max-width:560px){.model-image-thumb .image-tools button:disabled{opacity:.5}}
+
+/* The product dialog on a phone: the sizes block was squeezed into one narrow column, so its title, the size
+   rows and the range controls now each get a full-width line of their own. */
+@media (max-width:560px){
+  .model-variants-read{padding:10px}
+  .model-variants-head{flex-direction:column;align-items:flex-start;gap:3px}
+  .model-variants-head b{font-size:12px}
+  .model-variants-head small{font-size:10px;line-height:1.5;color:#7d8a81}
+  .model-variants-list{flex-direction:column;align-items:stretch;gap:7px}
+  .variant-chip{flex-direction:column;align-items:stretch;gap:5px;padding:8px 10px}
+  .variant-chip b{font-size:12px}
+  .variant-chip small{font-size:10px;line-height:1.4}
+  .variant-chip .variant-price{border-inline-start:0;border-top:1px solid #e6ebe4;padding-inline-start:0;margin-inline-start:0;padding-top:6px;justify-content:space-between}
+  .variant-chip .variant-price span{font-size:10px}
+  .variant-chip .variant-price input{width:88px;height:34px;font-size:13px}
+  .size-range-row{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:7px;align-items:center}
+  .size-range-row>span:first-child{grid-column:1 / -1;font-size:11px}
+  .size-range-row>span:nth-of-type(2){font-size:11px;color:#4b5a51;align-self:center}
+  .size-range-row select,.size-range-row input{width:100%;min-width:0;height:36px;font-size:12px}
+  .size-range-row input{grid-column:1 / 3}
+  .size-range-row .secondary-action{grid-column:3 / 4;height:36px;font-size:12px}
+  .size-range-row .muted,.size-range-row .range-note{grid-column:1 / -1;font-size:10px;line-height:1.5}
+}
+
+/* Phone dialogs: the primary action and its helper note shared one line, so the note wrapped around the button and
+   read as overlapping it. The action takes the full width now with the note on its own line, and a section divider
+   gets breathing room above its heading. */
+@media (max-width:560px){
+  .form-modal .primary-action{width:100%}
+  .form-modal .primary-action + small,
+  .form-modal .primary-action + .muted{display:block;margin-top:9px;text-align:center;line-height:1.6}
+  .form-modal hr{margin:16px 0 12px;border:0;border-top:1px solid #e3e9e2}
+  .form-modal h2{font-size:18px;margin:6px 0 16px}
+}
+
+/* Phone: the ops/report tab strips hid their last tabs behind a sideways swipe with no hint that more existed.
+   They wrap into rows of two so every tab is visible at once. */
+@media (max-width:560px){
+  .ops-tabs{flex-wrap:wrap;overflow-x:visible}
+  .ops-tabs button{flex:1 1 calc(50% - 3px);min-width:0;text-align:center;padding:9px 6px}
+}
+
+/* Phones: sortable column headers were 20px tall and the pager numbers 25px wide, both below a comfortable thumb
+   target. The cover badge on product cards was 7px text and unreadable. */
+@media (max-width:560px){
+  .srv-sort{display:inline-flex;align-items:center;min-height:30px}
+  .srv-pages .table-action{min-width:32px;min-height:32px;padding:0 6px}
+}
+.cover-tag,.model-image-thumb .cover-tag{font-size:9px}
+
+/* Row expander: a narrow toggle column plus the detail row it opens. Secondary facts live there so the columns
+   that stay visible are narrow enough to fit a laptop screen without sideways scrolling. */
+.srv-expand{width:34px;padding-inline:0!important;text-align:center}
+.srv-expand button{border:1px solid #dce8de;background:#f4f8f4;color:#356b49;border-radius:7px;width:26px;height:26px;display:inline-grid;place-items:center;transition:transform .15s}
+.srv-expand button.open{transform:rotate(180deg);background:#e6f0e9}
+.srv-detail-cell{background:#fafcf9!important;padding:12px 16px!important;white-space:normal!important}
+.srv-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 20px;align-items:start}
+.srv-detail-grid>div{display:grid;gap:4px;min-width:0}
+.srv-detail-grid small{color:#819087;font-size:9px}
+.srv-detail-grid b{font-size:11px;color:#2f3b33;font-weight:600}
+.srv-detail-actions .model-row-actions{margin:0;flex-wrap:wrap}
+.model-detail-images{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+@media(max-width:800px){
+  .srv-table .pro-table td.srv-expand{justify-content:flex-end;padding:2px 2px 6px;border-bottom:0}
+  .srv-table .pro-table td.srv-expand::before{content:''}
+  .srv-table .pro-table tr.srv-detail{display:block;border:1px solid #edf0ec;border-radius:12px;margin:-4px 12px 10px;padding:0;background:#fafcf9}
+  .srv-table .pro-table tr.srv-detail>td{display:block;text-align:right;border:0;padding:10px 12px}
+  .srv-table .pro-table tr.srv-detail>td::before{content:''}
+}
+
+/* Pictures inside the row expander: each one becomes a small card (image above, its tools underneath) instead of
+   the cramped 34px strip it had as a table column. */
+.model-detail-images{display:flex;flex-wrap:wrap;align-items:flex-start;gap:14px}
+.srv-detail-cell .model-images{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:flex-start;gap:12px}
+/* Desktop only: on a phone the picture rows keep the compact layout they already have. */
+@media(min-width:801px){
+  .srv-detail-cell .model-image-thumb{width:128px;height:auto;border:0;border-radius:0;overflow:visible;background:transparent;display:grid;justify-items:center;gap:5px}
+  .srv-detail-cell .model-image-thumb img{width:58px;height:70px;border-radius:9px;border:1px solid #e0e7df;object-fit:cover}
+  .srv-detail-cell .model-image-thumb>span:not(.image-tools){width:58px;height:70px;border-radius:9px}
+  .srv-detail-cell .model-image-thumb .cover-tag{top:0;inset-inline-start:0;font-size:9px;padding:2px 5px;border-radius:8px 0 8px 0}
+  .srv-detail-cell .model-image-thumb .image-tools{width:100%;justify-content:center;flex-wrap:nowrap;gap:3px}
+  .srv-detail-cell .model-image-thumb .image-tools button{width:22px;height:22px;font-size:11px}
+}
