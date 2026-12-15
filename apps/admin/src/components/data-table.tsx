@@ -240,7 +240,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
   return (
     <div className="srv-table-wrap">
       <div className="srv-toolbar">
-        {(searchColumns.length > 0 || !!searchRelation) && (
+        {(searchColumns.length > 0 || !!searchRelation || hasResolver) && (
           <label className="table-search"><Search size={14} />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={searchPlaceholder} aria-label="بحث" />
             {search && <button type="button" className="srv-clear" onClick={() => setSearch('')} aria-label="مسح البحث"><X size={13} /></button>}
