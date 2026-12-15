@@ -32,6 +32,17 @@ jobs:
         shell: pwsh
         run: Get-ChildItem -Recurse apps/server-agent/release -Filter *.exe | Select-Object FullName, Length
 
+      # The program must start by itself at boot, windowless, and come back if it dies. This step is
+      # the proof; it is allowed to finish the rest of the pipeline, and the gate below reds the run.
+      - name: Prove the program starts by itself at boot
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $file = Get-ChildItem -Recurse apps/server-agent/release -Filter 'Retail.Suite.Local.Server.Setup.*.exe' | Select-Object -First 1
+          if (-not $file) { throw 'no installer to test' }
+          pwsh -NoProfile -File scripts/verify-autostart.ps1 -Installer $file.FullName -Task 'BIGGEST Local Server' -Exe 'BIGGEST Local Server.exe' *>&1 |
+            Tee-Object -FilePath ci-autostart.log
+
       # The check log is evidence either way, so it is published on success too.
       - name: Publish the install check log
         if: always()
@@ -42,7 +53,9 @@ jobs:
           name: Local server build logs
           body: Install, upgrade and uninstall check log from the most recent run.
           prerelease: true
-          files: ci-check.log
+          files: |
+            ci-check.log
+            ci-autostart.log
 
       - name: Upload build logs
         if: always()
@@ -54,6 +67,7 @@ jobs:
             ci-rebuild.log
             ci-package.log
             ci-check.log
+            ci-autostart.log
           if-no-files-found: ignore
       - name: Upgrade over the previous release
         continue-on-error: true
@@ -111,7 +125,7 @@ jobs:
           if (Test-Path $dir) { throw "uninstall left files behind: $dir" }
           Write-Host 'install and uninstall check passed'
       - name: Attach the installer to a release
-        if: startsWith(github.ref, 'refs/tags/server-agent-v')
+        if: startsWith(github.ref, 'refs/tags/server-agent-v') && !contains(github.ref_name, '-noship')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -121,3 +135,13 @@ jobs:
           if (-not $file) { throw 'no installer produced' }
           gh release view $tag 2>$null; if ($LASTEXITCODE -ne 0) { gh release create $tag --title "Local Server $tag" --notes "BIGGEST local server installer" }
           gh release upload $tag $file.FullName --clobber
+
+      # A red proof must reach the run result, after the evidence is published.
+      - name: Gate on the autostart proof
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ci-autostart.log)) { throw 'autostart proof produced no log' }
+          Get-Content ci-autostart.log | Write-Host
+          if (-not (Select-String -Path ci-autostart.log -Pattern 'AUTOSTART CHECK PASSED' -Quiet)) {
+            throw 'the program did not prove it starts by itself at boot'
+          }

@@ -26,3 +26,6 @@ nsis:
   shortcutName: BIGGEST السيرفر المحلي
   artifactName: Retail.Suite.Local.Server.Setup.${version}.exe
   runAfterFinish: true
+  # Registers the boot task and its watchdog on install, removes both on uninstall. The path is
+  # relative to buildResources (assets/), which is where electron-builder looks for the include.
+  include: installer.nsh

@@ -52,7 +52,8 @@ async function waitForServer(timeoutMs = 25000) {
 function startServer() {
   const entry = path.join(ROOT, 'dist', 'index.js');
   if (!fs.existsSync(entry)) {
-    dialog.showMessageBox({ type: 'error', title: 'ملفات البرنامج غير مكتملة', message: 'لم يتم العثور على dist/index.js داخل البرنامج.' });
+    logLine(`service entry missing: ${entry}`);
+    if (!BACKGROUND) dialog.showMessageBox({ type: 'error', title: 'ملفات البرنامج غير مكتملة', message: 'لم يتم العثور على dist/index.js داخل البرنامج.' });
     return;
   }
   child = spawn(process.execPath, [entry], {
@@ -100,10 +101,17 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url: target }) => { shell.openExternal(target); return { action: 'deny' }; });
 }
 
+// One program per machine. The boot task starts it, and a person double-clicking the shortcut must not
+// start a second copy that fights for the port - that copy just wakes the running one.
+const singleInstance = app.requestSingleInstanceLock();
+app.on('second-instance', () => { if (!BACKGROUND) showWindow(); });
+
 app.whenReady().then(async () => {
+  if (!singleInstance) { app.quit(); return; }
   if (BACKGROUND) {
-    // Started by the machine: run the service and stay out of the way.
-    app.setLoginItemSettings({ openAtLogin: false });
+    // Started by the machine: run the service and stay out of the way. No GPU work is needed for a
+    // server, and skipping it avoids GPU failures on a machine with nobody signed in.
+    app.disableHardwareAcceleration();
     startServer();
     const ready = await waitForServer();
     logLine(ready ? 'background start: service answering' : 'background start: service did not answer yet');
