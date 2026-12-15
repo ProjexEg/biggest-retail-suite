@@ -214,7 +214,10 @@ app.get('/v1/cloud/availability', async (req, res) => {
   try {
     const variantId = typeof req.query.variant_id === 'string' ? req.query.variant_id : null;
     const rows = await rpc('branch_availability', { p_variant: variantId }, session.accessToken);
-    res.json(rows || []);
+    // The database already hides the warehouse from a branch, but this program must never hand a
+    // warehouse quantity to any screen or export, whatever account is signed in on the till.
+    const visible = (Array.isArray(rows) ? rows : []).filter((row: any) => (row.location_kind || 'branch') !== 'main_warehouse');
+    res.json(visible);
   } catch (error) { cloudFailure(res, error); }
 });
 
