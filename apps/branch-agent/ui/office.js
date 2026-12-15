@@ -8,8 +8,8 @@ window.OFFICE = (function () {
 
   const MODULES = {
     sell: { eyebrow: 'BRANCH POS', title: 'مساء الخير، نبدأ البيع؟', hint: 'امسح باركود القطعة أو ابحث بالاسم أو كود الموديل أو SKU.' },
-    stock: { eyebrow: 'INVENTORY', title: 'المخازن والأرصدة', hint: 'أرصدة مخزن فرعك كما تظهر في الموقع، وطلب صنف من فرع تاني.' },
-    transfers: { eyebrow: 'TRANSFERS', title: 'التحويلات', hint: 'الطلبات اللي طلبتها والطلبات الجاية لفرعك، مع الاستلام والرفض.' },
+    stock: { eyebrow: 'INVENTORY', title: 'المخازن والأرصدة', hint: 'أرصدة مخزن فرعك فقط كما تظهر في الموقع.' },
+    transfers: { eyebrow: 'TRANSFERS', title: 'التحويلات', hint: 'ابحث عن صنف لتطلبه من فرع تاني، وتابع الطلبات الصادرة والواردة لفرعك.' },
     sales: { eyebrow: 'SALES', title: 'الفواتير والمبيعات', hint: 'فواتير الفرع من نفس قاعدة بيانات الموقع، وطباعة أي فاتورة.' },
     returns: { eyebrow: 'RETURNS', title: 'المرتجعات والاستبدال', hint: 'سجّل مرتجع من فاتورة، وشوف كل مرتجعات الفرع.' },
     attendance: { eyebrow: 'ATTENDANCE', title: 'الحضور والنقاط', hint: 'حضورك وانصرافك ونقاطك المسجلة على حسابك.' },
@@ -369,9 +369,8 @@ window.OFFICE = (function () {
         <td>${Number(row.on_hand || 0)}</td>
         <td>${Number(row.reserved || 0)}</td>
         <td>${available <= 0 ? '<span class="state red">نفد</span>' : available <= 3 ? `<span class="state amber">${available}</span>` : `<span class="state green">${available}</span>`}</td>
-        <td class="row-actions"></td>
       </tr>`;
-    }, '<tr><td colspan="8"><div class="empty"><b>لا توجد أرصدة</b>تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون.</div></td></tr>', () => loadStock(false).catch(() => {}));
+    }, '<tr><td colspan="7"><div class="empty"><b>لا توجد أرصدة</b>تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون.</div></td></tr>', () => loadStock(false).catch(() => {}));
     bindFilters('stock', () => loadStock(false).catch(() => {}));
   }
 
