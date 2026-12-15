@@ -406,3 +406,21 @@ html,body{overflow-x:hidden}
 .collection-rating-list p { margin: 6px 0 0; font-size: 13px; color: #333; }
 .save-collection { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .save-collection small { color: #8a8a8a; font-size: 11px; max-width: 320px; }
+
+/* ============================================================
+   Phone pass 2 (2026-12-15)
+   - cart line delete and the search close button given a real hit area
+   - the size-guide link on the product page gets a touch row
+   - mobile menu rows reach a 40px row
+   - form fields at 16px so iOS Safari does not zoom the page on focus
+   ============================================================ */
+.cart-line-total button{min-width:40px;min-height:40px}
+.store-search-bar button{min-width:40px;min-height:40px;display:grid;place-items:center}
+.detail-option-head a{display:inline-flex;align-items:center;min-height:32px}
+@media(max-width:760px){
+  .store-nav a{padding:12px 0}
+  .checkout-form input,.checkout-form select,.checkout-form textarea,
+  .account-track-card input,.store-search-bar input,.catalog-search input,
+  .fashion-newsletter input{font-size:16px}
+  .store-search-bar input,.catalog-search input{height:26px}
+}
