@@ -31,7 +31,7 @@ const errorText = (message: string) => {
     ['REFUND_PAYMENT_FIRST', 'الطلب مدفوع: سجّل الاسترداد أولًا ثم ألغِ الطلب.'], ['PAYMENT_EVIDENCE_REQUIRED', 'أدخل مرجع التحويل أو ملاحظة التحقق (٣ أحرف على الأقل).'],
     ['INVALID_PAYMENT_TRANSITION', 'لا يمكن الانتقال لهذه الحالة من الحالة الحالية.'], ['ORDER_CANCELLED', 'الطلب ملغي.'], ['INVALID_ORDER_TRANSITION', 'الانتقال غير مسموح من حالة الطلب الحالية.'],
     ['FORBIDDEN', 'ليست لديك صلاحية لهذا الإجراء.'], ['ORDER_RESERVATION_EXPIRED', 'انتهى حجز المخزون لهذا الطلب. استخدم «إعادة حجز المخزون».'],
-    ['NOTE_REQUIRED', 'اكتب ملاحظة قصيرة.'],
+    ['NOTE_REQUIRED', 'اكتب ملاحظة قصيرة.'], ['REFUND_REQUIRED', 'سجّل استرداد الدفع أولًا ثم سجّل المرتجع.'], ['NO_RESERVATION_TO_RETURN', 'لا يوجد حجز مخزون لهذا الطلب.'],
   ];
   const hit = map.find(([k]) => m.includes(k));
   if (m.includes('ORDER_LINES_UNAVAILABLE')) return `نفدت كمية بعض البنود: ${m.split('ORDER_LINES_UNAVAILABLE:')[1]?.trim() || ''}. تواصل مع العميل لاستبدال المقاس/اللون أو الإلغاء.`;
@@ -100,6 +100,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
   const [cancelReason, setCancelReason] = useState('');
+  const [returnReason, setReturnReason] = useState('');
   const [payTarget, setPayTarget] = useState('');
   const [payMethod, setPayMethod] = useState('instapay');
   const [payRef, setPayRef] = useState('');
@@ -194,6 +195,13 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
               </section>
             )}
 
+            {['shipped','fulfilled'].includes(String(order.status)) && (
+              <section className="drawer-section"><h3>مرتجع</h3>
+                <label className="form-field"><span>سبب الإرجاع</span><input value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="مثال: العميل رفض الاستلام" /></label>
+                <button type="button" className="secondary-action" disabled={busy} onClick={() => run('تم تسجيل المرتجع وإرجاع المخزون', () => db.rpc('return_online_order', { p_order: id, p_reason: returnReason.trim() }))}>تسجيل مرتجع وإرجاع المخزون</button>
+                <p className="form-hint">يجب تسجيل استرداد الدفع أولًا، والمخزون يرجع لمخزن المتجر الإلكتروني.</p>
+              </section>
+            )}
             {canPay && nextPay.length > 0 && (
               <section className="drawer-section"><h3>الدفع</h3>
                 <div className="form-grid">
