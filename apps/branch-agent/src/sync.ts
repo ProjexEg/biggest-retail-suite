@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { runBootstrap, readProgress } from './bootstrap.js';
-import { apiUrl, syncBaseUrl, syncTarget, userAgent } from './config.js';
+import { apiUrl, lanUrl, syncBaseUrl, syncTarget, userAgent } from './config.js';
 import { onSyncSignal } from './sync-signal.js';
 import { loadDeviceIdentity } from './device.js';
 
@@ -16,6 +16,19 @@ let running = false;
 
 // The same two calls, addressed at the cloud or at the shop server on the local network.
 const syncPath = (suffix: string) => (syncTarget() === 'lan' ? `${syncBaseUrl()}/v1/lan${suffix}` : `${syncBaseUrl()}${suffix}`);
+
+/**
+ * Where a push may go, in order. cloud: the internet only, as always. lan: the shop server only.
+ * auto: the internet first, then the shop server - so a branch with a dead internet line but a working
+ * LAN keeps reporting until the line comes back, and one with neither simply queues as it does now.
+ */
+function pushTargets(): Array<{ base: string; prefix: string }> {
+  const cloud = { base: apiUrl(), prefix: '' };
+  const lan = { base: lanUrl(), prefix: '/v1/lan' };
+  if (syncTarget() === 'lan') return lan.base ? [lan] : [];
+  if (syncTarget() === 'auto') return [cloud, ...(lan.base ? [lan] : [])].filter((t) => t.base);
+  return cloud.base ? [cloud] : [];
+}
 
 function setState(key: string, value: string) {
   db.prepare("insert into sync_state(key,value) values(?,?) on conflict(key) do update set value=excluded.value").run(key, value);
@@ -71,16 +84,35 @@ function recordFailedEvents(events: any[], error: Error) {
 const PUSH_BATCH = 100;
 const PUSH_BATCHES_PER_CYCLE = 20;
 
+async function pushBatchTo(target: { base: string; prefix: string }, events: any[]): Promise<void> {
+  await jsonRequest(`${target.base}${target.prefix}/sync/push`, {
+    method: 'POST',
+    body: JSON.stringify({ deviceId: identity().deviceId, branchId: identity().branchId, events: events.map((e) => ({ id: e.id, type: e.event_type, payload: JSON.parse(e.payload), createdAt: e.created_at })) }),
+  });
+}
+
 async function pushBatch(): Promise<{ sent: number; more: boolean }> {
   const events = db.prepare(`select id,event_type,payload,created_at from outbox
     where status in ('pending','failed','blocked') and (next_attempt_at is null or next_attempt_at<=?) order by created_at limit ?`)
     .all(new Date().toISOString(), PUSH_BATCH) as any[];
   if (!events.length) return { sent: 0, more: false };
   try {
-    await jsonRequest(syncPath('/sync/push'), {
-      method: 'POST',
-      body: JSON.stringify({ deviceId: identity().deviceId, branchId: identity().branchId, events: events.map((e) => ({ id:e.id,type:e.event_type,payload:JSON.parse(e.payload),createdAt:e.created_at })) }),
-    });
+    // Try each allowed destination in order; a network failure moves to the next one, and a rejection
+    // from the first that answers is treated as final so an event is never sent twice on purpose.
+    const targets = pushTargets();
+    if (!targets.length) throw new Error('no sync destination configured');
+    let delivered = false;
+    let lastError: unknown = null;
+    for (const target of targets) {
+      try { await pushBatchTo(target, events); delivered = true; break; }
+      catch (error) {
+        lastError = error;
+        const status = (error as any)?.status;
+        const offline = typeof status !== 'number' || status >= 500 || /fetch failed|timeout|network|ECONN|ENOTFOUND/i.test(`${(error as any)?.code} ${(error as Error).message}`);
+        if (!offline) throw error;
+      }
+    }
+    if (!delivered) throw lastError instanceof Error ? lastError : new Error('SYNC_UNREACHABLE');
     const mark = db.prepare("update outbox set status='synced',last_error=null,next_attempt_at=null where id=?");
     const tx = db.transaction(() => events.forEach((event) => mark.run(event.id)));
     tx();
