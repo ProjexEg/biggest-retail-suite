@@ -616,7 +616,7 @@ app.post('/v1/shifts/close', (req, res) => {
   const cashier = db.prepare('select display_name from staff_credentials where user_id=?').get(shift.cashier_id) as any;
   res.json({ id: shift.id, expectedCashMinor: expected, actualCashMinor: parsed.data.actualCashMinor, varianceMinor: variance, closedAt,
     openingCashMinor: Number(shift.opening_cash_minor), cashSalesMinor: Number(cashSales.total), openedAt: shift.opened_at,
-    cashier: cashier?.display_name || shift.cashier_id || null });
+    cashier: cashier?.display_name || shift.cashier_name || null });
 });
 
 app.post('/v1/attendance', (req, res) => {

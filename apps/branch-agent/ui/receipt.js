@@ -70,6 +70,9 @@ for(const f of (t.footer||[]))a({t:'foot',x:f});
 const d=draw(L,W,M);return pack(d.cv,W,d.H);}
 LB.opened='فتح الوردية';LB.closed='إغلاق الوردية';LB.opening='رصيد الافتتاح';LB.cashSales='المبيعات النقدية';LB.expected='النقدية المتوقعة';LB.actual='النقدية الفعلية';LB.variance='الفرق';LB.reportTitle='تقرير إغلاق الوردية';LB.cashier='الكاشير';LB.customer='العميل';LB.copy='نسخة - إعادة طباعة';
 
+// A negative amount inside a right-to-left line loses its sign to the other side of the digits,
+// so the signed amount is isolated as one left-to-right run.
+function signed(v){const n=Number(v||0);const s=(n<0?'\u200E-':'')+fmt(Math.abs(n));return s;}
 async function renderReport(rep,width){const t=await load();const W=(width===384?384:576);const M=W===384?20:36;
 const L=[];const a=o=>L.push(o);const b=rep.branch||{};
 a({t:'brand',x:(t.header&&t.header[0])||'BIGGEST'});
@@ -84,7 +87,7 @@ a({t:'row',k:LB.cashSales,v:fmt(rep.cashSalesMinor)});
 a({t:'row',k:LB.expected,v:fmt(rep.expectedCashMinor)});
 a({t:'row',k:LB.actual,v:fmt(rep.actualCashMinor)});
 a({t:'rule'});
-a({t:'total',k:LB.variance,v:fmt(rep.varianceMinor)});
+a({t:'total',k:LB.variance,v:signed(rep.varianceMinor)});
 const d=draw(L,W,M);return pack(d.cv,W,d.H);}
 return {render:render,renderReport:renderReport,load:load,defaults:DEF};
 })();
