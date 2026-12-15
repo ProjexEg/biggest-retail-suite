@@ -173,6 +173,30 @@ jobs:
           gh release view $tag 2>$null; if ($LASTEXITCODE -ne 0) { gh release create $tag --title "Local Server $tag" --notes "BIGGEST local server installer" }
           gh release upload $tag $file.FullName --clobber
 
+      # The job records how it ended in a branch, so the result can be read without Actions access: the
+      # build token here can read and write contents but not workflow runs.
+      - name: Record how the job ended
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $lines = @(
+            "tag=${{ github.ref_name }}",
+            "sha=${{ github.sha }}",
+            "job_status=${{ job.status }}",
+            "finished_at=$((Get-Date).ToString('o'))"
+          )
+          if (Test-Path ci-autostart.log) { $lines += '--- ci-autostart.log ---'; $lines += Get-Content ci-autostart.log }
+          $lines | Out-File -FilePath ci-status.txt -Encoding utf8
+          git config user.email 'ci@biggest.local'
+          git config user.name 'BIGGEST CI'
+          git checkout -B ci-status
+          git add -f ci-status.txt
+          git commit -m "ci status: ${{ github.ref_name }} ${{ job.status }}"
+          git push --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-status
+
       # A red proof must reach the run result, after the evidence is published.
       - name: Gate on the autostart proof
         shell: pwsh
