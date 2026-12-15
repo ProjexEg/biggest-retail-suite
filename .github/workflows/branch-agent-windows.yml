@@ -114,8 +114,10 @@ jobs:
           Write-Host 'uninstall after upgrade passed'
           Stop-Transcript | Out-Null
 
+      # A tag with -noship in it runs the whole pipeline (build, smoke, install check, logs) but never
+      # attaches an installer: that is how a build is proven without putting it on the release.
       - name: Attach the installer to a release
-        if: success()
+        if: success() && !contains(github.ref_name, '-noship')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: branch-agent-latest
