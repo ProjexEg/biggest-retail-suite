@@ -517,3 +517,8 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
   .availability-side{justify-content:space-between}
   .availability-side .secondary-action{flex:1}
 }
+
+/* Manual WhatsApp handoff: a compact row action that does not open the order drawer. */
+.row-wa{display:inline-grid;place-items:center;width:30px;height:30px;border:1px solid #dcdbd3;border-radius:4px;color:#1f7a4d;background:#fff}
+.row-wa:hover{background:#eef6f0;border-color:#bfd9c9}
+.muted{color:#a3a49c}

@@ -38,12 +38,59 @@ const errorText = (message: string) => {
   return hit ? hit[1] : m;
 };
 
-const waLink = (phone: string | undefined, name: string, orderNo: string) => {
+/** An Egyptian local number (01…) becomes 201…; anything already international is left alone. */
+const waNumber = (phone: unknown) => {
   const digits = String(phone || '').replace(/\D/g, '');
   if (!digits) return '';
-  const intl = digits.startsWith('20') ? digits : digits.startsWith('0') ? `20${digits.slice(1)}` : digits;
-  const text = `مرحبًا ${name}، بخصوص طلبك رقم ${orderNo} من BIGGEST. نرجو تأكيد بيانات الطلب والعنوان.`;
-  return `https://wa.me/${intl}?text=${encodeURIComponent(text)}`;
+  if (digits.startsWith('00')) return digits.slice(2);
+  if (digits.startsWith('20')) return digits;
+  if (digits.startsWith('0')) return `20${digits.slice(1)}`;
+  return digits;
+};
+/** What the customer is told about where the order stands, so a shipped order does not read like a fresh one. */
+const WA_OPENING: Record<string, string> = {
+  pending: 'طلبك وصلنا وهو بانتظار التأكيد.',
+  confirmed: 'تم تأكيد طلبك وجاري تجهيزه.',
+  preparing: 'طلبك قيد التجهيز الآن.',
+  shipped: 'طلبك تم شحنه وهو في الطريق إليك.',
+  fulfilled: 'تم تسليم طلبك.',
+  cancelled: 'تم إلغاء طلبك.',
+};
+/** The ask at the end follows the same state: a shipped order needs an address check, not a confirmation. */
+const WA_CLOSING: Record<string, string> = {
+  pending: 'من فضلك أكد لنا البيانات، ولو محتاج تعديل في المقاس أو العنوان قولنا.',
+  confirmed: 'من فضلك أكد لنا العنوان ووقت الاستلام المناسب ليك.',
+  preparing: 'من فضلك أكد لنا العنوان ووقت الاستلام المناسب ليك.',
+  shipped: 'لو محتاج تعديل في العنوان أو معاد التسليم قولنا، وهنكلمك قبل التسليم.',
+  fulfilled: 'لو فيه أي استفسار عن الطلب إحنا موجودين في أي وقت.',
+  cancelled: 'لو حابب تعمل طلب جديد أو فيه أي استفسار، إحنا موجودين في أي وقت.',
+};
+/** Latin digits for the message: Arabic-Indic numerals and bidi marks read badly inside a WhatsApp bubble. */
+const waMoney = (minor: unknown) => `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(Number(minor || 0) / 100)} ج.م`;
+/** The manual WhatsApp handoff: a ready-written confirmation the staff member sends from their own WhatsApp. */
+const orderWhatsApp = (order: any) => {
+  const customer = order?.customers;
+  const digits = waNumber(customer?.phone_normalized);
+  if (!digits) return { url: '', text: '' };
+  const items = ((order?.online_order_lines || []) as any[]).map((line) => {
+    const variant = line.variants || {};
+    const name = variant.models?.name || 'قطعة';
+    const shape = [variant.color_name, variant.size].filter(Boolean).join(' · ');
+    return `• ${name}${shape ? ` — ${shape}` : ''} × ${line.quantity} — ${waMoney(Number(line.unit_price_minor) * Number(line.quantity))}`;
+  });
+  const place = [customer?.governorate, customer?.address].filter(Boolean).join(' — ');
+  const text = [
+    `أهلاً ${customer?.name || ''}، معاك فريق BIGGEST.`,
+    `بخصوص طلبك رقم ${order?.order_no}:`,
+    ...items,
+    `الإجمالي: ${waMoney(order?.total_minor)}`,
+    `طريقة الدفع: ${PAY_METHODS[order?.payment_method] || PAY_METHODS.cash_on_delivery}`,
+    place ? `التوصيل: ${place}` : '',
+    ['pending', 'confirmed', 'preparing'].includes(String(order?.status || '')) ? 'مصاريف الشحن تتحدد وتتأكد معاك قبل الشحن.' : '',
+    WA_OPENING[String(order?.status || '')] || '',
+    WA_CLOSING[String(order?.status || '')] || WA_CLOSING.pending,
+  ].filter(Boolean).join('\n');
+  return { url: `https://wa.me/${digits}?text=${encodeURIComponent(text)}`, text };
 };
 
 function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string; role: string; onClose: () => void; onChanged: () => void }) {
@@ -103,7 +150,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   };
 
   const customer = order?.customers;
-  const wa = customer ? waLink(customer.phone_normalized, customer.name, order.order_no) : '';
+  const wa = order ? orderWhatsApp(order) : { url: '', text: '' };
   const nextPay = order ? NEXT_PAYMENT[order.payment_status] || [] : [];
 
   return (
@@ -125,7 +172,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
 
             <section className="drawer-section"><h3>العميل</h3>
               <dl className="kv"><dt>الاسم</dt><dd>{customer?.name || '—'}</dd><dt>الهاتف</dt><dd dir="ltr">{customer?.phone_normalized || '—'}</dd><dt>المحافظة</dt><dd>{customer?.governorate || '—'}</dd><dt>العنوان</dt><dd>{customer?.address || '—'}</dd></dl>
-              {wa && <><a className="secondary-action" href={wa} target="_blank" rel="noreferrer"><MessageCircle size={14} /> فتح محادثة واتساب للتأكيد</a>
+              {wa.url && <><a className="secondary-action" href={wa.url} target="_blank" rel="noreferrer"><MessageCircle size={14} /> إرسال رسالة واتساب للعميل</a>
                 <p className="form-hint">فتح واتساب أو إرسال رسالة لا يغيّر حالة الدفع. الدفع يُسجَّل «مدفوع» فقط بعد تحقق فعلي من مستخدم مخوّل.</p></>}
             </section>
 
@@ -195,13 +242,16 @@ export default function OrdersPanel({ db, companyId, role }: { db: any; companyI
     { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <Badge kind="status" value={r.status} labels={ORDER_STATUS} />, exportValue: (r) => ORDER_STATUS[r.status] },
     { key: 'pay', header: 'الدفع', sort: 'payment_status', render: (r) => <Badge kind="payment" value={r.payment_status} labels={PAYMENT_STATUS} />, exportValue: (r) => PAYMENT_STATUS[r.payment_status] },
     { key: 'ship', header: 'الشحن', render: (r) => SHIPPING_STATUS[r.shipping_status] || r.shipping_status, exportValue: (r) => SHIPPING_STATUS[r.shipping_status] },
+    { key: 'wa', header: 'واتساب', render: (r) => { const w = orderWhatsApp(r); return w.url
+      ? <a className="row-wa" href={w.url} target="_blank" rel="noreferrer" title={`رسالة واتساب للعميل ${r.order_no}`} aria-label={`رسالة واتساب للعميل ${r.order_no}`} onClick={(e) => e.stopPropagation()}><MessageCircle size={15} /></a>
+      : <span className="muted">—</span>; }, exportValue: (r) => r.customers?.phone_normalized || '' },
     { key: 'total', header: 'الإجمالي', sort: 'total_minor', render: (r) => <b>{money(r.total_minor)}</b>, exportValue: (r) => Number(r.total_minor) / 100 },
     { key: 'created', header: 'التاريخ', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
   ];
   return (
     <section className="data-panel">
       <div className="panel-heading"><div><b>الطلبات الإلكترونية</b><small>اضغط على أي طلب لعرض التفاصيل وإدارة الحالة والدفع</small></div></div>
-      <ServerTable db={db} table="online_orders" select="id,order_no,status,payment_status,shipping_status,total_minor,created_at,customers(name,phone_last4,governorate)"
+      <ServerTable db={db} table="online_orders" select="id,order_no,status,payment_status,payment_method,shipping_status,total_minor,created_at,customers(name,phone_normalized,phone_last4,governorate,address),online_order_lines(quantity,unit_price_minor,variants(id,sku,size,color_name,models(name)))"
         base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['order_no']} searchPlaceholder="رقم الطلب…"
         defaultSort={{ column: 'created_at', asc: false }} onRowClick={(r) => setOpenId(r.id)} refreshKey={refresh} exportName="online-orders"
         canExport={['super_admin', 'admin'].includes(role)} emptyTitle="لا توجد طلبات إلكترونية" emptyHint="ستظهر هنا الطلبات القادمة من المتجر." />
