@@ -117,5 +117,6 @@ export function StoreFooter({ initial }: { initial?: { config: import('@/lib/sto
 }
 
 export function StoreShell({ children, initial }: { children: React.ReactNode; initial?: { config: import('@/lib/storefront').StorefrontConfig; branches: import('@/lib/storefront').StoreBranch[] } }) {
-  return <div className="store-root" dir="rtl"><StoreHeader initial={initial}/>{children}<StoreFooter initial={initial}/></div>;
+  return <div className="store-root" dir="rtl">    <a className="skip-link" href="#store-main">تخطي إلى المحتوى</a>
+<StoreHeader initial={initial}/><div id="store-main" tabIndex={-1}>{children}</div><StoreFooter initial={initial}/></div>;
 }
