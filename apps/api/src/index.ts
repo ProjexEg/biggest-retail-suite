@@ -148,6 +148,8 @@ app.use('*', async (c, next) => {
   c.header('X-Request-Id', requestId);
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // The API only ever returns JSON: nothing may be loaded from it, framed, or used as a base.
+  c.header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
   c.header('Cache-Control', c.req.method === 'GET' && ['/v1/store/catalog', '/v1/storefront/public'].includes(c.req.path) ? 'public, max-age=15, s-maxage=15, stale-while-revalidate=15' : 'no-store');
   await next();
 });
