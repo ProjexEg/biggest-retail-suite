@@ -14,6 +14,7 @@ import { loadConfig, saveConfig } from './config.js';
 import { apiFetch } from './http.js';
 import { signIn as operatorSignIn, refresh as operatorRefresh, logAction } from './auth.js';
 import { uiRouter } from './ui.js';
+import { lanRouter, localPool } from './lan.js';
 import { decryptEnvelope, encryptEnvelope } from './envelope.js';
 
 dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
@@ -397,6 +398,15 @@ async function exportWeekly() {
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '256kb' }));
+
+// The shop's own database and the local network sync, both off unless a local database is configured.
+// Nothing about the existing backup/restore work changes when they are off.
+const localDatabaseUrl = (process.env.LOCAL_DATABASE_URL || '').trim();
+if (localDatabaseUrl && process.env.LAN_SYNC === '1') {
+  const pool = localPool(localDatabaseUrl);
+  app.use(lanRouter({ pool }));
+  console.log('[lan] local network sync mounted on the shop database');
+}
 // A body that is not JSON used to fall through to Express's HTML error page with a stack in it. The
 // server answers its own screens with JSON, so a bad body must come back as JSON too.
 app.use((error: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
