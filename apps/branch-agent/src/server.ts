@@ -180,7 +180,7 @@ function cachedContext() {
 }
 
 /** One shape for every mirrored screen: the rows, when they were pulled, and whether we are offline. */
-async function serveMirror(req: express.Request, res: express.Response, table: 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances') {
+async function serveMirror(req: express.Request, res: express.Response, table: 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees') {
   const session = requireStaff(req, res); if (!session) return;
   rememberSession(session);
   const refresh = session.accessToken ? await refreshMirror(session, { force: req.query.refresh === '1' }) : { ok: false, error: 'CLOUD_OFFLINE' };
@@ -200,6 +200,7 @@ app.get('/v1/cloud/returns', (req, res) => void serveMirror(req, res, 'returns')
 app.get('/v1/cloud/attendance', (req, res) => void serveMirror(req, res, 'attendance'));
 app.get('/v1/cloud/shifts', (req, res) => void serveMirror(req, res, 'shifts'));
 app.get('/v1/cloud/transfers', (req, res) => void serveMirror(req, res, 'transfers'));
+app.get('/v1/cloud/employees', (req, res) => void serveMirror(req, res, 'employees'));
 
 app.get('/v1/cloud/sales/:id', async (req, res) => {
   const session = requireStaff(req, res); if (!session) return;

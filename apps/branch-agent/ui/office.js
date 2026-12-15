@@ -739,6 +739,9 @@ window.OFFICE = (function () {
     const meta = await fetchMirror('attendance', { refresh: force });
     const rows = meta.rows || [];
     cache.attendance = rows;
+    // The branch's staff list, so people who never clocked in still get a card - as on the website.
+    let roster = [];
+    try { roster = (await fetchMirror('employees')).rows || []; } catch { roster = []; }
     freshnessLine(meta, 'attendanceMeta');
     const today = new Date().toISOString().slice(0, 10);
     const mine = rows.filter((row) => row.employee_id === session?.staff?.userId);
@@ -747,7 +750,11 @@ window.OFFICE = (function () {
     // One card per employee, the way the website shows the branch: today's state, the day's points as
     // chips and the last movement. The log table under it stays as the till's own record.
     const people = new Map();
+    const ownBranch = context?.branch?.name || '';
     for (const row of rows) {
+      // This screen is the branch's own staff: a row that names another branch is not ours, whatever
+      // the signed-in account is allowed to read.
+      if (ownBranch && row.branches?.name && row.branches.name !== ownBranch) continue;
       const id = row.employee_id || row.profiles?.full_name || 'unknown';
       const person = people.get(id) || { id, name: row.profiles?.full_name || 'موظف', clockedIn: null, clockedOut: null, points: 0, counts: {}, last: '' };
       const day = String(row.occurred_at || '').slice(0, 10);
@@ -759,6 +766,11 @@ window.OFFICE = (function () {
       }
       if (!person.last || String(row.occurred_at || '') > person.last) person.last = row.occurred_at;
       people.set(id, person);
+    }
+    for (const employee of roster) {
+      if (!employee?.id || people.has(employee.id)) continue;
+      if (employee.active === false) continue;
+      people.set(employee.id, { id: employee.id, name: employee.full_name || 'موظف', clockedIn: null, clockedOut: null, points: 0, counts: {}, last: '' });
     }
     const stateOf = (person) => person.clockedOut ? 'out' : person.clockedIn ? 'in' : 'none';
     const labelOf = (state) => state === 'in' ? 'داخل الوردية' : state === 'out' ? 'انصرف' : 'لم يسجل';

@@ -67,7 +67,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/print\/printers$/,
     /^\/v1\/auth\/session$/,
     /^\/v1\/cloud\/context$/,
-    /^\/v1\/cloud\/(?:stock|availability|transfers|returns|attendance|shifts|branches|expenses|queue|mirror)(?:\?[^#]*)?$/,
+    /^\/v1\/cloud\/(?:stock|availability|transfers|returns|attendance|employees|shifts|branches|expenses|queue|mirror)(?:\?[^#]*)?$/,
     /^\/v1\/backup\/summary$/,
     /^\/v1\/cloud\/sales(?:\?[^#]*)?$/,
     /^\/v1\/cloud\/sales\/[0-9a-f-]{36}$/i,

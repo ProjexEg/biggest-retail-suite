@@ -23,8 +23,12 @@ create table if not exists mirror_state(key text primary key, value text not nul
 const state = (key: string) => (db.prepare('select value from mirror_state where key=?').get(key) as any)?.value as string | undefined;
 const setState = (key: string, value: string) => db.prepare('insert into mirror_state(key,value) values(?,?) on conflict(key) do update set value=excluded.value').run(key, value);
 
-type MirrorTable = 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances';
+type MirrorTable = 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees';
 
+/** The branch's own staff, so the attendance screen lists people who never clocked in as the website does. */
+export function employeesQuery(branchId: string) {
+  return `profiles?select=id,full_name,role,branch_id,active&branch_id=eq.${branchId}&order=full_name.asc&limit=500`;
+}
 /** The branch's own stock rows; the location comes from the context saved at sign-in. */
 export function balancesQuery(locationId: string, withSizePrice = true) {
   const sizePrice = withSizePrice ? 'price_minor,' : '';
@@ -43,6 +47,7 @@ const QUERIES: Record<MirrorTable, string> = {
   shifts: 'cash_shifts?select=id,cashier_id,opened_at,closed_at,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor,reviewed_at,review_note,force_closed,profiles!cash_shifts_cashier_id_fkey(full_name),branches(name)&order=opened_at.desc&limit=100',
   transfers: 'transfers?select=id,document_no,status,created_at,from:locations!transfers_from_location_fkey(id,name,branch_id),to:locations!transfers_to_location_fkey(id,name,branch_id),transfer_lines(variant_id,quantity_sent,quantity_received,variants(sku,size,color_name,models(name)))&order=created_at.desc&limit=100',
   balances: '', // built per branch at refresh time: balancesQuery(locationId)
+  employees: '', // built per branch at refresh time: employeesQuery(branchId)
 };
 
 // A screen that only ever sees the newest 200 rows is not the same screen as the website: the branch's
@@ -157,9 +162,10 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
           db.prepare("insert into meta(key,value) values('branch_location_id',?) on conflict(key) do update set value=excluded.value").run(own.id);
         }
       }
-      const tables = (Object.keys(QUERIES) as MirrorTable[]).filter((table) => table !== 'balances' || locationId);
+      const branchId = session.staff.branchId || '';
+      const tables = (Object.keys(QUERIES) as MirrorTable[]).filter((table) => (table !== 'balances' || locationId) && (table !== 'employees' || branchId));
       const results = await Promise.all(tables.map(async (table) => {
-        const query = table === 'balances' ? balancesQuery(locationId) : QUERIES[table];
+        const query = table === 'balances' ? balancesQuery(locationId) : table === 'employees' ? employeesQuery(branchId) : QUERIES[table];
         let rows: any;
         try {
           rows = await selectAllRows(query, session.accessToken);
