@@ -892,29 +892,90 @@ window.OFFICE = (function () {
       rows.map((row) => [row.profiles?.full_name || '', row.branches?.name || '', row.event_type === 'clock_in' ? 'حضور' : row.event_type === 'clock_out' ? 'انصراف' : row.event_type, Number(row.points || 0), row.clock_source || '', row.reason || '', String(row.occurred_at || '').slice(0, 16).replace('T', ' ')]));
   };
 
-  // Requesting stock starts with a search, never with a list of every product: the cashier types an
-  // SKU, a barcode or a model name, and only then do products appear. Another branch's balance shows
-  // up inside that request and nowhere else on the till.
+  // Requesting stock starts with a search, never with a list of every product: the cashier types a
+  // SKU, a barcode, a model name or a branch name, and only then do products appear. Another branch's
+  // balance shows up inside that request and nowhere else on the till.
   let requestRun = 0;
+  let requestHits = [];
+  let requestShown = 0;
+  const REQUEST_PAGE = 12;
+  // One availability read serves the whole screen: the database hands back every branch row at once,
+  // and the till keeps it for five minutes instead of asking again for each product.
+  let availabilityCache = { at: 0, rows: [], error: '' };
+  async function availability(force) {
+    if (!force && availabilityCache.at && Date.now() - availabilityCache.at < 5 * 60_000) return availabilityCache.rows;
+    try {
+      const rows = await api('/v1/cloud/availability');
+      availabilityCache = { at: Date.now(), rows: Array.isArray(rows) ? rows : [], error: '' };
+    } catch (error) {
+      // Keep the moment so a failed read is retried on the next search, not every keystroke.
+      availabilityCache = { at: Date.now(), rows: [], error: error.message || 'CLOUD_OFFLINE' };
+    }
+    return availabilityCache.rows;
+  }
+  const holdersOf = (variantId) => availabilityCache.rows
+    .filter((row) => row.variant_id === variantId && Number(row.available) > 0 && (row.location_kind || 'branch') === 'branch' && row.location_id !== ownLocation()?.id)
+    .sort((a, b) => Number(b.available) - Number(a.available));
+
+  function requestCardsHtml() {
+    const slice = requestHits.slice(requestShown, requestShown + REQUEST_PAGE);
+    const cards = slice.map((row, offset) => {
+      const index = requestShown + offset;
+      const holders = holdersOf(row.variant_id);
+      const best = holders[0];
+      return `<div class="request-card">
+        <div class="request-card-main"><b>${esc(row.name || '')}</b>
+          <div class="request-chips"><span class="chip code">${esc(row.sku || '')}</span><span class="chip">${esc(row.size || '')}</span><span class="chip">${esc(row.color || '')}</span>${best ? `<span class="request-branch">${esc(best.branch_name || 'فرع')}</span>` : ''}</div>
+        </div>
+        <div class="request-card-side">
+          ${best ? `<div class="request-available"><b>${Number(best.available)}</b><span>متاح</span></div>` : ''}
+          <button class="btn small primary" data-request="${index}">اطلب من الفرع</button>
+        </div>
+      </div>`;
+    }).join('');
+    const more = requestShown + REQUEST_PAGE < requestHits.length
+      ? `<button class="btn small" id="requestMore">عرض المزيد (${requestHits.length - requestShown - REQUEST_PAGE} كمان)</button>`
+      : '';
+    return `<div class="request-count">${requestHits.length} صنف</div>${cards}${more}`;
+  }
+  function paintRequestCards() {
+    const host = $('requestResults');
+    host.innerHTML = requestCardsHtml();
+    host.querySelectorAll('[data-request]').forEach((button) => {
+      button.onclick = () => {
+        const row = requestHits[Number(button.dataset.request)];
+        openTransferDialog({ id: row.variant_id, sku: row.sku, size: row.size, color_name: row.color, models: { name: row.name } });
+      };
+    });
+    const more = $('requestMore');
+    if (more) more.onclick = () => { requestShown += REQUEST_PAGE; paintRequestCards(); };
+  }
   async function searchForRequest() {
     const host = $('requestResults');
     const term = ($('requestSearch').value || '').trim();
     const run = ++requestRun;
-    if (!term) { host.innerHTML = '<div class="request-hint">اكتب SKU أو باركود أو اسم موديل لعرض الأصناف اللي تقدر تطلبها.</div>'; return; }
+    if (!term) { requestHits = []; requestShown = 0; host.innerHTML = '<div class="request-hint">اكتب كود الصنف أو اسمه أو اسم الفرع لعرض المتاح.</div>'; return; }
     host.innerHTML = '<div class="request-hint">جارٍ البحث…</div>';
     try {
+      // The balances come first so a search by branch name can be answered from the same read.
+      let holders = await availability();
+      if (!holders.length) holders = await availability(true);
+      if (run !== requestRun) return;
       const found = await api(`/v1/catalog/search?q=${encodeURIComponent(term)}`);
       if (run !== requestRun) return;
-      const list = Array.isArray(found) ? found : [];
-      host.innerHTML = list.length
-        ? `<div class="request-count">${list.length} صنف — اختار اللي عايز تطلبه</div>` + list.map((row, index) => `<div class="request-row"><div class="request-meta"><b>${esc(row.name || '')}</b><span><span class="code">${esc(row.sku || '')}</span> · ${esc(row.size || '')} / ${esc(row.color || '')}</span></div><button class="btn small primary" data-request="${index}">طلب</button></div>`).join('')
-        : '<div class="request-hint">مفيش نتائج بالكود ده. جرّب SKU أو باركود أو اسم موديل.</div>';
-      host.querySelectorAll('[data-request]').forEach((button) => {
-        button.onclick = () => {
-          const row = list[Number(button.dataset.request)];
-          openTransferDialog({ id: row.variant_id, sku: row.sku, size: row.size, color_name: row.color, models: { name: row.name } });
-        };
-      });
+      let list = Array.isArray(found) ? found : [];
+      const branchHit = availabilityCache.rows.find((row) => String(row.branch_name || '').includes(term));
+      if (!list.length && branchHit) {
+        // A branch name is a valid search: every product that branch can send us, most first.
+        const ids = new Set(availabilityCache.rows.filter((row) => row.branch_name === branchHit.branch_name && Number(row.available) > 0).map((row) => row.variant_id));
+        const all = await api('/v1/catalog/search?q=');
+        list = (Array.isArray(all) ? all : []).filter((row) => ids.has(row.variant_id));
+      }
+      if (run !== requestRun) return;
+      requestHits = list;
+      requestShown = 0;
+      if (!list.length) { host.innerHTML = '<div class="request-hint">مفيش نتائج بالكود ده. جرّب SKU أو باركود أو اسم موديل أو اسم فرع.</div>'; return; }
+      paintRequestCards();
     } catch (error) {
       if (run === requestRun) host.innerHTML = `<div class="notice error">${esc(error.message || 'تعذر البحث.')}</div>`;
     }
