@@ -44,6 +44,11 @@ type Props<T> = {
   searchColumns?: string[];
   /** search columns of an `!inner` embedded relation instead (e.g. employee name); PostgREST cannot OR own and embedded columns in one filter */
   searchRelation?: { table: string; columns: string[] };
+  // Some screens have to search across a relation two levels away (stock -> variants -> models), which
+  // PostgREST cannot express as one OR. For those the screen resolves the matching parent ids itself and
+  // the table filters on them; everything else keeps the plain relation search above.
+  resolveSearchIds?: (term: string) => Promise<string[]>;
+  searchIdColumn?: string;
   searchPlaceholder?: string;
   defaultSort: { column: string; asc: boolean };
   pageSizes?: number[];
@@ -68,7 +73,7 @@ export { pageWindow };
 
 export default function ServerTable<T extends Record<string, any>>(props: Props<T>) {
   const {
-    db, table, select, columns, base = [], filters = [], searchColumns = [], searchRelation, searchPlaceholder = 'بحث…', defaultSort,
+    db, table, select, columns, base = [], filters = [], searchColumns = [], searchRelation, resolveSearchIds, searchIdColumn, searchPlaceholder = 'بحث…', defaultSort,
     pageSizes = [10, 25, 50, 100], rowKey, onRowClick, refreshKey = 0, emptyTitle = 'لا توجد سجلات مطابقة',
     emptyHint = 'غيّر البحث أو الفلاتر، أو أضف أول سجل.', exportName = 'export', canExport = false, bulkActions = [], toolbar, rowClassName, tieBreakers = ['id'], detail,
   } = props;
@@ -115,6 +120,15 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
   // screen issued the same six-second query six times for one open).
   const relationKey = JSON.stringify(searchRelation || null);
   const relation = useMemo(() => (searchRelation ? { table: searchRelation.table, columns: searchRelation.columns } : undefined), [relationKey]);
+  const [resolved, setResolved] = useState<{ term: string; ids: string[] } | null>(null);
+  const hasResolver = typeof resolveSearchIds === 'function';
+  useEffect(() => {
+    if (!hasResolver || !debounced) { setResolved(null); return; }
+    let cancelled = false;
+    resolveSearchIds!(debounced).then((ids) => { if (!cancelled) setResolved({ term: debounced, ids }); }).catch(() => { if (!cancelled) setResolved({ term: debounced, ids: [] }); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debounced, hasResolver]);
 
   useEffect(() => { const t = window.setTimeout(() => setDebounced(safeSearch(search)), 300); return () => window.clearTimeout(t); }, [search]);
   useEffect(() => { setPage(1); }, [debounced, values, sort, pageSize, baseKey, table]);
@@ -133,13 +147,19 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
       else if (f.kind === 'date_from') q = q.gte(f.column, cairoStartOfDay(v));
       else if (f.kind === 'date_to') q = q.lt(f.column, cairoNextDay(v));
     }
-    if (debounced && relation) q = q.or(relation.columns.map((c) => `${c}.ilike.%${debounced}%`).join(','), { referencedTable: relation.table });
+    if (debounced && hasResolver && searchIdColumn && resolved && resolved.term === debounced) {
+      // an empty match list must still return nothing, not everything
+      q = q.in(searchIdColumn, resolved.ids.length ? resolved.ids : ['00000000-0000-0000-0000-000000000000']);
+    } else if (debounced && hasResolver && searchIdColumn) {
+      // the resolver has not answered for this term yet: show nothing rather than the unfiltered table
+      q = q.in(searchIdColumn, ['00000000-0000-0000-0000-000000000000']);
+    } else if (debounced && relation) q = q.or(relation.columns.map((c) => `${c}.ilike.%${debounced}%`).join(','), { referencedTable: relation.table });
     else if (debounced && searchColumns.length) q = q.or(searchColumns.map((c) => `${c}.ilike.%${debounced}%`).join(','));
     q = q.order(sort.column, { ascending: sort.asc });
     for (const column of tieBreakers) if (column !== sort.column) q = q.order(column, { ascending: true });
     return q;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db, table, select, baseKey, values, debounced, sort, filtersKey, searchKey, relationKey, relation, tieKey]);
+  }, [db, table, select, baseKey, values, debounced, sort, filtersKey, searchKey, relationKey, relation, tieKey, resolved]);
 
   useEffect(() => {
     if (!db) { setLoading(false); return; }

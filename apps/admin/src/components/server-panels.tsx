@@ -245,7 +245,28 @@ export function StockTable({ db, companyId, locations, locationIds, hideLocation
   const base: [string, 'eq' | 'neq' | 'is' | 'gte' | 'lte' | 'in', unknown][] = [['company_id', 'eq', companyId]];
   if (locationIds && locationIds.length) base.push(['location_id', 'in', locationIds]);
   return <ServerTable db={db} table="inventory_balances" select="location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants!inner(sku,size,color_name,models(name,code))" base={base}
-    columns={columns} filters={filters} searchRelation={{ table: 'variants', columns: ['sku', 'barcode'] }} searchPlaceholder="ابحث بكود الصنف أو الباركود…" defaultSort={{ column: 'on_hand', asc: false }} tieBreakers={['location_id', 'variant_id']} rowKey={(r) => `${r.location_id}:${r.variant_id}`} refreshKey={refreshKey} exportName="stock-balances" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper' || role === 'branch_manager'}
+    columns={columns} filters={filters} resolveSearchIds={async (term: string) => {
+      // The stock screen has to find a row from what a person actually knows: the SKU, the barcode, the
+      // product name, or the model code. PostgREST cannot OR across a two-level embed, so the matches are
+      // resolved here and the table filters on the variant ids.
+      const clean = term.replace(/[,()*]/g, ' ').trim();
+      if (!clean) return [];
+      const like = `%${clean}%`;
+      const [byCode, models] = await Promise.all([
+        db.from('variants').select('id').or(`sku.ilike.${like},barcode.ilike.${like}`).limit(1000),
+        db.from('models').select('id').or(`name.ilike.${like},code.ilike.${like}`).limit(500),
+      ]);
+      const modelIds = ((models?.data as any[]) || []).map((m) => m.id);
+      let byModel: any[] = [];
+      if (modelIds.length) {
+        const { data } = await db.from('variants').select('id').in('model_id', modelIds).limit(2000);
+        byModel = (data as any[]) || [];
+      }
+      const ids = new Set<string>();
+      for (const v of ((byCode?.data as any[]) || [])) ids.add(v.id);
+      for (const v of byModel) ids.add(v.id);
+      return [...ids];
+    }} searchIdColumn="variant_id" searchPlaceholder="ابحث بكود الصنف أو الباركود أو اسم الموديل…" defaultSort={{ column: 'on_hand', asc: false }} tieBreakers={['location_id', 'variant_id']} rowKey={(r) => `${r.location_id}:${r.variant_id}`} refreshKey={refreshKey} exportName="stock-balances" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper' || role === 'branch_manager'}
     emptyTitle="لا توجد أرصدة" emptyHint="تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون." rowClassName={(r) => Number(r.on_hand) <= 0 ? 'row-alert' : undefined} />;
 }
 
