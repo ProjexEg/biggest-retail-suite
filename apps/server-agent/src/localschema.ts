@@ -27,8 +27,21 @@ create or replace function auth.role() returns text language sql stable as $$
   select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), 'authenticated') $$;
 create or replace function auth.jwt() returns jsonb language sql stable as $$
   select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
-create table if not exists auth.users(id uuid primary key default gen_random_uuid(), email text unique,
-  encrypted_password text, raw_user_meta_data jsonb default '{}'::jsonb, created_at timestamptz default now());
+create table if not exists auth.users(
+  instance_id uuid, id uuid primary key default gen_random_uuid(), aud text, role text, email text unique,
+  encrypted_password text, email_confirmed_at timestamptz, invited_at timestamptz,
+  confirmation_token text, confirmation_sent_at timestamptz, recovery_token text, recovery_sent_at timestamptz,
+  email_change_token_new text, email_change text, email_change_sent_at timestamptz, last_sign_in_at timestamptz,
+  raw_app_meta_data jsonb default '{}'::jsonb, raw_user_meta_data jsonb default '{}'::jsonb, is_super_admin boolean,
+  created_at timestamptz default now(), updated_at timestamptz default now(), phone text, phone_confirmed_at timestamptz,
+  phone_change text, phone_change_token text, phone_change_sent_at timestamptz, confirmed_at timestamptz generated always as (least(email_confirmed_at, phone_confirmed_at)) stored,
+  email_change_token_current text, email_change_confirm_status smallint default 0, banned_until timestamptz,
+  reauthentication_token text, reauthentication_sent_at timestamptz, is_sso_user boolean default false, deleted_at timestamptz,
+  is_anonymous boolean default false);
+create table if not exists auth.identities(
+  id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id) on delete cascade,
+  identity_data jsonb, provider text, provider_id text, last_sign_in_at timestamptz,
+  created_at timestamptz default now(), updated_at timestamptz default now(), email text);
 `;
 
 export type SchemaReport = {
@@ -92,6 +105,8 @@ export async function applyLocalSchema(pool: Pool): Promise<SchemaReport> {
       // One transaction per migration: a failure leaves the database at the last good file, not halfway.
       await client.query('begin');
       try {
+        // Marks this database as the shop's mirror, so the replica triggers stay off here.
+        await client.query(`select set_config('biggest.local_mirror', 'on', true)`);
         await client.query(sql);
         await client.query('insert into public.local_schema_migrations(name) values($1) on conflict do nothing', [file]);
         await client.query('commit');
@@ -101,6 +116,17 @@ export async function applyLocalSchema(pool: Pool): Promise<SchemaReport> {
         throw new Error(`${file}: ${(error as Error).message}`);
       }
     }
+    // The mirror has no tills to feed, so the branch change feed has no consumer here. Leaving it on would
+    // make every copied row write a change row the machine never reads.
+    await client.query(`
+      do $$ declare t record; begin
+        for t in select c.relname, g.tgname from pg_trigger g join pg_class c on c.oid = g.tgrelid
+                  join pg_namespace n on n.oid = c.relnamespace
+                 where n.nspname = 'public' and not g.tgisinternal and g.tgname like '%\_change\_log'
+        loop
+          execute format('alter table public.%I disable trigger %I', t.relname, t.tgname);
+        end loop;
+      end $$`).catch(() => undefined);
     return { ok: true, serverVersion, applied, skipped };
   } catch (error) {
     return { ok: false, serverVersion, applied, skipped, error: (error as Error).message };

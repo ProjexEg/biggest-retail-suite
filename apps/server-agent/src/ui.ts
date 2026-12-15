@@ -17,6 +17,10 @@ type Deps = {
   testDatabase: (url: string) => Promise<string>;
   logs: () => string[];
   restart: () => void;
+  /** The shop machine's full copy of the cloud database. */
+  replicaStatus: () => Promise<unknown>;
+  replicaStart: () => Promise<unknown>;
+  replicaStop: () => Promise<unknown>;
 };
 
 const sessions = new Map<string, number>();
@@ -128,6 +132,18 @@ export function uiRouter(deps: Deps): Router {
   });
   router.post('/ui/api/test-db', auth, express.json({ limit: '4kb' }), async (req, res) => {
     try { res.json({ ok: true, message: await deps.testDatabase(String(req.body?.url || loadConfig().localDatabaseUrl)) }); } catch (e) { res.status(422).json({ error: e instanceof Error ? e.message : 'فشل الاتصال.' }); }
+  });
+  router.get('/ui/api/replica', auth, async (_req, res) => {
+    try { res.json({ ok: true, ...(await deps.replicaStatus()) as object }); }
+    catch (e) { res.status(503).json({ error: e instanceof Error ? e.message : 'تعذر قراءة حالة النسخة المحلية.' }); }
+  });
+  router.post('/ui/api/replica/start', auth, express.json({ limit: '2kb' }), async (req, res) => {
+    try { res.json({ ok: true, ...(await deps.replicaStart()) as object }); }
+    catch (e) { res.status(422).json({ error: e instanceof Error ? e.message : 'تعذر بدء النسخ الكامل.' }); }
+  });
+  router.post('/ui/api/replica/stop', auth, async (_req, res) => {
+    try { res.json({ ok: true, ...(await deps.replicaStop()) as object }); }
+    catch (e) { res.status(422).json({ error: e instanceof Error ? e.message : 'تعذر إيقاف النسخة المحلية.' }); }
   });
   router.post('/ui/api/restart', auth, (_req, res) => { res.json({ ok: true }); setTimeout(deps.restart, 300); });
   return router;

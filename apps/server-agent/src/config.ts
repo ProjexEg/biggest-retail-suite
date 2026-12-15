@@ -13,6 +13,12 @@ export type ServerConfig = {
   port: number;
   timezone: string;
   localDatabaseUrl: string;
+  /** The cloud database this machine keeps a full local copy of (Supabase's own Postgres connection). */
+  cloudDatabaseUrl: string;
+  /** Full copy + continuous catch-up, on by default once a cloud database is configured. */
+  replicaEnabled: boolean;
+  /** How often the catch-up pass runs, in seconds. */
+  replicaIntervalSeconds: number;
   pgDumpPath: string;
   backupEncryptionKey: string;
   apiToken: string;
@@ -53,6 +59,9 @@ function defaults(): ServerConfig {
     port: Number(process.env.SERVER_AGENT_PORT || 4399),
     timezone: process.env.SERVER_TIMEZONE || 'Africa/Cairo',
     localDatabaseUrl: process.env.LOCAL_DATABASE_URL || '',
+    cloudDatabaseUrl: process.env.CLOUD_DATABASE_URL || '',
+    replicaEnabled: process.env.REPLICA_ENABLED !== '0',
+    replicaIntervalSeconds: Number(process.env.REPLICA_INTERVAL_SECONDS || 15),
     pgDumpPath: (process.env.PG_DUMP_PATH || '').trim().replace(/^(["'])(.*)\1$/, '$2'),
     backupEncryptionKey: process.env.BACKUP_ENCRYPTION_KEY || '',
     apiToken: process.env.SERVER_API_TOKEN || '',
@@ -110,6 +119,11 @@ export function validateConfig(input: Record<string, unknown>, current: ServerCo
   try { new Intl.DateTimeFormat('en', { timeZone: next.timezone }); } catch { throw new Error('المنطقة الزمنية غير صحيحة (مثال: Africa/Cairo).'); }
   next.localDatabaseUrl = text('localDatabaseUrl', 1000);
   if (next.localDatabaseUrl && !/^postgres(ql)?:\/\//i.test(next.localDatabaseUrl)) throw new Error('رابط قاعدة البيانات يجب أن يبدأ بـ postgresql://');
+  next.cloudDatabaseUrl = text('cloudDatabaseUrl', 1000);
+  if (next.cloudDatabaseUrl && !/^postgres(ql)?:\/\//i.test(next.cloudDatabaseUrl)) throw new Error('رابط قاعدة البيانات السحابية يجب أن يبدأ بـ postgresql://');
+  if (next.cloudDatabaseUrl && next.localDatabaseUrl && next.cloudDatabaseUrl === next.localDatabaseUrl) throw new Error('رابط القاعدة السحابية لا يمكن أن يكون نفسه رابط القاعدة المحلية.');
+  next.replicaEnabled = input.replicaEnabled === undefined ? current.replicaEnabled : input.replicaEnabled === true || input.replicaEnabled === 'true' || input.replicaEnabled === '1';
+  next.replicaIntervalSeconds = int('replicaIntervalSeconds', 5, 3600, 'الفاصل بين مزامنات النسخة المحلية (بالثواني)');
   next.pgDumpPath = text('pgDumpPath', 1000);
   next.keepDaily = int('keepDaily', 1, 365, 'عدد النسخ اليومية');
   next.keepWeekly = int('keepWeekly', 1, 104, 'عدد النسخ الأسبوعية');

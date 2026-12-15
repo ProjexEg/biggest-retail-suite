@@ -16,6 +16,7 @@ import { signIn as operatorSignIn, refresh as operatorRefresh, logAction } from 
 import { uiRouter } from './ui.js';
 import { lanRouter, localPool } from './lan.js';
 import { decryptEnvelope, encryptEnvelope } from './envelope.js';
+import { Replica } from './replica.js';
 
 dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
 
@@ -41,6 +42,21 @@ if (serverToken.length < 32) setupIssues.push('رمز الـ API غير مضبو
 if (backupSecret.length < 32) setupIssues.push('مفتاح تشفير النسخ غير مضبوط أو أقصر من 32 حرفًا');
 if (!pool) setupIssues.push('رابط قاعدة البيانات المحلية غير مضبوط');
 if (setupIssues.length) console.warn('[setup required] ' + setupIssues.join(' | ') + ' — افتح واجهة السيرفر لإكمال الإعداد.');
+
+// The shop machine's full copy of the cloud database: a complete copy once, then every change after it.
+// Off unless a cloud database is configured; a machine that holds customer data must also have the backup
+// encryption key set, or it will not start.
+const replica = new Replica({
+  localPool: () => pool,
+  cloudUrl: () => cfg.cloudDatabaseUrl,
+  backupKeySet: () => cfg.backupEncryptionKey.length >= 32,
+  intervalSeconds: () => cfg.replicaIntervalSeconds,
+  backupNow: async () => {
+    const result = await performBackup('daily');
+    return { file: result.file, bytes: result.bytes, verified: result.verified === true };
+  },
+  log: (message) => console.log(message),
+});
 
 const logBuffer: string[] = [];
 for (const level of ['log', 'warn', 'error'] as const) {
@@ -520,6 +536,9 @@ app.use(uiRouter({
   restoreBackup: input => restoreBackup(input),
   testDatabase: async url => { const probe = new Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 5000 }); try { const { rows } = await probe.query('select current_database() as db, version() as v'); return `متصل بقاعدة ${rows[0].db}`; } finally { await probe.end().catch(() => undefined); } },
   logs: () => logBuffer,
+  replicaStatus: () => replica.status(),
+  replicaStart: () => replica.start(),
+  replicaStop: () => replica.stop(),
   restart: () => { console.log('[restart requested from UI]'); process.exit(0); },
 }));
 
@@ -558,6 +577,27 @@ app.post('/admin/export-weekly', requireServerToken, async (_req, res) => {
   catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : 'EXPORT_FAILED' }); }
 });
 
+// ---- the local copy of the cloud database ----
+app.get('/v1/replica/status', requireServerToken, async (_req, res) => {
+  try { res.json(await replica.status()); }
+  catch (error) { res.status(503).json({ error: 'REPLICA_STATUS_FAILED', message: (error as Error).message }); }
+});
+
+app.post('/v1/replica/start', requireServerToken, async (_req, res) => {
+  try { res.json({ ok: true, ...(await replica.start()) }); }
+  catch (error) { res.status(422).json({ error: 'REPLICA_START_FAILED', message: (error as Error).message }); }
+});
+
+app.post('/v1/replica/stop', requireServerToken, async (_req, res) => {
+  try { res.json({ ok: true, ...(await replica.stop()) }); }
+  catch (error) { res.status(422).json({ error: 'REPLICA_STOP_FAILED', message: (error as Error).message }); }
+});
+
+app.post('/v1/replica/catch-up', requireServerToken, async (_req, res) => {
+  try { res.json({ ok: true, ...(await replica.catchUpOnce()) }); }
+  catch (error) { res.status(422).json({ error: 'REPLICA_CATCHUP_FAILED', message: (error as Error).message }); }
+});
+
 cron.schedule(cfg.dailyCron, async () => {
   try { const result = await performBackup('daily'); console.log('[daily backup]', result.file); }
   catch (error) { console.error('[daily backup failed]', error instanceof Error ? error.message : error); }
@@ -575,6 +615,11 @@ cron.schedule(cfg.monthlyCron, async () => {
 }, { timezone });
 
 const server = app.listen(port, '127.0.0.1', () => console.log(`Server Agent listening on 127.0.0.1:${port} (${timezone})`));
+
+// A copy that was already complete keeps catching up after a restart, without anyone opening the screen.
+if (cfg.replicaEnabled && cfg.cloudDatabaseUrl && pool) {
+  replica.resumeIfReady().catch((error) => console.error('[replica] resume failed', error instanceof Error ? error.message : error));
+}
 async function shutdown() {
   server.close();
   await pool?.end().catch(() => undefined);
