@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { bodyTooLarge, hitRateLimit, limitForPath, MAX_BODY_BYTES } from './rate-limit';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
 import { createClient } from '@supabase/supabase-js';
@@ -23,7 +24,6 @@ type Env = {
   PRODUCT_MEDIA?: { put: (key: string, value: ArrayBuffer, options?: any) => Promise<unknown>; delete: (key: string) => Promise<void> };
 };
 const app = new Hono<{ Bindings: Env }>();
-const requestTimes = new Map<string, number[]>();
 const ALLOWED_ORIGINS = (env: Env) => [env.ADMIN_ORIGIN, env.STORE_ORIGIN, 'http://localhost:3000', 'http://localhost:3001'].filter(Boolean);
 const dbFor = (env: Env) => {
   const secret = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
@@ -74,6 +74,8 @@ function publicMediaBase(value?: string) {
     return parsed.origin + parsed.pathname.replace(/\/$/, '');
   } catch { return ''; }
 }
+/** Path ids are checked before they reach the database, so a malformed id is a 400 and not a query. */
+const isUuid = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const jsonError = (code: string, status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 426 | 429 | 500 | 503, message?: string) => ({ error: code, ...(message ? { message } : {}) });
 
 async function sha256Hex(value: string) {
@@ -98,32 +100,6 @@ function normalizeEgyptPhone(value: string) {
   if (digits.startsWith('0')) digits = digits.slice(1);
   return `+20${digits}`;
 }
-/**
- * Rate limiting that actually holds across instances: a counter in the RATE_LIMIT KV namespace when it is
- * bound, and the old in-memory window only as a fallback for a deployment without the binding.
- * The KV counter is bucketed by window, so the key expires on its own and never grows.
- */
-async function hitRateLimit(env: Env, key: string, max = 6, windowMs = 60_000) {
-  const kv = env.RATE_LIMIT;
-  if (kv) {
-    const bucket = Math.floor(Date.now() / windowMs);
-    const kvKey = `rl:${key}:${bucket}`;
-    try {
-      const current = Number((await kv.get(kvKey)) || 0);
-      if (current >= max) return false;
-      await kv.put(kvKey, String(current + 1), { expirationTtl: Math.max(60, Math.ceil(windowMs / 1000) * 2) });
-      return true;
-    } catch { /* fall through to the in-memory window rather than failing the request */ }
-  }
-  const now = Date.now();
-  const current = (requestTimes.get(key) || []).filter(t => now - t < windowMs);
-  if (current.length >= max) return false;
-  current.push(now);
-  requestTimes.set(key, current);
-  if (requestTimes.size > 5000) requestTimes.clear();
-  return true;
-}
-
 async function fetchAllRows<T = any>(queryFactory: () => any, pageSize = 1000, maximum = 50_000): Promise<T[]> {
   const rows: T[] = [];
   for (let offset = 0; offset < maximum; offset += pageSize) {
@@ -145,6 +121,22 @@ app.use('*', cors({
 }));
 app.use('*', async (c, next) => {
   const requestId = crypto.randomUUID();
+  // Every request is counted twice: once per caller address and once per device, so one noisy client
+  // cannot spend the whole branch's budget. The store's public order endpoints get a tighter budget.
+  if (c.req.path.startsWith('/v1/')) {
+    const limits = limitForPath(c.req.path);
+    const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown';
+    const device = c.req.header('x-device-token') || c.req.query('deviceId') || '';
+    const ipOk = await hitRateLimit(c.env, `ip:${ip}:${c.req.path.split('/').slice(0, 4).join('/')}`, limits.perIp, limits.windowMs);
+    const deviceOk = device ? await hitRateLimit(c.env, `dev:${device}:${c.req.path.split('/').slice(0, 4).join('/')}`, limits.perDevice, limits.windowMs) : true;
+    if (!ipOk || !deviceOk) {
+      c.header('Retry-After', String(Math.ceil(limits.windowMs / 1000)));
+      return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كتير في وقت قصير — استنى شوية وجرب تاني.'), 429);
+    }
+    if (bodyTooLarge(c.req.header('content-length'))) {
+      return c.json(jsonError('PAYLOAD_TOO_LARGE', 413, `حجم الطلب أكبر من ${Math.round(MAX_BODY_BYTES / 1024)} كيلوبايت.`), 413);
+    }
+  }
   c.header('X-Request-Id', requestId);
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -203,6 +195,7 @@ function authFailure(c: any, code: string | undefined) {
 // Delete a product. Children rows (images, variants, provenance) are removed first; when the product is
 // already part of stock or sales history the delete is refused by the database and the product is archived instead.
 app.delete('/v1/admin/models/:modelId', async c => {
+  if (!isUuid(c.req.param('modelId'))) return c.json(jsonError('INVALID_ID', 400, 'المعرّف غير صالح.'), 400);
   const auth = await authorizedStorefrontEditor(c, 'catalog');
   if ('error' in auth) return authFailure(c, auth.error);
   const modelId = c.req.param('modelId');
@@ -519,6 +512,7 @@ app.post('/v1/admin/models/:modelId/images', async c => {
 });
 
 app.delete('/v1/admin/models/:modelId/images/:imageId', async c => {
+  if (!isUuid(c.req.param('imageId'))) return c.json(jsonError('INVALID_ID', 400, 'المعرّف غير صالح.'), 400);
   const auth = await authorizedStorefrontEditor(c, 'catalog');
   if ('error' in auth) return authFailure(c, auth.error);
   if (!c.env.PRODUCT_MEDIA) return c.json(jsonError('PRODUCT_MEDIA_NOT_CONFIGURED', 503), 503);
