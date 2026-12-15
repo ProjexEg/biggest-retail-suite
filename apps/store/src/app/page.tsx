@@ -6,7 +6,12 @@ export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
   const brand = config.brand?.name || 'BIGGEST';
   const description = config.seo?.description || config.brand?.description || 'ملابس رجالي بمقاسات كبيرة من BIGGEST.';
-  return { title: config.seo?.siteTitle || `${brand} | ملابس رجالي بمقاسات كبيرة`, description, alternates: { canonical: '/' }, openGraph: { title: config.seo?.siteTitle || `${brand} | ملابس رجالي بمقاسات كبيرة`, description, type: 'website' } };
+  // A page that declares its own openGraph replaces the layout's, so the home page names the image and the
+  // canonical URL itself; without them a shared link had no picture and no og:url.
+  const candidate = config.seo?.ogImageUrl || config.brand?.logoUrl || '';
+  const image = candidate.startsWith('https://') || (candidate.startsWith('/') && !candidate.startsWith('//')) ? candidate : '/brand/logo-black.png';
+  const title = config.seo?.siteTitle || `${brand} | ملابس رجالي بمقاسات كبيرة`;
+  return { title, description, alternates: { canonical: '/' }, openGraph: { title, description, type: 'website', locale: 'ar_EG', siteName: brand, url: '/', images: [{ url: image, alt: brand }] }, twitter: { card: 'summary_large_image', title, description, images: [image] } };
 }
 export default async function HomePage() {
   const initial = await getServerStoreData();

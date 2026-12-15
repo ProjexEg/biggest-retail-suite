@@ -5,7 +5,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
   const brand = config.brand?.name || 'BIGGEST';
   const description = config.brand?.description || 'ملابس رجالي بمقاسات كبيرة، مع اهتمام براحة اللبس ووضوح المقاس.';
-  return { title: `من نحن`, description, alternates: { canonical: '/about' }, openGraph: { title: `من نحن`, description, type: 'website' } };
+  return { title: `من نحن`, description, alternates: { canonical: '/about' }, openGraph: { title: `من نحن`, description, type: 'website', locale: 'ar_EG', url: '/about', images: [{ url: '/brand/logo-black.png', alt: 'BIGGEST' }] } };
 }
 export default async function AboutPage() {
   const { config, branches } = await getServerStorefront();
