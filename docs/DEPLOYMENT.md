@@ -50,3 +50,24 @@ The repository currently includes migrations `0001_core.sql` through `0020_bigge
 Copy `apps/store/.env.local.example` to `apps/store/.env.local`. Set `NEXT_PUBLIC_API_URL` to the deployed Worker URL and `NEXT_PUBLIC_STORE_URL` to the final HTTPS store domain. Set only the official brand WhatsApp/Instagram/Facebook/TikTok URLs; blank values are intentionally hidden rather than displaying fake contact accounts. In Worker secrets, configure `STORE_WHATSAPP_NUMBER` without a plus sign if you want the successful checkout to open the brand WhatsApp conversation. Do not publish the example phone number or the localhost URL.
 
 The public catalogue requires real model photos in R2, valid active variants and stock in the selected policy locations. If no image is uploaded to a model, the Worker omits that model from the live catalogue. No static sample products, prices or stock are provided as a fallback.
+
+## The local server's cloud connection (replication)
+
+The local server pulls a full copy of the cloud database and then keeps up with it, so it needs a
+Postgres connection string for the Supabase project, not the API URL and not the API keys.
+
+- Use the pooler, not the direct database host. The direct host (`db.<ref>.supabase.co`) often has no
+  A record for a shop's network, while the pooler always answers.
+- The pooler host is `aws-1-<region>.pooler.supabase.com` for projects created on the current platform
+  and `aws-0-<region>.pooler.supabase.com` for older ones. Getting the generation wrong looks like a
+  credentials problem but is not: `aws-0` answers `(ENOTFOUND) tenant/user postgres.<ref> not found`
+  while `aws-1` reaches the project and asks for the password. The project's region is on its settings
+  page; for BIGGEST it is `eu-west-1`.
+- The user name is `postgres.<project-ref>`, the database is `postgres`, and the password is the
+  project's database password (Project Settings → Database → Reset database password if it is lost;
+  it cannot be read back from the dashboard or the management API).
+- Prefer port `5432` (session mode) for the replica. The copy runs inside one repeatable-read
+  transaction and the catch-up reads a snapshot bound, so a session-mode connection keeps every
+  statement on the same backend. Port `6543` (transaction mode) works for single statements but is
+  not the right default for a long copy.
+- Always `sslmode=require`. Put the string in the server's settings screen, not in a file in the repo.
