@@ -341,7 +341,10 @@ window.OFFICE = (function () {
   // --- stock -----------------------------------------------------------------------------
   async function loadStock(force) {
     const meta = await fetchMirror('stock', { refresh: force });
-    const rows = meta.rows || [];
+    // This screen is the branch's own stock and nothing else: no other branch, no other location,
+    // no warehouse and no online-store rows, whatever the saved copy happens to hold.
+    const ownId = ownLocation()?.id;
+    const rows = ownId ? (meta.rows || []).filter((row) => !row.location_id || row.location_id === ownId) : (meta.rows || []);
     cache.stock = rows;
     freshnessLine(meta, 'stockMeta');
     const text = ($('stockSearch').value || '').trim().toLowerCase();
@@ -366,16 +369,9 @@ window.OFFICE = (function () {
         <td>${Number(row.on_hand || 0)}</td>
         <td>${Number(row.reserved || 0)}</td>
         <td>${available <= 0 ? '<span class="state red">نفد</span>' : available <= 3 ? `<span class="state amber">${available}</span>` : `<span class="state green">${available}</span>`}</td>
-        <td class="row-actions">${available > 0 ? '' : `<button class="btn small" data-ask="${esc(variant.id || '')}">طلب من فرع</button><button class="btn small" data-warehouse="${esc(variant.id || '')}">طلب من المخزن</button>`}</td>
+        <td class="row-actions"></td>
       </tr>`;
     }, '<tr><td colspan="8"><div class="empty"><b>لا توجد أرصدة</b>تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون.</div></td></tr>', () => loadStock(false).catch(() => {}));
-    const byId = new Map(slice.map((row) => [row.variants?.id, row.variants]));
-    $('stockList').querySelectorAll('[data-ask]').forEach((button) => {
-      button.onclick = () => openTransferDialog(byId.get(button.dataset.ask));
-    });
-    $('stockList').querySelectorAll('[data-warehouse]').forEach((button) => {
-      button.onclick = () => openWarehouseRequest(byId.get(button.dataset.warehouse));
-    });
     bindFilters('stock', () => loadStock(false).catch(() => {}));
   }
 
@@ -872,9 +868,6 @@ window.OFFICE = (function () {
   // --- wiring ----------------------------------------------------------------------------
   $('stockSearch').addEventListener('input', () => { if (cache.stock) loadStock(false).catch(() => {}); });
   $('stockReload').onclick = () => loadStock(true).catch((error) => renderError('stock', error));
-  $('requestTransferBtn').onclick = () => {
-    P.message('اختار الصنف من الجدول واضغط «طلب من فرع».');
-  };
   // Exports carry every column, including the line items the row keeps folded away.
   $('transfersCsv').onclick = () => {
     const text = ($('transfersSearch').value || '').trim().toLowerCase();
@@ -899,9 +892,42 @@ window.OFFICE = (function () {
       rows.map((row) => [row.profiles?.full_name || '', row.branches?.name || '', row.event_type === 'clock_in' ? 'حضور' : row.event_type === 'clock_out' ? 'انصراف' : row.event_type, Number(row.points || 0), row.clock_source || '', row.reason || '', String(row.occurred_at || '').slice(0, 16).replace('T', ' ')]));
   };
 
+  // Requesting stock starts with a search, never with a list of every product: the cashier types an
+  // SKU, a barcode or a model name, and only then do products appear. Another branch's balance shows
+  // up inside that request and nowhere else on the till.
+  let requestRun = 0;
+  async function searchForRequest() {
+    const host = $('requestResults');
+    const term = ($('requestSearch').value || '').trim();
+    const run = ++requestRun;
+    if (!term) { host.innerHTML = ''; return; }
+    host.innerHTML = '<div class="notice">جارٍ البحث…</div>';
+    try {
+      const found = await api(`/v1/catalog/search?q=${encodeURIComponent(term)}`);
+      if (run !== requestRun) return;
+      const list = Array.isArray(found) ? found : [];
+      host.innerHTML = list.length
+        ? `<div class="notice">${list.length} نتيجة — اختار الصنف اللي عايز تطلبه.</div>` + list.map((row, index) => `<div class="request-row"><div><b>${esc(row.name || '')}</b> · <span class="code">${esc(row.sku || '')}</span> · ${esc(row.size || '')} / ${esc(row.color || '')}</div><button class="btn small primary" data-request="${index}">طلب</button></div>`).join('')
+        : '<div class="notice">مفيش نتائج بالكود ده. جرّب SKU أو باركود أو اسم موديل.</div>';
+      host.querySelectorAll('[data-request]').forEach((button) => {
+        button.onclick = () => {
+          const row = list[Number(button.dataset.request)];
+          openTransferDialog({ id: row.variant_id, sku: row.sku, size: row.size, color_name: row.color, models: { name: row.name } });
+        };
+      });
+    } catch (error) {
+      if (run === requestRun) host.innerHTML = `<div class="notice error">${esc(error.message || 'تعذر البحث.')}</div>`;
+    }
+  }
+  let requestTimer = null;
+  $('requestSearch').addEventListener('input', () => {
+    clearTimeout(requestTimer);
+    requestTimer = setTimeout(() => { searchForRequest().catch(() => {}); }, 250);
+  });
   $('newTransferBtn').onclick = () => {
-    setView('stock');
-    P.message('اختار الصنف اللي عايزه من المخزن واضغط «طلب من فرع».');
+    setView('transfers');
+    $('requestSearch').focus();
+    P.message('ابحث عن الصنف بالـ SKU أو الباركود أو اسم الموديل.');
   };
   // --- reports ---------------------------------------------------------------------------
   // The website gives a branch account a reports screen; the till had none. These are computed from

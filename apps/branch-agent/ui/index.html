@@ -124,6 +124,7 @@ table.grid tr:last-child td{border-bottom:0}
 .state.red{background:#fae9e7;color:#a04c45}
 .state.blue{background:#eaf0f6;color:#3d6285}
 .row-actions{display:flex;gap:5px;justify-content:flex-end}
+.request-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px;border:1px solid #e6ece6;border-radius:9px;margin-bottom:6px;background:#fff;font-size:11px}
 .veil{position:fixed;inset:0;background:#12251dc4;display:none;align-items:center;justify-content:center;padding:20px;z-index:30;backdrop-filter:blur(3px)}
 .veil.open{display:flex}
 .dialog{background:#fff;width:min(480px,100%);max-height:90vh;overflow:auto;border-radius:17px;padding:20px;box-shadow:0 30px 80px #0004}
@@ -206,13 +207,16 @@ table.grid tr:last-child td{border-bottom:0}
 
     <section id="stockView" class="hidden">
       <div class="card"><div class="card-head"><h2>المخازن والأرصدة</h2><small id="stockMeta">أرصدة مخزن الفرع من نفس قاعدة بيانات الموقع</small></div>
-        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row"><label class="search-box"><span>⌕</span><input id="stockSearch" placeholder="ابحث بكود الصنف أو الباركود…"/></label><label class="date-box">المقاس <input id="stockSize" style="width:90px" placeholder="مثال M"/></label><button class="btn primary" id="stockReload">تحديث</button><button class="btn" id="requestTransferBtn">طلب من فرع</button></div></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row"><label class="search-box"><span>⌕</span><input id="stockSearch" placeholder="ابحث بكود الصنف أو الباركود…"/></label><label class="date-box">المقاس <input id="stockSize" style="width:90px" placeholder="مثال M"/></label><button class="btn primary" id="stockReload">تحديث</button></div></div>
         <div class="table-wrap"><table class="grid" id="stockTable"><thead><tr><th>الموقع</th><th>SKU</th><th>الموديل</th><th>المقاس / اللون</th><th>الرصيد الفعلي</th><th>المحجوز</th><th>المتاح</th><th></th></tr></thead><tbody id="stockList"></tbody></table></div>
       </div>
     </section>
 
     <section id="transfersView" class="hidden">
       <div class="card"><div class="card-head"><h2>التحويلات</h2><small>الطلبات الصادرة والواردة لفرعك</small><div class="row-actions"><button class="btn small" id="transfersCsv">تصدير CSV</button><button class="btn primary small" id="newTransferBtn">طلب تحويل جديد</button></div></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
+          <label class="search-box"><span>⌕</span><input id="requestSearch" placeholder="اطلب صنفًا: ابحث بالـ SKU أو الباركود أو اسم الموديل"/></label>
+        </div><div id="requestResults" class="form"></div></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
           <label class="search-box"><span>⌕</span><input id="transfersSearch" placeholder="رقم المستند…"/></label><select id="transfersStatus" class="status-select"><option value="">كل الحالات</option><option value="draft">مسودة</option><option value="approved">معتمد</option><option value="preparing">قيد التجهيز</option><option value="in_transit">في الطريق</option><option value="partially_received">استلام جزئي</option><option value="completed">مكتمل</option><option value="cancelled">ملغي</option></select>
           <label class="date-box">من <input type="date" lang="ar-EG" id="transfersFrom"/></label>
