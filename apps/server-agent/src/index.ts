@@ -397,6 +397,19 @@ async function exportWeekly() {
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '256kb' }));
+// A body that is not JSON used to fall through to Express's HTML error page with a stack in it. The
+// server answers its own screens with JSON, so a bad body must come back as JSON too.
+app.use((error: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (error?.type === 'entity.parse.failed' || error instanceof SyntaxError) {
+    res.status(400).json({ error: 'BAD_JSON', message: 'تعذر قراءة الطلب — تأكد من صيغة البيانات.' });
+    return;
+  }
+  if (error?.type === 'entity.too.large') {
+    res.status(413).json({ error: 'BODY_TOO_LARGE', message: 'حجم الطلب أكبر من المسموح.' });
+    return;
+  }
+  next(error);
+});
 async function healthSnapshot() {
   let databaseOk = false;
   if (pool) {
