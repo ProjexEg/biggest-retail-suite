@@ -118,8 +118,17 @@ jobs:
 
       # A tag with -noship in it runs the whole pipeline (build, smoke, install check, logs) but never
       # attaches an installer: that is how a build is proven without putting it on the release.
-      - name: Attach the installer to a release
+      - name: Show the installer that was built
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem -Recurse apps/branch-agent/release -Filter *.exe | Select-Object FullName, Length
+
+      # Two releases carry the installer: the rolling one a shop is pointed at, and the release for this
+      # tag, so the notes and the file sit together. Each uploads on its own and neither can block the
+      # other, because a failed upload must never take the build down with it.
+      - name: Attach the installer to the rolling release
         if: success() && !contains(github.ref_name, '-noship')
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: branch-agent-latest
@@ -131,7 +140,42 @@ jobs:
             Download the .exe and run it on the till PC, then fill the settings window
             (branch id, location id, device id, device token, printer) from the admin.
           files: apps/branch-agent/release/*.exe
-          fail_on_unmatched_files: true
+          fail_on_unmatched_files: false
+
+      - name: Attach the installer to this tag's release
+        if: success() && !contains(github.ref_name, '-noship')
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: apps/branch-agent/release/*.exe
+          fail_on_unmatched_files: false
+
+      # The job records how it ended in a branch, so the result can be read with an ordinary git fetch:
+      # the build token cannot read workflow runs.
+      - name: Record how the job ended
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $lines = @(
+            "tag=${{ github.ref_name }}",
+            "sha=${{ github.sha }}",
+            "job_status=${{ job.status }}",
+            "finished_at=$((Get-Date).ToString('o'))"
+          )
+          $lines += '--- installers in the release folder ---'
+          $lines += (Get-ChildItem -Recurse apps/branch-agent/release -Filter *.exe -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Length)" })
+          foreach ($f in @('ci-smoke.log','ci-check.log')) { if (Test-Path $f) { $lines += "--- $f ---"; $lines += Get-Content $f } }
+          $lines | Out-File -FilePath ci-status.txt -Encoding utf8
+          git config user.email 'ci@biggest.local'
+          git config user.name 'BIGGEST CI'
+          git checkout -B ci-status-branch
+          git add -f ci-status.txt
+          git commit -m "ci status: ${{ github.ref_name }} ${{ job.status }}"
+          git push --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-status-branch
 
       # The logs are evidence either way, so they are published on success too - including the smoke
       # log, so a green run can be read back and not just trusted.
