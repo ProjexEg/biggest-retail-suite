@@ -29,6 +29,20 @@ jobs:
         run: |
           "autostart proof started: ${{ github.ref_name }} at ${{ github.sha }} on $(Get-Date -Format o)" | Out-File -FilePath ci-autostart.log -Encoding utf8
 
+      # Published immediately, so a run that starts is visible from outside within a minute even if it
+      # then dies before the proof is written.
+      - name: Publish the started marker
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: server-agent-ci-logs
+          name: Local server build logs
+          body: |
+            Autostart proof from ${{ github.ref_name }} at ${{ github.sha }}.
+            Commit time ${{ github.event.head_commit.timestamp }}.
+          prerelease: true
+          files: ci-autostart.log
+
       - name: Install dependencies
         shell: pwsh
         run: pnpm install --frozen-lockfile --filter @suite/server-agent... 2>&1 | Tee-Object -FilePath ci-install.log
