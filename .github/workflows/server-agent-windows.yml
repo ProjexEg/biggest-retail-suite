@@ -43,19 +43,35 @@ jobs:
           pwsh -NoProfile -File scripts/verify-autostart.ps1 -Installer $file.FullName -Task 'BIGGEST Local Server' -Exe 'BIGGEST Local Server.exe' *>&1 |
             Tee-Object -FilePath ci-autostart.log
 
-      # The check log is evidence either way, so it is published on success too.
-      - name: Publish the install check log
+      # The autostart log is evidence either way, so it is published on success too. It gets its own
+      # step: a missing ci-check.log (that log is written further down the job) used to make the whole
+      # upload fail, which threw away the proof this pipeline exists to produce.
+      - name: Publish the autostart proof log
         if: always()
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: server-agent-ci-logs
           name: Local server build logs
-          body: Install, upgrade and uninstall check log from the most recent run.
+          body: |
+            Autostart proof from ${{ github.ref_name }} at ${{ github.sha }}.
+            Commit time ${{ github.event.head_commit.timestamp }}.
           prerelease: true
-          files: |
-            ci-check.log
-            ci-autostart.log
+          files: ci-autostart.log
+
+      # The upgrade/uninstall check log, when that part of the job got far enough to write it.
+      - name: Publish the upgrade and uninstall log
+        if: always()
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: server-agent-ci-logs
+          name: Local server build logs
+          body: |
+            Autostart proof from ${{ github.ref_name }} at ${{ github.sha }}.
+            Commit time ${{ github.event.head_commit.timestamp }}.
+          prerelease: true
+          files: ci-check.log
 
       - name: Upload build logs
         if: always()
