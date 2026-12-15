@@ -212,7 +212,7 @@ export function AuditPanel({ db, companyId, role }: { db: any; companyId: string
 /* ------------------------------------------------- Stock / transfers / money */
 const TRANSFER_STATUS: Record<string, string> = { draft: 'مسودة', approved: 'معتمد', preparing: 'قيد التجهيز', in_transit: 'قيد التوصيل', partially_received: 'استلام جزئي', completed: 'مستلم', cancelled: 'مرفوض' };
 
-export function StockTable({ db, companyId, locations, refreshKey, role }: { db: any; companyId: string; locations: { id: string; name: string }[]; refreshKey: number; role: string }) {
+export function StockTable({ db, companyId, locations, locationIds, hideLocationFilter, refreshKey, role }: { db: any; companyId: string; locations: { id: string; name: string }[]; locationIds?: string[]; hideLocationFilter?: boolean; refreshKey: number; role: string }) {
   const columns: Col[] = [
     { key: 'loc', header: 'الموقع', render: (r) => dash(r.locations?.name), exportValue: (r) => r.locations?.name },
     { key: 'sku', header: 'SKU', render: (r) => <b className="code-text">{dash(r.variants?.sku)}</b>, exportValue: (r) => r.variants?.sku },
@@ -224,10 +224,14 @@ export function StockTable({ db, companyId, locations, refreshKey, role }: { db:
     { key: 'req', header: '', render: (r) => (Number(r.available_quantity ?? (Number(r.on_hand || 0) - Number(r.reserved || 0))) > 0 ? null : <RequestFromLocation db={db} variantId={r.variant_id} toLocationId={r.location_id} />) },
   ];
   const filters: FilterDef[] = [
-    { key: 'loc', label: 'الموقع', kind: 'select', column: 'location_id', options: locations.map((l) => ({ value: l.id, label: l.name })) },
+    ...(hideLocationFilter ? [] : [{ key: 'loc', label: 'الموقع', kind: 'select' as const, column: 'location_id', options: locations.map((l) => ({ value: l.id, label: l.name })) }]),
     { key: 'size', label: 'المقاس', kind: 'text', column: 'variants.size' },
   ];
-  return <ServerTable db={db} table="inventory_balances" select="location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants!inner(sku,size,color_name,models(name,code))" base={[['company_id', 'eq', companyId]]}
+  // A branch account sees branch balances only; without this the unfiltered list would include the
+  // main warehouse and the online-store location, which are company stock.
+  const base: [string, 'eq' | 'neq' | 'is' | 'gte' | 'lte' | 'in', unknown][] = [['company_id', 'eq', companyId]];
+  if (locationIds && locationIds.length) base.push(['location_id', 'in', locationIds]);
+  return <ServerTable db={db} table="inventory_balances" select="location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants!inner(sku,size,color_name,models(name,code))" base={base}
     columns={columns} filters={filters} searchRelation={{ table: 'variants', columns: ['sku', 'barcode'] }} searchPlaceholder="ابحث بكود الصنف أو الباركود…" defaultSort={{ column: 'on_hand', asc: false }} tieBreakers={['location_id', 'variant_id']} rowKey={(r) => `${r.location_id}:${r.variant_id}`} refreshKey={refreshKey} exportName="stock-balances" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper'}
     emptyTitle="لا توجد أرصدة" emptyHint="تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون." rowClassName={(r) => Number(r.on_hand) <= 0 ? 'row-alert' : undefined} />;
 }
@@ -834,7 +838,9 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
     const byRank = rank(a) - rank(b);
     return byRank !== 0 ? byRank : String(a.branch_name || '').localeCompare(String(b.branch_name || ''), 'ar');
   });
-  const filtered = ordered.filter((r) => { const s = query.trim(); if (!s) return true; const v = info[r.variant_id] || {}; return [v.sku, v.name, v.size, v.color, r.branch_name].some((x) => String(x || '').toLowerCase().includes(s.toLowerCase())); });
+  // Only what the search returns: opening the panel must not dump every product in every branch.
+  const term = query.trim();
+  const filtered = term ? ordered.filter((r) => { const v = info[r.variant_id] || {}; return [v.sku, v.name, v.size, v.color, r.branch_name].some((x) => String(x || '').toLowerCase().includes(term.toLowerCase())); }) : [];
   const grouped = filtered.reduce((acc: Record<string, any[]>, row) => { (acc[row.branch_name] = acc[row.branch_name] || []).push(row); return acc; }, {});
   const pages = pagesState;
   // Until migration 0036 runs the function does not exist; the section stays out of the way instead of showing a raw error.
@@ -843,7 +849,8 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
     <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث بالكود أو الصنف أو الفرع…" style={{ maxWidth: 360, marginBottom: 12 }} />
     {err && <div className="notice error" role="alert">{err}</div>}
     {!err && !rows.length && <p className="form-hint">لا يوجد رصيد متاح في أي فرع أو في المخزن الرئيسي الآن.</p>}
-    {!err && !!rows.length && !filtered.length && <p className="form-hint">مفيش رصيد للصنف اللي بتدور عليه في الفروع ولا في المخزن الرئيسي. جرّب كود تاني أو شوف المخزون عندك.</p>}
+    {!err && !!rows.length && !term && <p className="form-hint">اكتب كود الصنف أو اسمه أو اسم الفرع لعرض المتاح.</p>}
+    {!err && !!rows.length && !!term && !filtered.length && <p className="form-hint">مفيش رصيد للصنف اللي بتدور عليه في الفروع ولا في المخزن الرئيسي. جرّب كود تاني أو شوف المخزون عندك.</p>}
     {Object.entries(grouped).map(([branch, list]) => {
       const page = pages[branch] || 1;
       const pageCount = Math.max(1, Math.ceil(list.length / AVAILABILITY_PAGE_SIZE));

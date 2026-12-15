@@ -52,7 +52,10 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
   useEffect(() => { const t = window.setTimeout(() => setDebounced(term), 300); return () => window.clearTimeout(t); }, [term]);
   useEffect(() => {
     if (!open || !ctx?.db) return;
-    const id = ++req.current; setLoading(true); setError('');
+    const id = ++req.current;
+    // Nothing is listed before a search: the catalogue is far too big to open a full list on a phone.
+    if (!debounced.trim()) { setRows([]); setMore(false); setLoading(false); setError(''); return; }
+    setLoading(true); setError('');
     searchVariants(ctx.db, ctx.companyId, debounced, 0)
       .then((r) => { if (id === req.current) { setRows(r.rows); setMore(r.more); } })
       .catch((e) => { if (id === req.current) { setError(e.message || 'تعذر البحث'); setRows([]); } })
@@ -92,7 +95,8 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
             <div className="variant-results" role="listbox" style={{ position: 'absolute', insetInline: 0, top: '100%', zIndex: 40, maxHeight: 260, overflow: 'auto', background: '#fff', border: '1px solid #e1e7e1', borderRadius: 8, boxShadow: '0 8px 24px #0002' }}>
               {error && <div className="inline-error" role="alert">{error}</div>}
               {rows.map((r) => <button type="button" role="option" key={r.id} className="table-action" style={{ display: 'block', width: '100%', textAlign: 'start', borderRadius: 0 }} onClick={() => pick(r)}><span dir="auto">{variantLabel(r)}</span></button>)}
-              {!loading && !error && rows.length === 0 && <div className="empty-row"><small>لا توجد أصناف مطابقة</small></div>}
+              {!loading && !error && !debounced.trim() && <div className="empty-row"><small>اكتب كود الصنف أو اسم الموديل لعرض النتائج</small></div>}
+              {!loading && !error && !!debounced.trim() && rows.length === 0 && <div className="empty-row"><small>لا توجد أصناف مطابقة</small></div>}
               {loading && <div className="loading-line"><span />جارٍ البحث…</div>}
               {more && !loading && <button type="button" className="table-action" style={{ width: '100%' }} onClick={() => void loadMore()}>تحميل المزيد</button>}
               <button type="button" className="table-action" style={{ width: '100%' }} onClick={() => setOpen(false)}>إغلاق</button>
