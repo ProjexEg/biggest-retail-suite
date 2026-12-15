@@ -32,12 +32,20 @@ function ServerPort {
 }
 $healthUrl = "http://127.0.0.1:$(ServerPort)/health"
 function HealthOk { try { return (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 $healthUrl).StatusCode -eq 200 } catch { return $false } }
+# A service that is still starting is not a service that failed. Poll instead of asking once, and say how
+# long it took: "did not answer within 60 s" is a different story from "answered 503".
+function WaitHealth([int]$seconds = 60) {
+  $deadline = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $deadline) { if (HealthOk) { return $true }; Start-Sleep -Seconds 3 }
+  return $false
+}
 function ShowDiagnostics {
   Write-Host '--- diagnostics ---'
   Write-Host "health url: $healthUrl"
   foreach ($file in @(
       (Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\bootstrap.log'),
       (Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\server-agent.log'),
+      (Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\service-output.log'),
       (Join-Path $env:TEMP 'biggest-server-agent-bootstrap.log'))) {
     if (Test-Path $file) { Write-Host "== $file"; Get-Content $file -Tail 40 | ForEach-Object { Write-Host "   $_" } }
     else { Write-Host "== $file (missing)" }
@@ -70,9 +78,10 @@ if ($proc.Count) {
   $visible = @($proc | Where-Object { $_.MainWindowHandle -ne 0 })
   Check 'no visible window' ($visible.Count -eq 0) "$($visible.Count) window(s) with a handle"
 }
-Check '/health answers' (HealthOk) $healthUrl
+Check '/health answers within 60 s' (WaitHealth 60) $healthUrl
 $log = Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\server-agent.log'
 Check 'the program wrote its log file' (Test-Path $log) $log
+if (-not (HealthOk) -and (Test-Path $log)) { Write-Host '--- the program log, because /health did not answer ---'; Get-Content $log -Tail 40 | ForEach-Object { Write-Host "   $_" } }
 
 # 3. kill it; the watchdog brings it back
 $before = @($proc | ForEach-Object { $_.Id })
@@ -87,12 +96,17 @@ while ((Get-Date) -lt $deadline -and -not (ServerProcess)) { Start-Sleep -Second
 $back = @(ServerProcess)
 Check 'watchdog restarted it after a kill' ($back.Count -ge 1) $(if ($back.Count) { "pid $($back[0].Id)" } else { 'did not come back' })
 Check 'the restarted process is a new one' ($back.Count -ge 1 -and -not ($before -contains $back[0].Id)) "before=$($before -join ',') after=$($back | ForEach-Object { $_.Id } | Select-Object -First 1)"
-Check '/health answers after the restart' (HealthOk) $healthUrl
+Check '/health answers after the restart within 60 s' (WaitHealth 60) $healthUrl
 
 # 4. uninstall leaves nothing behind
 $uninstaller = Get-ChildItem $Dir -Filter 'Uninstall*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($uninstaller) {
-  Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait
+  # Bounded: an uninstaller that waits for a window nobody can click must not hold the job open forever.
+  $process = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -PassThru
+  if (-not $process.WaitForExit(120000)) {
+    Write-Host 'uninstaller did not exit within 120 s; stopping it'
+    try { $process.Kill() } catch { }
+  }
   Start-Sleep -Seconds 20
 } else { Check 'uninstaller present' $false $Dir }
 Check 'boot task removed' (-not (TaskExists $Task))

@@ -74,12 +74,17 @@ function startServer() {
     return;
   }
   bootstrapLog(`spawning the service: ${entry}`);
+  // The service's own words go to its log too. With stdio ignored, a service that dies on a missing
+  // module or a bad config left nothing behind but "service exited with 1".
+  const serviceLog = fs.createWriteStream(path.join(CONFIG_DIR, 'service-output.log'), { flags: 'a' });
   child = spawn(process.execPath, [entry], {
     cwd: ROOT,
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_ENV: 'production' },
-    stdio: 'ignore',
+    stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
+  child.stdout.pipe(serviceLog);
+  child.stderr.pipe(serviceLog);
   logLine(`service started (pid ${child.pid})`);
   child.on('exit', (code) => {
     bootstrapLog(`service exited with ${code ?? 'unknown'}`);
