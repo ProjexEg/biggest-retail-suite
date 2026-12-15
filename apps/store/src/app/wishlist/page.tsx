@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { useStore } from '@/components/store-provider';
 import { useCatalog } from '@/lib/use-catalog';
 import { ProductCard } from '@/components/product-card';
+// Rendered per request so the CSP nonce from the middleware reaches its scripts; this page is cheap to render.
+export const dynamic = 'force-dynamic';
 export default function WishlistPage() {
   const { wishlist, hydrated } = useStore(); const { products } = useCatalog();
   const saved = products.filter(p => wishlist.includes(p.id));

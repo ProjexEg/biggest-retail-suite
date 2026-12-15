@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { PackageCheck, Search } from 'lucide-react';
 import { money, formatDateTime } from '@/lib/catalog';
 import { EmptyState } from '@/components/empty-state';
+// Rendered per request so the CSP nonce from the middleware reaches its scripts; this page is cheap to render.
+export const dynamic = 'force-dynamic';
 
 type TrackedItem = { name: string; code: string; color: string; size: string; quantity: number; unitPriceMinor: number };
 type OrderStatus = { orderNo: string; status: string; paymentStatus?: string; shippingStatus?: string; totalMinor: number; createdAt: string; reservedUntil?: string | null; items?: TrackedItem[] };
