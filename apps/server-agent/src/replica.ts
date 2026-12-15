@@ -237,6 +237,38 @@ export class Replica {
     return info;
   }
 
+  /**
+   * Side-effect triggers on this machine (the order-event log, the storefront audit) fire on every row a
+   * bulk write inserts and invent rows the cloud never had: a "created/fulfilled" event for every copied
+   * order, an audit row for every copied setting. They are turned off for the duration of the write and
+   * back on afterwards, so the copy is an exact copy and not a replay of history.
+   */
+  private async setUserTriggers(tables: string[], enabled: boolean): Promise<void> {
+    for (const table of tables) {
+      try {
+        await this.local.query(`alter table public.${q(table)} ${enabled ? 'enable' : 'disable'} trigger user`);
+      } catch {
+        // No triggers on the table, or this account may not alter it: nothing to switch.
+      }
+    }
+  }
+
+  /** Turns back on any user trigger a crashed copy left disabled on this machine. */
+  async restoreTriggers(): Promise<number> {
+    const { rows } = await this.local.query(
+      `select distinct c.relname as name
+         from pg_trigger t
+         join pg_class c on c.oid = t.tgrelid
+         join pg_namespace n on n.oid = c.relnamespace
+        where not t.tgisinternal and t.tgenabled = 'D' and n.nspname = 'public'`);
+    const off = rows.map((row) => String(row.name));
+    if (off.length) {
+      await this.setUserTriggers(off, true);
+      this.log(`[replica] turned triggers back on for ${off.join(', ')}`);
+    }
+    return off.length;
+  }
+
   /** Copies one table, page by page, ordered by its primary key. Safe to run again over rows already there. */
   private async copyTable(cloud: PoolClient, table: TableInfo, deferred: Array<{ table: string; row: Record<string, unknown> }>): Promise<number> {
     const name = q(table.name);
@@ -309,12 +341,17 @@ export class Replica {
   /** The full first copy. One cloud transaction, so the rows and the mark they were taken at agree. */
   private async snapshot(): Promise<string> {
     const cloud = await this.cloudPool().connect();
+    let triggerTables: string[] = [];
     try {
       await cloud.query('begin isolation level repeatable read read only');
       const mark = await cloud.query('select pg_snapshot_xmax(pg_current_snapshot())::text as mark');
       const watermark = String(mark.rows[0].mark);
       const tables = await this.orderByDependencies(cloud, await this.cloudTables(cloud));
       await this.patch({ phase: 'snapshot', tables_total: tables.length, tables_copied: 0, rows_copied: 0, started_at: new Date(), last_error: null, watermark: null, last_seen_id: null });
+      // Off for the whole copy, including the rows that wait for a parent: any write here must land the
+      // cloud's rows, not the rows this machine's own triggers would write for them.
+      triggerTables = tables.map((table) => table.name);
+      await this.setUserTriggers(triggerTables, false);
       let copied = 0;
       let done = 0;
       const deferred: Array<{ table: string; row: Record<string, unknown> }> = [];
@@ -353,6 +390,7 @@ export class Replica {
       await cloud.query('rollback').catch(() => undefined);
       throw error;
     } finally {
+      await this.setUserTriggers(triggerTables, true).catch(() => undefined);
       cloud.release();
     }
   }
@@ -463,6 +501,18 @@ export class Replica {
    * one bad row cannot hold up the rest, and the rows that still fail are reported instead of hidden.
    */
   private async applyBatch(changes: ChangeRow[]): Promise<{ applied: number; failed: number; firstError: string | null }> {
+    // Same reason as the full copy: a change replayed here must not re-invent the rows its own triggers
+    // wrote on the cloud.
+    const tables = [...new Set(changes.map((change) => change.table_name))];
+    await this.setUserTriggers(tables, false);
+    try {
+      return await this.applyBatchRows(changes);
+    } finally {
+      await this.setUserTriggers(tables, true);
+    }
+  }
+
+  private async applyBatchRows(changes: ChangeRow[]): Promise<{ applied: number; failed: number; firstError: string | null }> {
     const client = await this.local.connect();
     try {
       await client.query('begin');
@@ -542,6 +592,7 @@ export class Replica {
     try {
       const schema = await applyLocalSchema(this.local);
       if (!schema.ok) throw new Error(`LOCAL_SCHEMA_FAILED: ${schema.error}`);
+      await this.restoreTriggers();
       await this.ensureState();
       const before = await this.status();
       if (!before.watermark) {
@@ -589,6 +640,7 @@ export class Replica {
   /** Resumes the loop for a copy that is already complete, at process start. */
   async resumeIfReady(): Promise<void> {
     await this.ensureState();
+    await this.restoreTriggers();
     const status = await this.status();
     if (status.phase !== 'catchup' || !status.watermark) return;
     if (!this.deps.cloudUrl() || !this.deps.backupKeySet()) {
