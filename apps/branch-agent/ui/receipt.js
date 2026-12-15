@@ -23,10 +23,7 @@ for(const f of (t.footer||[]))a({t:'foot',x:f});
 return L;}
 const HH={brand:50,branch:32,meta:24,row:30,item:32,line:28,rule:20,total:50,foot:28};
 const isAr=s=>/[\u0600-\u06FF]/.test(String(s));
-// A Latin run inside an Arabic line gets reordered by the canvas bidi algorithm (BIGGEST prints as BIGGETS).
-// Isolating each Latin run keeps its letters in order while the line stays right to left.
-function isolate(s){return String(s).replace(/[\u2066-\u2069]/g,'').replace(/[A-Za-z][A-Za-z0-9&.\-'\/ ]*[A-Za-z0-9]|[A-Za-z]/g,m=>'\u2066'+m+'\u2069');}
-function put(c,s,x,y){const ar=isAr(s);c.direction=ar?'rtl':'ltr';c.fillText(ar?isolate(s):s,x,y);}
+function put(c,s,x,y){c.direction=isAr(s)?'rtl':'ltr';c.fillText(s,x,y);}
 function draw(L,W,M){const H=L.reduce((s,o)=>s+(o.h||HH[o.t]||0),0)+28;
 const S=2;const cv=document.createElement('canvas');cv.width=W*S;cv.height=H*S;const c=cv.getContext('2d');c.scale(S,S);c.imageSmoothingEnabled=false;
 c.fillStyle='#fff';c.fillRect(0,0,W,H);c.fillStyle='#000';c.direction='rtl';c.textBaseline='middle';
