@@ -23,7 +23,10 @@ for(const f of (t.footer||[]))a({t:'foot',x:f});
 return L;}
 const HH={brand:50,branch:32,meta:24,row:30,item:32,line:28,rule:20,total:50,foot:28};
 const isAr=s=>/[\u0600-\u06FF]/.test(String(s));
-function put(c,s,x,y){c.direction=isAr(s)?'rtl':'ltr';c.fillText(s,x,y);}
+// A Latin run inside an Arabic line gets reordered by the canvas bidi algorithm (BIGGEST prints as BIGGETS).
+// Isolating each Latin run keeps its letters in order while the line stays right to left.
+function isolate(s){return String(s).replace(/[\u2066-\u2069]/g,'').replace(/[A-Za-z][A-Za-z0-9&.\-'\/ ]*[A-Za-z0-9]|[A-Za-z]/g,m=>'\u2066'+m+'\u2069');}
+function put(c,s,x,y){const ar=isAr(s);c.direction=ar?'rtl':'ltr';c.fillText(ar?isolate(s):s,x,y);}
 function draw(L,W,M){const H=L.reduce((s,o)=>s+(o.h||HH[o.t]||0),0)+28;
 const S=2;const cv=document.createElement('canvas');cv.width=W*S;cv.height=H*S;const c=cv.getContext('2d');c.scale(S,S);c.imageSmoothingEnabled=false;
 c.fillStyle='#fff';c.fillRect(0,0,W,H);c.fillStyle='#000';c.direction='rtl';c.textBaseline='middle';
@@ -68,6 +71,23 @@ if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]
 a({t:'rule',d:0});
 for(const f of (t.footer||[]))a({t:'foot',x:f});
 const d=draw(L,W,M);return pack(d.cv,W,d.H);}
-LB.cashier='الكاشير';LB.customer='العميل';LB.copy='نسخة - إعادة طباعة';
-return {render:render,load:load,defaults:DEF};
+LB.opened='فتح الوردية';LB.closed='إغلاق الوردية';LB.opening='رصيد الافتتاح';LB.cashSales='المبيعات النقدية';LB.expected='النقدية المتوقعة';LB.actual='النقدية الفعلية';LB.variance='الفرق';LB.reportTitle='تقرير إغلاق الوردية';LB.cashier='الكاشير';LB.customer='العميل';LB.copy='نسخة - إعادة طباعة';
+
+async function renderReport(rep,width){const t=await load();const W=(width===384?384:576);const M=W===384?20:36;
+const L=[];const a=o=>L.push(o);const b=rep.branch||{};
+a({t:'brand',x:(t.header&&t.header[0])||'BIGGEST'});
+a({t:'meta',x:LB.reportTitle});
+if(b.name)a({t:'branch',x:b.name});
+if(rep.cashier)a({t:'row',k:LB.cashier,v:String(rep.cashier)});
+if(rep.openedAt)a({t:'row',k:LB.opened,v:new Date(rep.openedAt).toLocaleString('ar-EG')});
+if(rep.closedAt)a({t:'row',k:LB.closed,v:new Date(rep.closedAt).toLocaleString('ar-EG')});
+a({t:'rule'});
+a({t:'row',k:LB.opening,v:fmt(rep.openingCashMinor)});
+a({t:'row',k:LB.cashSales,v:fmt(rep.cashSalesMinor)});
+a({t:'row',k:LB.expected,v:fmt(rep.expectedCashMinor)});
+a({t:'row',k:LB.actual,v:fmt(rep.actualCashMinor)});
+a({t:'rule'});
+a({t:'total',k:LB.variance,v:fmt(rep.varianceMinor)});
+const d=draw(L,W,M);return pack(d.cv,W,d.H);}
+return {render:render,renderReport:renderReport,load:load,defaults:DEF};
 })();
