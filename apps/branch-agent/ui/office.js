@@ -247,13 +247,13 @@ window.OFFICE = (function () {
     return values.filter(Boolean).join(' ').toLowerCase().includes(text);
   }
   function bindFilters(prefix, reload) {
-    [`${prefix}Search`, `${prefix}Status`, `${prefix}Source`, `${prefix}From`, `${prefix}To`].forEach((id) => {
+    [`${prefix}Search`, `${prefix}Status`, `${prefix}Source`, `${prefix}Branch`, `${prefix}From`, `${prefix}To`].forEach((id) => {
       const el = $(id);
       if (el) el.oninput = el.onchange = () => reload();
     });
     document.querySelectorAll(`[data-clear="${prefix}"]`).forEach((button) => {
       button.onclick = () => {
-        [`${prefix}Search`, `${prefix}Status`, `${prefix}Source`, `${prefix}From`, `${prefix}To`].forEach((id) => { const el = $(id); if (el) el.value = ''; });
+        [`${prefix}Search`, `${prefix}Status`, `${prefix}Source`, `${prefix}Branch`, `${prefix}From`, `${prefix}To`].forEach((id) => { const el = $(id); if (el) el.value = ''; });
         reload();
       };
     });
