@@ -58,9 +58,9 @@ const WA_OPENING: Record<string, string> = {
 };
 /** The ask at the end follows the same state: a shipped order needs an address check, not a confirmation. */
 const WA_CLOSING: Record<string, string> = {
-  pending: 'من فضلك أكد لنا البيانات، ولو محتاج تعديل في المقاس أو العنوان قولنا.',
-  confirmed: 'من فضلك أكد لنا العنوان ووقت الاستلام المناسب ليك.',
-  preparing: 'من فضلك أكد لنا العنوان ووقت الاستلام المناسب ليك.',
+  pending: 'لو البيانات كلها صح، رد علينا بكلمة «نعم» ونأكد الطلب على طول.\nولو محتاج تعديل في المقاس أو العنوان قولنا.',
+  confirmed: 'لو العنوان ووقت الاستلام مناسبين، رد بكلمة «نعم» ونكمل الشحن.\nولو محتاج تعديل قولنا.',
+  preparing: 'لو العنوان ووقت الاستلام مناسبين، رد بكلمة «نعم» ونكمل الشحن.\nولو محتاج تعديل قولنا.',
   shipped: 'لو محتاج تعديل في العنوان أو معاد التسليم قولنا، وهنكلمك قبل التسليم.',
   fulfilled: 'لو فيه أي استفسار عن الطلب إحنا موجودين في أي وقت.',
   cancelled: 'لو حابب تعمل طلب جديد أو فيه أي استفسار، إحنا موجودين في أي وقت.',
@@ -86,7 +86,6 @@ const orderWhatsApp = (order: any) => {
     `الإجمالي: ${waMoney(order?.total_minor)}`,
     `طريقة الدفع: ${PAY_METHODS[order?.payment_method] || PAY_METHODS.cash_on_delivery}`,
     place ? `التوصيل: ${place}` : '',
-    ['pending', 'confirmed', 'preparing'].includes(String(order?.status || '')) ? 'مصاريف الشحن تتحدد وتتأكد معاك قبل الشحن.' : '',
     WA_OPENING[String(order?.status || '')] || '',
     WA_CLOSING[String(order?.status || '')] || WA_CLOSING.pending,
   ].filter(Boolean).join('\n');
