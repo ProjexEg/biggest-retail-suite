@@ -11,13 +11,10 @@ files:
   - electron/**/*
   - assets/**/*
   - package.json
-asar: true
-# The service runs as its own Node process, so its files must exist on disk rather than inside the
-# archive: a Node process cannot execute a script from inside app.asar.
-asarUnpack:
-  - dist/**/*
-  - ui/**/*
-  - assets/**/*
+# No archive: the program runs its service as a separate plain Node process, and that process cannot read
+# a script or its dependencies from inside app.asar. Unpacking only some folders left the service unable
+# to find express and pg, so the whole program stays as real files on disk.
+asar: false
 win:
   target:
     - target: nsis
