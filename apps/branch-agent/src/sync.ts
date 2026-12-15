@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { runBootstrap, readProgress } from './bootstrap.js';
-import { apiUrl, userAgent } from './config.js';
+import { apiUrl, syncBaseUrl, syncTarget, userAgent } from './config.js';
 import { onSyncSignal } from './sync-signal.js';
 import { loadDeviceIdentity } from './device.js';
 
@@ -13,6 +13,9 @@ const identity = () => ({
   token: process.env.BRANCH_DEVICE_TOKEN || '',
 });
 let running = false;
+
+// The same two calls, addressed at the cloud or at the shop server on the local network.
+const syncPath = (suffix: string) => (syncTarget() === 'lan' ? `${syncBaseUrl()}/v1/lan${suffix}` : `${syncBaseUrl()}${suffix}`);
 
 function setState(key: string, value: string) {
   db.prepare("insert into sync_state(key,value) values(?,?) on conflict(key) do update set value=excluded.value").run(key, value);
@@ -74,7 +77,7 @@ async function pushBatch(): Promise<{ sent: number; more: boolean }> {
     .all(new Date().toISOString(), PUSH_BATCH) as any[];
   if (!events.length) return { sent: 0, more: false };
   try {
-    await jsonRequest(`${apiUrl()}/v1/sync/push`, {
+    await jsonRequest(syncPath('/sync/push'), {
       method: 'POST',
       body: JSON.stringify({ deviceId: identity().deviceId, branchId: identity().branchId, events: events.map((e) => ({ id:e.id,type:e.event_type,payload:JSON.parse(e.payload),createdAt:e.created_at })) }),
     });
@@ -157,7 +160,7 @@ async function pullChanges(): Promise<boolean> {
   for (let batch = 0; batch < 200; batch++) {
     const cursor = Number(getState('cursor') || 0);
     const { deviceId } = identity();
-    const result = await jsonRequest(`${apiUrl()}/v1/sync/pull?deviceId=${encodeURIComponent(deviceId)}&cursor=${cursor}`, { headers: { 'x-device-token': identity().token } });
+    const result = await jsonRequest(syncPath(`/sync/pull?deviceId=${encodeURIComponent(deviceId)}&cursor=${cursor}`), { headers: { 'x-device-token': identity().token } });
     const changes = result.changes || [];
     db.transaction(() => {
       applyChanges(changes, locationId);
@@ -187,10 +190,12 @@ const ERROR_DELAY_MAX_MS = 300_000;
 async function syncOnce(): Promise<boolean> {
   loadDeviceIdentity(); // the PC may have provisioned itself after this process started
   const { deviceId, branchId, token } = identity();
-  if (running || !apiUrl() || !deviceId || !branchId || !token) return false;
+  if (running || !syncBaseUrl() || !deviceId || !branchId || !token) return false;
   running = true;
   try {
-    await bootstrap();
+    // A catalogue download that fails must never stop a sale from going up: pushing what the branch
+    // already took comes first, the download retries on the next tick.
+    try { await bootstrap(); } catch (error) { setState('bootstrap_error', (error as Error).message.slice(0, 300)); }
     const pushed = await pushPending();
     const pulled = await pullChanges();
     setState('last_success',new Date().toISOString());

@@ -8,6 +8,7 @@ import os from 'node:os';
 import { db } from './db.js';
 import { rpc } from './cloud.js';
 import { signalSync } from './sync-signal.js';
+import { lanUrl, syncTarget } from './config.js';
 import type { StaffSession } from './staff-auth.js';
 
 const meta = (key: string) => (db.prepare('select value from meta where key=?').get(key) as any)?.value as string | undefined;
@@ -50,7 +51,17 @@ export async function ensureDeviceRegistered(session: StaffSession): Promise<{ r
   const token = crypto.randomBytes(32).toString('hex');
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
   try {
-    await rpc('register_own_device', { p_device_id: deviceId, p_token_hash: tokenHash, p_device_name: readableName() }, session.accessToken);
+    if (syncTarget() === 'lan') {
+      // The shop server registers the PC itself: no cloud account needed, no redeploy when a branch is added.
+      const response = await fetch(`${lanUrl()}/v1/lan/devices/register`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ deviceId, token, branchId: session.staff.branchId, deviceName: readableName() }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) throw new Error(`LAN_REGISTER_${response.status}`);
+    } else {
+      await rpc('register_own_device', { p_device_id: deviceId, p_token_hash: tokenHash, p_device_name: readableName() }, session.accessToken);
+    }
     setMeta('device_id', deviceId);
     setMeta('device_token', token);
     setMeta('device_registered_at', new Date().toISOString());
