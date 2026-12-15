@@ -341,6 +341,16 @@ app.post('/v1/cloud/mirror', async (req, res) => {
   res.json({ ...result, ...mirrorAge() });
 });
 
+app.get('/v1/cloud/expenses', async (req, res) => {
+  const session = requireStaff(req, res); if (!session) return;
+  try {
+    if (!session.accessToken) throw new CloudError('CLOUD_OFFLINE', 503);
+    // Expenses are not mirrored: they are read when the screen opens, and the screen says so when offline.
+    const rows = await selectRows('expenses?select=id,category,amount_minor,description,created_at,branches(name)&order=created_at.desc&limit=500', session.accessToken);
+    res.json(Array.isArray(rows) ? rows : []);
+  } catch (error) { cloudFailure(res, error); }
+});
+
 app.get('/v1/cloud/branches', async (req, res) => {
   const session = requireStaff(req, res); if (!session) return;
   try {

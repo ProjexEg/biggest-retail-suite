@@ -13,6 +13,7 @@ window.OFFICE = (function () {
     sales: { eyebrow: 'SALES', title: 'الفواتير والمبيعات', hint: 'فواتير الفرع من نفس قاعدة بيانات الموقع، وطباعة أي فاتورة.' },
     returns: { eyebrow: 'RETURNS', title: 'المرتجعات والاستبدال', hint: 'سجّل مرتجع من فاتورة، وشوف كل مرتجعات الفرع.' },
     attendance: { eyebrow: 'ATTENDANCE', title: 'الحضور والنقاط', hint: 'حضورك وانصرافك ونقاطك المسجلة على حسابك.' },
+    reports: { eyebrow: 'REPORTING', title: 'التقارير', hint: 'تقارير الفرع: المبيعات والأرباح، الحضور والنقاط، والمصروفات.' },
     shifts: { eyebrow: 'SHIFTS', title: 'ورديات الكاشير', hint: 'ورديات الفرع ونقدية كل وردية.' },
     branches: { eyebrow: 'BRANCHES', title: 'الفروع', hint: 'فروع الشركة ومخازنها.' },
   };
@@ -220,7 +221,7 @@ window.OFFICE = (function () {
   async function applyPermissions() {
     // The site's own screen set for a branch account: stock, transfers, sales, returns, attendance, shifts.
     // «الفروع» is an admin screen on the site, so the till shows it only to an account that manages staff.
-    const map = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', branches: 'staff' };
+    const map = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', reports: 'reports', branches: 'staff' };
     const run = ++permissionRun;
     const keys = await permissionKeys();
     if (run !== permissionRun) return; // a newer call already painted; never let an older one win
@@ -241,7 +242,7 @@ window.OFFICE = (function () {
     view = next;
     void applyPermissions();
     document.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === next));
-    const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'shiftsView', 'branchesView'];
+    const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'shiftsView', 'reportsView', 'branchesView'];
     sections.forEach((id) => $(id).classList.toggle('hidden', id !== `${next}View`));
     $('cartAside').classList.toggle('hidden', next !== 'sell');
     $('workspace').classList.toggle('wide', next !== 'sell');
@@ -261,6 +262,7 @@ window.OFFICE = (function () {
       else if (name === 'returns') await loadReturns();
       else if (name === 'attendance') await loadAttendance();
       else if (name === 'shifts') await loadShifts();
+      else if (name === 'reports') await loadReports();
       else if (name === 'branches') await loadBranches();
     } catch (error) {
       renderError(name, error);
@@ -268,7 +270,7 @@ window.OFFICE = (function () {
   }
 
   function renderError(name, error) {
-    const target = { stock: 'stockList', transfers: 'transfersList', sales: 'salesList', returns: 'returnsList', attendance: 'attendanceList', shifts: 'shiftsList', branches: 'branchesList' }[name];
+    const target = { stock: 'stockList', transfers: 'transfersList', sales: 'salesList', returns: 'returnsList', attendance: 'attendanceList', shifts: 'shiftsList', reports: 'reportsList', branches: 'branchesList' }[name];
     if (!target) return;
     const offline = error.status === 503 || error.code === 'CLOUD_OFFLINE' || error.code === 'CLOUD_UNREACHABLE';
     $(target).innerHTML = `<tr><td colspan="9"><div class="empty"><b>${offline ? 'الشاشة دي تحتاج إنترنت' : 'تعذر تحميل البيانات'}</b>${esc(error.message || '')}<br><button class="btn small" style="margin-top:9px" onclick="window.OFFICE.reload('${name}')">إعادة المحاولة</button></div></td></tr>`;
@@ -783,6 +785,117 @@ window.OFFICE = (function () {
     setView('stock');
     P.message('اختار الصنف اللي عايزه من المخزن واضغط «طلب من فرع».');
   };
+  // --- reports ---------------------------------------------------------------------------
+  // The website gives a branch account a reports screen; the till had none. These are computed from
+  // the same rows the till already mirrors, so a branch can read its numbers with the internet down.
+  let reportTab = 'sales';
+  const reportDay = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  function reportBounds() {
+    const from = $('reportsFrom').value ? new Date(`${$('reportsFrom').value}T00:00:00`).getTime() : null;
+    const to = $('reportsTo').value ? new Date(`${$('reportsTo').value}T23:59:59`).getTime() : null;
+    return { from, to };
+  }
+  const inReportRange = (iso) => { const t = Date.parse(iso); const { from, to } = reportBounds(); if (Number.isNaN(t)) return false; if (from && t < from) return false; if (to && t > to) return false; return true; };
+
+  function salesReportRows(sales, returns) {
+    const days = new Map();
+    for (const sale of sales) {
+      if (!inReportRange(sale.occurred_at)) continue;
+      const key = reportDay(sale.occurred_at);
+      const entry = days.get(key) || { day: key, invoices: 0, gross: 0, pieces: 0, refund: 0 };
+      entry.invoices += 1;
+      entry.gross += Number(sale.total_minor || 0);
+      entry.pieces += (sale.sale_lines || []).reduce((n, line) => n + Number(line.quantity || 0), 0);
+      days.set(key, entry);
+    }
+    for (const ret of returns) {
+      if (!inReportRange(ret.created_at)) continue;
+      const key = reportDay(ret.created_at);
+      const entry = days.get(key) || { day: key, invoices: 0, gross: 0, pieces: 0, refund: 0 };
+      entry.refund += (ret.return_lines || []).reduce((n, line) => n + Number(line.refund_minor || 0), 0);
+      days.set(key, entry);
+    }
+    return [...days.values()].sort((a, b) => b.day.localeCompare(a.day)).map((row) => ({ ...row, net: row.gross - row.refund }));
+  }
+
+  function attendanceReportRows(events) {
+    const people = new Map();
+    for (const event of events) {
+      if (!inReportRange(event.occurred_at)) continue;
+      const name = event.profiles?.full_name || event.employee_id || '—';
+      const entry = people.get(name) || { name, days: new Set(), clockIn: 0, clockOut: 0, points: 0 };
+      entry.days.add(reportDay(event.occurred_at));
+      if (event.event_type === 'clock_in') entry.clockIn += 1;
+      if (event.event_type === 'clock_out') entry.clockOut += 1;
+      entry.points += Number(event.points || 0);
+      people.set(name, entry);
+    }
+    return [...people.values()].map((row) => ({ ...row, days: row.days.size })).sort((a, b) => b.points - a.points);
+  }
+
+  const REPORT_TABLE = {
+    sales: { head: ['التاريخ', 'الفواتير', 'المبيعات', 'القطع', 'المرتجعات', 'الصافي'] },
+    attendance: { head: ['الموظف', 'أيام', 'حضور', 'انصراف', 'النقاط'] },
+    expenses: { head: ['التاريخ', 'البند', 'المبلغ', 'ملاحظة'] },
+  };
+
+  async function loadReports(force) {
+    const head = $('reportsHead');
+    head.innerHTML = `<tr>${REPORT_TABLE[reportTab].head.map((title) => `<th>${esc(title)}</th>`).join('')}</tr>`;
+    $('reportsTabs').querySelectorAll('[data-report]').forEach((button) => button.classList.toggle('active', button.dataset.report === reportTab));
+    try {
+      if (reportTab === 'sales') {
+        const sales = (await fetchMirror('sales', { refresh: force })).rows || [];
+        const returns = (await fetchMirror('returns', { refresh: force })).rows || [];
+        cache.reportSales = salesReportRows(sales, returns);
+        freshnessLine(await fetchMirror('sales'), 'reportsMeta');
+        $('reportsMeta').textContent = `مبيعات الفرع · ${cache.reportSales.length} يوم · آخر تحديث ${ago((await fetchMirror('sales')).ageMs)}`;
+        renderPaged('reportsList', cache.reportSales, (row) => `<tr><td><span dir="ltr">${esc(row.day)}</span></td><td>${row.invoices}</td><td>${money(row.gross)}</td><td>${row.pieces}</td><td>${money(row.refund)}</td><td><b>${money(row.net)}</b></td></tr>`, '<tr><td colspan="6"><div class="empty"><b>لا مبيعات في الفترة دي</b></div></td></tr>', () => loadReports().catch(() => {}));
+      } else if (reportTab === 'attendance') {
+        const meta = await fetchMirror('attendance', { refresh: force });
+        cache.reportAttendance = attendanceReportRows(meta.rows || []);
+        $('reportsMeta').textContent = `الحضور والنقاط · ${cache.reportAttendance.length} موظف · آخر تحديث ${ago(meta.ageMs)}`;
+        renderPaged('reportsList', cache.reportAttendance, (row) => `<tr><td>${esc(row.name)}</td><td>${row.days}</td><td>${row.clockIn}</td><td>${row.clockOut}</td><td>${row.points}</td></tr>`, '<tr><td colspan="5"><div class="empty"><b>لا حركات حضور في الفترة دي</b></div></td></tr>', () => loadReports().catch(() => {}));
+      } else {
+        const rows = await api('/v1/cloud/expenses');
+        cache.reportExpenses = (Array.isArray(rows) ? rows : rows.rows || []).filter((row) => inReportRange(row.spent_at || row.created_at));
+        $('reportsMeta').textContent = `المصروفات · ${cache.reportExpenses.length} بند`;
+        renderPaged('reportsList', cache.reportExpenses, (row) => `<tr><td><span dir="ltr">${esc(String(row.spent_at || row.created_at || '').slice(0, 10))}</span></td><td>${esc(row.category || row.title || '—')}</td><td>${money(row.amount_minor)}</td><td>${esc(row.description || row.note || '')}</td></tr>`, '<tr><td colspan="4"><div class="empty"><b>لا مصروفات في الفترة دي</b><br>المصروفات تُقرأ من الموقع وتحتاج إنترنت.</div></td></tr>', () => loadReports().catch(() => {}));
+      }
+    } catch (error) { renderError('reports', error); }
+  }
+
+  function reportCsv() {
+    const tab = reportTab;
+    const rows = tab === 'sales' ? cache.reportSales || [] : tab === 'attendance' ? cache.reportAttendance || [] : cache.reportExpenses || [];
+    if (!rows.length) { P.message('مفيش بيانات تتصدّر في الفترة دي.', 'error'); return; }
+    const cell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const lines = [REPORT_TABLE[tab].head.map(cell).join(',')];
+    for (const row of rows) {
+      const values = tab === 'sales' ? [row.day, row.invoices, (row.gross / 100).toFixed(2), row.pieces, (row.refund / 100).toFixed(2), (row.net / 100).toFixed(2)]
+        : tab === 'attendance' ? [row.name, row.days, row.clockIn, row.clockOut, row.points]
+        : [String(row.spent_at || row.created_at || '').slice(0, 10), row.category || row.title || '', (Number(row.amount_minor || 0) / 100).toFixed(2), row.description || row.note || ''];
+      lines.push(values.map(cell).join(','));
+    }
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `biggest-report-${tab}-${reportDay(new Date().toISOString())}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  $('reportsTabs').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-report]');
+    if (!button) return;
+    reportTab = button.dataset.report;
+    loadReports(true).catch(() => {});
+  });
+  $('reportsReload').onclick = () => loadReports(true).catch(() => {});
+  $('reportsCsv').onclick = reportCsv;
+  bindFilters('reports', () => loadReports().catch(() => {}));
+
   $('salesReload').onclick = () => loadSales(true).catch((error) => renderError('sales', error));
   $('returnsReload').onclick = () => loadReturns(true).catch((error) => renderError('returns', error));
   $('shiftsReload').onclick = () => loadShifts(true).catch((error) => renderError('shifts', error));

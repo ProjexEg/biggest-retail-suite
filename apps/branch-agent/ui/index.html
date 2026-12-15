@@ -93,6 +93,9 @@ button{cursor:pointer}
 .cart-row-top{display:flex;justify-content:space-between;gap:10px}
 .cart-row strong{display:block;font-size:11.5px;max-width:200px;font-weight:600}
 .cart-row small{display:block;color:var(--muted);font-size:9.5px;margin-top:3px}
+.tabs-row{display:flex;gap:8px;flex-wrap:wrap}
+.tabs-row .tab{border:1px solid var(--line,#e2e7e2);background:#fff;color:#3c4a41;border-radius:999px;padding:7px 14px;font:inherit;font-size:11.5px;cursor:pointer}
+.tabs-row .tab.active{background:var(--green,#1d5c46);border-color:var(--green,#1d5c46);color:#fff;font-weight:700}
 .cart-row-price{font-weight:700;white-space:nowrap;font-size:12px}
 .cart-row-bottom{display:flex;align-items:center;justify-content:space-between;margin-top:9px}
 .qty{display:flex;align-items:center;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -181,6 +184,7 @@ table.grid tr:last-child td{border-bottom:0}
   <button class="mod" data-view="returns"><i></i> المرتجعات والاستبدال</button>
   <button class="mod" data-view="attendance"><i></i> الحضور والنقاط</button>
   <button class="mod" data-view="shifts"><i></i> ورديات الكاشير</button>
+  <button class="mod" data-view="reports"><i></i> التقارير</button>
   <button class="mod" data-view="branches"><i></i> الفروع</button>
 </nav>
 <div class="workspace" id="workspace">
@@ -267,6 +271,24 @@ table.grid tr:last-child td{border-bottom:0}
           <button class="btn" data-clear="shifts">مسح</button>
         </div></div>
         <div class="table-wrap"><table class="grid"><thead><tr><th>الكاشير</th><th>الفرع</th><th>الفتح</th><th>الإغلاق</th><th>رصيد البداية</th><th>المتوقع</th><th>الفعلي</th><th>الفرق</th><th>المراجعة</th></tr></thead><tbody id="shiftsList"></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="reportsView" class="hidden">
+      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>التقارير</h2><small id="reportsMeta">تقارير الفرع من بياناته المسجلة</small><div class="row-actions"><button class="btn small" id="reportsReload">تحديث</button><button class="btn small" id="reportsCsv">تصدير CSV</button></div></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed">
+          <div class="tabs-row" id="reportsTabs">
+            <button class="tab active" data-report="sales">المبيعات والأرباح</button>
+            <button class="tab" data-report="attendance">الحضور والنقاط</button>
+            <button class="tab" data-report="expenses">المصروفات</button>
+          </div>
+          <div class="search-row" style="margin-top:10px">
+            <label class="date-box">من <input type="date" lang="ar-EG" id="reportsFrom"/></label>
+            <label class="date-box">إلى <input type="date" lang="ar-EG" id="reportsTo"/></label>
+            <button class="btn" data-clear="reports">مسح</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table class="grid"><thead id="reportsHead"></thead><tbody id="reportsList"></tbody></table></div>
       </div>
     </section>
 
