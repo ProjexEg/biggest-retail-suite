@@ -65,7 +65,8 @@ jobs:
         shell: pwsh
         run: |
           $env:ELECTRON_RUN_AS_NODE = '1'
-          apps\branch-agent\node_modules\electron\dist\electron.exe apps\branch-agent\scripts\smoke.cjs 2>&1 | Tee-Object -FilePath ci-smoke.log
+          "smoke: commit $env:GITHUB_SHA tag $env:GITHUB_REF_NAME" | Tee-Object -FilePath ci-smoke.log
+          apps\branch-agent\node_modules\electron\dist\electron.exe apps\branch-agent\scripts\smoke.cjs 2>&1 | Tee-Object -FilePath ci-smoke.log -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # Install, upgrade over the previous release, and uninstall — the only way to test this without
@@ -76,6 +77,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           Start-Transcript -Path ci-check.log -Force | Out-Null
+          Write-Host "check: commit $env:GITHUB_SHA tag $env:GITHUB_REF_NAME"
           $dir = Join-Path $env:ProgramFiles 'Retail Suite Branch'
           $prevDir = Join-Path $env:RUNNER_TEMP 'prev'
           New-Item -ItemType Directory -Force -Path $prevDir | Out-Null
