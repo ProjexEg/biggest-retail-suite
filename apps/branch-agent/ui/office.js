@@ -447,13 +447,14 @@ window.OFFICE = (function () {
     P.openDialog('transferDialog');
   }
 
+  // branch_availability returns the exact location id and kind with every row, precisely so the request
+  // does not depend on reading another branch's locations - which this account cannot. Matching on
+  // branch_id against our own locations list dropped every option and told the cashier no branch had it.
   function sourceOptions(availability, variantId) {
-    const locations = (context?.locations || []).filter((location) => location.kind === 'branch' && location.id !== ownLocation()?.id);
-    const rows = (availability || []).filter((row) => row.variant_id === variantId && Number(row.available) > 0);
-    return rows.map((row) => {
-      const location = locations.find((item) => item.branch_id === row.branch_id);
-      return location ? { value: location.id, label: `${row.branch_name} — متاح ${row.available}` } : null;
-    }).filter(Boolean);
+    const own = ownLocation()?.id;
+    return (availability || [])
+      .filter((row) => row.variant_id === variantId && Number(row.available) > 0 && row.location_id && row.location_id !== own && (row.location_kind || 'branch') === 'branch')
+      .map((row) => ({ value: row.location_id, label: `${row.branch_name} — متاح ${row.available}` }));
   }
 
   async function openTransferDialog(variant) {
@@ -495,8 +496,17 @@ window.OFFICE = (function () {
   /** A blind request to the central warehouse: no numbers shown, because a branch does not see the warehouse's stock. */
   async function openWarehouseRequest(variant) {
     if (!variant?.id) { P.message('اختار صنفًا الأول من شاشة المخازن.', 'error'); return; }
-    const warehouse = (context?.locations || []).find((location) => location.kind === 'main_warehouse');
-    if (!warehouse) { P.message('مفيش مخزن رئيسي مسجل في الشركة.', 'error'); return; }
+    // A branch account cannot read every location, so the warehouse id comes from the availability
+    // rows when our own context does not carry it. Only the id is used - no quantities are shown.
+    let warehouse = (context?.locations || []).find((location) => location.kind === 'main_warehouse');
+    if (!warehouse?.id) {
+      try {
+        const rows = await api(`/v1/cloud/availability?variant_id=${encodeURIComponent(variant.id)}`);
+        const row = (rows || []).find((item) => item.location_kind === 'main_warehouse' && item.location_id);
+        if (row) warehouse = { id: row.location_id, name: row.branch_name };
+      } catch { /* fall through to the message below */ }
+    }
+    if (!warehouse?.id) { P.message('مفيش مخزن رئيسي مسجل في الشركة.', 'error'); return; }
     $('transferTitle').textContent = 'طلب من المخزن الرئيسي';
     $('transferBody').innerHTML = `
       <div class="notice">${esc(variant.models?.name || '')} · ${esc(variant.sku || '')} · ${esc(variant.size || '')} · ${esc(variant.color_name || '')}</div>
