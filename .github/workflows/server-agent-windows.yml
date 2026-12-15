@@ -13,6 +13,9 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    # A job that hangs tells nobody anything. Every installer step below waits on a Windows process, so
+    # the whole job gets a ceiling; the proof and the logs are published before the gate anyway.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -57,6 +60,7 @@ jobs:
       # the proof; it is allowed to finish the rest of the pipeline, and the gate below reds the run.
       - name: Prove the program starts by itself at boot
         continue-on-error: true
+        timeout-minutes: 12
         shell: pwsh
         run: |
           $file = Get-ChildItem -Recurse apps/server-agent/release -Filter 'Retail.Suite.Local.Server.Setup.*.exe' | Select-Object -First 1
@@ -108,6 +112,7 @@ jobs:
           if-no-files-found: ignore
       - name: Upgrade over the previous release
         continue-on-error: true
+        timeout-minutes: 12
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -143,6 +148,7 @@ jobs:
           Stop-Transcript | Out-Null
       - name: Install and uninstall check
         continue-on-error: true
+        timeout-minutes: 12
         shell: pwsh
         run: |
           $file = Get-ChildItem -Recurse apps/server-agent/release -Filter '*Setup*.exe' | Select-Object -First 1
