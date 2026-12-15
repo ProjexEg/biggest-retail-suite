@@ -14,7 +14,7 @@ import { startLocalBackup } from './backup.js';
 import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueues, savePrinterConfig } from './printer.js';
 import { STAFF_SIGNIN_ENABLED, closeSession, openSession, rememberCredential, resolveStaff, verifyCachedCredential, verifyOnline, type StaffSession } from './staff-auth.js';
 import { CloudError, q, rpc, selectRows } from './cloud.js';
-import { mirrorAge, pendingReplayCount, queueTransfer, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
+import { mirrorAge, pendingReplayCount, queueTransfer, queueTransferAction, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
 import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity } from './device.js';
 import { apiUrl, supabaseReady } from './config.js';
 
@@ -243,6 +243,28 @@ app.post('/v1/cloud/transfers', async (req, res) => {
     cloudFailure(res, error);
   }
 });
+
+// The sending half of a transfer. A branch that another branch asked stock from has to approve the
+// request and then dispatch it; the till could only receive and refuse, so the request stalled.
+for (const [action, rpcName] of [['approve', 'approve_stock_transfer'], ['dispatch', 'dispatch_stock_transfer']] as const) {
+  app.post(`/v1/cloud/transfers/:id/${action}`, async (req, res) => {
+    const session = requireCloud(req, res); if (!session) return;
+    const id = String(req.params.id || '');
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'INVALID_TRANSFER' });
+    try {
+      const status = await rpc(rpcName, { p_transfer: id }, session.accessToken);
+      await refreshMirror(session, { force: true });
+      res.json({ status, queued: false });
+    } catch (error) {
+      const offline = !(error instanceof CloudError) || error.status >= 500 || /fetch failed|timed out|network|CLOUD_/i.test(error.code);
+      if (offline) {
+        queueTransferAction(action, id);
+        return res.status(202).json({ queued: true, message: 'الطلب محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.' });
+      }
+      cloudFailure(res, error);
+    }
+  });
+}
 
 app.post('/v1/cloud/transfers/:id/receive', async (req, res) => {
   const session = requireCloud(req, res); if (!session) return;

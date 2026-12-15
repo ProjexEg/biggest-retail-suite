@@ -212,7 +212,7 @@ table.grid tr:last-child td{border-bottom:0}
     </section>
 
     <section id="transfersView" class="hidden">
-      <div class="card"><div class="card-head"><h2>التحويلات</h2><small>الطلبات الصادرة والواردة لفرعك</small><button class="btn primary small" id="newTransferBtn">طلب تحويل جديد</button></div>
+      <div class="card"><div class="card-head"><h2>التحويلات</h2><small>الطلبات الصادرة والواردة لفرعك</small><div class="row-actions"><button class="btn small" id="transfersCsv">تصدير CSV</button><button class="btn primary small" id="newTransferBtn">طلب تحويل جديد</button></div></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
           <label class="search-box"><span>⌕</span><input id="transfersSearch" placeholder="رقم المستند…"/></label><select id="transfersStatus" class="status-select"><option value="">كل الحالات</option><option value="draft">مسودة</option><option value="approved">معتمد</option><option value="preparing">قيد التجهيز</option><option value="in_transit">في الطريق</option><option value="partially_received">استلام جزئي</option><option value="completed">مكتمل</option><option value="cancelled">ملغي</option></select>
           <label class="date-box">من <input type="date" lang="ar-EG" id="transfersFrom"/></label>
@@ -251,7 +251,7 @@ table.grid tr:last-child td{border-bottom:0}
     </section>
 
     <section id="attendanceView" class="hidden">
-      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>الحضور والنقاط</h2><small id="attendanceMeta">سجّل حضورك وانصرافك من هنا</small><div class="row-actions"><button class="btn primary small" id="clockInBtn">تسجيل حضور</button><button class="btn small" id="clockOutBtn">تسجيل انصراف</button></div></div>
+      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>الحضور والنقاط</h2><small id="attendanceMeta">سجّل حضورك وانصرافك من هنا</small><div class="row-actions"><div class="row-actions"><button class="btn small" id="attendanceCsv">تصدير CSV</button><button class="btn primary small" id="clockInBtn">تسجيل حضور</button><button class="btn small" id="clockOutBtn">تسجيل انصراف</button></div></div></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
           <label class="search-box"><span>⌕</span><input id="attendanceSearch" placeholder="اسم الموظف…"/></label><select id="attendanceSource" class="status-select"><option value="">كل المصادر</option><option value="clock_in">حضور</option><option value="clock_out">انصراف</option></select>
           <label class="date-box">من <input type="date" lang="ar-EG" id="attendanceFrom"/></label>

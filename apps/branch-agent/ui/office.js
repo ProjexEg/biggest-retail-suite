@@ -29,6 +29,19 @@ window.OFFICE = (function () {
   const money = (minor) => { const value = (Number(minor) || 0) / 100; return `${value.toLocaleString('en-US', { minimumFractionDigits: value % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 })} ج.م`; };
   // Inside an Arabic right-to-left cell the bidi algorithm reorders "03/11/2026, 09:55" into something
   // unreadable. The isolate marks keep the date one left-to-right run wherever it is pasted.
+  const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+  /** A spreadsheet-ready file the branch can open in Excel: the same columns the website exports. */
+  function downloadCsv(name, head, rows) {
+    if (!rows.length) { P.message('مفيش بيانات تتصدّر.', 'error'); return; }
+    const lines = [head.map(csvCell).join(','), ...rows.map((row) => row.map(csvCell).join(','))];
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${name}-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
   const date = (v) => (v ? `\u2066${new Date(v).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}\u2069` : '—');
   const ago = (ms) => { if (ms === null || ms === undefined) return 'لم تُحدَّث بعد'; const m = Math.round(ms / 60000); if (m < 1) return 'دلوقتي'; if (m < 60) return `من ${m} دقيقة`; const h = Math.round(m / 60); return h < 24 ? `من ${h} ساعة` : `من ${Math.round(h / 24)} يوم`; };
 
@@ -331,6 +344,9 @@ window.OFFICE = (function () {
       const pieces = lines.reduce((sum, line) => sum + Number(line.quantity_sent || 0), 0);
       const canReceive = can('stock') && row.to?.id === mine && ['in_transit', 'partially_received'].includes(row.status);
       const canRefuse = can('stock') && ['draft', 'approved', 'preparing'].includes(row.status) && (row.to?.id === mine || row.from?.id === mine);
+      // The sending branch approves the request and then dispatches it; the till used to only receive.
+      const canApprove = can('stock') && row.from?.id === mine && row.status === 'draft';
+      const canDispatch = can('stock') && row.from?.id === mine && ['approved', 'preparing'].includes(row.status);
       return `<tr>
         <td><b class="code">${esc(row.document_no)}</b></td>
         <td>${esc(row.from?.name || '—')}</td>
@@ -339,6 +355,8 @@ window.OFFICE = (function () {
         <td>${lines.length} صنف · ${pieces} قطعة</td>
         <td>${date(row.created_at)}</td>
         <td class="row-actions">
+          ${canApprove ? `<button class="btn small primary" data-approve="${index}">اعتماد</button>` : ''}
+          ${canDispatch ? `<button class="btn small primary" data-dispatch="${index}">إرسال وطباعة الإذن</button>` : ''}
           ${canReceive ? `<button class="btn small primary" data-receive="${index}">استلام</button>` : ''}
           ${canRefuse ? `<button class="btn small danger" data-refuse="${index}">إلغاء/رفض</button>` : ''}
           <button class="btn small" data-view-transfer="${index}">تفاصيل</button>
@@ -391,6 +409,29 @@ window.OFFICE = (function () {
     $('transfersList').querySelectorAll('[data-view-transfer]').forEach((button) => { button.onclick = () => showTransfer(visible[Number(button.dataset.viewTransfer)]); });
     $('transfersList').querySelectorAll('[data-receive]').forEach((button) => { button.onclick = () => openReceiveDialog(visible[Number(button.dataset.receive)]); });
     bindFilters('transfers', () => loadTransfers().catch(() => {}));
+    $('transfersList').querySelectorAll('[data-approve]').forEach((button) => {
+      button.onclick = async () => {
+        const row = visible[Number(button.dataset.approve)];
+        if (!confirm(`اعتماد التحويل ${row.document_no}؟`)) return;
+        try {
+          const result = await api(`/v1/cloud/transfers/${row.id}/approve`, { method: 'POST', body: '{}' });
+          P.message(result?.queued ? 'الاعتماد محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.' : 'تم اعتماد التحويل.');
+          await loadTransfers();
+        } catch (error) { P.message(error.message, 'error'); }
+      };
+    });
+    $('transfersList').querySelectorAll('[data-dispatch]').forEach((button) => {
+      button.onclick = async () => {
+        const row = visible[Number(button.dataset.dispatch)];
+        if (!confirm(`إرسال التحويل ${row.document_no} وتسجيله كطلع للتسليم؟`)) return;
+        try {
+          const result = await api(`/v1/cloud/transfers/${row.id}/dispatch`, { method: 'POST', body: '{}' });
+          P.message(result?.queued ? 'الإرسال محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.' : 'تم إرسال التحويل.');
+          await loadTransfers();
+          if (!result?.queued) showTransfer({ ...row, status: 'in_transit' });
+        } catch (error) { P.message(error.message, 'error'); }
+      };
+    });
     $('transfersList').querySelectorAll('[data-refuse]').forEach((button) => {
       button.onclick = async () => {
         const row = visible[Number(button.dataset.refuse)];
@@ -651,6 +692,7 @@ window.OFFICE = (function () {
     const text = ($('attendanceSearch').value || '').trim().toLowerCase();
     const source = $('attendanceSource').value;
     const range = rangeOf('attendance');
+    cache.attendance = rows;
     const filtered = rows.filter((row) => {
       if (source && row.event_type !== source) return false;
       if (!within(row.occurred_at, range)) return false;
@@ -781,6 +823,30 @@ window.OFFICE = (function () {
   $('requestTransferBtn').onclick = () => {
     P.message('اختار الصنف من الجدول واضغط «طلب من فرع».');
   };
+  // Exports carry every column, including the line items the row keeps folded away.
+  $('transfersCsv').onclick = () => {
+    const text = ($('transfersSearch').value || '').trim().toLowerCase();
+    const status = $('transfersStatus').value;
+    const from = $('transfersFrom').value, to = $('transfersTo').value;
+    const inRange = (iso) => (!from || iso.slice(0, 10) >= from) && (!to || iso.slice(0, 10) <= to);
+    const rows = (cache.transfers || []).filter((row) => (!status || row.status === status) && inRange(row.created_at) && (!text || matches(text, row.document_no, row.from?.name, row.to?.name)));
+    downloadCsv('biggest-transfers', ['المستند', 'من', 'إلى', 'الحالة', 'الأصناف', 'القطع', 'التاريخ'],
+      rows.map((row) => {
+        const lines = row.transfer_lines || [];
+        const items = lines.map((line) => `${line.variants?.sku || ''} ${line.variants?.size || ''}/${line.variants?.color_name || ''} x${line.quantity_sent || 0}`).join(' | ');
+        return [row.document_no, row.from?.name || '', row.to?.name || '', row.status, items, lines.reduce((n, line) => n + Number(line.quantity_sent || 0), 0), String(row.created_at || '').slice(0, 16).replace('T', ' ')];
+      }));
+  };
+  $('attendanceCsv').onclick = () => {
+    const text = ($('attendanceSearch').value || '').trim().toLowerCase();
+    const source = $('attendanceSource').value;
+    const from = $('attendanceFrom').value, to = $('attendanceTo').value;
+    const inRange = (iso) => (!from || iso.slice(0, 10) >= from) && (!to || iso.slice(0, 10) <= to);
+    const rows = (cache.attendance || []).filter((row) => (!source || row.event_type === source) && inRange(row.occurred_at) && (!text || matches(text, row.profiles?.full_name, row.branches?.name)));
+    downloadCsv('biggest-attendance', ['الموظف', 'الفرع', 'الحدث', 'النقاط', 'مصدر التسجيل', 'السبب', 'التاريخ'],
+      rows.map((row) => [row.profiles?.full_name || '', row.branches?.name || '', row.event_type === 'clock_in' ? 'حضور' : row.event_type === 'clock_out' ? 'انصراف' : row.event_type, Number(row.points || 0), row.clock_source || '', row.reason || '', String(row.occurred_at || '').slice(0, 16).replace('T', ' ')]));
+  };
+
   $('newTransferBtn').onclick = () => {
     setView('stock');
     P.message('اختار الصنف اللي عايزه من المخزن واضغط «طلب من فرع».');
@@ -868,22 +934,12 @@ window.OFFICE = (function () {
   function reportCsv() {
     const tab = reportTab;
     const rows = tab === 'sales' ? cache.reportSales || [] : tab === 'attendance' ? cache.reportAttendance || [] : cache.reportExpenses || [];
-    if (!rows.length) { P.message('مفيش بيانات تتصدّر في الفترة دي.', 'error'); return; }
-    const cell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-    const lines = [REPORT_TABLE[tab].head.map(cell).join(',')];
-    for (const row of rows) {
-      const values = tab === 'sales' ? [row.day, row.invoices, (row.gross / 100).toFixed(2), row.pieces, (row.refund / 100).toFixed(2), (row.net / 100).toFixed(2)]
-        : tab === 'attendance' ? [row.name, row.days, row.clockIn, row.clockOut, row.points]
-        : [String(row.spent_at || row.created_at || '').slice(0, 10), row.category || row.title || '', (Number(row.amount_minor || 0) / 100).toFixed(2), row.description || row.note || ''];
-      lines.push(values.map(cell).join(','));
-    }
-    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `biggest-report-${tab}-${reportDay(new Date().toISOString())}.csv`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    const body = tab === 'sales'
+      ? rows.map((row) => [row.day, row.invoices, (row.gross / 100).toFixed(2), row.pieces, (row.refund / 100).toFixed(2), (row.net / 100).toFixed(2)])
+      : tab === 'attendance'
+        ? rows.map((row) => [row.name, row.days, row.clockIn, row.clockOut, row.points])
+        : rows.map((row) => [String(row.created_at || '').slice(0, 10), row.category || '', (Number(row.amount_minor || 0) / 100).toFixed(2), row.description || '']);
+    downloadCsv(`biggest-report-${tab}`, REPORT_TABLE[tab].head, body);
   }
 
   $('reportsTabs').addEventListener('click', (event) => {

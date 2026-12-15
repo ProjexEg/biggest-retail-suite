@@ -106,12 +106,14 @@ function store(table: MirrorTable, rows: any[]) {
 
 /** Replay what was recorded offline: transfer requests, in the order they were made. */
 async function replayQueued(session: StaffSession): Promise<{ sent: number; rejected: number }> {
-  const pending = db.prepare("select id,payload,attempts from cloud_outbox where status='pending' order by created_at limit ?").all(REPLAY_LIMIT) as any[];
+  const pending = db.prepare("select id,kind,payload,attempts from cloud_outbox where status='pending' order by created_at limit ?").all(REPLAY_LIMIT) as any[];
   let sent = 0, rejected = 0;
   for (const item of pending) {
     const payload = JSON.parse(item.payload);
     try {
-      await rpc('create_stock_transfer', {
+      if (item.kind === 'transfer.approve') await rpc('approve_stock_transfer', { p_transfer: payload.transferId }, session.accessToken);
+      else if (item.kind === 'transfer.dispatch') await rpc('dispatch_stock_transfer', { p_transfer: payload.transferId }, session.accessToken);
+      else await rpc('create_stock_transfer', {
         p_from: payload.fromLocationId, p_to: payload.toLocationId, p_document_no: null,
         p_lines: payload.lines,
       }, session.accessToken);
@@ -182,6 +184,13 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
     }
   })();
   return running;
+}
+
+/** Approve or dispatch a transfer while offline: recorded now, sent when the network is back. */
+export function queueTransferAction(action: 'approve' | 'dispatch', transferId: string) {
+  const id = crypto.randomUUID();
+  db.prepare("insert into cloud_outbox(id,kind,payload,created_at) values(?,?,?,?)").run(id, `transfer.${action}`, JSON.stringify({ transferId }), new Date().toISOString());
+  return id;
 }
 
 export function queueTransfer(payload: { fromLocationId: string; toLocationId: string; lines: Array<{ variantId: string; quantity: number }> }) {

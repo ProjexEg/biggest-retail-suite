@@ -84,7 +84,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/auth\/(?:login|logout)$/,
     /^\/v1\/cloud\/(?:transfers|mirror)$/,
     /^\/v1\/backup\/snapshot$/,
-    /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/(?:receive|refuse)$/i,
+    /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/(?:receive|refuse|approve|dispatch)$/i,
     /^\/v1\/cloud\/shifts\/[0-9a-f-]{36}\/(?:review|force-close)$/i,
   ].some((rule) => rule.test(pathname));
   return false;
