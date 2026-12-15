@@ -37,7 +37,16 @@ export function ProductDetail({ slug, initialProduct, initialCatalog }: { slug: 
   const currentColor = selected?.color || availableColors[0];
   const sizes = variants.filter(v => !currentColor || v.color === currentColor);
   const related = products.filter(p => p.id !== product.id && p.category === product.category).slice(0, 4);
-  function chooseColor(color: string) { const match = variants.find(v => v.color === color && (v.available === undefined || v.available > 0)) || variants.find(v => v.color === color); if (match) selectVariant(match.id); }
+  function chooseColor(color: string) {
+    // Keep the size the customer already picked: each size can carry its own price, so jumping to another
+    // size when the colour changes would show a price for a piece they did not choose.
+    const inStock = (v: any) => v.available === undefined || v.available > 0;
+    const match = variants.find(v => v.color === color && v.size === selected?.size && inStock(v))
+      || variants.find(v => v.color === color && v.size === selected?.size)
+      || variants.find(v => v.color === color && inStock(v))
+      || variants.find(v => v.color === color);
+    if (match) selectVariant(match.id);
+  }
   function handleAdd() { if (!product) return; if (!selected) { setNotice('هذا المنتج لا يحتوي على مقاسات متاحة للشراء.'); return; } const result = addToCart(product, selected, quantity); setNotice(result.ok ? 'تمت إضافة القطعة إلى الحقيبة.' : result.message || 'تعذر إضافة القطعة.'); }
   return <main className="product-detail-page" dir="rtl">
     <div className="catalog-breadcrumb"><Link href="/">الرئيسية</Link><span>/</span><Link href="/shop">المنتجات</Link><span>/</span><span>{product.name}</span></div>
