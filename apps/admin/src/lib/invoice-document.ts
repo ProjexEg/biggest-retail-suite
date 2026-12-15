@@ -5,6 +5,12 @@
 export type InvoiceLine = { name?: string | null; sku?: string | null; size?: string | null; color?: string | null; quantity?: number | null; unitPriceMinor?: number | null; discountMinor?: number | null };
 export type Invoice = {
   invoiceNo: string; at?: string | null; branch?: string | null; customer?: string | null; phoneLast4?: string | null;
+  /** branch details come from the storefront branch list, which is the only place they are recorded */
+  branchAddress?: string | null; branchPhone?: string | null;
+  /** the sale itself carries no cashier column: the posting POS device is the identity the paper can show */
+  cashier?: string | null;
+  /** payment methods on the sale, e.g. نقدي or بطاقة */
+  paymentMethod?: string | null;
   subtotalMinor: number; discountMinor: number; taxMinor?: number; totalMinor: number; paidMinor: number; lines: InvoiceLine[];
 };
 
@@ -29,6 +35,9 @@ export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
   .party { border: 1px solid #bbb; border-radius: 6px; padding: 10px 12px; min-height: 58px; } .party span { display: block; font-size: 10px; color: #555; } .party b { font-size: 14px; }
   table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #999; padding: 5px 6px; font-size: 11px; } th { background: #f0f0f0; }
   .c { text-align: center; } .b { font-weight: 700; }
+  .wrap { display: block; white-space: normal; word-break: break-word; }
+  .phone { display: block; font-family: Consolas, monospace; font-size: 11px; }
+  .meta { display: flex; gap: 24px; flex-wrap: wrap; margin: 0 0 10px; font-size: 11px; color: #333; }
   .money { white-space: nowrap; unicode-bidi: isolate; } .mono { font-family: Consolas, monospace; direction: ltr; }
   td.c { white-space: nowrap; }
   .totals { margin-top: 14px; margin-right: auto; margin-left: 0; width: 340px; border: 1px solid #ccc; border-radius: 6px; padding: 8px 12px; background: #fcfcfc; } .totals div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; white-space: nowrap; }
@@ -38,8 +47,9 @@ export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
   </style></head><body>
   <div class="head"><div><h1>${esc(companyName)}</h1><div class="sub">فاتورة مبيعات</div></div>
     <div class="no"><span class="sub">رقم الفاتورة</span><b>${esc(inv.invoiceNo)}</b><span class="sub">${esc(date(inv.at))}</span></div></div>
-  <div class="parties"><div class="party"><span>الفرع</span><b>${esc(inv.branch || '—')}</b></div>
+  <div class="parties"><div class="party"><span>الفرع</span><b>${esc(inv.branch || '—')}</b>${inv.branchAddress ? `<span class="wrap">${esc(inv.branchAddress)}</span>` : ''}${inv.branchPhone ? `<span dir="ltr" class="phone">${esc(inv.branchPhone)}</span>` : ''}</div>
     <div class="party"><span>العميل</span><b>${esc(inv.customer || 'عميل نقدي')}</b>${inv.phoneLast4 ? `<span>هاتف ينتهي بـ ${esc(inv.phoneLast4)}</span>` : ''}</div></div>
+  <div class="meta"><span>الكاشير: <b>${esc(inv.cashier || '—')}</b></span><span>طريقة الدفع: <b>${esc(inv.paymentMethod || '—')}</b></span></div>
   <table><thead><tr><th class="c">#</th><th class="c">الكود</th><th>الصنف</th><th class="c">المقاس</th><th class="c">اللون</th><th class="c">الكمية</th><th class="c">السعر</th><th class="c">الإجمالي</th></tr></thead>
   <tbody>${rows || '<tr><td colspan="8" class="c">لا توجد أصناف</td></tr>'}</tbody></table>
   <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(inv.subtotalMinor)}</span></div>
@@ -55,16 +65,18 @@ export function invoiceReceiptHtml(inv: Invoice, companyName = 'BIGGEST'): strin
   const rows = inv.lines.map((l) => `<tr><td class="l"><span class="mono">${esc(l.sku || '')}</span><br><span class="sm">${esc(l.name || '')}${l.size ? ` · مقاس <span dir="ltr">${esc(l.size)}</span>` : ''}${l.color ? ' · ' + esc(l.color) : ''}</span></td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(inv.invoiceNo)}</title><style>
   @page { size: 80mm auto; margin: 3mm; } * { box-sizing: border-box; }
-  body { width: 74mm; margin: 0; font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #000; font-size: 11px; }
+  body { width: 74mm; margin: 0; padding: 0 1mm; font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #000; font-size: 11px; font-weight: 500; overflow-wrap: anywhere; }
   h1 { font-size: 14px; margin: 0; text-align: center; } .sub { text-align: center; font-size: 10px; color: #333; }
   .no { text-align: center; font-family: Consolas, monospace; font-weight: 700; font-size: 14px; margin: 4px 0; }
   table { width: 100%; border-collapse: collapse; margin-top: 4px; } th, td { border-bottom: 1px dashed #999; padding: 3px 2px; font-size: 10px; vertical-align: top; } th { border-bottom: 1px solid #000; }
-  .c { text-align: center; white-space: nowrap; } .l { text-align: right; } .b { font-weight: 700; } .money { white-space: nowrap; unicode-bidi: isolate; } .mono { font-family: Consolas, monospace; direction: ltr; display: inline-block; } .sm { font-size: 9px; color: #333; }
+  .c { text-align: center; white-space: nowrap; } .l { text-align: right; max-width: 42mm; overflow-wrap: anywhere; } .b { font-weight: 700; } .money { white-space: nowrap; unicode-bidi: isolate; } .mono { font-family: Consolas, monospace; direction: ltr; display: inline-block; } .sm { font-size: 9px; color: #333; }
   .totals { margin-top: 6px; font-size: 11px; } .totals div { display: flex; justify-content: space-between; } .grand { font-weight: 700; font-size: 13px; border-top: 1px solid #000; margin-top: 3px; padding-top: 3px; }
   .foot { margin-top: 8px; text-align: center; font-size: 9px; color: #333; }
   </style></head><body>
   <h1>${esc(companyName)}</h1><div class="sub">${esc(inv.branch || '')}</div>
+  ${inv.branchAddress ? `<div class="sub">${esc(inv.branchAddress)}</div>` : ''}${inv.branchPhone ? `<div class="sub" dir="ltr">${esc(inv.branchPhone)}</div>` : ''}
   <div class="no">${esc(inv.invoiceNo)}</div><div class="sub">${esc(date(inv.at))}</div>
+  <div class="sub">الكاشير: ${esc(inv.cashier || '—')}</div>${inv.paymentMethod ? `<div class="sub">الدفع: ${esc(inv.paymentMethod)}</div>` : ''}
   <table><thead><tr><th class="l">الصنف</th><th class="c">كمية</th><th class="c">قيمة</th></tr></thead><tbody>${rows}</tbody></table>
   <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(inv.subtotalMinor)}</span></div><div><span>الخصم</span><span>${money(inv.discountMinor)}</span></div>
     <div class="grand"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div><div><span>المدفوع</span><span>${money(inv.paidMinor)}</span></div></div>

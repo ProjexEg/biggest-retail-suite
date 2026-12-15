@@ -17,7 +17,11 @@ const ADMIN_ROLES = ['super_admin', 'admin'];
 export function SalesPanel({ db, companyId, role }: { db: any; companyId: string; role: string }) {
   const [branches, setBranches] = useState<{ value: string; label: string }[]>([]);
   const [open, setOpen] = useState<any>(null);
+  // The branches table holds only the name, so the address and phone printed on the invoice come from the
+  // storefront branch list, matched by branch code. Missing entries simply leave those lines off the paper.
+  const [branchInfo, setBranchInfo] = useState<Record<string, { address?: string; phone?: string }>>({});
   useEffect(() => { db.from('branches').select('id,name').eq('company_id', companyId).eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name })))); }, [db, companyId]);
+  useEffect(() => { db.from('storefront_settings').select('value').eq('company_id', companyId).eq('setting_key', 'branches').maybeSingle().then((r: any) => { const items: any[] = r.data?.value?.items || []; const map: Record<string, { address?: string; phone?: string }> = {}; for (const it of items) if (it?.code) map[String(it.code).toUpperCase()] = { address: it.address, phone: it.phone }; setBranchInfo(map); }); }, [db, companyId]);
   const filters: FilterDef[] = [
     { key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches },
     { key: 'status', label: 'الحالة', kind: 'select', column: 'status', options: [{ value: 'posted', label: 'مرحّلة' }, { value: 'void', label: 'ملغاة' }] },
@@ -33,11 +37,15 @@ export function SalesPanel({ db, companyId, role }: { db: any; companyId: string
     { key: 'paid', header: 'المدفوع', sort: 'paid_minor', render: (r) => money(r.paid_minor), exportValue: (r) => Number(r.paid_minor) / 100 },
     { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <span className={`state ${r.status === 'posted' ? 'green' : 'grey'}`}>{r.status === 'posted' ? 'مرحّلة' : r.status}</span>, exportValue: (r) => r.status },
     { key: 'date', header: 'التاريخ', sort: 'occurred_at', render: (r) => when(r.occurred_at), exportValue: (r) => r.occurred_at },
+    { key: 'print', header: 'طباعة', render: (r) => <span className="model-row-actions" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="secondary-action" title={`طباعة ${r.invoice_no} على A4`} onClick={() => printInvoice(invoiceFrom(r, branchInfo), undefined, 'a4')}>A4</button>
+        <button type="button" className="secondary-action" title={`طباعة ${r.invoice_no} على رول 80 مم`} onClick={() => printInvoice(invoiceFrom(r, branchInfo), undefined, 'receipt')}>إيصال</button>
+      </span> },
   ];
   return (
     <>
       <Panel title="فواتير المبيعات" sub="الفواتير المرحّلة من نقاط البيع (دون فواتير التدريب). الفاتورة المرحّلة لا تُعدَّل؛ التصحيح يتم عبر المرتجعات.">
-        <ServerTable db={db} table="sales" select="id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,branches(name),customers(name,phone_last4),sale_lines(quantity,unit_price_minor,discount_minor,variants(sku,size,color_name,models(name)))"
+        <ServerTable db={db} table="sales" select="id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,device_id,branches(name,code),customers(name,phone_last4),sale_payments(method,amount_minor),sale_lines(quantity,unit_price_minor,discount_minor,variants(sku,size,color_name,models(name)))"
           base={[['company_id', 'eq', companyId], ['training', 'eq', false]]} columns={columns} filters={filters} searchColumns={['invoice_no']} searchPlaceholder="رقم الفاتورة…"
           defaultSort={{ column: 'occurred_at', asc: false }} onRowClick={setOpen} exportName="sales" canExport={ADMIN_ROLES.includes(role)} emptyTitle="لا توجد فواتير" emptyHint="ستظهر الفواتير هنا بعد مزامنة نقاط البيع." />
       </Panel>
@@ -48,8 +56,8 @@ export function SalesPanel({ db, companyId, role }: { db: any; companyId: string
             {(open.sale_lines || []).map((l: any, i: number) => <tr key={i}><td data-label="الصنف">{l.variants?.models?.name} <span className="code-text">{l.variants?.sku}</span><br /><small>{l.variants?.color_name} · {l.variants?.size}</small></td><td data-label="الكمية">{l.quantity}</td><td data-label="السعر">{money(l.unit_price_minor)}</td></tr>)}
           </tbody></table></div>
           <div className="model-row-actions" style={{ marginTop: 10 }}>
-            <button type="button" className="primary-action" onClick={() => printInvoice(invoiceFrom(open), undefined, 'a4')}>طباعة A4</button>
-            <button type="button" className="secondary-action" onClick={() => printInvoice(invoiceFrom(open), undefined, 'receipt')}>طباعة إيصال</button>
+            <button type="button" className="primary-action" onClick={() => printInvoice(invoiceFrom(open, branchInfo), undefined, 'a4')}>طباعة A4</button>
+            <button type="button" className="secondary-action" onClick={() => printInvoice(invoiceFrom(open, branchInfo), undefined, 'receipt')}>طباعة إيصال</button>
           </div>
         </Modal>
       )}
@@ -58,10 +66,15 @@ export function SalesPanel({ db, companyId, role }: { db: any; companyId: string
 }
 
 /** Map a sales row (with its lines) to the invoice document. */
-function invoiceFrom(row: any): Invoice {
+const PAYMENT_LABEL: Record<string, string> = { cash: 'نقدي', card: 'بطاقة', instapay: 'InstaPay', wallet: 'محفظة', other: 'أخرى' };
+function invoiceFrom(row: any, branchInfo: Record<string, { address?: string; phone?: string }> = {}): Invoice {
   const lines: any[] = (row.sale_lines || []).map((l: any) => ({ name: l.variants?.models?.name, sku: l.variants?.sku, size: l.variants?.size, color: l.variants?.color_name, quantity: l.quantity, unitPriceMinor: l.unit_price_minor, discountMinor: l.discount_minor }));
   const subtotal = lines.reduce((n: number, l: any) => n + Number(l.unitPriceMinor || 0) * Number(l.quantity || 0), 0);
-  return { invoiceNo: row.invoice_no, at: row.occurred_at, branch: row.branches?.name, customer: row.customers?.name, phoneLast4: row.customers?.phone_last4, subtotalMinor: subtotal, discountMinor: Number(row.discount_minor || 0), totalMinor: Number(row.total_minor || 0), paidMinor: Number(row.paid_minor || 0), lines };
+  const info = branchInfo[String(row.branches?.code || '').toUpperCase()] || {};
+  const methods = [...new Set((row.sale_payments || []).map((p: any) => PAYMENT_LABEL[p.method] || p.method).filter(Boolean))] as string[];
+  return { invoiceNo: row.invoice_no, at: row.occurred_at, branch: row.branches?.name, customer: row.customers?.name, phoneLast4: row.customers?.phone_last4,
+    branchAddress: info.address || null, branchPhone: info.phone || null, cashier: row.device_id || null, paymentMethod: methods.length ? methods.join(' + ') : null,
+    subtotalMinor: subtotal, discountMinor: Number(row.discount_minor || 0), totalMinor: Number(row.total_minor || 0), paidMinor: Number(row.paid_minor || 0), lines };
 }
 
 /* -------------------------------------------------------------- Customers */
