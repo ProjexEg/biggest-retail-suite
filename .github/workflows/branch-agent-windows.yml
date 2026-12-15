@@ -57,6 +57,17 @@ jobs:
         shell: pwsh
         run: Get-ChildItem -Recurse apps/branch-agent/release -Filter *.exe | Select-Object FullName, Length
 
+      # Installing proves the installer; this proves the program inside it actually runs. It launches the
+      # built app with no internet and a seeded local database, signs in as a branch account, and opens
+      # every screen. A screen that throws - the way a build once shipped with functions missing from
+      # ui/office.js - fails the build here, before anything is attached to a release.
+      - name: Smoke test the built app
+        shell: pwsh
+        run: |
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          apps\branch-agent\node_modules\electron\dist\electron.exe apps\branch-agent\scripts\smoke.cjs 2>&1 | Tee-Object -FilePath ci-smoke.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # Install, upgrade over the previous release, and uninstall — the only way to test this without
       # a Windows machine. Runs before the release is attached, so an asset on the release means it passed.
       - name: Upgrade over the previous release
@@ -153,4 +164,5 @@ jobs:
             ci-install.log
             ci-rebuild.log
             ci-package.log
+            ci-smoke.log
             ci-check.log
