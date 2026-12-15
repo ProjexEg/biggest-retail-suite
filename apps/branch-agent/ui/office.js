@@ -641,7 +641,7 @@ window.OFFICE = (function () {
     const slice = renderPaged('salesList', sortRows('salesList', filtered), (row, index) => {
       const pieces = (row.sale_lines || []).reduce((sum, line) => sum + Number(line.quantity || 0), 0);
       return `<tr>
-      <td><b class="code">${esc(row.invoice_no)}</b></td>
+      <td><b class="code">${esc(row.invoice_no)}</b>${row.sync_status === 'pending' ? ' <small class="tag">لم تتزامن</small>' : ''}${row.over_quota ? ' <small class="tag">فوق الحصة</small>' : ''}</td>
       <td>${esc(row.branches?.name || context?.branch?.name || '—')}</td>
       <td>${esc(row.customers?.name || 'عميل نقدي')}</td>
       <td>${pieces}</td>

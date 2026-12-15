@@ -80,9 +80,15 @@ export function mirrorAge(): { ageMs: number | null; fetchedAt: string | null; e
   return { ageMs, fetchedAt, error: state('last_error') || null };
 }
 
+/** The refresh window is a request budget, not a correctness rule: a stale copy is still usable. */
+export function mirrorRefreshWindowMs() {
+  const minutes = Number(process.env.BRANCH_MIRROR_REFRESH_MINUTES || 10);
+  return Math.max(1, Number.isFinite(minutes) ? minutes : 10) * 60_000;
+}
+
 export function mirrorIsStale() {
   const { ageMs } = mirrorAge();
-  return ageMs === null || ageMs > MIRROR_TTL_MS;
+  return ageMs === null || ageMs > mirrorRefreshWindowMs();
 }
 
 /** Rows of one mirrored table, exactly the shape the website returned. */
@@ -125,6 +131,8 @@ async function replayQueued(session: StaffSession): Promise<{ sent: number; reje
       if (item.kind === 'transfer.request.warehouse') await rpc('request_from_warehouse', { p_variant: payload.variantId, p_quantity: payload.quantity }, session.accessToken);
       else if (item.kind === 'transfer.approve') await rpc('approve_stock_transfer', { p_transfer: payload.transferId }, session.accessToken);
       else if (item.kind === 'transfer.dispatch') await rpc('dispatch_stock_transfer', { p_transfer: payload.transferId }, session.accessToken);
+      else if (item.kind === 'transfer.receive') await rpc('receive_stock_transfer', { p_transfer: payload.transferId, p_lines: payload.lines }, session.accessToken);
+      else if (item.kind === 'transfer.refuse') await rpc('refuse_stock_transfer', { p_transfer: payload.transferId, p_reason: payload.reason || null }, session.accessToken);
       else await rpc('create_stock_transfer', {
         p_from: payload.fromLocationId, p_to: payload.toLocationId, p_document_no: null,
         p_lines: payload.lines,
@@ -209,10 +217,15 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
   return running;
 }
 
-/** Approve or dispatch a transfer while offline: recorded now, sent when the network is back. */
-export function queueTransferAction(action: 'approve' | 'dispatch', transferId: string) {
+/**
+ * A transfer decision taken while offline: recorded now, sent when the network is back. Receiving and
+ * refusing are here too - a branch that cannot record what arrived has to open a paper book, which is
+ * exactly what this program exists to replace.
+ */
+export function queueTransferAction(action: 'approve' | 'dispatch' | 'receive' | 'refuse', transferId: string, extra: { lines?: Array<{ variantId: string; quantity: number }>; reason?: string } = {}) {
   const id = crypto.randomUUID();
-  db.prepare("insert into cloud_outbox(id,kind,payload,created_at) values(?,?,?,?)").run(id, `transfer.${action}`, JSON.stringify({ transferId }), new Date().toISOString());
+  db.prepare("insert into cloud_outbox(id,kind,payload,created_at) values(?,?,?,?)")
+    .run(id, `transfer.${action}`, JSON.stringify({ transferId, ...extra }), new Date().toISOString());
   return id;
 }
 

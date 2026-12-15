@@ -68,6 +68,8 @@ ensureColumn('staff_sessions', 'company_id', 'text');
 ensureColumn('staff_sessions', 'access_token', 'text');
 ensureColumn('staff_sessions', 'refresh_token', 'text');
 ensureColumn('staff_sessions', 'access_expires_at', 'text');
+// A sale taken above the downloaded offline quota: allowed, flagged, and reported to the cloud on sync.
+ensureColumn('sales', 'over_quota', 'integer not null default 0');
 
 export function addOutbox(eventType: string, payload: unknown) {
   const id = crypto.randomUUID();

@@ -14,7 +14,7 @@ import { startLocalBackup } from './backup.js';
 import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueues, savePrinterConfig } from './printer.js';
 import { STAFF_SIGNIN_ENABLED, closeSession, openSession, rememberCredential, resolveStaff, verifyCachedCredential, verifyOnline, type StaffSession } from './staff-auth.js';
 import { CloudError, q, rpc, selectRows } from './cloud.js';
-import { mirrorAge, pendingReplayCount, queueTransfer, queueTransferAction, queueWarehouseRequest, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
+import { mirrorAge, mirrorRefreshWindowMs, pendingReplayCount, queueTransfer, queueTransferAction, queueWarehouseRequest, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
 import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity } from './device.js';
 import { apiUrl, supabaseReady } from './config.js';
 
@@ -179,6 +179,62 @@ function cachedContext() {
   try { return row ? JSON.parse(row) : null; } catch { return null; }
 }
 
+/**
+ * The branch's own rows, in the same shape the website returns, so a screen does not know the difference.
+ *
+ * Sales, returns, attendance and shifts happen on this machine. Reading them from the downloaded copy
+ * meant a screen could be missing the last ten minutes of trading, and a day with no internet never saw
+ * them at all. They are read from the local tables now and merged in front of the copy, newest first;
+ * the copy still supplies everything the branch does not own (transfers, other people's shifts, points).
+ * `sync_status` says whether the cloud has that row yet, so the screen can mark what is still on its way.
+ */
+function localRowsFor(table: string): any[] {
+  if (table === 'sales') {
+    const pending = new Set<string>();
+    for (const row of db.prepare("select payload from outbox where event_type='sale.posted' and status in ('pending','failed','blocked')").all() as any[]) {
+      try { const p = JSON.parse(row.payload); if (p.saleId) pending.add(String(p.saleId)); } catch { /* ignore a broken payload */ }
+    }
+    const customerName = db.prepare('select name from customers where id=?');
+    const lines = db.prepare('select variant_id,quantity,unit_price_minor from sale_lines where sale_id=?');
+    const sales = db.prepare('select id,invoice_no,customer_id,total_minor,paid_minor,status,training,occurred_at,cashier_name,cashier_id,over_quota from sales order by occurred_at desc limit 1000').all() as any[];
+    return sales.map((sale) => ({
+      ...sale,
+      over_quota: !!sale.over_quota,
+      customers: sale.customer_id ? { name: (customerName.get(sale.customer_id) as any)?.name || null } : null,
+      sale_lines: lines.all(sale.id),
+      sync_status: pending.has(String(sale.id)) ? 'pending' : 'synced',
+      local: true,
+    }));
+  }
+  if (table === 'returns') {
+    const pending = new Set<string>();
+    for (const row of db.prepare("select payload from outbox where event_type='return.posted' and status in ('pending','failed','blocked')").all() as any[]) {
+      try { const p = JSON.parse(row.payload); if (p.returnId) pending.add(String(p.returnId)); } catch { /* ignore */ }
+    }
+    const rows = db.prepare('select id,original_sale_id,document_no,reason,refund_minor,created_at from returns order by created_at desc limit 1000').all() as any[];
+    return rows.map((row) => ({ ...row, sync_status: pending.has(String(row.id)) ? 'pending' : 'synced', local: true }));
+  }
+  if (table === 'attendance') {
+    const pending = new Set<string>();
+    for (const row of db.prepare("select payload from outbox where event_type='attendance.recorded' and status in ('pending','failed','blocked')").all() as any[]) {
+      try { const p = JSON.parse(row.payload); if (p.eventId) pending.add(String(p.eventId)); } catch { /* ignore */ }
+    }
+    const name = db.prepare('select display_name from staff_sessions where user_id=? order by created_at desc limit 1');
+    const rows = db.prepare('select id,employee_id,event_type,occurred_at,clock_source,points,reason from attendance order by occurred_at desc limit 1000').all() as any[];
+    return rows.map((row) => ({
+      ...row,
+      profiles: { full_name: (name.get(row.employee_id) as any)?.display_name || null },
+      sync_status: pending.has(String(row.id)) ? 'pending' : 'synced',
+      local: true,
+    }));
+  }
+  if (table === 'shifts') {
+    const rows = db.prepare('select id,cashier_id,cashier_name,opened_at,closed_at,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor from shifts order by opened_at desc limit 500').all() as any[];
+    return rows.map((row) => ({ ...row, profiles: { full_name: row.cashier_name || null }, local: true }));
+  }
+  return [];
+}
+
 /** One shape for every mirrored screen: the rows, when they were pulled, and whether we are offline. */
 async function serveMirror(req: express.Request, res: express.Response, table: 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees' | 'schedule' | 'points') {
   const session = requireStaff(req, res); if (!session) return;
@@ -186,12 +242,16 @@ async function serveMirror(req: express.Request, res: express.Response, table: '
   const refresh = session.accessToken ? await refreshMirror(session, { force: req.query.refresh === '1' }) : { ok: false, error: 'CLOUD_OFFLINE' };
   // We just talked to the cloud, so anything the branch accepted while offline goes now, not on the tick.
   if (refresh.ok && session.accessToken && pendingReplayCount() > 0) void replayNow(session).catch(() => null);
-  const rows = readMirror(table);
+  const local = localRowsFor(table);
+  const mirrored = readMirror(table) as any[];
+  // The branch's own rows win: a sale made here is in front of the copy even before the cloud has it.
+  const seen = new Set(local.map((row) => String(row.id)));
+  const rows = local.concat(mirrored.filter((row) => !seen.has(String(row.id))));
   const age = mirrorAge();
   if (!rows.length && !refresh.ok) {
     return res.status(503).json({ error: 'MIRROR_EMPTY', message: 'مفيش نسخة محفوظة من البيانات دي على الجهاز، والإنترنت مش متاح. اتصل بالنت مرة واحدة.', fetchedAt: age.fetchedAt, ageMs: age.ageMs, lastError: age.error });
   }
-  res.json({ rows, fetchedAt: age.fetchedAt, ageMs: age.ageMs, stale: age.ageMs === null || age.ageMs > 10 * 60_000, offline: !refresh.ok, lastError: refresh.ok ? null : refresh.error });
+  res.json({ rows, fetchedAt: age.fetchedAt, ageMs: age.ageMs, stale: age.ageMs === null || age.ageMs > mirrorRefreshWindowMs(), offline: !refresh.ok, lastError: refresh.ok ? null : refresh.error });
 }
 
 app.get('/v1/cloud/stock', (req, res) => void serveMirror(req, res, 'balances'));
@@ -300,7 +360,14 @@ app.post('/v1/cloud/transfers/:id/receive', async (req, res) => {
     const status = await rpc('receive_stock_transfer', { p_transfer: req.params.id, p_lines: parsed.data.lines }, session.accessToken);
     await refreshMirror(session, { force: true });
     res.json({ status });
-  } catch (error) { cloudFailure(res, error); }
+  } catch (error) {
+    const offline = !(error instanceof CloudError) || error.status >= 500 || /fetch failed|timed out|network|CLOUD_/i.test(error.code);
+    if (offline) {
+      queueTransferAction('receive', String(req.params.id), { lines: parsed.data.lines });
+      return res.status(202).json({ queued: true, message: 'الاستلام محفوظ على الجهاز وهيتسجل أول ما النت يرجع.' });
+    }
+    cloudFailure(res, error);
+  }
 });
 
 app.post('/v1/cloud/transfers/:id/refuse', async (req, res) => {
@@ -309,7 +376,14 @@ app.post('/v1/cloud/transfers/:id/refuse', async (req, res) => {
     await rpc('refuse_stock_transfer', { p_transfer: req.params.id, p_reason: String(req.body?.reason || '').slice(0, 300) || null }, session.accessToken);
     await refreshMirror(session, { force: true });
     res.json({ ok: true });
-  } catch (error) { cloudFailure(res, error); }
+  } catch (error) {
+    const offline = !(error instanceof CloudError) || error.status >= 500 || /fetch failed|timed out|network|CLOUD_/i.test(error.code);
+    if (offline) {
+      queueTransferAction('refuse', String(req.params.id), { reason: String(req.body?.reason || '').slice(0, 300) || undefined });
+      return res.status(202).json({ queued: true, message: 'الرفض محفوظ على الجهاز وهيتسجل أول ما النت يرجع.' });
+    }
+    cloudFailure(res, error);
+  }
 });
 
 /**

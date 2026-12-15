@@ -100,8 +100,10 @@ export function applyChanges(changes: any[], locationId: string) {
   // A size may carry its own price; when it does not, the product price is used at ring-up.
   const variant = db.prepare(`insert into variants(id,product_id,sku,size,color,barcode,active,price_minor) values(?,?,?,?,?,?,?,?)
     on conflict(id) do update set product_id=excluded.product_id,sku=excluded.sku,size=excluded.size,color=excluded.color,barcode=excluded.barcode,active=excluded.active,price_minor=excluded.price_minor`);
+  // The downloaded figure seeds a new row and afterwards only moves the quota. The physical count on the
+  // branch's own shelf belongs to the branch: a pull must not put back stock already sold offline.
   const stock = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota) values(?,?,?,0,?)
-    on conflict(variant_id,location_id) do update set on_hand=excluded.on_hand,offline_quota=excluded.offline_quota`);
+    on conflict(variant_id,location_id) do update set offline_quota=excluded.offline_quota`);
   const customer = db.prepare(`insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)
     on conflict(phone_normalized) do update set name=case when excluded.updated_at>=customers.updated_at then excluded.name else customers.name end,updated_at=max(customers.updated_at,excluded.updated_at)`);
   const unsynced = unsyncedNetSales();

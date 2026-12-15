@@ -1,4 +1,5 @@
 import { db, addOutbox, getBranchLocationId } from './db.js';
+import { noteSaleForBackup } from './backup.js';
 import crypto from 'node:crypto';
 
 export type SaleInput = {
@@ -24,12 +25,18 @@ export const createSale = db.transaction((input: SaleInput) => {
     aggregated.set(line.variantId, { quantity: (existing?.quantity || 0) + line.quantity, unitPriceMinor: line.unitPriceMinor });
   }
   const lines = [...aggregated.entries()].map(([variantId, value]) => ({ variantId, ...value }));
+  // The quantity downloaded from head office ("offline quota") is a guide, not a wall: the stock on the
+  // branch's own shelf decides whether a sale can happen. A sale above the quota is allowed and flagged,
+  // so the branch keeps trading through an offline day and the cloud sees exactly which lines went over.
+  let overQuota = false;
+  let overQuotaUnits = 0;
   for (const line of lines) {
     const stock = db.prepare('select b.on_hand,b.reserved,b.offline_quota,v.active from stock_balances b join variants v on v.id=b.variant_id where b.variant_id=? and b.location_id=?')
       .get(line.variantId, getBranchLocationId()) as any;
     if (!stock || !stock.active) throw new Error('الصنف غير موجود أو موقوف في هذا الفرع');
     if (stock.on_hand - stock.reserved < line.quantity) throw new Error('الكمية غير كافية في مخزون الفرع');
-    if (stock.offline_quota < line.quantity) throw new Error('تجاوزت حصة البيع دون اتصال؛ يلزم تحديث حصة هذا الصنف من الإدارة');
+    const quotaLeft = Math.max(0, Number(stock.offline_quota || 0));
+    if (line.quantity > quotaLeft) { overQuota = true; overQuotaUnits += line.quantity - quotaLeft; }
     total += line.quantity * line.unitPriceMinor;
   }
   if (!Number.isSafeInteger(total)) throw new Error('قيمة الفاتورة أكبر من الحد الآمن');
@@ -45,12 +52,13 @@ export const createSale = db.transaction((input: SaleInput) => {
   const shiftRow = db.prepare('select cashier_name,cashier_id from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
   const cashierName = input.cashier?.name || (shiftRow && shiftRow.cashier_name) || process.env.BRANCH_CASHIER_NAME || null;
   const cashierId = input.cashier?.id || (shiftRow && shiftRow.cashier_id) || process.env.BRANCH_CASHIER_ID || null;
-  db.prepare('insert into sales(id,invoice_no,customer_id,total_minor,paid_minor,status,training,occurred_at,cashier_name,cashier_id) values(?,?,?,?,?,?,?,?,?,?)')
-    .run(saleId, input.invoiceNo, input.customerId || null, total, input.paidMinor, 'posted', 0, now, cashierName, cashierId);
+  db.prepare('insert into sales(id,invoice_no,customer_id,total_minor,paid_minor,status,training,occurred_at,cashier_name,cashier_id,over_quota) values(?,?,?,?,?,?,?,?,?,?,?)')
+    .run(saleId, input.invoiceNo, input.customerId || null, total, input.paidMinor, 'posted', 0, now, cashierName, cashierId, overQuota ? 1 : 0);
   const insertLine = db.prepare('insert into sale_lines(id,sale_id,variant_id,quantity,unit_price_minor) values(?,?,?,?,?)');
   const insertPayment = db.prepare('insert into sale_payments(id,sale_id,method,amount_minor,reference) values(?,?,?,?,?)');
   const move = db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)');
-  const update = db.prepare('update stock_balances set on_hand=on_hand-?,offline_quota=offline_quota-? where variant_id=? and location_id=?');
+  // The quota can only fall to zero; selling past it must not push it negative and confuse the next pull.
+  const update = db.prepare('update stock_balances set on_hand=on_hand-?,offline_quota=max(0,offline_quota-?) where variant_id=? and location_id=?');
   for (const line of lines) {
     insertLine.run(crypto.randomUUID(), saleId, line.variantId, line.quantity, line.unitPriceMinor);
     move.run(crypto.randomUUID(), line.variantId, getBranchLocationId(), -line.quantity, 'sale', saleId, now);
@@ -59,9 +67,10 @@ export const createSale = db.transaction((input: SaleInput) => {
   for (const payment of payments) insertPayment.run(crypto.randomUUID(), saleId, payment.method, payment.amountMinor, payment.reference || null);
   addOutbox('sale.posted', {
     saleId, invoiceNo: input.invoiceNo, totalMinor: total, paidMinor: input.paidMinor, customerId: input.customerId || null,
-    lines, payments, occurredAt: now, cashierName, cashierId,
+    lines, payments, occurredAt: now, cashierName, cashierId, overQuota, overQuotaUnits,
   });
-  return { saleId, totalMinor: total, paidMinor: input.paidMinor, occurredAt: now };
+  noteSaleForBackup();
+  return { saleId, totalMinor: total, paidMinor: input.paidMinor, occurredAt: now, overQuota, overQuotaUnits };
 });
 
 export const createReturn = db.transaction((input: { saleId: string; documentNo: string; reason: string; lines: { variantId: string; quantity: number }[] }) => {
