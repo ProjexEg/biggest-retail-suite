@@ -118,6 +118,13 @@ Check 'boot task removed' (-not (TaskExists $Task))
 Check 'watchdog task removed' (-not (TaskExists "$Task Watchdog"))
 Check 'process stopped' (@(ServerProcess).Count -eq 0)
 Check 'program folder removed' (-not (Test-Path $Dir)) $Dir
+if (Test-Path $Dir) {
+  # What is left tells the difference between "a file was still open" and "the uninstaller never had this
+  # file in its list", and those need different fixes.
+  Write-Host '--- what is left in the install folder ---'
+  Get-ChildItem $Dir -Recurse -Force -ErrorAction SilentlyContinue | Select-Object -First 25 |
+    ForEach-Object { Write-Host "   $($_.FullName)" }
+}
 Check 'watchdog script removed' (-not (Test-Path (Join-Path $Dir 'server-watchdog.cmd')))
 
 if ($script:failed.Count) { ShowDiagnostics; Write-Host "AUTOSTART CHECK FAILED: $($script:failed -join ', ')"; exit 1 }
