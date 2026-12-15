@@ -184,7 +184,8 @@ async function authorizedStorefrontEditor(c: any, settingKey: string) {
 const AUTH_MESSAGES: Record<string, string> = {
   AUTH_REQUIRED: 'سجّل الدخول من جديد ثم أعد المحاولة.',
   INVALID_SESSION: 'انتهت جلسة الدخول. سجّل الدخول من جديد.',
-  FORBIDDEN: 'لا تملك صلاحية هذا الإجراء على الكتالوج. اطلب من مدير النظام منحك الصلاحية من «الصلاحيات والتصاريح».',
+  // One message for every endpoint: the catalogue wording was shown even when a staff or finance call was refused.
+  FORBIDDEN: 'لا تملك صلاحية هذا الإجراء. اطلب من مدير النظام منحك الصلاحية من «الصلاحيات والتصاريح».',
 };
 function authFailure(c: any, code: string | undefined) {
   const status = code === 'FORBIDDEN' ? 403 : 401;
