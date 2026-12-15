@@ -12,8 +12,8 @@ export async function getServerStoreData(): Promise<{ products: Product[]; categ
   if (!apiBase) return { products: [], categories: [], config: {}, branches: [], live: false };
   try {
     const [catalogResponse, configResponse] = await Promise.all([
-      fetch(`${apiBase}/v1/store/catalog`, { next: { revalidate: 15 }, signal: AbortSignal.timeout(10_000) }),
-      fetch(`${apiBase}/v1/storefront/public`, { next: { revalidate: 15 }, signal: AbortSignal.timeout(10_000) }),
+      fetch(`${apiBase}/v1/store/catalog`, { next: { revalidate: 15, tags: ['storefront'] }, signal: AbortSignal.timeout(10_000) }),
+      fetch(`${apiBase}/v1/storefront/public`, { next: { revalidate: 15, tags: ['storefront'] }, signal: AbortSignal.timeout(10_000) }),
     ]);
     const [catalog, storefront] = await Promise.all([
       catalogResponse.ok ? catalogResponse.json() : Promise.resolve({}),
@@ -35,7 +35,7 @@ export async function getServerStoreData(): Promise<{ products: Product[]; categ
 export async function getServerStorefront(): Promise<{ config: StorefrontConfig; branches: StoreBranch[] }> {
   if (!apiBase) return { config: {}, branches: [] };
   try {
-    const response = await fetch(`${apiBase}/v1/storefront/public`, { next: { revalidate: 15 }, signal: AbortSignal.timeout(10_000) });
+    const response = await fetch(`${apiBase}/v1/storefront/public`, { next: { revalidate: 15, tags: ['storefront'] }, signal: AbortSignal.timeout(10_000) });
     if (!response.ok) return { config: {}, branches: [] };
     const data = await response.json();
     return { config: data.config || {}, branches: Array.isArray(data.branches) ? data.branches : [] };

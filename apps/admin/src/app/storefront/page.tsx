@@ -158,7 +158,23 @@ export default function StorefrontSettingsPage() {
       }
       const { error: saveError } = await db.from('storefront_settings').upsert({ company_id: profile.company_id, setting_key: selected, value, published: true, created_by: profile.id, updated_by: profile.id }, { onConflict: 'company_id,setting_key' });
       if (saveError) throw saveError;
-      setSuccess('تم حفظ بيانات المتجر. تظهر التغييرات عادةً خلال 15–30 ثانية بعد تحديث ذاكرة التخزين المؤقت.');
+      // Clear the storefront cache now instead of waiting for its window: the publish is the moment the
+      // shop is supposed to change, and the store proves the caller may publish before it clears anything.
+      const storeBase = (process.env.NEXT_PUBLIC_STORE_URL || 'https://biggest-store.vercel.app').replace(/\/$/, '');
+      let live = false;
+      try {
+        const { data: sessionData } = await db.auth.getSession();
+        const token = sessionData?.session?.access_token || '';
+        const revalidated = await fetch(`${storeBase}/api/revalidate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ companyId: profile.company_id }),
+        });
+        live = revalidated.ok;
+      } catch { live = false; }
+      setSuccess(live
+        ? 'تم حفظ بيانات المتجر ونشرها. التغيير ظاهر في المتجر الآن.'
+        : 'تم حفظ بيانات المتجر. لم يتمكن النظام من تحديث نسخة المتجر فورًا؛ ستظهر التغييرات خلال 15–30 ثانية.');
       await load();
     } catch (reason) {
       setError(reason instanceof SyntaxError ? 'صيغة JSON غير صحيحة. راجع الفواصل وعلامات الاقتباس.' : reason instanceof Error ? reason.message : 'تعذر حفظ الإعدادات.');
