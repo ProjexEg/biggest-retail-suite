@@ -122,6 +122,14 @@ window.OFFICE = (function () {
   async function afterSignIn() {
     hideAuth();
     const staff = session.staff || {};
+    // Reports and the branches list belong to the admin; a branch account never sees either entry,
+    // whatever the permission matrix grants it.
+    if (!['super_admin', 'admin'].includes(staff.role || '')) {
+      for (const key of ['reports', 'branches']) {
+        const button = document.querySelector(`[data-view="${key}"]`);
+        if (button) { button.classList.add('hidden'); button.disabled = true; }
+      }
+    }
     $('userName').textContent = staff.displayName || staff.email || 'مستخدم';
     $('userAvatar').textContent = String(staff.displayName || staff.email || '؟').trim().charAt(0);
     $('userBranch').textContent = 'جارٍ قراءة الفرع…';
@@ -274,12 +282,15 @@ window.OFFICE = (function () {
     // The site's own screen set for a branch account: stock, transfers, sales, returns, attendance, shifts.
     // «الفروع» is an admin screen on the site, so the till shows it only to an account that manages staff.
     const map = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', reports: 'reports', branches: 'staff' };
+    // Reports are the admin's, not the branch's. The permission matrix still grants reports.view to a
+    // branch account, so this screen is gated on the role itself and never appears for a branch.
+    const adminOnly = new Set(['reports', 'branches']);
     const run = ++permissionRun;
     const keys = await permissionKeys();
     if (run !== permissionRun) return; // a newer call already painted; never let an older one win
     document.querySelectorAll('[data-view]').forEach((button) => {
       const need = map[button.dataset.view];
-      const allowed = allowedWith(keys, need);
+      const allowed = adminOnly.has(button.dataset.view) ? ['super_admin', 'admin'].includes(session?.staff?.role || '') : allowedWith(keys, need);
       button.classList.toggle('hidden', !allowed);
       button.disabled = !allowed;
     });
@@ -314,8 +325,7 @@ window.OFFICE = (function () {
       else if (name === 'returns') await loadReturns();
       else if (name === 'attendance') await loadAttendance();
       else if (name === 'shifts') await loadShifts();
-      else if (name === 'reports') await loadReports();
-      else if (name === 'branches') await loadBranches();
+      else if (name === 'reports' || name === 'branches') { if (!['super_admin', 'admin'].includes(session?.staff?.role || '')) { P.message('الشاشة دي للإدارة فقط.', 'error'); setView('sell'); return; } if (name === 'reports') await loadReports(); else await loadBranches(); }
     } catch (error) {
       renderError(name, error);
     }
@@ -594,12 +604,11 @@ window.OFFICE = (function () {
       <label class="field"><span>الكمية المطلوبة</span><input id="transferQty" type="number" min="1" value="1"/></label>`;
     $('transferSubmit').classList.remove('hidden');
     $('transferSubmit').textContent = 'إرسال الطلب للمخزن';
-    P.openDialog('transferDialog');
     $('transferSubmit').onclick = async () => {
       const quantity = Number($('transferQty').value || 0);
       if (!(quantity > 0)) { P.message('اكتب كمية صحيحة.', 'error'); return; }
       try {
-        // The database picks the warehouse and returns no stock numbers, so the branch stays blind.
+        // The database picks the warehouse itself and returns no stock numbers, so the branch stays blind.
         const result = await api('/v1/cloud/warehouse-request', { method: 'POST', body: JSON.stringify({ variantId: variant.id, quantity }) });
         P.closeDialog('transferDialog');
         P.message(result.queued ? 'الطلب محفوظ على الجهاز وهيتسجل أول ما النت يرجع.' : 'تم إرسال الطلب للمخزن.');
@@ -607,8 +616,262 @@ window.OFFICE = (function () {
         setView('transfers');
       } catch (error) { P.message(error.message, 'error'); }
     };
+    P.openDialog('transferDialog');
   }
 
+  // --- sales -----------------------------------------------------------------------------
+  async function loadSales(force) {
+    const meta = await fetchMirror('sales', { refresh: force });
+    const rows = meta.rows || [];
+    cache.sales = rows;
+    $('salesMeta').textContent = `${rows.length} فاتورة · آخر تحديث ${ago(meta.ageMs)}${meta.offline ? ' · بدون إنترنت' : ''}`;
+    const text = ($('salesSearch').value || '').trim().toLowerCase();
+    const status = $('salesStatus').value;
+    const range = rangeOf('sales');
+    const filtered = rows.filter((row) => {
+      if (status && row.status !== status) return false;
+      if (!within(row.occurred_at, range)) return false;
+      return matches(text, row.invoice_no, row.customers?.name);
+    });
+    bindSort('salesList', () => loadSales().catch(() => {}));
+    const slice = renderPaged('salesList', sortRows('salesList', filtered), (row, index) => {
+      const pieces = (row.sale_lines || []).reduce((sum, line) => sum + Number(line.quantity || 0), 0);
+      return `<tr>
+      <td>${esc(row.branches?.name || context?.branch?.name || '—')}</td>
+      <td>${stateHtml(row.status)}</td>
+      <td><b class="code">${esc(row.invoice_no)}</b></td>
+      <td>${esc(row.customers?.name || 'عميل نقدي')}</td>
+      <td>${pieces}</td>
+      <td>${money(row.total_minor)}</td>
+      <td>${money(row.paid_minor)}</td>
+      <td>${date(row.occurred_at)}</td>
+      <td class="row-actions"><button class="btn small" data-sale="${index}">عرض وطباعة</button></td>
+    </tr>`;
+    }, '<tr><td colspan="9"><div class="empty"><b>لا توجد فواتير</b>ستظهر الفواتير هنا بعد مزامنة نقاط البيع.</div></td></tr>', () => loadSales(false).catch(() => {}));
+    $('salesList').querySelectorAll('[data-sale]').forEach((button) => { button.onclick = () => showSale(slice[Number(button.dataset.sale)].id); });
+    bindFilters('sales', () => loadSales(false).catch(() => {}));
+  }
+
+  async function showSale(id) {
+    let sale;
+    try { sale = await api(`/v1/cloud/sales/${id}`); } catch (error) { P.message(error.message, 'error'); return; }
+    const lines = (sale.sale_lines || []).map((line) => `<tr><td>${esc(line.variants?.models?.name || '—')}</td><td><span class="code">${esc(line.variants?.sku || '')}</span></td><td>${esc(line.variants?.size || '')}</td><td>${esc(line.variants?.color_name || '')}</td><td>${Number(line.quantity || 0)}</td><td>${money(line.unit_price_minor)}</td><td>${money(Number(line.quantity || 0) * Number(line.unit_price_minor || 0))}</td></tr>`).join('');
+    $('saleTitle').textContent = `الفاتورة ${sale.invoice_no}`;
+    $('saleBody').innerHTML = `
+      <div class="notice">${date(sale.occurred_at)} · ${esc(sale.branches?.name || context?.branch?.name || '')} · ${esc(sale.customers?.name || 'عميل نقدي')} ${stateHtml(sale.status)}</div>
+      <div class="table-wrap" style="max-height:46vh"><table class="grid"><thead><tr><th>الصنف</th><th>الكود</th><th>المقاس</th><th>اللون</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>${lines || '<tr><td colspan="7">لا أصناف</td></tr>'}</tbody></table></div>
+      <div class="total-line" style="margin-top:12px"><span>الإجمالي</span><b>${money(sale.total_minor)}</b></div>`;
+    const invoice = toInvoice(sale);
+    $('salePrintA4').onclick = async () => {
+      const result = await window.branchConfig.printDocument(window.INVOICE.html(invoice, context?.company?.name), 'a4');
+      if (!result?.ok) P.message('تعذر إرسال الفاتورة للطابعة.', 'error');
+    };
+    $('salePrintReceipt').onclick = async () => { await printReceipt(sale, invoice); };
+    P.openDialog('saleDialog');
+  }
+
+  function toInvoice(sale) {
+    const lines = (sale.sale_lines || []).map((line) => ({
+      name: line.variants?.models?.name, sku: line.variants?.sku, size: line.variants?.size, color: line.variants?.color_name,
+      quantity: line.quantity, unitPriceMinor: line.unit_price_minor, discountMinor: line.discount_minor,
+    }));
+    const subtotal = lines.reduce((sum, line) => sum + Number(line.unitPriceMinor || 0) * Number(line.quantity || 0), 0);
+    return {
+      invoiceNo: sale.invoice_no, at: sale.occurred_at, branch: sale.branches?.name || context?.branch?.name,
+      customer: sale.customers?.name, phoneLast4: sale.customers?.phone_last4,
+      subtotalMinor: subtotal, discountMinor: Number(sale.discount_minor || 0), totalMinor: Number(sale.total_minor || 0),
+      paidMinor: Number(sale.paid_minor || 0), lines,
+    };
+  }
+
+  async function printReceipt(sale, invoice) {
+    let status = null;
+    try { status = await api('/v1/print/status'); } catch { status = null; }
+    if (status?.configured) {
+      try {
+        const model = {
+          invoice_no: sale.invoice_no, occurred_at: sale.occurred_at, total_minor: sale.total_minor,
+          customer: sale.customers ? { name: sale.customers.name } : null,
+          branch: { name: invoice.branch || '' },
+          lines: invoice.lines.map((line) => ({ name: line.name, sku: line.sku, size: line.size, color: line.color, quantity: line.quantity, unit_price_minor: line.unitPriceMinor })),
+          payments: sale.sale_payments?.length ? sale.sale_payments : [{ method: 'cash', amount_minor: sale.paid_minor }],
+        };
+        const bitmap = await window.RECEIPT.render(model, true, status.width || 576);
+        await api('/v1/print/bitmap', { method: 'POST', body: JSON.stringify({ invoiceNo: sale.invoice_no, reprint: true, bitmap }) });
+        P.message('تم إرسال الإيصال للطابعة.');
+        return;
+      } catch (error) { P.message('تعذرت الطباعة على الطابعة: ' + error.message, 'error'); return; }
+    }
+    const result = await window.branchConfig.printDocument(window.INVOICE.receiptHtml(invoice, context?.company?.name), 'receipt');
+    if (!result?.ok) P.message('تعذر إرسال الإيصال للطابعة.', 'error');
+  }
+
+  // --- returns ---------------------------------------------------------------------------
+  async function loadReturns(force) {
+    const meta = await fetchMirror('returns', { refresh: force });
+    const rows = meta.rows || [];
+    freshnessLine(meta, 'returnsMeta');
+    const text = ($('returnsSearch').value || '').trim().toLowerCase();
+    const range = rangeOf('returns');
+    const filtered = rows.filter((row) => within(row.created_at, range) && matches(text, row.document_no, row.reason));
+    bindSort('returnsList', () => loadReturns().catch(() => {}));
+    renderPaged('returnsList', sortRows('returnsList', filtered), (row) => {
+      const lines = row.return_lines || [];
+      const refund = lines.reduce((sum, line) => sum + Number(line.refund_minor || 0), 0);
+      const pieces = lines.reduce((sum, line) => sum + Number(line.quantity || 0), 0);
+      return `<tr>
+        <td><b class="code">${esc(row.document_no)}</b></td>
+        <td>${esc(row.branches?.name || context?.branch?.name || '—')}</td>
+        <td>${esc(row.sales?.invoice_no || '—')}</td>
+        <td>${esc(row.reason || '—')}</td>
+        <td>${pieces}</td>
+        <td>${money(refund)}</td>
+        <td>${date(row.created_at)}</td>
+      </tr>`;
+    }, '<tr><td colspan="7"><div class="empty"><b>لا توجد مرتجعات</b>سجّل مرتجع من الفاتورة فوق.</div></td></tr>', () => loadReturns(false).catch(() => {}));
+    bindFilters('returns', () => loadReturns(false).catch(() => {}));
+  }
+
+  // --- attendance ------------------------------------------------------------------------
+  async function loadAttendance() {
+    const meta = await fetchMirror('attendance');
+    const rows = meta.rows || [];
+    freshnessLine(meta, 'attendanceMeta');
+    const points = rows.filter((row) => row.employee_id === session?.staff?.userId).reduce((sum, row) => sum + Number(row.points || 0), 0);
+    $('attendanceMeta').textContent = `آخر ${rows.length} حركة · نقاطك المسجلة ${points}`;
+    const text = ($('attendanceSearch').value || '').trim().toLowerCase();
+    const source = $('attendanceSource').value;
+    const range = rangeOf('attendance');
+    cache.attendance = rows;
+    const filtered = rows.filter((row) => {
+      if (source && row.event_type !== source) return false;
+      if (!within(row.occurred_at, range)) return false;
+      return matches(text, row.profiles?.full_name);
+    });
+    bindSort('attendanceList', () => loadAttendance().catch(() => {}));
+    renderPaged('attendanceList', sortRows('attendanceList', filtered), (row) => `<tr>
+      <td>${esc(row.profiles?.full_name || '—')}</td>
+      <td>${esc(row.branches?.name || context?.branch?.name || '—')}</td>
+      <td>${stateHtml(row.event_type)}</td>
+      <td>${Number(row.points || 0)}</td>
+      <td>${esc(row.clock_source || '—')}</td>
+      <td>${esc(row.reason || '—')}</td>
+      <td>${date(row.occurred_at)}</td>
+    </tr>`, '<tr><td colspan="7"><div class="empty"><b>لا توجد أحداث حضور</b>اضغط «تسجيل حضور» لبدء اليوم.</div></td></tr>', () => loadAttendance().catch(() => {}));
+    bindFilters('attendance', () => loadAttendance().catch(() => {}));
+  }
+  async function clock(eventType) {
+    try {
+      await api('/v1/attendance', { method: 'POST', body: JSON.stringify({ eventType }) });
+      P.message(eventType === 'clock_in' ? 'تم تسجيل الحضور.' : 'تم تسجيل الانصراف.');
+      await loadAttendance();
+      await refreshSummaryQuiet();
+    } catch (error) { P.message(error.message, 'error'); }
+  }
+  $('clockInBtn').onclick = () => clock('clock_in');
+  $('clockOutBtn').onclick = () => clock('clock_out');
+
+  // --- shifts ----------------------------------------------------------------------------
+  async function loadShifts(force) {
+    const meta = await fetchMirror('shifts', { refresh: force });
+    const rows = meta.rows || [];
+    freshnessLine(meta, 'shiftsMeta');
+    const text = ($('shiftsSearch').value || '').trim().toLowerCase();
+    const status = $('shiftsStatus').value;
+    const range = rangeOf('shifts');
+    const filtered = rows.filter((row) => {
+      if (status === 'open' && row.closed_at) return false;
+      if (status === 'closed' && !row.closed_at) return false;
+      if (status === 'forced' && !row.force_closed) return false;
+      if (!within(row.opened_at, range)) return false;
+      return matches(text, row.profiles?.full_name);
+    });
+    bindSort('shiftsList', () => loadShifts().catch(() => {}));
+    const pageRows = renderPaged('shiftsList', sortRows('shiftsList', filtered), (row, index) => `<tr>
+      <td>${esc(row.profiles?.full_name || '—')}</td>
+      <td>${esc(row.branches?.name || '—')}</td>
+      <td>${date(row.opened_at)}</td>
+      <td>${row.closed_at ? `${date(row.closed_at)}${row.force_closed ? ' <span class="state amber">إغلاق إداري</span>' : ''}` : '<span class="state green">مفتوحة</span>'}</td>
+      <td>${money(row.opening_cash_minor)}</td>
+      <td>${row.closed_at ? money(row.expected_cash_minor) : '—'}</td>
+      <td>${row.closed_at ? money(row.actual_cash_minor) : '—'}</td>
+      <td>${row.closed_at ? money(row.variance_minor) : '—'}</td>
+      <td>${!row.closed_at ? '—' : row.reviewed_at ? `<span class="state green" title="${esc(row.review_note || '')}">تمت المراجعة</span>` : '<span class="state grey">لم تُراجع</span>'}</td>
+      <td class="row-actions">${!can('shifts') ? '—' : !row.closed_at ? `<button class="btn small danger" data-force-close="${index}">إغلاق إداري</button>` : !row.reviewed_at ? `<button class="btn small" data-review="${index}">مراجعة</button>` : '—'}</td>
+    </tr>`, '<tr><td colspan="10"><div class="empty"><b>لا توجد ورديات</b>تظهر الورديات بعد أول فتح وردية من نقطة البيع.</div></td></tr>', () => loadShifts(false).catch(() => {}));
+    bindFilters('shifts', () => loadShifts(false).catch(() => {}));
+    $('shiftsList').querySelectorAll('[data-review]').forEach((button) => {
+      button.onclick = () => openShiftDialog('review', pageRows[Number(button.dataset.review)]);
+    });
+    $('shiftsList').querySelectorAll('[data-force-close]').forEach((button) => {
+      button.onclick = () => openShiftDialog('force', pageRows[Number(button.dataset.forceClose)]);
+    });
+  }
+
+  // Reviewing a closed shift or closing a forgotten one — the same two actions the site offers.
+  function openShiftDialog(kind, row) {
+    if (!row) return;
+    const review = kind === 'review';
+    const needsReason = !review || Number(row.variance_minor || 0) !== 0;
+    const veil = document.createElement('div');
+    veil.className = 'veil open';
+    veil.innerHTML = `<div class="dialog"><div class="dialog-head"><h3>${review ? `مراجعة وردية ${esc(row.profiles?.full_name || '')}` : 'إغلاق إداري لوردية مفتوحة'}</h3><button data-x>×</button></div>
+      <div class="form">
+        <div class="notice">المتوقع ${money(row.expected_cash_minor)} · الفعلي ${money(row.actual_cash_minor)} · الفرق ${money(row.variance_minor)}</div>
+        ${review ? '' : `<label class="field"><span>النقد الفعلي (ج.م)</span><input id="shiftCash" type="number" min="0" step="0.01" value="${(Number(row.actual_cash_minor || 0) / 100).toFixed(2)}"/></label>`}
+        <label class="field"><span>${needsReason ? (review ? 'سبب الفرق / قرار المراجعة (مطلوب)' : 'سبب الإغلاق الإداري (مطلوب)') : 'ملاحظة (اختياري)'}</span><input id="shiftNote" placeholder="${review ? 'مثال: فرق ١٢ ج.م بسبب فكة ناقصة' : 'مثال: الكاشير نسي الإغلاق نهاية اليوم'}"/></label>
+        <div id="shiftError" class="notice error" style="display:none"></div>
+      </div>
+      <div class="dialog-actions"><button class="btn" data-x>إلغاء</button><button class="btn primary" id="shiftSubmit">${review ? 'اعتماد المراجعة' : 'إغلاق إداري'}</button></div></div>`;
+    document.body.appendChild(veil);
+    const close = () => veil.remove();
+    veil.querySelectorAll('[data-x]').forEach((button) => { button.onclick = close; });
+    veil.querySelector('#shiftSubmit').onclick = async () => {
+      const note = veil.querySelector('#shiftNote').value.trim();
+      const error = veil.querySelector('#shiftError');
+      if (needsReason && note.length < 5) { error.textContent = 'السبب مطلوب (٥ أحرف على الأقل).'; error.style.display = 'block'; return; }
+      try {
+        if (review) await api(`/v1/cloud/shifts/${row.id}/review`, { method: 'POST', body: JSON.stringify({ note }) });
+        else {
+          const cash = Math.round(Number(veil.querySelector('#shiftCash').value || 0) * 100);
+          await api(`/v1/cloud/shifts/${row.id}/force-close`, { method: 'POST', body: JSON.stringify({ actualCashMinor: cash, reason: note }) });
+        }
+        close();
+        P.message(review ? 'تم اعتماد مراجعة الوردية.' : 'تم إغلاق الوردية إداريًا.');
+        await loadShifts();
+      } catch (err) { error.textContent = err.message; error.style.display = 'block'; }
+    };
+  }
+
+  // --- branches --------------------------------------------------------------------------
+  async function loadBranches() {
+    const rows = await api('/v1/cloud/branches');
+    const locations = context?.locations || [];
+    // The main warehouse is a warehouse, not a branch: it is never listed here and never offered as one.
+    const branches = rows.filter((row) => !row.warehouse_only);
+    const warehouses = rows.filter((row) => row.warehouse_only);
+    const kindLabel = (location) => (location.kind === 'main_warehouse' || location.kind === 'warehouse' ? 'مخزن' : 'فرع');
+    renderPaged('branchesList', branches, (row) => {
+      const own = locations.filter((location) => location.branch_id === row.id && location.kind === 'branch');
+      return `<tr>
+        <td><span class="code">${esc(row.code || '—')}</span></td>
+        <td><b>${esc(row.name)}</b>${row.id === context?.branch?.id ? ' <span class="state green">فرعك</span>' : ''}</td>
+        <td>${row.active === false ? '<span class="state red">موقوف</span>' : '<span class="state green">نشط</span>'}</td>
+        <td>${own.map((location) => `${esc(location.name)} <small style="color:var(--muted)">(${kindLabel(location)})</small>`).join(' · ') || '—'}</td>
+      </tr>`;
+    }, '<tr><td colspan="4"><div class="empty"><b>لا فروع</b></div></td></tr>', () => loadBranches().catch(() => {}));
+    const host = pagerHost('branchesList');
+    const note = warehouses.length
+      ? `<div class="notice" style="margin-top:10px">المخزن الرئيسي: <b>${warehouses.map((w) => esc((w.warehouse_names || []).join('، ') || w.name)).join(' · ')}</b> — مخزن، مش فرع. البضاعة منه تُطلب من شاشة المخازن بزر «طلب من المخزن».</div>`
+      : '';
+    host.insertAdjacentHTML('afterend', note);
+    const previous = host.nextElementSibling;
+    if (previous && previous.classList.contains('notice') && previous !== host.nextElementSibling) previous.remove();
+  }
+
+  // --- wiring ----------------------------------------------------------------------------
+  $('stockSearch').addEventListener('input', () => { if (cache.stock) loadStock(false).catch(() => {}); });
+  $('stockReload').onclick = () => loadStock(true).catch((error) => renderError('stock', error));
   $('requestTransferBtn').onclick = () => {
     P.message('اختار الصنف من الجدول واضغط «طلب من فرع».');
   };
