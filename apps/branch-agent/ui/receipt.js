@@ -23,7 +23,11 @@ for(const f of (t.footer||[]))a({t:'foot',x:f});
 return L;}
 const HH={brand:50,branch:32,meta:24,row:30,item:32,line:28,rule:20,total:50,foot:28};
 const isAr=s=>/[\u0600-\u06FF]/.test(String(s));
-function put(c,s,x,y){c.direction=isAr(s)?'rtl':'ltr';c.fillText(s,x,y);}
+// A line that mixes Arabic and Latin used to be drawn as one plain string, and the browser reordered the letters of
+// the Latin word inside it ("BIGGEST" printed as "BIGGETS"). Each Latin run is now wrapped in bidi isolates, which
+// pins the run's letters and its position without changing the spacing around it.
+const iso=s=>String(s).replace(/[A-Za-z0-9][A-Za-z0-9 ,.:+\/\-]*/g,m=>{const trail=/ $/.test(m)?' ':'';return '\u2066'+m.trimEnd()+'\u2069'+trail;});
+function put(c,s,x,y){const str=String(s);const ar=isAr(str);c.direction=ar?'rtl':'ltr';c.fillText(ar?iso(str):str,x,y);}
 function draw(L,W,M){const H=L.reduce((s,o)=>s+(o.h||HH[o.t]||0),0)+28;
 const S=2;const cv=document.createElement('canvas');cv.width=W*S;cv.height=H*S;const c=cv.getContext('2d');c.scale(S,S);c.imageSmoothingEnabled=false;
 c.fillStyle='#fff';c.fillRect(0,0,W,H);c.fillStyle='#000';c.direction='rtl';c.textBaseline='middle';
@@ -69,5 +73,25 @@ a({t:'rule',d:0});
 for(const f of (t.footer||[]))a({t:'foot',x:f});
 const d=draw(L,W,M);return pack(d.cv,W,d.H);}
 LB.cashier='الكاشير';LB.customer='العميل';LB.copy='نسخة - إعادة طباعة';
-return {render:render,load:load,defaults:DEF};
+// Shift report: printed when a shift closes, with the cash the till expected, the cash counted, and the difference.
+async function renderShift(rep,width){const t=await load();const W=(width===384?384:576);const M=W===384?20:36;
+ const L=[];const a=o=>L.push(o);const im=await logoImg();
+ const useLogo=(t.showLogo!==false)&&!!im;
+ if(useLogo)a({t:'logo',im:im,w:(W===384?110:150),h:(W===384?72:99)});
+ (t.header||['BIGGEST']).forEach((h,i)=>{if(i===0&&useLogo)return;a({t:'brand',x:h});});
+ a({t:'meta',x:'تقرير إغلاق الوردية'});
+ a({t:'rule'});
+ if(rep.cashier)a({t:'row',k:LB.cashier,v:rep.cashier});
+ if(rep.openedAt)a({t:'row',k:'فتح الوردية',v:new Date(rep.openedAt).toLocaleString('ar-EG')});
+ if(rep.closedAt)a({t:'row',k:'إغلاق الوردية',v:new Date(rep.closedAt).toLocaleString('ar-EG')});
+ a({t:'rule'});
+ a({t:'row',k:'رصيد الافتتاح',v:fmt(rep.opening)});
+ a({t:'row',k:'المبيعات النقدية',v:fmt(Math.max(0,Number(rep.expected)-Number(rep.opening)))});
+ a({t:'row',k:'النقدية المتوقعة',v:fmt(rep.expected)});
+ a({t:'row',k:'النقدية الفعلية',v:fmt(rep.actual)});
+ a({t:'rule'});
+ a({t:'total',k:'الفرق',v:fmt(rep.variance)});
+ a({t:'rule'});
+ const d=draw(L,W,M);return pack(d.cv,W,d.H);}
+return {render:render,renderShift:renderShift,load:load,defaults:DEF};
 })();

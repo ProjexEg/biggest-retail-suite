@@ -38,6 +38,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/shifts\/(?:open|close)$/,
     /^\/v1\/attendance$/,
     /^\/v1\/print\/receipt$/,
+    /^\/v1\/print\/report$/,
     /^\/v1\/print\/test$/,
     /^\/v1\/print\/config$/,
     /^\/v1\/receipt\/template$/,

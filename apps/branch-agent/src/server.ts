@@ -55,7 +55,7 @@ app.get('/v1/summary', (_req, res) => {
   const today = db.prepare('select count(*) invoices, coalesce(sum(total_minor),0) total_minor from sales where occurred_at>=? and training=0').get(start) as any;
   const pending = db.prepare("select count(*) n from outbox where status in ('pending','failed')").get() as any;
   const failed = db.prepare("select count(*) n from outbox where status='failed'").get() as any;
-  const shift = db.prepare('select id,opened_at,opening_cash_minor from shifts where closed_at is null order by opened_at desc limit 1').get() || null;
+  const shift = db.prepare('select id,opened_at,opening_cash_minor,cashier_name from shifts where closed_at is null order by opened_at desc limit 1').get() || null;
   res.json({ today, pending: Number(pending.n), failed: Number(failed.n), shift, deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured' });
 });
 
@@ -233,6 +233,22 @@ app.post('/v1/print/receipt', async (req, res) => {
     const job = buildReceiptJob(parsed.data.bitmap, cfg, { qr: sale.invoice_no });
     const result = await sendJob(job, cfg);
     res.json({ printed: true, invoiceNo: sale.invoice_no, reprint: Boolean(parsed.data.reprint), ...result });
+  } catch (error) {
+    res.status(502).json({ error: 'PRINT_FAILED', message: error instanceof Error ? error.message : 'PRINT_FAILED' });
+  }
+});
+
+// A shift report is a bitmap too: the till draws it, the agent sends it to the same printer. It carries no sale,
+// so it has its own route instead of borrowing the receipt one.
+app.post('/v1/print/report', async (req, res) => {
+  const cfg = printerConfig();
+  if (!cfg) return res.status(409).json({ error: 'PRINTER_NOT_CONFIGURED' });
+  const parsed = z.object({ bitmap: z.object({ width: z.number().int(), height: z.number().int(), data: z.string().min(16).max(2000000) }) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_PRINT_JOB' });
+  try {
+    const job = buildReceiptJob(parsed.data.bitmap, cfg, {});
+    const result = await sendJob(job, cfg);
+    res.json({ printed: true, ...result });
   } catch (error) {
     res.status(502).json({ error: 'PRINT_FAILED', message: error instanceof Error ? error.message : 'PRINT_FAILED' });
   }
