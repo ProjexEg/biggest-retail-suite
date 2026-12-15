@@ -8,6 +8,10 @@ const securityHeaders = [
 ];
 
 const config: NextConfig = {
+  images: {
+    // Product and hero photography lives in the storage bucket; the optimizer serves it right-sized as AVIF/WebP.
+    remotePatterns: [{ protocol: 'https', hostname: 'pub-d2261e5d24b44836b200c522409791d7.r2.dev' }],
+  },
   async headers() {
     // Build output and the brand/icon files never change under the same name, so they are cached for a year.
     // Everything else stays revalidated, which keeps the storefront content fresh.

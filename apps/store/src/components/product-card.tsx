@@ -1,4 +1,5 @@
 'use client';
+import Image from 'next/image';
 import Link from 'next/link';
 import { Heart, ArrowUpLeft } from 'lucide-react';
 import { Product, money } from '@/lib/catalog';
@@ -12,7 +13,7 @@ export function ProductCard({ product, index = 0, variantId }: { product: Produc
   const image = product.images[0];
   const availableVariants = product.variants.filter(variant => (variant.available || 0) > 0).length;
   return <article className="fashion-product-card" style={{ ['--card-index' as any]: index }}>
-    <div className="fashion-product-image"><Link href={href}><img src={image} alt={product.name} loading="lazy"/></Link>
+    <div className="fashion-product-image"><Link href={href}><Image src={image} alt={product.name} fill sizes="(max-width:760px) 50vw, 25vw" style={{objectFit:'cover'}}/></Link>
       {product.badge && <span className="fashion-product-badge">{product.badge}</span>}
       <button className={`fashion-wishlist ${saved ? 'saved' : ''}`} onClick={() => toggleWishlist(product.id)} aria-label={saved ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}><Heart size={18} fill={saved ? 'currentColor' : 'none'}/></button>
       <Link className="fashion-quick-link" href={href}>عرض التفاصيل <ArrowUpLeft size={15}/></Link>

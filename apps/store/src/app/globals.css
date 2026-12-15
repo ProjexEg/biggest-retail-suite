@@ -424,3 +424,7 @@ html,body{overflow-x:hidden}
   .fashion-newsletter input{font-size:16px}
   .store-search-bar input,.catalog-search input{height:26px}
 }
+
+/* next/image fills its box, so the wrappers that already size the image become the positioning context. */
+.fashion-hero-image,.fashion-product-image{position:relative}
+.fashion-product-image img{object-fit:cover}

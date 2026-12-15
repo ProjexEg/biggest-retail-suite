@@ -18,6 +18,7 @@ type StoreContextValue = {
 const StoreContext = createContext<StoreContextValue | null>(null);
 const CART_KEY = 'biggest-store-cart-v3';
 const WISHLIST_KEY = 'biggest-store-wishlist-v3';
+const CART_COOKIE = 'biggest_cart_v3';
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -37,7 +38,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setHydrated(true);
   }, []);
 
-  useEffect(() => { if (hydrated) localStorage.setItem(CART_KEY, JSON.stringify(cart)); }, [cart, hydrated]);
+  // The server cannot see localStorage, so the bag is mirrored into a small cookie that the checkout
+  // page reads to render the summary in the first paint instead of growing it after hydration.
+  useEffect(() => {
+    if (!hydrated) return;
+    localStorage.setItem(CART_KEY, JSON.stringify(cart));
+    try {
+      const compact = cart.map(line => ({
+        product: { id: line.product.id, slug: line.product.slug, code: line.product.code, name: line.product.name, priceMinor: line.product.priceMinor, images: [line.product.images?.[0] || ''] },
+        variant: { id: line.variant.id, size: line.variant.size, color: line.variant.color, priceMinor: line.variant.priceMinor },
+        quantity: line.quantity,
+      }));
+      document.cookie = `${CART_COOKIE}=${encodeURIComponent(JSON.stringify(compact))}; path=/; max-age=2592000; samesite=lax`;
+    } catch { /* a blocked cookie only costs the first-paint summary */ }
+  }, [cart, hydrated]);
   useEffect(() => { if (hydrated) localStorage.setItem(WISHLIST_KEY, JSON.stringify(wishlist)); }, [wishlist, hydrated]);
 
   const value = useMemo<StoreContextValue>(() => {
