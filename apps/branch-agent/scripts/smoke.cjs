@@ -29,6 +29,9 @@ const electronPath = path.join(APP_DIR, 'node_modules', 'electron', 'dist', proc
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const failures = [];
+// Quit the Electron app itself, not only the script's process: the app keeps its own window and
+// service alive, so a script-level exit alone is not proof the run is over.
+const appQuit = (code) => { try { const { app } = require('electron'); if (app && typeof app.exit === 'function') app.exit(code); } catch { /* not under electron */ } };
 const notes = [];
 const fail = (message) => { failures.push(message); console.log(`FAIL  ${message}`); };
 const note = (message) => { notes.push(message); console.log(`ok    ${message}`); };
@@ -346,8 +349,14 @@ async function main() {
       if (tail) console.log(`\nlast lines of the app log:\n${tail}`);
     } catch { /* no log */ }
     console.log(`app log: ${logPath}`);
+    // A failed run must not be able to fall through to the pass line: quit the Electron app itself,
+    // then the process, and return so nothing after this block can run.
+    try { appQuit(1); } catch { /* app already gone */ }
+    process.exitCode = 1;
     process.exit(1);
+    return;
   }
+  if (failures.length) { console.log(`\nSMOKE FAILED (${failures.length})`); process.exit(1); return; }
   console.log('\nSMOKE PASSED: the app opened, signed in, and every screen drew its rows with no script error.');
   process.exit(0);
 }
