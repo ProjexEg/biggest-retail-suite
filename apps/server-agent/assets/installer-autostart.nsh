@@ -33,10 +33,17 @@
 !macroend
 
 !macro AutoStartUnregister
+  ; Order matters: the watchdog has to stop existing before anything is killed, or it can start the
+  ; program again in the middle of the uninstall and leave the folder behind.
   nsExec::ExecToLog 'schtasks /End /TN "${AUTOSTART_TASK} Watchdog"'
-  nsExec::ExecToLog 'schtasks /End /TN "${AUTOSTART_TASK}"'
   nsExec::ExecToLog 'schtasks /Delete /TN "${AUTOSTART_TASK} Watchdog" /F'
+  nsExec::ExecToLog 'schtasks /End /TN "${AUTOSTART_TASK}"'
   nsExec::ExecToLog 'schtasks /Delete /TN "${AUTOSTART_TASK}" /F'
-  nsExec::ExecToLog 'taskkill /IM "${AUTOSTART_EXE}" /F'
+  nsExec::ExecToLog 'taskkill /IM "${AUTOSTART_EXE}" /T /F'
+  ; Give Windows a moment to release the program's files before the uninstaller deletes them.
+  nsExec::ExecToLog 'cmd /c ping -n 4 127.0.0.1 >nul'
+  nsExec::ExecToLog 'taskkill /IM "${AUTOSTART_EXE}" /T /F'
   Delete "$INSTDIR\server-watchdog.cmd"
+  ; A second attempt now that the process is certainly gone; the uninstaller removes the rest.
+  Delete "$INSTDIR\${AUTOSTART_EXE}"
 !macroend

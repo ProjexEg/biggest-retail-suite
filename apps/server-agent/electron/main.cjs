@@ -23,6 +23,19 @@ function port() {
 // a log file. The Express service is kept alive here, so the machine has the server running even when
 // nobody is signed in.
 const BACKGROUND = process.argv.includes('--background');
+
+// A start that nobody can see must still leave a trace. This runs before anything else, so the next
+// person to look at a machine where the server "did not start" has the first line of the story even if
+// the program dies during startup, and even when ProgramData is not writable (it falls back to temp).
+function bootstrapLog(message) {
+  const line = `${new Date().toISOString()} [bootstrap] ${message}\n`;
+  for (const target of [path.join(CONFIG_DIR, 'bootstrap.log'), path.join(os.tmpdir(), 'biggest-server-agent-bootstrap.log')]) {
+    try { fs.mkdirSync(path.dirname(target), { recursive: true }); fs.appendFileSync(target, line); return; } catch { /* try the next place */ }
+  }
+}
+bootstrapLog(`start argv=${JSON.stringify(process.argv.slice(1))} background=${BACKGROUND} config=${CONFIG_FILE} exe=${process.execPath}`);
+process.on('uncaughtException', (error) => bootstrapLog(`uncaught: ${error && error.stack ? error.stack : String(error)}`));
+process.on('unhandledRejection', (reason) => bootstrapLog(`unhandled rejection: ${String(reason)}`));
 let win = null;
 let tray = null;
 let child = null;
@@ -56,6 +69,7 @@ function startServer() {
     if (!BACKGROUND) dialog.showMessageBox({ type: 'error', title: 'ملفات البرنامج غير مكتملة', message: 'لم يتم العثور على dist/index.js داخل البرنامج.' });
     return;
   }
+  bootstrapLog(`spawning the service: ${entry}`);
   child = spawn(process.execPath, [entry], {
     cwd: ROOT,
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_ENV: 'production' },
@@ -64,6 +78,7 @@ function startServer() {
   });
   logLine(`service started (pid ${child.pid})`);
   child.on('exit', (code) => {
+    bootstrapLog(`service exited with ${code ?? 'unknown'}`);
     if (quitting) return;
     logLine(`service exited with ${code ?? 'unknown'}`);
     if (!BACKGROUND) {
@@ -107,7 +122,8 @@ const singleInstance = app.requestSingleInstanceLock();
 app.on('second-instance', () => { if (!BACKGROUND) showWindow(); });
 
 app.whenReady().then(async () => {
-  if (!singleInstance) { app.quit(); return; }
+  bootstrapLog(`ready: singleInstance=${singleInstance} port=${port()}`);
+  if (!singleInstance) { bootstrapLog('another copy is already running; this one exits'); app.quit(); return; }
   if (BACKGROUND) {
     // Started by the machine: run the service and stay out of the way. No GPU work is needed for a
     // server, and skipping it avoids GPU failures on a machine with nobody signed in.

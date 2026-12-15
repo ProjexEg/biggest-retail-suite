@@ -11,7 +11,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Task,
   [Parameter(Mandatory = $true)][string]$Exe,
   [string]$Dir = "$env:ProgramFiles\BIGGEST Local Server",
-  [string]$Health = 'http://127.0.0.1:4399/health',
+  [int]$Port = 0,
   [int]$WatchdogWaitSeconds = 170
 )
 $ErrorActionPreference = 'Stop'
@@ -22,7 +22,32 @@ function Check($name, $condition, $detail) {
 }
 function TaskExists($name) { schtasks /Query /TN $name 2>$null | Out-Null; return $LASTEXITCODE -eq 0 }
 function ServerProcess { Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($Exe)) -ErrorAction SilentlyContinue }
-function HealthOk { try { return (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 $Health).StatusCode -eq 200 } catch { return $false } }
+# The program keeps its port in its own config file, so the check asks the program where it listens
+# instead of assuming the default; a machine that was set up once keeps that setting across upgrades.
+function ServerPort {
+  if ($Port -gt 0) { return $Port }
+  $configFile = Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\server-config.json'
+  try { $config = Get-Content $configFile -Raw | ConvertFrom-Json; if ($config.port) { return [int]$config.port } } catch { }
+  return 4399
+}
+$healthUrl = "http://127.0.0.1:$(ServerPort)/health"
+function HealthOk { try { return (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 $healthUrl).StatusCode -eq 200 } catch { return $false } }
+function ShowDiagnostics {
+  Write-Host '--- diagnostics ---'
+  Write-Host "health url: $healthUrl"
+  foreach ($file in @(
+      (Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\bootstrap.log'),
+      (Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\server-agent.log'),
+      (Join-Path $env:TEMP 'biggest-server-agent-bootstrap.log'))) {
+    if (Test-Path $file) { Write-Host "== $file"; Get-Content $file -Tail 40 | ForEach-Object { Write-Host "   $_" } }
+    else { Write-Host "== $file (missing)" }
+  }
+  Write-Host "== listening sockets on $(ServerPort):"
+  Get-NetTCPConnection -LocalPort (ServerPort) -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort, State, OwningProcess | Format-Table | Out-String | Write-Host
+  Write-Host "== processes:"
+  Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($Exe)) -ErrorAction SilentlyContinue | Select-Object Id, SessionId, MainWindowHandle, StartTime | Format-Table | Out-String | Write-Host
+  if (Test-Path $Dir) { Write-Host "== $Dir"; Get-ChildItem $Dir | Select-Object Name, Length | Format-Table | Out-String | Write-Host }
+}
 
 # 0. nothing left over from an earlier run
 Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($Exe)) -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -45,18 +70,24 @@ if ($proc.Count) {
   $visible = @($proc | Where-Object { $_.MainWindowHandle -ne 0 })
   Check 'no visible window' ($visible.Count -eq 0) "$($visible.Count) window(s) with a handle"
 }
-Check '/health answers' (HealthOk) $Health
+Check '/health answers' (HealthOk) $healthUrl
 $log = Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\server-agent.log'
 Check 'the program wrote its log file' (Test-Path $log) $log
 
 # 3. kill it; the watchdog brings it back
+$before = @($proc | ForEach-Object { $_.Id })
 $proc | Stop-Process -Force
-Write-Host "killed the server, waiting up to $WatchdogWaitSeconds s for the watchdog"
+# Wait until it is really gone, otherwise "it came back" could just be the process that never died.
+$gone = (Get-Date).AddSeconds(30)
+while ((Get-Date) -lt $gone -and (ServerProcess)) { Start-Sleep -Seconds 2 }
+Check 'process really stopped when killed' (-not (ServerProcess)) ($before -join ',')
+Write-Host "waiting up to $WatchdogWaitSeconds s for the watchdog"
 $deadline = (Get-Date).AddSeconds($WatchdogWaitSeconds)
 while ((Get-Date) -lt $deadline -and -not (ServerProcess)) { Start-Sleep -Seconds 5 }
 $back = @(ServerProcess)
 Check 'watchdog restarted it after a kill' ($back.Count -ge 1) $(if ($back.Count) { "pid $($back[0].Id)" } else { 'did not come back' })
-Check '/health answers after the restart' (HealthOk) $Health
+Check 'the restarted process is a new one' ($back.Count -ge 1 -and -not ($before -contains $back[0].Id)) "before=$($before -join ',') after=$($back | ForEach-Object { $_.Id } | Select-Object -First 1)"
+Check '/health answers after the restart' (HealthOk) $healthUrl
 
 # 4. uninstall leaves nothing behind
 $uninstaller = Get-ChildItem $Dir -Filter 'Uninstall*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -70,5 +101,5 @@ Check 'process stopped' (@(ServerProcess).Count -eq 0)
 Check 'program folder removed' (-not (Test-Path $Dir)) $Dir
 Check 'watchdog script removed' (-not (Test-Path (Join-Path $Dir 'server-watchdog.cmd')))
 
-if ($script:failed.Count) { Write-Host "AUTOSTART CHECK FAILED: $($script:failed -join ', ')"; exit 1 }
+if ($script:failed.Count) { ShowDiagnostics; Write-Host "AUTOSTART CHECK FAILED: $($script:failed -join ', ')"; exit 1 }
 Write-Host 'AUTOSTART CHECK PASSED'
