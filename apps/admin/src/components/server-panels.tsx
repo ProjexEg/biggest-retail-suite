@@ -72,8 +72,8 @@ function invoiceFrom(row: any, branchInfo: Record<string, { address?: string; ph
   const subtotal = lines.reduce((n: number, l: any) => n + Number(l.unitPriceMinor || 0) * Number(l.quantity || 0), 0);
   const info = branchInfo[String(row.branches?.code || '').toUpperCase()] || {};
   const methods = [...new Set((row.sale_payments || []).map((p: any) => PAYMENT_LABEL[p.method] || p.method).filter(Boolean))] as string[];
-  return { invoiceNo: row.invoice_no, at: row.occurred_at, branch: row.branches?.name, customer: row.customers?.name, phoneLast4: row.customers?.phone_last4,
-    branchAddress: info.address || null, branchPhone: info.phone || null, cashier: row.device_id || null, paymentMethod: methods.length ? methods.join(' + ') : null,
+  return { invoiceNo: row.invoice_no, at: row.occurred_at, branch: row.branches?.name || row.branches?.code || null, customer: row.customers?.name, phoneLast4: row.customers?.phone_last4,
+    branchAddress: info.address || null, branchPhone: info.phone || null, paymentMethod: methods.length ? methods.join(' + ') : null,
     subtotalMinor: subtotal, discountMinor: Number(row.discount_minor || 0), totalMinor: Number(row.total_minor || 0), paidMinor: Number(row.paid_minor || 0), lines };
 }
 
