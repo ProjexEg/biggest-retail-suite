@@ -481,3 +481,18 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
   .srv-detail-cell .model-image-thumb .image-tools{width:100%;justify-content:center;flex-wrap:nowrap;gap:3px}
   .srv-detail-cell .model-image-thumb .image-tools button{width:22px;height:22px;font-size:11px}
 }
+
+/* Per-colour price under each size: a size can carry a price, and one colour of that size can carry its own.
+   At phone width the colour rows take the full width of the chip so the numbers stay tappable. */
+.variant-chip .variant-sku-list{display:flex;flex-wrap:wrap;gap:4px;width:100%;margin-top:4px}
+.variant-chip .variant-sku-price{display:flex;align-items:center;gap:3px;border:1px solid #e4ebe3;border-radius:6px;padding:1px 4px;background:#fbfdfb}
+.variant-chip .variant-sku-price span{font-size:9px;color:#6f7d73;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.variant-chip .variant-sku-price input{width:56px;border:1px solid #d9e2d8;border-radius:5px;padding:1px 4px;font-size:10px;text-align:center;background:#fff}
+.variant-chip .variant-sku-price input::placeholder{color:#a9b3ac}
+.variant-chip .variant-sku-price input:focus{outline:none;border-color:#1f6b4a}
+@media (max-width:430px){
+  .variant-chip .variant-sku-list{flex-direction:column;align-items:stretch}
+  .variant-chip .variant-sku-price{justify-content:space-between;padding:3px 6px}
+  .variant-chip .variant-sku-price span{max-width:none;font-size:11px}
+  .variant-chip .variant-sku-price input{width:84px;height:30px;font-size:12px}
+}
