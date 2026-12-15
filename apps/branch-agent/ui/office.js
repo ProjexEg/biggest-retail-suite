@@ -415,9 +415,19 @@ window.OFFICE = (function () {
       const payload = (() => { try { return JSON.parse(item.payload); } catch { return {}; } })();
       const rejected = item.status === 'rejected';
       const from = (context?.locations || []).find((location) => location.id === payload.fromLocationId)?.name || 'فرع';
+      // A queued action is not a queued request: approve, dispatch, receive and refuse wait out the outage
+      // too, and showing them as "a request for 0 items" hid what the cashier had already done.
+      const QUEUED_ACTIONS = {
+        'transfer.approve': 'اعتماد تحويل', 'transfer.dispatch': 'إرسال تحويل',
+        'transfer.receive': 'استلام تحويل', 'transfer.refuse': 'رفض تحويل',
+      };
+      const action = QUEUED_ACTIONS[item.kind];
+      const subject = action
+        ? `${action} ${String(payload.transferId || '').slice(0, 8)}`
+        : `طلب من ${from} · ${(payload.lines || []).length} صنف`;
       return `<tr>
         <td><b class="code">—</b></td>
-        <td colspan="2">طلب من ${esc(from)} · ${(payload.lines || []).length} صنف</td>
+        <td colspan="2">${esc(subject)}</td>
         <td><span class="state ${rejected ? 'red' : 'amber'}">${rejected ? 'مرفوض من الخادم' : 'قيد الإرسال'}</span></td>
         <td colspan="1">${rejected ? esc(item.last_error || '') : 'هيتسجل أول ما النت يرجع'}</td>
         <td>${date(item.created_at)}</td>
@@ -485,7 +495,11 @@ window.OFFICE = (function () {
       button.onclick = async () => {
         const row = visible[Number(button.dataset.refuse)];
         if (!confirm(`إلغاء التحويل ${row.document_no}؟`)) return;
-        try { await api(`/v1/cloud/transfers/${row.id}/refuse`, { method: 'POST', body: JSON.stringify({ reason: 'ملغي من برنامج الفرع' }) }); P.message('تم إلغاء التحويل.'); await loadTransfers(); }
+        try {
+          const result = await api(`/v1/cloud/transfers/${row.id}/refuse`, { method: 'POST', body: JSON.stringify({ reason: 'ملغي من برنامج الفرع' }) });
+          P.message(result?.queued ? 'الرفض محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.' : 'تم إلغاء التحويل.');
+          await loadTransfers();
+        }
         catch (error) { P.message(error.message, 'error'); }
       };
     });
@@ -532,7 +546,10 @@ window.OFFICE = (function () {
       try {
         const result = await api(`/v1/cloud/transfers/${row.id}/receive`, { method: 'POST', body: JSON.stringify({ lines: payload }) });
         P.closeDialog('transferDialog');
-        P.message(result.status === 'completed' ? 'تم استلام التحويل بالكامل وأُضيف لمخزون الفرع.' : 'تم تسجيل الاستلام الجزئي.');
+        // Offline the action is only queued: saying the stock arrived would be a lie the shop acts on.
+        P.message(result?.queued
+          ? 'الاستلام محفوظ على الجهاز وهيتسجل أول ما النت يرجع.'
+          : result.status === 'completed' ? 'تم استلام التحويل بالكامل وأُضيف لمخزون الفرع.' : 'تم تسجيل الاستلام الجزئي.');
         await loadTransfers();
       } catch (error) { P.message(error.message, 'error'); }
     };
@@ -961,7 +978,7 @@ window.OFFICE = (function () {
       rows.map((row) => {
         const lines = row.transfer_lines || [];
         const items = lines.map((line) => `${line.variants?.sku || ''} ${line.variants?.size || ''}/${line.variants?.color_name || ''} x${line.quantity_sent || 0}`).join(' | ');
-        return [row.document_no, row.from?.name || '', row.to?.name || '', row.status, items, lines.reduce((n, line) => n + Number(line.quantity_sent || 0), 0), String(row.created_at || '').slice(0, 16).replace('T', ' ')];
+        return [row.document_no, row.from?.name || '', row.to?.name || '', stateOf(row.status)[0], items, lines.reduce((n, line) => n + Number(line.quantity_sent || 0), 0), String(row.created_at || '').slice(0, 16).replace('T', ' ')];
       }));
   };
   $('attendanceCsv').onclick = () => {
