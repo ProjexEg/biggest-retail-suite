@@ -1,10 +1,12 @@
+import * as clock from './clock.js';
 import { db, addOutbox, getBranchLocationId } from './db.js';
+import { noteSaleForBackup } from './backup.js';
 import crypto from 'node:crypto';
 
 export type SaleInput = {
   invoiceNo: string;
   customerId?: string;
-  lines: { variantId: string; quantity: number; unitPriceMinor: number }[];
+  lines: { variantId: string; quantity: number; unitPriceMinor: number; discountMinor?: number }[];
   paidMinor: number;
   payments?: { method: 'cash'|'card'|'instapay'|'wallet'|'other'; amountMinor: number; reference?: string }[];
   /** The signed-in person, so the invoice names who took it. */
@@ -13,23 +15,65 @@ export type SaleInput = {
 
 export const createSale = db.transaction((input: SaleInput) => {
   if (!input.lines.length) throw new Error('الفاتورة فارغة');
+  // A retry after a timeout, or a double tap on the save button, must not reach the unique invoice number as a raw
+  // database error. The invoice number the till minted identifies the sale, so a repeat of it answers with the sale
+  // that already exists.
+  const alreadySold = db.prepare('select id,total_minor,paid_minor,occurred_at from sales where invoice_no=?').get(input.invoiceNo) as any;
+  if (alreadySold) {
+    return { saleId: alreadySold.id, totalMinor: Number(alreadySold.total_minor), paidMinor: Number(alreadySold.paid_minor),
+      occurredAt: alreadySold.occurred_at, overQuota: false, overQuotaUnits: 0, duplicate: true };
+  }
   if (input.lines.length > 100) throw new Error('عدد الأصناف أكبر من المسموح');
   if (!Number.isSafeInteger(input.paidMinor) || input.paidMinor < 0) throw new Error('قيمة الدفع غير صحيحة');
   let total = 0;
-  const aggregated = new Map<string, { quantity: number; unitPriceMinor: number }>();
+  const aggregated = new Map<string, { quantity: number; unitPriceMinor: number; discountMinor: number }>();
   for (const line of input.lines) {
     if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0 || !Number.isSafeInteger(line.unitPriceMinor) || line.unitPriceMinor < 0) throw new Error('كمية أو سعر غير صحيح');
-    const existing = aggregated.get(line.variantId);
-    if (existing && existing.unitPriceMinor !== line.unitPriceMinor) throw new Error('الصنف مكرر بسعرين مختلفين');
-    aggregated.set(line.variantId, { quantity: (existing?.quantity || 0) + line.quantity, unitPriceMinor: line.unitPriceMinor });
+    const discount = Number(line.discountMinor || 0);
+    if (!Number.isSafeInteger(discount) || discount < 0) throw new Error('قيمة الخصم غير صحيحة');
+    // Identical lines are merged; the same variant at two prices stays two lines, because one of them may
+    // be discounted and each is refunded at its own price later.
+    const key = `${line.variantId}|${line.unitPriceMinor}|${discount}`;
+    const existing = aggregated.get(key);
+    aggregated.set(key, { quantity: (existing?.quantity || 0) + line.quantity, unitPriceMinor: line.unitPriceMinor, discountMinor: discount });
   }
-  const lines = [...aggregated.entries()].map(([variantId, value]) => ({ variantId, ...value }));
+  const lines = [...aggregated.entries()].map(([key, value]) => ({ variantId: key.split('|')[0], ...value }));
+  // The quantity downloaded from head office ("offline quota") is a guide, not a wall: the stock on the
+  // branch's own shelf decides whether a sale can happen. A sale above the quota is allowed and flagged,
+  // so the branch keeps trading through an offline day and the cloud sees exactly which lines went over.
+  let overQuota = false;
+  let overQuotaUnits = 0;
+  const listPrices = new Map<string, number | null>();
+  const perVariant = new Map<string, number>();
+  for (const line of lines) perVariant.set(line.variantId, (perVariant.get(line.variantId) || 0) + line.quantity);
   for (const line of lines) {
-    const stock = db.prepare('select b.on_hand,b.reserved,b.offline_quota,v.active from stock_balances b join variants v on v.id=b.variant_id where b.variant_id=? and b.location_id=?')
+    const wanted = perVariant.get(line.variantId) || line.quantity;
+    const stock = db.prepare(`select b.on_hand,b.reserved,b.offline_quota,v.active,
+        coalesce(v.price_minor,p.price_minor) as list_price
+        from stock_balances b
+        join variants v on v.id=b.variant_id
+        left join products p on p.id=v.product_id
+       where b.variant_id=? and b.location_id=?`)
       .get(line.variantId, getBranchLocationId()) as any;
     if (!stock || !stock.active) throw new Error('الصنف غير موجود أو موقوف في هذا الفرع');
-    if (stock.on_hand - stock.reserved < line.quantity) throw new Error('الكمية غير كافية في مخزون الفرع');
-    if (stock.offline_quota < line.quantity) throw new Error('تجاوزت حصة البيع دون اتصال؛ يلزم تحديث حصة هذا الصنف من الإدارة');
+    // The price belongs to the branch's own price list, not to whatever the screen sent: a till that can
+    // name its own price can sell a 1,200 shirt for 1. The charged price must be the list price minus the
+    // line's own declared discount, and the discount cannot exceed the price. Only a variant with no list
+    // price at all is sold exactly as asked.
+    const listPrice = stock.list_price === null || stock.list_price === undefined ? null : Number(stock.list_price);
+    if (listPrice !== null) {
+      if (line.discountMinor > listPrice) throw new Error('الخصم أكبر من سعر الصنف');
+      const expected = listPrice - line.discountMinor;
+      if (expected !== line.unitPriceMinor) {
+        throw new Error(`السعر لا يطابق قائمة أسعار الفرع (${(listPrice / 100).toLocaleString('en-US')} ج.م) ناقص الخصم المعلن`);
+      }
+    } else if (line.discountMinor > 0) {
+      throw new Error('الصنف مالوش سعر في قائمة الفرع، فمفيش خصم عليه');
+    }
+    listPrices.set(line.variantId, listPrice);
+    if (stock.on_hand - stock.reserved < wanted) throw new Error('الكمية غير كافية في مخزون الفرع');
+    const quotaLeft = Math.max(0, Number(stock.offline_quota || 0));
+    if (line.quantity > quotaLeft) { overQuota = true; overQuotaUnits += line.quantity - quotaLeft; }
     total += line.quantity * line.unitPriceMinor;
   }
   if (!Number.isSafeInteger(total)) throw new Error('قيمة الفاتورة أكبر من الحد الآمن');
@@ -41,58 +85,151 @@ export const createSale = db.transaction((input: SaleInput) => {
   if (input.customerId && !db.prepare('select id from customers where id=?').get(input.customerId)) throw new Error('العميل غير موجود محليًا');
 
   const saleId = crypto.randomUUID();
-  const now = new Date().toISOString();
-  const shiftRow = db.prepare('select cashier_name,cashier_id from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
+  const now = clock.nowIso();
+  const shiftRow = db.prepare('select id,cashier_name,cashier_id from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
+  const shiftId = shiftRow?.id || null;
   const cashierName = input.cashier?.name || (shiftRow && shiftRow.cashier_name) || process.env.BRANCH_CASHIER_NAME || null;
   const cashierId = input.cashier?.id || (shiftRow && shiftRow.cashier_id) || process.env.BRANCH_CASHIER_ID || null;
-  db.prepare('insert into sales(id,invoice_no,customer_id,total_minor,paid_minor,status,training,occurred_at,cashier_name,cashier_id) values(?,?,?,?,?,?,?,?,?,?)')
-    .run(saleId, input.invoiceNo, input.customerId || null, total, input.paidMinor, 'posted', 0, now, cashierName, cashierId);
-  const insertLine = db.prepare('insert into sale_lines(id,sale_id,variant_id,quantity,unit_price_minor) values(?,?,?,?,?)');
+  db.prepare('insert into sales(id,invoice_no,customer_id,total_minor,paid_minor,status,training,occurred_at,cashier_name,cashier_id,over_quota,shift_id) values(?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(saleId, input.invoiceNo, input.customerId || null, total, input.paidMinor, 'posted', 0, now, cashierName, cashierId, overQuota ? 1 : 0, shiftId);
+  const insertLine = db.prepare('insert into sale_lines(id,sale_id,variant_id,quantity,unit_price_minor,list_price_minor,discount_minor) values(?,?,?,?,?,?,?)');
   const insertPayment = db.prepare('insert into sale_payments(id,sale_id,method,amount_minor,reference) values(?,?,?,?,?)');
   const move = db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)');
-  const update = db.prepare('update stock_balances set on_hand=on_hand-?,offline_quota=offline_quota-? where variant_id=? and location_id=?');
+  // The quota can only fall to zero; selling past it must not push it negative and confuse the next pull.
+  const update = db.prepare('update stock_balances set on_hand=on_hand-?,offline_quota=max(0,offline_quota-?) where variant_id=? and location_id=?');
   for (const line of lines) {
-    insertLine.run(crypto.randomUUID(), saleId, line.variantId, line.quantity, line.unitPriceMinor);
+    insertLine.run(crypto.randomUUID(), saleId, line.variantId, line.quantity, line.unitPriceMinor,
+      listPrices.get(line.variantId) ?? null, line.discountMinor || 0);
     move.run(crypto.randomUUID(), line.variantId, getBranchLocationId(), -line.quantity, 'sale', saleId, now);
     update.run(line.quantity, line.quantity, line.variantId, getBranchLocationId());
   }
   for (const payment of payments) insertPayment.run(crypto.randomUUID(), saleId, payment.method, payment.amountMinor, payment.reference || null);
+  // Cash into the drawer, recorded the way the cloud records its cashbox movement.
+  const movement = db.prepare('insert into cash_movements(id,kind,amount_minor,reference_type,reference_id,created_at) values(?,?,?,?,?,?)');
+  for (const payment of payments) {
+    if (payment.method === 'cash') movement.run(crypto.randomUUID(), 'sale', Number(payment.amountMinor), 'sale', saleId, now);
+  }
+  // A test hook, and only a test hook: it proves what a kill in the middle of writing a sale leaves
+  // behind. Nothing in a shop sets it.
+  if (process.env.BRANCH_TEST_CRASH_POINT === 'sale.during_write') process.kill(process.pid, 'SIGKILL');
   addOutbox('sale.posted', {
     saleId, invoiceNo: input.invoiceNo, totalMinor: total, paidMinor: input.paidMinor, customerId: input.customerId || null,
-    lines, payments, occurredAt: now, cashierName, cashierId,
+    lines: lines.map((line) => ({ ...line, listPriceMinor: listPrices.get(line.variantId) ?? null })),
+    payments, occurredAt: now, cashierName, cashierId, overQuota, overQuotaUnits,
   });
-  return { saleId, totalMinor: total, paidMinor: input.paidMinor, occurredAt: now };
+  noteSaleForBackup();
+  return { saleId, totalMinor: total, paidMinor: input.paidMinor, occurredAt: now, overQuota, overQuotaUnits };
 });
 
-export const createReturn = db.transaction((input: { saleId: string; documentNo: string; reason: string; lines: { variantId: string; quantity: number }[] }) => {
+export const createReturn = db.transaction((input: { saleId: string; documentNo: string; reason: string; lines: { variantId: string; quantity: number; saleLineId?: string }[]; cashier?: { id?: string; name?: string } }) => {
+  // A retry must land on the same return, not a second one: the document number the till minted the first
+  // time is the identity of this return, so a second attempt with it returns what already exists.
+  const documentNo = String(input.documentNo || '').trim();
+  const existingReturn = documentNo
+    ? db.prepare('select id,refund_minor,created_at from returns where document_no=?').get(documentNo) as any
+    : null;
+  if (existingReturn) {
+    return { returnId: existingReturn.id, refundMinor: Number(existingReturn.refund_minor), occurredAt: existingReturn.created_at, duplicate: true };
+  }
   const sale = db.prepare('select * from sales where id=?').get(input.saleId) as any;
   if (!sale) throw new Error('الفاتورة الأصلية غير موجودة');
+  // A training sale never moved money and a voided one is not a sale any more: neither can be returned.
+  if (Number(sale.training) === 1) throw new Error('فاتورة تدريبية: لا يمكن تسجيل مرتجع عليها');
+  if (String(sale.status) !== 'posted') throw new Error('الفاتورة ملغاة: لا يمكن تسجيل مرتجع عليها');
   if (!input.lines.length || input.lines.length > 100 || input.reason.trim().length < 3) throw new Error('بيانات المرتجع غير مكتملة');
   const returnId = crypto.randomUUID();
-  const now = new Date().toISOString();
+  const now = clock.nowIso();
   let refund = 0;
-  const normalized: Array<{ variantId: string; quantity: number; refundMinor: number }> = [];
+  const normalized: Array<{ variantId: string; quantity: number; refundMinor: number; saleLineId?: string }> = [];
+  // The console's rule, to the letter (supabase/migrations/0078 and 0080, post_sale_return): the refund is the
+  // paid share of the units returned. The share is the invoice's collected-over-invoiced ratio, and the units
+  // are taken from the invoice's own lines in the order they were written, so a variant sold twice at two
+  // prices refunds each unit at the price of the line it came from. Whatever is left of the collected money
+  // caps the running total. Same invoice, same request: same answer on both sides.
+  const gross = db.prepare('select coalesce(sum(quantity * unit_price_minor),0) as total from sale_lines where sale_id=?')
+    .get(input.saleId) as any;
+  const paid = Number(sale.paid_minor);
+  const ratio = Number(gross.total) > 0 ? paid / Number(gross.total) : 1;
+  const refundedSoFar = db.prepare('select coalesce(sum(refund_minor),0) as total from returns where original_sale_id=?')
+    .get(input.saleId) as any;
+  let paidLeft = Math.max(paid - Number(refundedSoFar.total), 0);
   for (const line of input.lines) {
     if (!Number.isSafeInteger(line.quantity) || line.quantity < 1) throw new Error('كمية المرتجع غير صحيحة');
-    const sold = db.prepare('select coalesce(sum(quantity),0) as quantity, min(unit_price_minor) as price from sale_lines where sale_id=? and variant_id=?').get(input.saleId, line.variantId) as any;
-    const already = db.prepare('select coalesce(sum(rl.quantity),0) as quantity from return_lines rl join returns r on r.id=rl.return_id where r.original_sale_id=? and rl.variant_id=?').get(input.saleId, line.variantId) as any;
-    if (!sold.quantity || Number(already.quantity) + line.quantity > Number(sold.quantity)) throw new Error('كمية المرتجع أكبر من الكمية المباعة المتبقية');
-    const value = Number(sold.price) * line.quantity;
+    const soldLines = db.prepare('select id,quantity,unit_price_minor from sale_lines where sale_id=? and variant_id=? order by id')
+      .all(input.saleId, line.variantId) as any[];
+    const sold = soldLines.reduce((n, l) => n + Number(l.quantity), 0);
+    const already = db.prepare('select coalesce(sum(rl.quantity),0) as quantity from return_lines rl join returns r on r.id=rl.return_id where r.original_sale_id=? and rl.variant_id=?')
+      .get(input.saleId, line.variantId) as any;
+    if (!sold || Number(already.quantity) + line.quantity > sold) throw new Error('كمية المرتجع أكبر من الكمية المباعة المتبقية');
+    // Units already returned are consumed from the front of those lines, so a second return continues where
+    // the first one stopped instead of starting again at the first line.
+    let skip = Number(already.quantity);
+    let need = line.quantity;
+    let share = 0;
+    let fromLine: string | undefined;
+    let linesTouched = 0;
+    for (const l of soldLines) {
+      if (need <= 0) break;
+      const available = Math.max(Number(l.quantity) - Math.min(skip, Number(l.quantity)), 0);
+      skip = Math.max(skip - Number(l.quantity), 0);
+      const use = Math.min(available, need);
+      if (use > 0) {
+        share += use * Number(l.unit_price_minor);
+        need -= use;
+        fromLine = l.id;
+        linesTouched += 1;
+      }
+    }
+    if (need > 0) throw new Error('كمية المرتجع أكبر من الكمية المباعة المتبقية');
+    // A caller that names the invoice line must name the one these units actually come from.
+    if (line.saleLineId && line.saleLineId !== fromLine) throw new Error('سطر الفاتورة المحدد ليس السطر التالي للإرجاع');
+    const value = Math.min(Math.round(share * ratio), paidLeft);
+    paidLeft -= value;
     refund += value;
-    normalized.push({ variantId: line.variantId, quantity: line.quantity, refundMinor: value });
+    normalized.push({ variantId: line.variantId, quantity: line.quantity, refundMinor: value, saleLineId: linesTouched === 1 ? fromLine : undefined });
   }
-  db.prepare('insert into returns(id,original_sale_id,document_no,reason,refund_minor,created_at) values(?,?,?,?,?,?)')
-    .run(returnId, input.saleId, input.documentNo, input.reason.trim(), refund, now);
-  const insert = db.prepare('insert into return_lines(id,return_id,variant_id,quantity,refund_minor) values(?,?,?,?,?)');
+  // Who handed the money back, not who sold the piece: the person signed in at the counter right now.
+  const returnShift = db.prepare('select cashier_name,cashier_id from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
+  const returnCashierName = input.cashier?.name || (returnShift && returnShift.cashier_name) || process.env.BRANCH_CASHIER_NAME || null;
+  const returnCashierId = input.cashier?.id || (returnShift && returnShift.cashier_id) || process.env.BRANCH_CASHIER_ID || null;
+  db.prepare('insert into returns(id,original_sale_id,document_no,reason,refund_minor,created_at,cashier_id,cashier_name) values(?,?,?,?,?,?,?,?)')
+    .run(returnId, input.saleId, input.documentNo, input.reason.trim(), refund, now, returnCashierId, returnCashierName);
+  const insert = db.prepare('insert into return_lines(id,return_id,variant_id,quantity,refund_minor,sale_line_id) values(?,?,?,?,?,?)');
   const move = db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)');
   for (const line of normalized) {
     const stock = db.prepare('select variant_id from stock_balances where variant_id=? and location_id=?').get(line.variantId, getBranchLocationId());
     if (!stock) throw new Error('رصيد الصنف غير موجود في مخزن الفرع');
-    insert.run(crypto.randomUUID(), returnId, line.variantId, line.quantity, line.refundMinor);
+    insert.run(crypto.randomUUID(), returnId, line.variantId, line.quantity, line.refundMinor, line.saleLineId || null);
     db.prepare('update stock_balances set on_hand=on_hand+?,offline_quota=offline_quota+? where variant_id=? and location_id=?')
       .run(line.quantity, line.quantity, line.variantId, getBranchLocationId());
     move.run(crypto.randomUUID(), line.variantId, getBranchLocationId(), line.quantity, 'return', returnId, now);
   }
-  addOutbox('return.posted', { returnId, saleId: input.saleId, documentNo: input.documentNo, reason: input.reason.trim(), refundMinor: refund, lines: normalized, occurredAt: now });
+  // Money out of the drawer: a refund is a cash movement, the same as a sale's cash is one in.
+  // A sale paid part cash and part card gives back each part the way it came. Only the cash share leaves
+  // the drawer; booking the whole refund as cash would tell the cashier they are short by the card half.
+  const cashPaid = db.prepare("select coalesce(sum(amount_minor),0) total from sale_payments where sale_id=? and method='cash'").get(input.saleId) as any;
+  const cashShare = paid > 0 ? Math.round(refund * Number(cashPaid.total) / paid) : refund;
+  const openShift = db.prepare('select id from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
+  // A drawer cannot give back money it does not hold. A refund taken in a fresh shift opened with nothing in it
+  // would push the expectation below zero, and the cashier would find out at the close with no way back. Refuse
+  // it here instead, and say what the drawer actually holds.
+  if (cashShare > 0 && openShift) {
+    const opening = db.prepare('select opening_cash_minor from shifts where id=?').get(openShift.id) as any;
+    const cashIn = db.prepare(`select coalesce(sum(p.amount_minor),0) total from sale_payments p join sales s on s.id=p.sale_id
+      where p.method='cash' and s.status<>'void' and s.shift_id=?`).get(openShift.id) as any;
+    const out = db.prepare(`select coalesce(sum(amount_minor),0) total from cash_movements
+      where shift_id=? and kind in ('refund','expense','drop','payout')`).get(openShift.id) as any;
+    const topups = db.prepare(`select coalesce(sum(amount_minor),0) total from cash_movements where shift_id=? and kind='topup'`).get(openShift.id) as any;
+    const drawer = Number(opening?.opening_cash_minor || 0) + Number(cashIn.total) - Number(out.total) + Number(topups.total);
+    if (cashShare > drawer) {
+      throw Object.assign(new Error(`الدرج فيه ${(drawer / 100).toFixed(2)} ج.م بس، والمرتجع محتاج ${(cashShare / 100).toFixed(2)} ج.م كاش. زوّد الدرج أو رجّع على الكارت.`), { code: 'INSUFFICIENT_DRAWER' });
+    }
+  }
+  if (cashShare > 0) {
+    db.prepare('insert into cash_movements(id,kind,amount_minor,reference_type,reference_id,created_at,shift_id) values(?,?,?,?,?,?,?)')
+      .run(crypto.randomUUID(), 'refund', cashShare, 'return', returnId, now, openShift?.id || null);
+  }
+  db.prepare('update returns set refund_cash_minor=? where id=?').run(cashShare, returnId);
+  addOutbox('return.posted', { returnId, saleId: input.saleId, documentNo: input.documentNo, reason: input.reason.trim(), refundMinor: refund, refundCashMinor: cashShare, lines: normalized, occurredAt: now, cashierName: returnCashierName, cashierId: returnCashierId });
   return { returnId, refundMinor: refund, occurredAt: now };
 });

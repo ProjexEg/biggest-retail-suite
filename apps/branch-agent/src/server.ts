@@ -799,7 +799,11 @@ app.post('/v1/returns', (req, res) => {
   if (!db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_REQUIRED', message: 'افتح وردية قبل تسجيل مرتجع.' });
   const returnStaff = staffOf(req)?.staff;
   try { return res.status(201).json(createReturn({ ...parsed.data, cashier: returnStaff ? { id: returnStaff.userId, name: returnStaff.displayName || undefined } : undefined })); }
-  catch (error) { return res.status(409).json({ error: (error as Error).message }); }
+  catch (error) {
+    const code = (error as any)?.code;
+    if (code === 'INSUFFICIENT_DRAWER') return res.status(409).json({ error: 'INSUFFICIENT_DRAWER', message: (error as Error).message });
+    return res.status(409).json({ error: (error as Error).message });
+  }
 });
 
 app.post('/v1/customers', (req, res) => {
