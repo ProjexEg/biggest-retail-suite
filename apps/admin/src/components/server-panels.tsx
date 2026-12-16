@@ -18,9 +18,14 @@ const dash = (v: unknown) => v == null || v === '' ? '—' : String(v);
 const ADMIN_ROLES = ['super_admin', 'admin'];
 
 /* ------------------------------------------------------------------ Sales */
-export function SalesPanel({ db, companyId, role }: { db: any; companyId: string; role: string }) {
+export function SalesPanel({ db, companyId, role, onVoided }: { db: any; companyId: string; role: string; onVoided?: () => void }) {
   const [branches, setBranches] = useState<{ value: string; label: string }[]>([]);
   const [open, setOpen] = useState<any>(null);
+  // A void is a manager's correction: the server checks the same roles and sales.return, this only decides what is offered.
+  const canVoid = ['super_admin', 'admin', 'branch_manager'].includes(role);
+  const [voidReason, setVoidReason] = useState('');
+  const [voidBusy, setVoidBusy] = useState(false);
+  const [voidError, setVoidError] = useState('');
   // The branches table holds only the name, so the address and phone printed on the invoice come from the
   // storefront branch list, matched by branch code. Missing entries simply leave those lines off the paper.
   const [branchInfo, setBranchInfo] = useState<Record<string, { address?: string; phone?: string }>>({});
@@ -39,7 +44,7 @@ export function SalesPanel({ db, companyId, role }: { db: any; companyId: string
     { key: 'qty', header: 'القطع', render: (r) => (r.sale_lines || []).reduce((n: number, l: any) => n + Number(l.quantity || 0), 0), exportValue: (r) => (r.sale_lines || []).reduce((n: number, l: any) => n + Number(l.quantity || 0), 0) },
     { key: 'total', header: 'الإجمالي', sort: 'total_minor', render: (r) => <b>{money(r.total_minor)}</b>, exportValue: (r) => Number(r.total_minor) / 100 },
     { key: 'paid', header: 'المدفوع', sort: 'paid_minor', render: (r) => money(r.paid_minor), exportValue: (r) => Number(r.paid_minor) / 100 },
-    { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <span className={`state ${r.status === 'posted' ? 'green' : 'grey'}`}>{r.status === 'posted' ? 'مرحّلة' : r.status}</span>, exportValue: (r) => r.status },
+    { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <span className={`state ${r.status === 'posted' ? 'green' : 'grey'}`}>{r.status === 'posted' ? 'مرحّلة' : r.status === 'void' ? 'ملغاة' : r.status}</span>, exportValue: (r) => r.status },
     { key: 'date', header: 'التاريخ', sort: 'occurred_at', render: (r) => when(r.occurred_at), exportValue: (r) => r.occurred_at },
     { key: 'print', header: 'طباعة', render: (r) => <span className="model-row-actions" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="secondary-action" title={`طباعة ${r.invoice_no} على A4`} onClick={() => printInvoice(invoiceFrom(r, branchInfo), undefined, 'a4')}>A4</button>
@@ -62,7 +67,24 @@ export function SalesPanel({ db, companyId, role }: { db: any; companyId: string
           <div className="model-row-actions" style={{ marginTop: 10 }}>
             <button type="button" className="primary-action" onClick={() => printInvoice(invoiceFrom(open, branchInfo), undefined, 'a4')}>طباعة A4</button>
             <button type="button" className="secondary-action" onClick={() => printInvoice(invoiceFrom(open, branchInfo), undefined, 'receipt')}>طباعة إيصال</button>
+            {canVoid && open.status !== 'void' && <>
+              <input value={voidReason} onChange={(e) => setVoidReason(e.target.value)} placeholder="سبب الإلغاء (اختياري)" style={{ minWidth: 220 }} />
+              <button type="button" className="secondary-action" disabled={voidBusy} aria-busy={voidBusy || undefined} onClick={async () => {
+                if (voidBusy) return;
+                if (!confirm(`إلغاء الفاتورة ${open.invoice_no}؟ سيرجع المخزون وتُصحح الخزنة، والفاتورة تبقى في السجل ملغاة.`)) return;
+                setVoidBusy(true);
+                const res = await db.rpc('void_sale', { p_sale: open.id, p_reason: voidReason.trim() || null });
+                setVoidBusy(false);
+                if (res.error) { setVoidError(String(res.error.message || res.error)); return; }
+                setVoidError('');
+                setVoidReason('');
+                setOpen(null);
+                if (typeof onVoided === 'function') onVoided();
+              }}>{voidBusy ? 'جارٍ إلغاء الفاتورة…' : 'إلغاء الفاتورة'}</button>
+            </>}
+            {open.status === 'void' && <span className="state grey">ملغاة</span>}
           </div>
+          {voidError && <div className="inline-error" role="alert" style={{ marginTop: 8 }}>{voidError}</div>}
         </Modal>
       )}
     </>
