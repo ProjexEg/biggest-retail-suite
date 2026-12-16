@@ -126,6 +126,7 @@ export function ApprovalsPanel({ db, profile, notify }: Props) {
 }
 
 function Inbox({ db, profile, notify }: Props) {
+  const firstLoad = useRef(true);
   const [rows, setRows] = useState<any[]>([]);
   const [form, setForm] = useState({ permission: '', scope: '', reason: '' });
   const [mins, setMins] = useState('30');
@@ -135,7 +136,9 @@ function Inbox({ db, profile, notify }: Props) {
   const load = useCallback(async () => {
     try {
       const pendingRows = await fetchAllPages<any>((from, to) => db.from('permission_grants').select('id,permission,scope,status,reason,remaining_uses,expires_at,created_at,requested_by').eq('company_id', profile.company_id).eq('status', 'pending').order('created_at', { ascending: false }).order('id').range(from, to));
-      setRows(pendingRows); setTick((n) => n + 1);
+      setRows(pendingRows);
+      if (firstLoad.current) { firstLoad.current = false; return; }
+      setTick((n) => n + 1);
     } catch (e: any) { notify(e.message || 'تعذر تحميل الطلبات المعلقة'); }
   }, [db, profile.company_id]);
   useEffect(() => { void load(); }, [load]);
@@ -284,12 +287,16 @@ export function TeamAdminPanel({ db, profile, notify }: Props) {
 }
 
 function Staff({ db, profile, notify }: Props) {
+  const firstLoad = useRef(true);
   const [branches, setBranches] = useState<any[]>([]);
   const [edit, setEdit] = useState<any | null>(null);
   const [tick, setTick] = useState(0);
   const { err, busy, run } = useAction(notify);
   const load = useCallback(async () => {
     try { setBranches(await fetchAllPages<any>((from, to) => db.from('branches').select('id,name').eq('company_id', profile.company_id).eq('active', true).order('name').order('id').range(from, to))); } catch (e: any) { notify(e.message || 'تعذر تحميل الفروع'); }
+    // Bumping the table's refresh key on the first load asked for the same 25 rows a second time: the table had just
+    // loaded them itself. The bump only means something after a save.
+    if (firstLoad.current) { firstLoad.current = false; return; }
     setTick((n) => n + 1);
   }, [db, profile.company_id, notify]);
   useEffect(() => { void load(); }, [load]);
