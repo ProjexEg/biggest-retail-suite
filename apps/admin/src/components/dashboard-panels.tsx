@@ -114,7 +114,7 @@ export function Transfers({ tableFactory, rows, locations, variants, role, myLoc
   </>;
 }
 
-export type ReturnForm = { saleId: string; reason: string; variant: string; quantity: string };
+export type ReturnForm = { saleId: string; reason: string; variant: string; quantity: string; docNo: string };
 export function Returns({ table, rows, form, setForm, showCreate, sales, variants, onClose, onSave }: { table?: ReactNode; rows: any[]; form: ReturnForm; setForm: Setter<ReturnForm>; showCreate: boolean; sales: any[]; variants: VariantOption[]; db: any; onClose: () => void; onSave: () => void }) {
   const Tbl = (props: any) => (table ?? <Tbl {...props} />);
   return <><Panel title="المرتجعات والاستبدال" sub="كل مرتجع مرتبط بفاتورة أصلية مع حركة مخزون عكسية"><Tbl headers={['رقم المستند','الفرع','الفاتورة الأصلية','السبب','القطع','التاريخ']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.branches?.name), text(row.original_sale_id), text(row.reason), (row.return_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
