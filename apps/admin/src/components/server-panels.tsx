@@ -23,6 +23,19 @@ export function SalesPanel({ db, companyId, role, onVoided }: { db: any; company
   const [open, setOpen] = useState<any>(null);
   // A void is a manager's correction: the server checks the same roles and sales.return, this only decides what is offered.
   const canVoid = ['super_admin', 'admin', 'branch_manager'].includes(role);
+  const [printNote, setPrintNote] = useState('');
+  // The company's reprint cap: the paper is produced only if the counter says this invoice is still within it.
+  async function printGuarded(row: any, kind: 'a4' | 'receipt') {
+    setPrintNote('');
+    const res = await db.rpc('record_sale_print', { p_sale: row.id, p_kind: kind });
+    if (res.error) { setPrintNote('تعذر تسجيل الطباعة — حاول مرة أخرى.'); return; }
+    if (res.data?.allowed === false) {
+      setPrintNote(`الفاتورة دي اتطبعت ${res.data.printed} مرة، والحد المسموح ${res.data.limit}. لو محتاج نسخة تانية كلّم مدير النظام.`);
+      return;
+    }
+    printInvoice(invoiceFrom(row, branchInfo), undefined, kind);
+  }
+  const printWithCap = (kind: 'a4' | 'receipt') => { if (open) return printGuarded(open, kind); };
   const [voidReason, setVoidReason] = useState('');
   const [voidBusy, setVoidBusy] = useState(false);
   const [voidError, setVoidError] = useState('');
@@ -47,8 +60,8 @@ export function SalesPanel({ db, companyId, role, onVoided }: { db: any; company
     { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <span className={`state ${r.status === 'posted' ? 'green' : 'grey'}`}>{r.status === 'posted' ? 'مرحّلة' : r.status === 'void' ? 'ملغاة' : r.status}</span>, exportValue: (r) => r.status },
     { key: 'date', header: 'التاريخ', sort: 'occurred_at', render: (r) => when(r.occurred_at), exportValue: (r) => r.occurred_at },
     { key: 'print', header: 'طباعة', render: (r) => <span className="model-row-actions" onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="secondary-action" title={`طباعة ${r.invoice_no} على A4`} onClick={() => printInvoice(invoiceFrom(r, branchInfo), undefined, 'a4')}>A4</button>
-        <button type="button" className="secondary-action" title={`طباعة ${r.invoice_no} على رول 80 مم`} onClick={() => printInvoice(invoiceFrom(r, branchInfo), undefined, 'receipt')}>إيصال</button>
+        <button type="button" className="secondary-action" title={`طباعة ${r.invoice_no} على A4`} onClick={() => printGuarded(r, 'a4')}>A4</button>
+        <button type="button" className="secondary-action" title={`طباعة ${r.invoice_no} على رول 80 مم`} onClick={() => printGuarded(r, 'receipt')}>إيصال</button>
       </span> },
   ];
   return (
@@ -65,8 +78,8 @@ export function SalesPanel({ db, companyId, role, onVoided }: { db: any; company
             {(open.sale_lines || []).map((l: any, i: number) => <tr key={i}><td data-label="الصنف">{l.variants?.models?.name} <span className="code-text">{l.variants?.sku}</span><br /><small>{l.variants?.color_name} · {l.variants?.size}</small></td><td data-label="الكمية">{l.quantity}</td><td data-label="السعر">{money(l.unit_price_minor)}</td></tr>)}
           </tbody></table></div>
           <div className="model-row-actions" style={{ marginTop: 10 }}>
-            <button type="button" className="primary-action" onClick={() => printInvoice(invoiceFrom(open, branchInfo), undefined, 'a4')}>طباعة A4</button>
-            <button type="button" className="secondary-action" onClick={() => printInvoice(invoiceFrom(open, branchInfo), undefined, 'receipt')}>طباعة إيصال</button>
+            <button type="button" className="primary-action" onClick={() => printWithCap('a4')}>طباعة A4</button>
+            <button type="button" className="secondary-action" onClick={() => printWithCap('receipt')}>طباعة إيصال</button>
             {canVoid && open.status !== 'void' && <>
               <input value={voidReason} onChange={(e) => setVoidReason(e.target.value)} placeholder="سبب الإلغاء (اختياري)" style={{ minWidth: 220 }} />
               <button type="button" className="secondary-action" disabled={voidBusy} aria-busy={voidBusy || undefined} onClick={async () => {
@@ -85,6 +98,7 @@ export function SalesPanel({ db, companyId, role, onVoided }: { db: any; company
             {open.status === 'void' && <span className="state grey">ملغاة</span>}
           </div>
           {voidError && <div className="inline-error" role="alert" style={{ marginTop: 8 }}>{voidError}</div>}
+          {printNote && <div className="inline-error" role="alert" style={{ marginTop: 8 }}>{printNote}</div>}
         </Modal>
       )}
     </>

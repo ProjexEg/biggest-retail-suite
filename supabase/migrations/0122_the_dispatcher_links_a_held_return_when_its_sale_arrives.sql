@@ -1,5 +1,9 @@
--- 0122: when the sale arrives, the return held by its invoice number links to it.
--- 0121 defines link_unmatched_returns; this is the dispatcher calling it the moment sale.posted writes the sale.
+-- 0122: the dispatcher links a held return the moment its sale arrives.
+--
+-- This file was written alongside 0114 instead of on top of it, so applying it after 0114 dropped that file's
+-- CASHBOX_NOT_CONFIGURED guard: goods back, money unrecorded, nothing said. The body below is 0114's, unchanged —
+-- which already carries the void case, the link call and the guard. It re-applies the same function so that whichever
+-- order the set is applied in, the last definition is the complete one.
 
 CREATE OR REPLACE FUNCTION public.process_branch_outbox(p_branch uuid, p_device text)
  RETURNS jsonb
@@ -46,7 +50,8 @@ begin
         values(sale_uuid,company,p_branch,p_device,payload->>'invoiceNo',canonical_customer,(payload->>'totalMinor')::bigint,0,0,(payload->>'totalMinor')::bigint,coalesce((payload->>'paidMinor')::bigint,(payload->>'totalMinor')::bigint),false,'posted',(payload->>'occurredAt')::timestamptz);
 
         -- A return rung at the branch before this sale reached the cloud is held by its invoice number; now it can point
-        -- at the sale it belongs to.
+        -- at the sale it belongs to. (The console's 0121/0122 added this; carried here so applying this file after them
+        -- cannot drop it.)
         perform public.link_unmatched_returns(company, p_branch, payload->>'invoiceNo');
         for line in select * from jsonb_array_elements(payload->'lines') loop
           line_qty:=(line->>'quantity')::int;
@@ -114,10 +119,12 @@ begin
         select coalesce(sum(refund_minor),0) into v_refund from public.return_lines where return_id=return_uuid;
         if v_refund > 0 and not exists (select 1 from public.cashbox_movements where reference_type='return' and reference_id=return_uuid) then
           select cb.id into v_box from public.cashboxes cb where cb.company_id=company and cb.branch_id=p_branch and cb.active order by cb.name limit 1;
-          if v_box is not null then
-            insert into public.cashbox_movements(cashbox_id,kind,amount_minor,reference_type,reference_id,created_by,reason)
-            values(v_box,'refund',v_refund,'return',return_uuid,null,'استرداد مرتجع '||coalesce(payload->>'documentNo',''));
-          end if;
+          -- A refund with nowhere to land is money leaving the drawer with nothing recording it: the return
+          -- would exist, the stock would come back, and the till would read high by the refund for ever. So the
+          -- event is refused instead, and the cashier is told which branch is missing its cashbox.
+          if v_box is null then raise exception 'CASHBOX_NOT_CONFIGURED'; end if;
+          insert into public.cashbox_movements(cashbox_id,kind,amount_minor,reference_type,reference_id,created_by,reason)
+          values(v_box,'refund',v_refund,'return',return_uuid,null,'استرداد مرتجع '||coalesce(payload->>'documentNo',''));
         end if;
         insert into public.audit_logs(company_id,branch_id,action,entity,entity_id,after_data)
         values(company,p_branch,'sale.returned','return',return_uuid::text,payload);
