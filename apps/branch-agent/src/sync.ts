@@ -99,19 +99,34 @@ async function runBootstrapOnce(base: string, deviceId: string, branchId: string
   console.log(`[sync] branch bootstrap completed and verified: ${done.models} models, ${done.variants} variants, ${done.customers} customers, ${done.quotas} offline quotas`);
 }
 
+/** How many refusals of the same kind before the till stops asking. Five cycles is long enough to ride out a
+ *  restart or a wrong clock, short enough that a revoked device is visible within minutes. */
+const REFUSALS_BEFORE_GIVING_UP = 5;
+
 function recordFailedEvents(events: any[], error: Error) {
   const now = Date.now();
+  // A refusal is final by design: the event is never re-routed to another server. But retrying a refused event
+  // for ever hides the problem behind a bar the operator has to notice, so after a few refusals of the same kind
+  // the till stops asking and says plainly that this machine is not authorised and needs re-provisioning.
+  const refusal = [401, 403].includes(Number((error as any)?.status));
   // An event that keeps failing becomes 'blocked', never forgotten: it keeps retrying on a slow
   // cadence (30 minutes) and stays in the pending count, so the till can never claim to be up to date
   // while a sale is still sitting here.
-  const update = db.prepare(`update outbox set status=case when attempts+1>=10 then 'blocked' else 'failed' end,
-    attempts=attempts+1,last_error=?,next_attempt_at=? where id=?`);
+  const update = refusal
+    ? db.prepare(`update outbox set status=case when attempts+1>=? then 'rejected' else 'failed' end,
+        attempts=attempts+1,last_error=?,next_attempt_at=? where id=?`)
+    : db.prepare(`update outbox set status=case when attempts+1>=10 then 'blocked' else 'failed' end,
+        attempts=attempts+1,last_error=?,next_attempt_at=? where id=?`);
   const tx = db.transaction(() => {
     for (const event of events) {
       const current = db.prepare('select attempts from outbox where id=?').get(event.id) as any;
       const attempts = Number(current?.attempts || 0) + 1;
       const delay = attempts >= 10 ? 1800 : Math.min(600, 5 * Math.pow(2, Math.min(7, attempts)));
-      update.run(error.message.slice(0,500),new Date(now+delay*1000).toISOString(),event.id);
+      const reason = refusal && attempts >= REFUSALS_BEFORE_GIVING_UP
+        ? `الجهاز مش مصرح له على السيرفر (${error.message.slice(0,80)}) — مش هيتبعت تاني. لازم حد يعيد تسجيل الجهاز من الإدارة.`
+        : error.message.slice(0,500);
+      if (refusal) update.run(REFUSALS_BEFORE_GIVING_UP, reason, new Date(now+delay*1000).toISOString(), event.id);
+      else update.run(reason, new Date(now+delay*1000).toISOString(), event.id);
     }
   });
   tx();

@@ -606,7 +606,7 @@ app.get('/v1/summary', (_req, res) => {
   // What is stuck, and why: a count alone tells the cashier something is wrong but not what to do about it.
   const syncIssues = (db.prepare(`select event_type, last_error, attempts,
       coalesce(json_extract(payload,'$.invoiceNo'), json_extract(payload,'$.documentNo'), json_extract(payload,'$.returnId'), '') as document
-    from outbox where status in ('failed','blocked') order by created_at desc, rowid desc limit 3`).all() as any[])
+    from outbox where status in ('failed','blocked','rejected') order by created_at desc, rowid desc limit 3`).all() as any[])
     .map((row) => ({ type: row.event_type, document: row.document || '', reason: String(row.last_error || '').slice(0, 200), attempts: Number(row.attempts || 0) }));
   // A till with no offline allowance looks perfectly ready and cannot sell the moment the internet drops. That is
   // the same silence as a refund with no cashbox, so it is said out loud on the screen instead.
@@ -879,7 +879,7 @@ app.post('/v1/shifts/close', (req, res) => {
   // What is stuck, and why: a count alone tells the cashier something is wrong but not what to do about it.
   const syncIssues = (db.prepare(`select event_type, last_error, attempts,
       coalesce(json_extract(payload,'$.invoiceNo'), json_extract(payload,'$.documentNo'), json_extract(payload,'$.returnId'), '') as document
-    from outbox where status in ('failed','blocked') order by created_at desc, rowid desc limit 3`).all() as any[])
+    from outbox where status in ('failed','blocked','rejected') order by created_at desc, rowid desc limit 3`).all() as any[])
     .map((row) => ({
       type: row.event_type,
       document: row.document || '',
