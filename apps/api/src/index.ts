@@ -1121,7 +1121,36 @@ app.post('/v1/sync/push', async c => {
   if (error) return c.json(jsonError('SYNC_REJECTED', 422), 422);
   const { data: processed, error: processError } = await db.rpc('process_branch_outbox', { p_branch: parsed.data.branchId, p_device: parsed.data.deviceId });
   if (processError) return c.json({ ...jsonError('SYNC_PROCESSING_FAILED', 422), accepted: data }, 422);
-  return c.json({ ok: true, result: data, processed, serverTime: new Date().toISOString() });
+  // The till has to learn, in the same response, that a sale it just pushed was recorded but overran its quota.
+  // The conflict rows the sync writes carry a stable reason code (quota_exceeded, quota_not_configured) and the id of
+  // the outbox event that raised them; the invoice number comes from the event payload the till itself sent. Nothing
+  // here reads the notification's Arabic body: that text changes with copy, and a parse of it would fail silently
+  // while the conflict stayed real. One flag per event, so a batch that raised two lines of the same sale reports once.
+  const conflictEventIds = parsed.data.events.map(e => e.id);
+  const invoiceByEvent = new Map(parsed.data.events.map(e => {
+    const invoiceNo = (e.payload as { invoiceNo?: unknown } | null)?.invoiceNo;
+    return [e.id, typeof invoiceNo === 'string' ? invoiceNo : ''] as const;
+  }));
+  const REASON_TEXT: Record<string, string> = {
+    quota_exceeded: 'بيع أكثر من الحصة المتبقية',
+    quota_not_configured: 'لا توجد حصة صالحة وقت البيع',
+  };
+  let conflicts: { invoiceNo: string; reason: string }[] = [];
+  if (conflictEventIds.length > 0) {
+    const { data: conflictRows, error: conflictError } = await db.from('sync_conflicts')
+      .select('event_id,kind')
+      .eq('branch_id', parsed.data.branchId)
+      .in('event_id', conflictEventIds);
+    if (!conflictError) {
+      const seen = new Set<string>();
+      for (const row of conflictRows || []) {
+        if (seen.has(row.event_id)) continue;
+        seen.add(row.event_id);
+        conflicts.push({ invoiceNo: invoiceByEvent.get(row.event_id) || '', reason: REASON_TEXT[row.kind] || 'تعارض مخزون من بيع دون اتصال' });
+      }
+    }
+  }
+  return c.json({ ok: true, result: data, processed, conflicts, serverTime: new Date().toISOString() });
 });
 
 app.get('/v1/sync/pull', async c => {
