@@ -988,6 +988,8 @@ const PC_ERRORS: Record<string, string> = {
   INVALID_LINES: 'أضف سطرًا واحدًا على الأقل.',
   INVALID_SUPPLIER_RETURN: 'بيانات الإرجاع للمورد غير مكتملة — رقم المستند والكمية والسبب مطلوبين.',
   INVALID_DOCUMENT_NUMBER: 'رقم المستند غير صالح — استخدم حروفًا وأرقامًا وشرطة فقط.',
+  DUPLICATE_DOCUMENT_NUMBER: 'رقم المستند مستخدم بالفعل في هذا الفرع. اختر رقمًا آخر أو اتركه فارغًا ليُولَّد تلقائيًا.',
+
   RECEIPT_NOT_FOUND: 'لا يوجد توريد بهذا الرقم في هذا الفرع.',
   VARIANT_NOT_IN_RECEIPT: 'هذا الصنف ليس ضمن التوريد المختار.',
   RETURN_EXCEEDS_DELIVERY: 'الكمية أكبر من المتبقي من هذا التوريد بعد المرتجعات السابقة.',
@@ -1008,6 +1010,10 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
   const [ok, setOk] = useState('');
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
+  // One key per document attempt: a double click, or a retry after a dropped connection, sends the same key and the
+  // server answers with the document it already wrote instead of writing a second one.
+  const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+  const [keys, setKeys] = useState({ d: newKey(), r: newKey(), c: newKey() });
   const [d, setD] = useState({ branch: '', doc: '', supplier: '', lines: [] as { variant: string; qty: string; cost: string }[] });
   const [r, setR] = useState({ branch: '', variant: '', qty: '', reason: '', doc: '', receiptDoc: '', onHand: null as number | null, deliveries: [] as { documentNo: string; remaining: number }[] });
   const [c, setC] = useState({ branch: '', reason: '', lines: [] as { variant: string; counted: string; expected: number | null }[] });
@@ -1062,11 +1068,15 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
     const res = await db.rpc('console_post_delivery', {
       p_branch: d.branch, p_document_no: d.doc || null, p_supplier: d.supplier || null, p_occurred_at: new Date().toISOString(),
       p_lines: d.lines.map((l) => ({ variantId: l.variant, quantity: Number(l.qty), unitCostMinor: Math.round((Number(l.cost) || 0) * 100) })),
+      p_client_key: keys.d,
     });
     setBusy(false);
     if (res.error) return setErr(pcError(res.error));
-    setOk(`تم ترحيل التوريد ${res.data?.documentNo || ''} بإجمالي ${money(res.data?.totalCostMinor)}.`);
+    setOk(res.data?.applied === false
+      ? `هذا التوريد مُسجَّل بالفعل (${res.data?.documentNo || ''}) ولم يُضف مرة ثانية.`
+      : `تم ترحيل التوريد ${res.data?.documentNo || ''} بإجمالي ${money(res.data?.totalCostMinor)}.`);
     setD({ branch: d.branch, doc: '', supplier: d.supplier, lines: [] });
+    setKeys((k) => ({ ...k, d: newKey() }));
     setRefresh((n) => n + 1);
   }
 
@@ -1077,12 +1087,15 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
     setBusy(true);
     const res = await db.rpc('console_post_supplier_return', {
       p_branch: r.branch, p_variant: r.variant, p_quantity: Number(r.qty), p_reason: r.reason,
-      p_document_no: r.doc.trim(), p_receipt_document: r.receiptDoc || null,
+      p_document_no: r.doc.trim(), p_receipt_document: r.receiptDoc || null, p_client_key: keys.r,
     });
     setBusy(false);
     if (res.error) return setErr(pcError(res.error));
-    setOk(`تم تسجيل المرتجع${r.receiptDoc ? ' على التوريد ' + r.receiptDoc : ''}. الرصيد بعد الخصم: ${res.data?.onHandAfter ?? '—'}.`);
+    setOk(res.data?.applied === false
+      ? 'هذا المرتجع مُسجَّل بالفعل ولم يُخصم مرتين.'
+      : `تم تسجيل المرتجع${r.receiptDoc ? ' على التوريد ' + r.receiptDoc : ''}. الرصيد بعد الخصم: ${res.data?.onHandAfter ?? '—'}.`);
     setR({ branch: r.branch, variant: '', qty: '', reason: '', doc: '', receiptDoc: '', onHand: null, deliveries: [] });
+    setKeys((k) => ({ ...k, r: newKey() }));
     setRefresh((n) => n + 1);
   }
 
@@ -1096,12 +1109,14 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
     const res = await db.rpc('console_post_count', {
       p_branch: c.branch, p_reason: c.reason,
       p_lines: c.lines.map((l) => ({ variantId: l.variant, counted: Number(l.counted) })),
+      p_client_key: keys.c,
     });
     setBusy(false);
     if (res.error) return setErr(pcError(res.error));
     const adj = (res.data?.lines || []).filter((x: any) => x.delta !== 0).length;
-    setOk(`تم تسجيل الجرد: ${adj} تعديل على الرصيد.`);
+    setOk(res.data?.applied === false ? 'هذا الجرد مُسجَّل بالفعل ولم يُطبَّق مرتين.' : `تم تسجيل الجرد: ${adj} تعديل على الرصيد.`);
     setC({ branch: c.branch, reason: '', lines: [] });
+    setKeys((k) => ({ ...k, c: newKey() }));
     setRefresh((n) => n + 1);
   }
 
