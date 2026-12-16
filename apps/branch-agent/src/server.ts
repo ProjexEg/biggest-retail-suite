@@ -798,6 +798,12 @@ app.post('/v1/returns', (req, res) => {
   // would land on no shift at all: the next close would never see it.
   if (!db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_REQUIRED', message: 'افتح وردية قبل تسجيل مرتجع.' });
   const returnStaff = staffOf(req)?.staff;
+  // The same roles the office allows to take a return (post_sale_return). A cashier is on the list, so nobody who
+  // should be handing money back mid-shift is blocked; a role the office would refuse is refused here too.
+  const RETURN_ROLES = ['super_admin', 'admin', 'branch_manager', 'cashier'];
+  if (returnStaff && !RETURN_ROLES.includes(String(returnStaff.role || ''))) {
+    return res.status(403).json({ error: 'FORBIDDEN', message: 'الدور الحالي مش مسموح له يسجّل مرتجع — كلّم مدير الفرع.' });
+  }
   try { return res.status(201).json(createReturn({ ...parsed.data, cashier: returnStaff ? { id: returnStaff.userId, name: returnStaff.displayName || undefined } : undefined })); }
   catch (error) {
     // The machine code goes in «error» and the sentence the cashier reads goes in «message»: a response whose
