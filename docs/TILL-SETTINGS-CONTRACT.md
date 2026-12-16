@@ -21,8 +21,8 @@ second copy of the rule anywhere else.
 | `pos.max_discount_percent` | number | 0 – 100 | `10` | The largest discount, as a percentage of the line or invoice total, that a till sale may carry. Above it the sale is refused at the till, before it is committed. `0` means no discount at all; the till should treat an absent key as 10. |
 | `returns.max_reprints` | number | 0 – 20 | `3` | How many times one invoice may be printed at the till. `0` means no cap. Counted per invoice, on the till's own record of its own prints. |
 
-The live values today: `customers.cashier_sees_full_phone` is not set (so false), `pos.max_discount_percent` is 6,
-`returns.max_reprints` is 4.
+The live values today, read from the database: `customers.cashier_sees_full_phone` false, `pos.max_discount_percent` 11,
+`returns.max_reprints` 4.
 
 ## What each side owns
 
