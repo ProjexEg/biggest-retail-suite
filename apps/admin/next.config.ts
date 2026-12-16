@@ -1,4 +1,13 @@
 import type {NextConfig} from 'next';
+import {execSync} from 'node:child_process';
+
+// The build stamps itself, so anyone looking at the console can say which build is live without guessing. It comes from
+// the commit this build was made from plus the moment it was built, both read at build time, never typed by hand.
+function buildId(): string {
+  let sha = 'nogit';
+  try { sha = execSync('git rev-parse --short HEAD', {encoding: 'utf8'}).trim(); } catch {}
+  return `${sha}-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}`;
+}
 
 const securityHeaders = [
   {key: 'X-Content-Type-Options', value: 'nosniff'},
@@ -8,6 +17,7 @@ const securityHeaders = [
 ];
 
 const config: NextConfig = {
+  env: {NEXT_PUBLIC_BUILD_ID: buildId()},
   async headers() {
     // Build output and the brand/icon files never change under the same name, so they are cached for a year.
     // Everything else stays revalidated, which keeps the storefront content fresh.
