@@ -8,6 +8,8 @@
 -- which is the whole point of the screen, so the array is what is stored.
 --
 -- The 0136 table is empty and was created minutes ago, so it is replaced rather than migrated: no data to preserve.
+-- The branch side wrote their own version of this table as their 0131; it is folded in here rather than kept as a second
+-- definition, because two migrations creating one table is how a chain ends up applying only whichever ran first.
 
 drop table if exists public.device_settings_reports;
 
@@ -22,10 +24,14 @@ create table public.device_heartbeats (
   last_bootstrap_at timestamptz,
   from_bootstrap boolean not null default false,
   silent_keys text[] not null default '{}'::text[],
-  keys jsonb not null default '[]'::jsonb
+  keys jsonb not null default '[]'::jsonb,
+  -- The branch side's own heartbeat migration (their 0131) carried the whole settings block as one jsonb and a
+  -- received_at index. Both are kept here so the single table serves the same body the till sends, whichever side reads it.
+  settings jsonb not null default '{}'::jsonb
 );
 
 create index if not exists device_heartbeats_company_idx on public.device_heartbeats (company_id, branch_id);
+create index if not exists device_heartbeats_received on public.device_heartbeats (received_at desc);
 
 alter table public.device_heartbeats enable row level security;
 

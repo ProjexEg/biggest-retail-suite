@@ -1,4 +1,5 @@
--- 0132: the branch learns whether it has a cashbox, before it refunds money into one.
+-- 0139: the branch learns whether it has a cashbox, before it refunds money into one.
+-- (Renumbered from the branch side's 0132, which collided with the cloud's 0132. Body unchanged.)
 --
 -- A refund with no cashbox to land in is money the office cannot record. The cloud refuses such a return when
 -- the till pushes it, but by then the customer has walked out with the cash. The till needs to know up front, so
