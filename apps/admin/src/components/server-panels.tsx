@@ -1017,7 +1017,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
   const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
   const [keys, setKeys] = useState({ d: newKey(), r: newKey(), c: newKey() });
   const [d, setD] = useState({ branch: '', doc: '', supplier: '', lines: [] as { variant: string; qty: string; cost: string }[] });
-  const [r, setR] = useState({ branch: '', variant: '', qty: '', reason: '', doc: '', receiptDoc: '', onHand: null as number | null, deliveries: [] as { documentNo: string; remaining: number }[] });
+  const [r, setR] = useState({ branch: '', variant: '', qty: '', reason: '', doc: '', supplier: '', receiptDoc: '', onHand: null as number | null, deliveries: [] as { documentNo: string; remaining: number; supplierName: string | null }[] });
   const [c, setC] = useState({ branch: '', reason: '', lines: [] as { variant: string; counted: string; expected: number | null }[] });
 
   useEffect(() => {
@@ -1040,7 +1040,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
   // The deliveries this branch received for a variant, and how much of each is still returnable.
   async function deliveriesFor(branch: string, variant: string) {
     if (!branch || !variant) return [];
-    const recs = await db.from('purchase_receipts').select('id,document_no,occurred_at')
+    const recs = await db.from('purchase_receipts').select('id,document_no,occurred_at,supplier_name')
       .eq('company_id', companyId).eq('branch_id', branch).order('occurred_at', { ascending: false }).limit(50);
     const ids = (recs.data || []).map((x: any) => x.id);
     if (!ids.length) return [];
@@ -1052,7 +1052,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
     for (const x of rets.data || []) back.set(x.purchase_receipt_id, (back.get(x.purchase_receipt_id) || 0) + Number(x.quantity));
     return (lines.data || []).map((x: any) => {
       const rec = (recs.data || []).find((y: any) => y.id === x.receipt_id);
-      return { documentNo: String(rec?.document_no || ''), remaining: Number(x.quantity) - (back.get(x.receipt_id) || 0) };
+      return { documentNo: String(rec?.document_no || ''), remaining: Number(x.quantity) - (back.get(x.receipt_id) || 0), supplierName: (rec?.supplier_name as string) || null };
     }).filter((x: any) => x.remaining > 0);
   }
   const reset = () => { setErr(''); setOk(''); };
@@ -1089,7 +1089,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
     setBusy(true);
     const res = await db.rpc('console_post_supplier_return', {
       p_branch: r.branch, p_variant: r.variant, p_quantity: Number(r.qty), p_reason: r.reason,
-      p_document_no: r.doc.trim(), p_receipt_document: r.receiptDoc || null, p_client_key: keys.r,
+      p_document_no: r.doc.trim(), p_receipt_document: r.receiptDoc || null, p_client_key: keys.r, p_supplier: r.supplier.trim() || null,
     });
     setBusy(false);
     if (res.error) {
@@ -1102,8 +1102,8 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
     }
     setOk(res.data?.applied === false
       ? 'هذا المرتجع مُسجَّل بالفعل ولم يُخصم مرتين.'
-      : `تم تسجيل المرتجع${r.receiptDoc ? ' على التوريد ' + r.receiptDoc : ''}. الرصيد بعد الخصم: ${res.data?.onHandAfter ?? '—'}.`);
-    setR({ branch: r.branch, variant: '', qty: '', reason: '', doc: '', receiptDoc: '', onHand: null, deliveries: [] });
+      : `تم تسجيل المرتجع${res.data?.supplier ? ' للمورد ' + res.data.supplier : ''}${r.receiptDoc ? ' على التوريد ' + r.receiptDoc : ''}. الرصيد بعد الخصم: ${res.data?.onHandAfter ?? '—'}.`);
+    setR({ branch: r.branch, variant: '', qty: '', reason: '', doc: '', supplier: r.supplier, receiptDoc: '', onHand: null, deliveries: [] });
     setKeys((k) => ({ ...k, r: newKey() }));
     setRefresh((n) => n + 1);
   }
@@ -1191,6 +1191,10 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
           <input type="number" min={1} max={Math.min(r.onHand ?? Infinity, r.receiptDoc ? (r.deliveries.find((x) => x.documentNo === r.receiptDoc)?.remaining ?? 0) : Infinity) || undefined} value={r.qty} onChange={(e) => setR({ ...r, qty: e.target.value })} /></label>
         <label className="form-field"><span>السبب</span><input value={r.reason} onChange={(e) => setR({ ...r, reason: e.target.value })} required /></label>
         <label className="form-field"><span>رقم مستند المرتجع (مطلوب)</span><input value={r.doc} onChange={(e) => setR({ ...r, doc: e.target.value })} required placeholder="مثال: RET-7002" /></label>
+        <label className="form-field"><span>المورد</span><input value={r.supplier} onChange={(e) => setR({ ...r, supplier: e.target.value })} list="pc-return-suppliers" placeholder={r.receiptDoc ? 'فاضي يعني مورد التوريد المختار' : 'اسم المورد'} />
+          <datalist id="pc-return-suppliers">{suppliers.map((s) => <option key={s.id} value={s.name} />)}</datalist>
+          {r.receiptDoc && !r.supplier.trim() && r.deliveries.find((x) => x.documentNo === r.receiptDoc)?.supplierName && <small>هيتسجل باسم {r.deliveries.find((x) => x.documentNo === r.receiptDoc)?.supplierName}.</small>}
+        </label>
       </div>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
         {r.onHand != null && r.qty && <b>الرصيد بعد الخصم: {r.onHand - Number(r.qty || 0)}</b>}
@@ -1243,13 +1247,14 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
       ]} />}
 
     {tab === 'returns' && <ServerTable db={db} table="supplier_return_documents" base={[['company_id', 'eq', companyId]]} refreshKey={refresh}
-      select="id,document_no,receipt_document_no,occurred_at,quantity,value_minor,line_count,reason,cashier_name,lines"
-      searchColumns={['document_no', 'reason']} searchPlaceholder="رقم مستند المرتجع أو السبب…" defaultSort={{ column: 'occurred_at', asc: false }}
+      select="id,document_no,supplier_name,receipt_document_no,occurred_at,quantity,value_minor,line_count,reason,cashier_name,lines"
+      searchColumns={['document_no', 'supplier_name', 'reason']} searchPlaceholder="رقم مستند المرتجع أو المورد أو السبب…" defaultSort={{ column: 'occurred_at', asc: false }}
       exportName="supplier-returns" canExport emptyTitle="لا توجد مرتجعات للمورد"
       columns={[
         { key: 'd', header: 'المستند', sort: 'document_no', render: (r: any) => r.document_no || <small style={{ color: '#8a938b' }}>بلا مستند</small>, exportValue: (r: any) => r.document_no || 'بلا مستند' },
         { key: 'l', header: 'الأسطر', render: (r: any) => <span>{(r.lines || []).map((x: any, i: number) => <span key={i} style={{ display: 'block' }}>{x.sku || x.variantId} × {x.quantity}</span>)}</span>,
           exportValue: (r: any) => (r.lines || []).map((x: any) => `${x.sku || x.variantId} × ${x.quantity}`).join(' / ') },
+        { key: 'sp', header: 'المورد', sort: 'supplier_name', render: (r: any) => r.supplier_name || <small style={{ color: '#8a938b' }}>بلا مورد</small>, exportValue: (r: any) => r.supplier_name || '' },
         { key: 'rd', header: 'ضد توريد', render: (r: any) => r.receipt_document_no || <small style={{ color: '#8a938b' }}>غير مرتبط</small>, exportValue: (r: any) => r.receipt_document_no || '' },
         { key: 'q', header: 'إجمالي القطع', sort: 'quantity', render: (r: any) => r.quantity, exportValue: (r: any) => r.quantity },
         { key: 'v', header: 'قيمة المرتجع', sort: 'value_minor', render: (r: any) => money(r.value_minor), exportValue: (r: any) => Number(r.value_minor || 0) / 100 },
