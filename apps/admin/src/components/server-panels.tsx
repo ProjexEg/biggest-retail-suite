@@ -494,6 +494,7 @@ export function ReturnsTable({ db, refreshKey, role }: { db: any; refreshKey: nu
 const SHIFT_ERR: [string, string][] = [
   ['FORBIDDEN_BRANCH', 'هذه الوردية تتبع فرعًا آخر.'], ['FORBIDDEN', 'ليست لديك صلاحية لهذا الإجراء.'], ['SHIFT_STILL_OPEN', 'الوردية ما زالت مفتوحة.'], ['ALREADY_REVIEWED', 'تمت مراجعة هذه الوردية مسبقًا.'],
   ['CANNOT_REVIEW_OWN_SHIFT', 'لا يمكنك مراجعة وردية أنت فتحتها.'], ['REASON_REQUIRED', 'السبب مطلوب (٥ أحرف على الأقل).'], ['SHIFT_ALREADY_CLOSED', 'الوردية مغلقة بالفعل.'], ['INVALID_AMOUNT', 'القيمة غير صالحة.'],
+  ['SHIFT_ALREADY_OPEN', 'فيه وردية مفتوحة للكاشير ده — اقفلها الأول.'], ['INVALID_OPENING_CASH', 'رصيد البداية غير صالح.'], ['INVALID_CASHIER', 'الكاشير مش تابع للفرع ده.'], ['INVALID_BRANCH', 'الفرع غير صالح.'],
 ];
 const shiftMsg = (m: string) => SHIFT_ERR.find(([k]) => m.includes(k))?.[1] || m;
 
@@ -504,6 +505,9 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
   const [force, setForce] = useState<any>(null);
   const [text, setText] = useState('');
   const [cash, setCash] = useState('');
+  const [opening, setOpening] = useState(false);
+  const [oBranch, setOBranch] = useState('');
+  const [oFloat, setOFloat] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
@@ -536,6 +540,11 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
       <Panel title="ورديات الكاشير" sub="الورديات المفتوحة والمغلقة وفروق الخزينة (الفرق = الفعلي − المتوقع). الوردية المغلقة تُراجَع من مسؤول آخر غير من فتحها، والوردية المنسية تُغلق إداريًا بسبب موثّق.">
         {error && !review && !force && <div className="inline-error" role="alert">{error}</div>}
         {ok && <div className="notice success">{ok}</div>}
+        {canAct && (
+          <div style={{ marginBottom: 10 }}>
+            <button type="button" className="primary-action" onClick={() => { setOpening(true); setOBranch(branches[0]?.value || ''); setOFloat(''); setError(''); }}>فتح وردية</button>
+          </div>
+        )}
         <ServerTable db={db} table="cash_shifts" select="id,cashier_id,opened_at,closed_at,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor,reviewed_at,review_note,force_closed,profiles!cash_shifts_cashier_id_fkey(full_name),branches(name)" columns={columns}
           filters={[{ key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches },
             { key: 'state', label: 'الحالة', kind: 'select', column: 'force_closed', options: [{ value: 'true', label: 'إغلاق إداري' }, { value: 'false', label: 'إغلاق عادي أو مفتوحة' }] },
@@ -549,6 +558,19 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
           {error && <div className="inline-error" role="alert">{error}</div>}
           <Field label={Number(review.variance_minor) !== 0 ? 'سبب الفرق / قرار المراجعة (مطلوب)' : 'ملاحظة (اختياري)'}><input value={text} onChange={(e) => setText(e.target.value)} /></Field>
           <button type="button" className="primary-action" disabled={busy || (Number(review.variance_minor) !== 0 && text.trim().length < 5)} onClick={async () => { if (await run('تم اعتماد مراجعة الوردية.', () => db.rpc('review_cash_shift', { p_shift: review.id, p_note: text.trim() || null }))) setReview(null); }}>اعتماد المراجعة</button>
+        </Modal>
+      )}
+      {opening && (
+        <Modal title="فتح وردية" onClose={() => setOpening(false)}>
+          <p className="form-hint">تُفتح الوردية بالعُهدة اللي في الدرج. المرتجع الكاش بيتسجل على الوردية المفتوحة، فلو مفيش وردية مفتوحة على الفرع مش هينفع تسجّل مرتجع كاش.</p>
+          {error && <div className="inline-error" role="alert">{error}</div>}
+          <div className="form-grid">
+            <Field label="الفرع"><select value={oBranch} onChange={(e) => setOBranch(e.target.value)}>{branches.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}</select></Field>
+            <Field label="رصيد البداية (جنيه)"><input type="number" min="0" step="0.01" dir="ltr" value={oFloat} onChange={(e) => setOFloat(e.target.value)} /></Field>
+          </div>
+          <BusyButton type="button" className="primary-action" busy={busy} busyLabel="جارٍ فتح الوردية…" disabled={!oBranch || oFloat === '' || Number(oFloat) < 0} onClick={async () => {
+            if (await run('تم فتح الوردية.', () => db.rpc('console_open_cash_shift', { p_branch: oBranch, p_opening_cash_minor: Math.round(Number(oFloat) * 100) }))) setOpening(false);
+          }}>فتح الوردية</BusyButton>
         </Modal>
       )}
       {force && (

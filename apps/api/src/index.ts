@@ -1195,4 +1195,19 @@ app.onError((error, c) => {
   console.error(JSON.stringify({ level: 'error', message: error.message, path: c.req.path }));
   return c.json(jsonError('INTERNAL_ERROR', 500), 500);
 });
-export default app;
+// The Worker is the piece that is always up, so the daily housekeeping runs here rather than on somebody's laptop:
+// a held return whose invoice never arrived has to give up on its own (0132 sets the window, 0134 gives the cron a
+// service-role door). Each company is expired separately because the window is a company setting.
+const scheduled = async (_event: unknown, env: Env): Promise<void> => {
+  const db = dbFor(env);
+  const { data: companies, error } = await db.from('branches').select('company_id').eq('active', true);
+  if (error) { console.error('held-return expiry: cannot read companies', error.message); return; }
+  const ids = Array.from(new Set((companies ?? []).map((r: { company_id: string }) => r.company_id)));
+  for (const company of ids) {
+    const { data, error: rpcError } = await db.rpc('expire_held_returns_for', { p_company: company });
+    if (rpcError) console.error('held-return expiry failed', company, rpcError.message);
+    else if ((data as { expired?: number } | null)?.expired) console.log('held returns expired', company, data);
+  }
+};
+
+export default { fetch: app.fetch, scheduled };
