@@ -114,6 +114,7 @@ function friendlyDbError(message: string): string {
     ADJUSTMENT_BELOW_RESERVED_STOCK: 'الرصيد أقل من المحجوز — مش ممكن التسوية دي.',
     RETURN_QUANTITY_EXCEEDED: 'الكمية المرتجعة أكبر من اللي اتباع.',
     SALE_NOT_RETURNABLE: 'الفاتورة دي مش قابلة للاسترجاع.',
+    SALE_VOIDED: 'الفاتورة دي ملغاة — المخزون رجع والخزنة اتظبطت وقت الإلغاء، فمفيش مرتجع عليها.',
     INVALID_TRANSFER_STATE: 'حالة التحويل مش بتسمح بالخطوة دي — اعمل تحديث للصفحة.',
     INSUFFICIENT_STOCK: 'الرصيد مش كافي في المكان المرسل.',
     BRANCH_LOCATION_MISSING: 'فرعك مالوش مخزن متسجل — كلم الأدمن.',
