@@ -608,7 +608,14 @@ app.get('/v1/summary', (_req, res) => {
       coalesce(json_extract(payload,'$.invoiceNo'), json_extract(payload,'$.documentNo'), json_extract(payload,'$.returnId'), '') as document
     from outbox where status in ('failed','blocked') order by created_at desc, rowid desc limit 3`).all() as any[])
     .map((row) => ({ type: row.event_type, document: row.document || '', reason: String(row.last_error || '').slice(0, 200), attempts: Number(row.attempts || 0) }));
-  res.json({ today: { ...today, voids: Number(voidsToday.n), voidedMinor: Number(voidsToday.total_minor) }, pending: Number(pending.n), failed: Number(failed.n), blocked: Number(blocked.n), shift, products: Number(products.n), flagged: Number(flagged.n), deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured', recovery: bootRecovery, clockSkewMinutes: clock.skewMinutes(), syncIssues });
+  // A till with no offline allowance looks perfectly ready and cannot sell the moment the internet drops. That is
+  // the same silence as a refund with no cashbox, so it is said out loud on the screen instead.
+  const quotaRows = db.prepare('select count(*) n, coalesce(sum(offline_quota),0) q from stock_balances where offline_quota>0').get() as any;
+  const quotaWarning = Number(quotaRows.n) > 0 ? null
+    : (db.prepare("select value from sync_state where key='bootstrapped'").get() as any)?.value === '1'
+      ? 'مفيش أي صنف ليه رصيد للبيع من غير إنترنت — لو النت قطع الكاشير مش هيقدر يبيع. اطلب من الإدارة تنزيل كوتة الفرع.'
+      : null;
+  res.json({ today: { ...today, voids: Number(voidsToday.n), voidedMinor: Number(voidsToday.total_minor) }, pending: Number(pending.n), failed: Number(failed.n), blocked: Number(blocked.n), shift, products: Number(products.n), flagged: Number(flagged.n), deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured', recovery: bootRecovery, clockSkewMinutes: clock.skewMinutes(), syncIssues, quotaWarning });
 });
 
 app.get('/v1/catalog/search', async (req, res) => {
