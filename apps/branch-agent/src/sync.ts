@@ -1,8 +1,9 @@
 import { db } from './db.js';
 import { runBootstrap, readProgress } from './bootstrap.js';
-import { apiUrl, userAgent } from './config.js';
+import { apiUrl, lanUrl, syncBaseUrl, syncTarget, userAgent } from './config.js';
 import { onSyncSignal } from './sync-signal.js';
 import { loadDeviceIdentity } from './device.js';
+import { noteServerTime } from './clock.js';
 
 // The API address ships inside the installer (cloud.config.json), so a fresh install syncs with no setup.
 // Read on every cycle, not once at import: the PC registers itself at first sign-in, after the
@@ -13,6 +14,22 @@ const identity = () => ({
   token: process.env.BRANCH_DEVICE_TOKEN || '',
 });
 let running = false;
+
+// The same two calls, addressed at the cloud or at the shop server on the local network.
+const syncPath = (suffix: string) => (syncTarget() === 'lan' ? `${syncBaseUrl()}/v1/lan${suffix}` : `${syncBaseUrl()}${suffix}`);
+
+/**
+ * Where a push may go, in order. cloud: the internet only, as always. lan: the shop server only.
+ * auto: the internet first, then the shop server - so a branch with a dead internet line but a working
+ * LAN keeps reporting until the line comes back, and one with neither simply queues as it does now.
+ */
+function pushTargets(): Array<{ base: string; prefix: string }> {
+  const cloud = { base: apiUrl(), prefix: '' };
+  const lan = { base: lanUrl(), prefix: '/v1/lan' };
+  if (syncTarget() === 'lan') return lan.base ? [lan] : [];
+  if (syncTarget() === 'auto') return [cloud, ...(lan.base ? [lan] : [])].filter((t) => t.base);
+  return cloud.base ? [cloud] : [];
+}
 
 function setState(key: string, value: string) {
   db.prepare("insert into sync_state(key,value) values(?,?) on conflict(key) do update set value=excluded.value").run(key, value);
@@ -25,6 +42,8 @@ function requestOptions(extra: RequestInit = {}): RequestInit {
 }
 async function jsonRequest(url: string, options: RequestInit = {}) {
   const response = await fetch(url, requestOptions(options));
+  // Every answer carries the server's clock: that is how the till knows its own PC is wrong.
+  noteServerTime(response.headers.get('date'));
   const body = await response.json().catch(() => ({})) as any;
   if (!response.ok) throw Object.assign(new Error(body.message || body.error || `HTTP ${response.status}`), { status: response.status, body });
   return body;
@@ -61,24 +80,105 @@ function recordFailedEvents(events: any[], error: Error) {
   tx();
 }
 
-async function pushPending(): Promise<boolean> {
+// A shop that was offline for a week comes back with thousands of events. One batch of a hundred per
+// cycle would take an hour; this drains up to twenty batches (2,000 events) per cycle, oldest first, so
+// order is kept and nothing waits behind a slow loop. The server is idempotent by event id, so a batch
+// sent twice after a timeout cannot post a sale twice.
+const PUSH_BATCH = 100;
+const PUSH_BATCHES_PER_CYCLE = 20;
+
+async function pushBatchTo(target: { base: string; prefix: string }, events: any[]): Promise<any> {
+  const answer: any = await jsonRequest(`${target.base}${target.prefix}/sync/push`, {
+    method: 'POST',
+    body: JSON.stringify({ deviceId: identity().deviceId, branchId: identity().branchId, events: events.map((e) => {
+      const payload = JSON.parse(e.payload);
+      // Events queued before this PC had an identity carry the placeholder 'device-local'. The server
+      // files them under the device that authenticated the push, but the payload should not keep a name
+      // that belongs to no machine: stamp the real one as it leaves.
+      if (payload && typeof payload === 'object' && ('deviceId' in payload) && (!payload.deviceId || payload.deviceId === 'device-local') && identity().deviceId) {
+        payload.deviceId = identity().deviceId;
+      }
+      return { id: e.id, type: e.event_type, payload, createdAt: e.created_at };
+    }) }),
+  });
+  recordFlags(answer);
+  return answer;
+}
+
+/** Records what the cloud flagged about the events this device just pushed, by event id, never by message text. */
+export function recordFlags(answer: any): number {
+  const flags = Array.isArray(answer?.flags) ? answer.flags : [];
+  const mark = db.prepare('insert into sale_flags(invoice_no,reason,flagged_at) values(?,?,?) on conflict(invoice_no) do update set reason=excluded.reason,flagged_at=excluded.flagged_at');
+  let recorded = 0;
+  for (const flag of flags) {
+    const eventId = String(flag?.eventId || flag?.event_id || flag?.id || '').trim();
+    if (!eventId) continue;
+    const row = db.prepare('select event_type,payload from outbox where id=?').get(eventId) as any;
+    if (!row || row.event_type !== 'sale.posted') continue;
+    let payload: any = {};
+    try { payload = JSON.parse(row.payload); } catch { continue; }
+    const invoice = String(payload?.invoiceNo || '').trim();
+    if (!invoice) continue;
+    mark.run(invoice, String(flag?.reason || 'الفاتورة اتعلّمت عند المزامنة — راجعها مع الإدارة.').slice(0, 200), new Date().toISOString());
+    recorded += 1;
+  }
+  return recorded;
+}
+
+async function pushBatch(): Promise<{ sent: number; more: boolean }> {
   const events = db.prepare(`select id,event_type,payload,created_at from outbox
-    where status in ('pending','failed','blocked') and (next_attempt_at is null or next_attempt_at<=?) order by created_at limit 100`)
-    .all(new Date().toISOString()) as any[];
-  if (!events.length) return false;
+    where status in ('pending','failed','blocked') and (next_attempt_at is null or next_attempt_at<=?) order by created_at limit ?`)
+    .all(new Date().toISOString(), PUSH_BATCH) as any[];
+  if (!events.length) return { sent: 0, more: false };
   try {
-    await jsonRequest(`${apiUrl()}/v1/sync/push`, {
-      method: 'POST',
-      body: JSON.stringify({ deviceId: identity().deviceId, branchId: identity().branchId, events: events.map((e) => ({ id:e.id,type:e.event_type,payload:JSON.parse(e.payload),createdAt:e.created_at })) }),
-    });
+    // Try each allowed destination in order; a network failure moves to the next one, and a rejection
+    // from the first that answers is treated as final so an event is never sent twice on purpose.
+    const targets = pushTargets();
+    if (!targets.length) throw new Error('no sync destination configured');
+    let delivered = false;
+    let lastError: unknown = null;
+    let answer: any = null;
+    for (const target of targets) {
+      try { answer = await pushBatchTo(target, events); delivered = true; break; }
+      catch (error) {
+        lastError = error;
+        const status = (error as any)?.status;
+        const offline = typeof status !== 'number' || status >= 500 || /fetch failed|timeout|network|ECONN|ENOTFOUND/i.test(`${(error as any)?.code} ${(error as Error).message}`);
+        if (!offline) throw error;
+      }
+    }
+    if (!delivered) throw lastError instanceof Error ? lastError : new Error('SYNC_UNREACHABLE');
+    // An answer is only an acknowledgement for what the server actually applied. Anything it refused -
+    // an event type it has no handler for, a sale it cannot find, a table it does not have - stays in the
+    // queue with the server's own reason, so the till shows it in the issues bar instead of forgetting it.
+    const refused = new Map<string, string>();
+    for (const entry of (Array.isArray(answer?.refused) ? answer.refused : [])) {
+      const id = String(entry?.eventId || '').trim();
+      if (id) refused.set(id, String(entry?.reason || 'NOT_APPLIED').slice(0, 200));
+    }
     const mark = db.prepare("update outbox set status='synced',last_error=null,next_attempt_at=null where id=?");
-    const tx = db.transaction(() => events.forEach((event) => mark.run(event.id)));
+    const keep = db.prepare("update outbox set status='blocked',last_error=?,attempts=attempts+1,next_attempt_at=? where id=?");
+    const retryAt = new Date(Date.now() + 3_600_000).toISOString();
+    const tx = db.transaction(() => events.forEach((event) => {
+      if (refused.has(event.id)) keep.run(refused.get(event.id), retryAt, event.id);
+      else mark.run(event.id);
+    }));
     tx();
-    return true;
+    return { sent: events.length - refused.size, more: events.length === PUSH_BATCH };
   } catch (error) {
     recordFailedEvents(events,error as Error);
     throw error;
   }
+}
+
+async function pushPending(): Promise<boolean> {
+  let pushed = 0;
+  for (let batch = 0; batch < PUSH_BATCHES_PER_CYCLE; batch++) {
+    const result = await pushBatch();
+    pushed += result.sent;
+    if (!result.more) break;
+  }
+  return pushed > 0;
 }
 
 // Net quantity per variant that was sold/returned locally but is NOT yet confirmed by the server. A quota pulled from the cloud does
@@ -100,8 +200,10 @@ export function applyChanges(changes: any[], locationId: string) {
   // A size may carry its own price; when it does not, the product price is used at ring-up.
   const variant = db.prepare(`insert into variants(id,product_id,sku,size,color,barcode,active,price_minor) values(?,?,?,?,?,?,?,?)
     on conflict(id) do update set product_id=excluded.product_id,sku=excluded.sku,size=excluded.size,color=excluded.color,barcode=excluded.barcode,active=excluded.active,price_minor=excluded.price_minor`);
+  // The downloaded figure seeds a new row and afterwards only moves the quota. The physical count on the
+  // branch's own shelf belongs to the branch: a pull must not put back stock already sold offline.
   const stock = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota) values(?,?,?,0,?)
-    on conflict(variant_id,location_id) do update set on_hand=excluded.on_hand,offline_quota=excluded.offline_quota`);
+    on conflict(variant_id,location_id) do update set offline_quota=excluded.offline_quota`);
   const customer = db.prepare(`insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)
     on conflict(phone_normalized) do update set name=case when excluded.updated_at>=customers.updated_at then excluded.name else customers.name end,updated_at=max(customers.updated_at,excluded.updated_at)`);
   const unsynced = unsyncedNetSales();
@@ -113,7 +215,10 @@ export function applyChanges(changes: any[], locationId: string) {
     } else if (change.entity === 'variants') {
       if (change.operation === 'DELETE') db.prepare('update variants set active=0 where id=?').run(change.entity_id);
       else {
-        const sizePrice = p.price_minor === null || p.price_minor === undefined || p.price_minor === '' ? null : Number(p.price_minor);
+        // The feed names it priceMinor (camelCase); the database column is price_minor. Absent or null
+        // means the size has no price of its own and the product price is used. Zero is a real price.
+        const raw = p.priceMinor ?? p.price_minor;
+        const sizePrice = raw === null || raw === undefined || raw === '' ? null : Number(raw);
         variant.run(p.id,p.model_id,p.sku,p.size,p.color_name,p.barcode||null,p.active?1:0,Number.isFinite(sizePrice as number) ? sizePrice : null);
       }
     } else if (change.entity === 'branch_offline_quotas') {
@@ -135,7 +240,7 @@ async function pullChanges(): Promise<boolean> {
   for (let batch = 0; batch < 200; batch++) {
     const cursor = Number(getState('cursor') || 0);
     const { deviceId } = identity();
-    const result = await jsonRequest(`${apiUrl()}/v1/sync/pull?deviceId=${encodeURIComponent(deviceId)}&cursor=${cursor}`, { headers: { 'x-device-token': identity().token } });
+    const result = await jsonRequest(syncPath(`/sync/pull?deviceId=${encodeURIComponent(deviceId)}&cursor=${cursor}`), { headers: { 'x-device-token': identity().token } });
     const changes = result.changes || [];
     db.transaction(() => {
       applyChanges(changes, locationId);
@@ -165,10 +270,12 @@ const ERROR_DELAY_MAX_MS = 300_000;
 async function syncOnce(): Promise<boolean> {
   loadDeviceIdentity(); // the PC may have provisioned itself after this process started
   const { deviceId, branchId, token } = identity();
-  if (running || !apiUrl() || !deviceId || !branchId || !token) return false;
+  if (running || !syncBaseUrl() || !deviceId || !branchId || !token) return false;
   running = true;
   try {
-    await bootstrap();
+    // A catalogue download that fails must never stop a sale from going up: pushing what the branch
+    // already took comes first, the download retries on the next tick.
+    try { await bootstrap(); } catch (error) { setState('bootstrap_error', (error as Error).message.slice(0, 300)); }
     const pushed = await pushPending();
     const pulled = await pullChanges();
     setState('last_success',new Date().toISOString());
