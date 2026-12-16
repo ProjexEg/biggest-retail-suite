@@ -115,10 +115,65 @@ export function Transfers({ tableFactory, rows, locations, variants, role, myLoc
 }
 
 export type ReturnForm = { saleId: string; reason: string; variant: string; quantity: string; docNo: string };
-export function Returns({ table, rows, form, setForm, showCreate, sales, variants, onClose, onSave }: { table?: ReactNode; rows: any[]; form: ReturnForm; setForm: Setter<ReturnForm>; showCreate: boolean; sales: any[]; variants: VariantOption[]; db: any; onClose: () => void; onSave: () => void }) {
+export function Returns({ table, rows, form, setForm, showCreate, sales, variants, onClose, onSave, onOpen, db }: { table?: ReactNode; rows: any[]; form: ReturnForm; setForm: Setter<ReturnForm>; showCreate: boolean; sales: any[]; variants: VariantOption[]; db: any; onClose: () => void; onSave: () => void; onOpen: () => void }) {
   const Tbl = (props: any) => (table ?? <Tbl {...props} />);
-  return <><Panel title="المرتجعات والاستبدال" sub="كل مرتجع مرتبط بفاتورة أصلية مع حركة مخزون عكسية"><Tbl headers={['رقم المستند','الفرع','الفاتورة الأصلية','السبب','القطع','التاريخ']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.branches?.name), text(row.original_sale_id), text(row.reason), (row.return_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
-    {showCreate && <Modal title="تسجيل مرتجع على فاتورة أصلية" onClose={onClose}><div className="form-grid"><Field label="معرف الفاتورة الأصلية"><input value={form.saleId} onChange={(event) => setForm((current) => ({ ...current, saleId: event.target.value }))} placeholder="معرف الفاتورة من قاعدة البيانات"/></Field><Field label="المتغير المرتجع"><VariantPicker value={form.variant} onChange={(variant) => setForm((current) => ({ ...current, variant }))} placeholder="ابحث بالـ SKU أو الباركود أو اسم الموديل"/></Field><Field label="الكمية"><input type="number" min="1" value={form.quantity} onChange={(event) => setForm((current) => ({ ...current, quantity: event.target.value }))}/></Field><Field label="سبب المرتجع"><textarea value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field></div><p className="form-hint">يجب إدخال معرف فاتورة أصلية صالح، ويتحقق الخادم من الكمية التي تم بيعها ولم تُرجع سابقًا.</p><button type="button" className="primary-action" disabled={!form.saleId.trim() || !form.variant || Number(form.quantity) < 1 || !form.reason.trim()} onClick={onSave}>تسجيل المرتجع <RefreshCw size={16}/></button></Modal>}
+  const [invoices, setInvoices] = useState<any[]>([]);
+  const [lines, setLines] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [grossMinor, setGrossMinor] = useState(0);
+  useEffect(() => {
+    if (!showCreate) return;
+    let alive = true;
+    setLoading(true);
+    db.from('sales').select('id,invoice_no,total_minor,paid_minor,occurred_at').eq('training', false).order('occurred_at', { ascending: false }).limit(60)
+      .then(({ data }: any) => { if (alive) { setInvoices(data || []); setLoading(false); } });
+    return () => { alive = false; };
+  }, [showCreate]);
+  useEffect(() => {
+    if (!showCreate || !form.saleId) { setLines([]); return; }
+    let alive = true;
+    (async () => {
+      const { data: saleLines } = await db.from('sale_lines').select('id,variant_id,quantity,unit_price_minor,variants(sku,models(name))').eq('sale_id', form.saleId).order('id');
+      const { data: rets } = await db.from('returns').select('id').eq('original_sale_id', form.saleId);
+      const ids = (rets || []).map((row: any) => row.id);
+      let returned: any[] = [];
+      if (ids.length) { const { data } = await db.from('return_lines').select('variant_id,quantity').in('return_id', ids); returned = data || []; }
+      if (!alive) return;
+      const used: Record<string, number> = {};
+      for (const row of returned) used[row.variant_id] = (used[row.variant_id] || 0) + Number(row.quantity);
+      const out: any[] = [];
+      for (const line of saleLines || []) {
+        const take = Math.min(used[line.variant_id] || 0, Number(line.quantity));
+        used[line.variant_id] = Math.max(0, (used[line.variant_id] || 0) - take);
+        const remaining = Number(line.quantity) - take;
+        if (remaining > 0) out.push({ variantId: line.variant_id, sku: line.variants?.sku || '', name: line.variants?.models?.name || '', remaining, unit: Number(line.unit_price_minor) });
+      }
+      setGrossMinor((saleLines || []).reduce((sum: number, line: any) => sum + Number(line.quantity) * Number(line.unit_price_minor), 0));
+      setLines(out);
+    })();
+    return () => { alive = false; };
+  }, [showCreate, form.saleId]);
+  const sale = invoices.find((row: any) => row.id === form.saleId);
+  const ratio = sale && grossMinor > 0 ? Number(sale.paid_minor) / grossMinor : 1;
+  const picked = lines.find((line: any) => line.variantId === form.variant);
+  const maxQty = picked ? picked.remaining : 0;
+  const qty = Number(form.quantity || 0);
+  const blocked = !form.saleId || !form.variant || qty < 1 || qty > maxQty || form.reason.trim().length < 3;
+  return <><Panel title="المرتجعات والاستبدال" sub="كل مرتجع مرتبط بفاتورة أصلية مع حركة مخزون عكسية" tools={<button type="button" className="primary-action" onClick={onOpen}>تسجيل مرتجع</button>}><Tbl headers={['رقم المستند','الفرع','الفاتورة الأصلية','السبب','القطع','التاريخ']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.branches?.name), text(row.original_sale_id), text(row.reason), (row.return_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
+    {showCreate && <Modal title="تسجيل مرتجع على فاتورة أصلية" onClose={onClose}><div className="form-grid">
+      <Field label="الفاتورة الأصلية"><select value={form.saleId} onChange={(event) => setForm((current) => ({ ...current, saleId: event.target.value, variant: '', quantity: '1' }))}>
+        <option value="">{loading ? 'جارٍ تحميل الفواتير…' : 'اختر الفاتورة'}</option>
+        {invoices.map((row: any) => <option key={row.id} value={row.id}>{row.invoice_no + ' — ' + (Number(row.total_minor) / 100).toFixed(2) + ' — ' + new Date(row.occurred_at).toLocaleDateString('ar-EG')}</option>)}
+      </select></Field>
+      <Field label="الصنف المرتجع"><select value={form.variant} disabled={!form.saleId} onChange={(event) => setForm((current) => ({ ...current, variant: event.target.value, quantity: '1' }))}>
+        <option value="">{form.saleId ? (lines.length ? 'اختر الصنف' : 'لا يوجد متبقٍ للإرجاع في هذه الفاتورة') : 'اختر الفاتورة أولًا'}</option>
+        {lines.map((line: any) => <option key={line.variantId} value={line.variantId}>{line.sku + ' — متبقٍ ' + line.remaining + ' — حصة مدفوعة ' + (Math.round(line.unit * ratio) / 100).toFixed(2) + ' للقطعة'}</option>)}
+      </select></Field>
+      <Field label="الكمية"><input type="number" min="1" max={maxQty || undefined} value={form.quantity} onChange={(event) => setForm((current) => ({ ...current, quantity: event.target.value }))}/></Field>
+      <Field label="سبب المرتجع"><textarea value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field>
+    </div>
+    <p className="form-hint">{picked ? 'المتبقي من هذا الصنف ' + maxQty + ' قطعة، والاسترداد المتوقع ' + (Math.round(Math.round(picked.unit * ratio) * qty) / 100).toFixed(2) : 'اختر الفاتورة ثم الصنف لعرض الكمية المتبقية والحصة المدفوعة لكل قطعة.'}</p>
+    <button type="button" className="primary-action" disabled={blocked} onClick={onSave}>تسجيل المرتجع <RefreshCw size={16}/></button></Modal>}
   </>;
 }
 
