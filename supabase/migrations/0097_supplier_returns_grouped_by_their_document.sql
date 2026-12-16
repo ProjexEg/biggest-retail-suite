@@ -5,7 +5,8 @@
 -- Events from before the number existed have none, so each of those stays its own row under «بلا مستند» rather than being
 -- lumped into one invented document.
 
-create or replace view public.supplier_return_documents
+drop view if exists public.supplier_return_documents;
+create view public.supplier_return_documents
 with (security_invoker = true) as
 select
   r.company_id,
@@ -16,7 +17,8 @@ select
   r.document_no,
   min(r.occurred_at) as occurred_at,
   sum(r.quantity)::bigint as quantity,
-  sum(coalesce(r.cost_minor, 0) * r.quantity)::bigint as value_minor,
+  -- No known cost is not a value of zero: a return of units the cloud never priced shows «—», not 0.
+  case when count(r.cost_minor) = 0 then null else sum(r.cost_minor * r.quantity)::bigint end as value_minor,
   count(*)::bigint as line_count,
   max(r.reason) as reason,
   max(r.cashier_name) as cashier_name,
