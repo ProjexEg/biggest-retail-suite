@@ -354,5 +354,24 @@ w(`
 select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false);
 `);
 
+// Every sellable size carries a price. The demo catalogue used to leave the first sizes of each colour unpriced, which
+// made the store quote the model price and the cart charge something else. Same three rules as 0140, in the same order:
+// the model's base price, else the model's cheapest priced size, else the average priced size of the same category.
+out.push(`
+update public.variants v set price_minor = m.base_price_minor from public.models m
+ where m.id = v.model_id and v.active and v.price_minor is null and m.base_price_minor is not null and m.base_price_minor > 0;
+update public.variants v set price_minor = s.cheapest
+  from (select model_id, min(price_minor) cheapest from public.variants where active and price_minor is not null group by model_id) s
+ where s.model_id = v.model_id and v.active and v.price_minor is null;
+update public.variants v set price_minor = (select round(avg(v2.price_minor))::bigint
+     from public.models m join public.variants v2 on v2.model_id = m.id
+    where m.category_id = (select category_id from public.models where id = v.model_id) and v2.active and v2.price_minor is not null)
+ where v.active and v.price_minor is null
+   and exists (select 1 from public.models m2 join public.variants v3 on v3.model_id = m2.id
+                where m2.category_id = (select category_id from public.models where id = v.model_id) and v3.active and v3.price_minor is not null);
+update public.models m set base_price_minor = s.cheapest
+  from (select model_id, min(price_minor) cheapest from public.variants where active and price_minor is not null group by model_id) s
+ where s.model_id = m.id and m.base_price_minor < s.cheapest;
+`);
 writeFileSync(outSql, out.join('\n'));
 console.log(`demo.sql: ${(out.join('\n').length / 1024).toFixed(0)} KB, ${imageRows.length} pictures`);
