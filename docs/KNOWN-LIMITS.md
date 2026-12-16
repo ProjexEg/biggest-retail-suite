@@ -48,8 +48,10 @@ with no stop, and then finds the expected functions in the result, is the proof;
   the value has not been seen, because the cashier's own interface is not in this repository.
 - `store.reservation_minutes` was removed in 0129: it was a second switch for the hold that
   `inventory_policy.hold_mode` already owns, and two switches for one rule is how a screen starts lying.
-- The rule that a cash refund after a closed shift must be refused (the cashier opens a new shift) is agreed and **not
-  yet written** into the cloud functions.
+- A cash refund with no shift open is refused on the till, with its own sentence, and that refusal has been run. The
+  cloud does not do the same: `post_sale_return` moves the cashbox and never asks whether a shift is open, and the
+  console has no path that posts a refund or a cash correction against a closed shift (it can review one and force-close
+  one, nothing else). So a refund posted through the API or the cloud return path is recorded without an open shift.
 - The till's return path does not call `post_sale_return`; it writes its own local return and mirrors it. The till
   refuses a return on a voided invoice in its own words, but whether it enforces the return window, the refund cap and
   the document-number idempotency the same way has not been checked.
