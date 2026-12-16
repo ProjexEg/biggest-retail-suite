@@ -100,9 +100,12 @@ export function lanRouter(options: { pool: Pool }) {
       const device = await deviceFor(pool, deviceId, token);
       if (!device) return res.status(403).json({ error: 'DEVICE_NOT_AUTHORIZED' });
       if (body.branchId && String(body.branchId) !== device.branch_id) return res.status(403).json({ error: 'DEVICE_NOT_AUTHORIZED' });
+      // The event's own time travels with it: the dispatcher applies a batch in the order things happened, and
+      // without this every event in a batch would share the moment the batch arrived and sort by a random uuid.
       const payload = events.map((event: any) => ({
         id: event.id, company_id: device.company_id, branch_id: device.branch_id,
         device_id: device.id, event_type: event.type, payload: event.payload,
+        createdAt: event.createdAt || null,
       }));
       const ingested = await pool.query('select public.ingest_outbox_batch($1::jsonb) as result', [JSON.stringify(payload)]);
       const processed = await pool.query('select public.process_branch_outbox($1,$2) as result', [device.branch_id, device.id]);
