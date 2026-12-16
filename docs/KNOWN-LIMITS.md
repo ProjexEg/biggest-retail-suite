@@ -24,11 +24,30 @@ If something is not on the "proved" side, treat it as unproven until somebody ru
   build step written as `npm ci` fails before wrangler is reached — use pnpm, or `npm install` at `apps/api`.
 - **Supabase:** migrations are applied deliberately, one number at a time; there is no auto-apply from the repository.
 
+## Building the chain from an empty database
+
+The only check that catches a migration that redefines a function without carrying the previous version's guards is a
+build from an empty database, applying every file in `supabase/migrations` in order. Two things will stop it on a
+machine that is not Supabase itself:
+
+- **The `security_invoker` view option needs PostgreSQL 15 or later.** On 14 the build stops at
+  `0009_branch_sync_and_inventory.sql` with `unrecognized parameter "security_invoker"`. Build on 15+, or strip the
+  clause while building and accept that the run then proves the order of the chain and the shape of the functions, not
+  the view options.
+- **The `auth` schema belongs to the platform, not to this repository.** The chain calls `auth.uid()`, `auth.role()` and
+  `auth.jwt()`, and it needs the `anon`, `authenticated` and `service_role` roles. A bare database needs those created
+  first, or the build stops at `0001_core.sql` with `schema "auth" does not exist`.
+
+Run with `ON_ERROR_STOP=1` so the first failure stops the run and names its file. A run that reaches the last migration
+with no stop, and then finds the expected functions in the result, is the proof; a run that "mostly worked" is not.
+
 ## Unproven or assumed, as of the last session
 
-- The attendance `accumulation` setting (`monthly` / `cumulative`) is defined and not read.
-- `returns.max_reprints`, `pos.max_discount_percent`, `customers.cashier_sees_full_phone` and
-  `store.reservation_minutes` are defined and not read (see `SETTINGS-CATALOGUE.md`).
+- `pos.max_discount_percent` and `customers.cashier_sees_full_phone` are carried to the till by the change feed added
+  in 0130, and the counter is where they are enforced. The feed has been seen emitting a settings row; a till acting on
+  the value has not been seen, because the cashier's own interface is not in this repository.
+- `store.reservation_minutes` was removed in 0129: it was a second switch for the hold that
+  `inventory_policy.hold_mode` already owns, and two switches for one rule is how a screen starts lying.
 - The rule that a cash refund after a closed shift must be refused (the cashier opens a new shift) is agreed and **not
   yet written** into the cloud functions.
 - The till's return path does not call `post_sale_return`; it writes its own local return and mirrors it. The till

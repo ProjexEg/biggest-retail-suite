@@ -8,6 +8,10 @@ For a long time every key here was decoration: defined, displayed, written, and 
 function had no callers at all. The column **Read by** is the point of this page — a setting with nothing in that column
 is a switch that changes nothing, and should be removed rather than left on a screen.
 
+A key whose consumer is the till says "carried to the till": the cloud stores it, carries the value and the definition
+to every branch on the change feed (0130), and the counter is where it is enforced. That is a real consumer, one step
+away from this repository; it is not the same as wired, and the difference is worth keeping visible.
+
 | Key | Type | Default | Read by | State |
 |---|---|---|---|---|
 | `stock.low_threshold` | number | 3 | `admin_overview_stats` — the dashboard's low-stock count (rows with on_hand between 1 and threshold−1) | wired |
@@ -15,11 +19,11 @@ is a switch that changes nothing, and should be removed rather than left on a sc
 | `pos.offline_max_quantity` | number | 5 | `provision_branch_offline_quota` — a per-item offline quota above the limit is refused (`OFFLINE_LIMIT_EXCEEDED`) | wired |
 | `attendance.warning_threshold` | number | −4 | `admin_attendance_report` — the `warning` column | wired |
 | `attendance.report_threshold` | number | −8 | `admin_attendance_report` — the `escalate` column | wired |
-| `attendance.accumulation` | text (`monthly` / `cumulative`) | monthly | nothing yet | not wired |
-| `customers.cashier_sees_full_phone` | boolean | false | nothing in this repository — the consumer is the till, which is the branch program's lane | not wired |
-| `pos.max_discount_percent` | number | 10 | nothing in this repository — the discount is taken at the till; the cloud records the sale after it happened | not wired |
-| `returns.max_reprints` | number | 3 | nothing yet — needs a per-invoice print counter before it can mean anything | not wired |
-| `store.reservation_minutes` | number | 120 | nothing yet — belongs with the store stock-source work, which owns the reservation path | not wired |
+| `attendance.accumulation` | text (`monthly` / `cumulative`) | monthly | `admin_attendance_report` — whether the report counts the month or the running total (0127) | wired |
+| `customers.cashier_sees_full_phone` | boolean | false | the till, through the change feed (0130): the cloud carries the value and the definition, the counter masks or shows the phone | carried to the till |
+| `pos.max_discount_percent` | number | 10 | the till, through the change feed (0130): the discount is taken at the counter, the cloud records the sale after it happened | carried to the till |
+| `returns.max_reprints` | number | 3 | `record_sale_print` — a print beyond the cap is refused (`allowed = false`), against the per-invoice counter in `sale_prints` (0128) | wired |
+| `store.reservation_minutes` | — | — | removed in 0129 — it was a second switch for the hold `inventory_policy.hold_mode` already owns | removed |
 
 Removed: `attendance.auto_payroll_deduction`. It toggled a payroll deduction, and this system has no payroll; a switch
 for something that does not exist is worse than no switch.
