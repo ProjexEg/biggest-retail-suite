@@ -6,7 +6,9 @@
 -- and it stays in the till's queue until the branch has a cashbox.
 --
 -- This is the dispatcher as 0113 left it, with only that guard changed: 0113's void case and everything else in it
--- are carried through untouched, so applying this after 0113 cannot undo it.
+-- are carried through untouched, so applying this after 0113 cannot undo it. The one addition from the console side is
+-- the call to link_unmatched_returns, which 0121/0122 introduced: without it, this file applied after 0122 would drop
+-- it silently.
 
 CREATE OR REPLACE FUNCTION public.process_branch_outbox(p_branch uuid, p_device text)
  RETURNS jsonb
@@ -51,6 +53,11 @@ begin
         end if;
         insert into public.sales(id,company_id,branch_id,device_id,invoice_no,customer_id,subtotal_minor,discount_minor,tax_minor,total_minor,paid_minor,training,status,occurred_at)
         values(sale_uuid,company,p_branch,p_device,payload->>'invoiceNo',canonical_customer,(payload->>'totalMinor')::bigint,0,0,(payload->>'totalMinor')::bigint,coalesce((payload->>'paidMinor')::bigint,(payload->>'totalMinor')::bigint),false,'posted',(payload->>'occurredAt')::timestamptz);
+
+        -- A return rung at the branch before this sale reached the cloud is held by its invoice number; now it can point
+        -- at the sale it belongs to. (The console's 0121/0122 added this; carried here so applying this file after them
+        -- cannot drop it.)
+        perform public.link_unmatched_returns(company, p_branch, payload->>'invoiceNo');
         for line in select * from jsonb_array_elements(payload->'lines') loop
           line_qty:=(line->>'quantity')::int;
           if line_qty<1 or line_qty>1000 then raise exception 'INVALID_SALE_LINE'; end if;
