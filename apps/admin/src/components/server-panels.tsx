@@ -996,7 +996,6 @@ const PC_ERRORS: Record<string, string> = {
   RETURN_EXCEEDS_DELIVERY: 'الكمية أكبر من المتبقي من هذا التوريد بعد المرتجعات السابقة.',
   FORBIDDEN: 'لا تملك صلاحية هذا الإجراء.',
   INVALID_DOCUMENT_KIND: 'تعذر توليد رقم المستند لهذا النوع. اكتب رقم المستند يدويًا ثم أعد المحاولة.',
-  REASON_REQUIRED: 'اكتب سبب الجرد — النظام يسجّله مع الفرق ولا يقبل جردًا بلا سبب.',
 };
 const pcError = (e: any) => {
   const m = String(e?.message || e || '');
@@ -1108,7 +1107,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
     if (!c.lines.length) return setErr('أضف سطرًا واحدًا على الأقل.');
     if (c.lines.some((l) => !l.variant)) return setErr('كل سطر يحتاج صنفًا.');
     if (c.lines.some((l) => l.counted === '' || Number(l.counted) < 0)) return setErr('كل سطر يحتاج الكمية المعدودة. اكتب 0 لو الرف فاضي.');
-    // The server refuses a count with no reason, and until now the refusal arrived as the raw code REASON_REQUIRED.
+    // The server refuses a count with no reason; checking here saves a round trip and says the same thing the server says.
     if (!c.reason.trim()) return setErr('اكتب سبب الجرد — النظام يسجّله مع الفرق ولا يقبل جردًا بلا سبب.');
     setBusy(true);
     const res = await db.rpc('console_post_count', {
