@@ -105,9 +105,9 @@ function qrCommands(text: string, moduleSize = 4): Buffer[] {
 
 export function validateBitmap(bitmap: Bitmap, cfg: PrinterConfig): Buffer {
   if (!bitmap || typeof bitmap.data !== 'string') throw new Error('BITMAP_MISSING');
-  if (!Number.isInteger(bitmap.width) || bitmap.width < 128 || bitmap.width > 832) throw new Error('BITMAP_WIDTH_INVALID');
-  if (bitmap.width !== cfg.width) throw new Error('BITMAP_WIDTH_MISMATCH:' + cfg.width);
-  if (!Number.isInteger(bitmap.height) || bitmap.height < 16 || bitmap.height > 4000) throw new Error('BITMAP_HEIGHT_INVALID');
+  if (!Number.isInteger(bitmap.width) || bitmap.width < 128 || bitmap.width > 832) throw new Error(`عرض صورة الطباعة غير صحيح (${bitmap.width}). المسموح من 128 إلى 832 بكسل.`);
+  if (bitmap.width !== cfg.width) throw new Error(`عرض صورة الطباعة ${bitmap.width} بكسل والطابعة مضبوطة على ${cfg.width}. أعد بناء الإيصال بعرض الطابعة.`);
+  if (!Number.isInteger(bitmap.height) || bitmap.height < 16 || bitmap.height > 4000) throw new Error(`ارتفاع صورة الطباعة غير صحيح (${bitmap.height}). المسموح من 16 إلى 4000 بكسل.`);
   const data = Buffer.from(bitmap.data, 'base64');
   if (data.length !== Math.ceil(bitmap.width / 8) * bitmap.height) throw new Error('BITMAP_SIZE_MISMATCH');
   return data;
@@ -138,18 +138,63 @@ export function buildTestJob(cfg: PrinterConfig): Buffer {
   return Buffer.concat(parts);
 }
 
-export function sendJob(bytes: Buffer, cfg: PrinterConfig): Promise<{ transport: string; bytes: number }> {
+/** The printer's own status byte, or null when it does not answer. ESC/POS: DLE EOT 1, one byte back.
+ *  Bit 3 = online, bit 5 = paper out, bit 6 = cover open (the two that stop paper), so those are what the
+ *  cashier is told. A printer that says nothing is not called broken: it is called unconfirmed. */
+function askStatus(socket: net.Socket): Promise<{ raw: number; paperOut: boolean; coverOpen: boolean; offline: boolean } | null> {
+  return new Promise((resolve) => {
+    let answered = false;
+    const done = (value: any) => { if (answered) return; answered = true; socket.removeListener('data', onData); resolve(value); };
+    const onData = (chunk: Buffer) => {
+      const byte = chunk[0];
+      // A byte arrived, so the printer is reachable: never call it offline on the strength of a status bit.
+      // Paper out and the cover open are the two that stop paper, and those bits are the ones acted on.
+      done({ raw: byte, paperOut: Boolean(byte & 0x20), coverOpen: Boolean(byte & 0x40), offline: false });
+    };
+    socket.once('data', onData);
+    socket.write(Buffer.from([0x10, 0x04, 0x01]));
+    setTimeout(() => done(null), 1200);
+  });
+}
+
+export function sendJob(bytes: Buffer, cfg: PrinterConfig): Promise<{ transport: string; bytes: number; confirmed?: boolean; printerStatus?: number | null }> {
   if (cfg.transport === 'windows') return sendWindowsQueue(bytes, cfg);
   if (cfg.transport === 'file') {
-    fs.writeFileSync(cfg.file, bytes);
+    // The cashier reads the failure. A missing folder or a locked file is not a sentence to print in
+    // English; the machine code stays beside the Arabic so the office can still see what happened.
+    try {
+      fs.writeFileSync(cfg.file, bytes);
+    } catch (error) {
+      const code = (error as any)?.code || 'PRINT_WRITE_FAILED';
+      throw Object.assign(new Error(`تعذر الكتابة إلى ملف الطباعة (${code}). راجع إعداد الطابعة على الجهاز.`), { code });
+    }
     return Promise.resolve({ transport: 'file', bytes: bytes.length });
   }
   return new Promise((resolve, reject) => {
     const socket = net.createConnection({ host: cfg.host, port: cfg.port });
-    const timer = setTimeout(() => { socket.destroy(); reject(new Error('PRINTER_TIMEOUT')); }, 6000);
-    socket.on('connect', () => socket.write(bytes, () => socket.end()));
-    socket.on('error', (error) => { clearTimeout(timer); reject(new Error('PRINTER_UNREACHABLE: ' + error.message)); });
-    socket.on('close', () => { clearTimeout(timer); resolve({ transport: 'tcp ' + cfg.host + ':' + cfg.port, bytes: bytes.length }); });
+    let flushed = false; let settled = false;
+    const fail = (error: Error & { code?: string; detail?: string }) => { if (settled) return; settled = true; clearTimeout(timer); socket.destroy(); reject(error); };
+    const timer = setTimeout(() => fail(Object.assign(new Error('الطابعة ما ردّتش في الوقت المحدد (PRINTER_TIMEOUT). اتأكد إنها شغالة ومتصلة بنفس الشبكة.'), { code: 'PRINTER_TIMEOUT' })), 6000);
+    socket.on('connect', () => socket.write(bytes, (error) => {
+      if (error) return fail(Object.assign(new Error('الطابعة قطعت الاستقبال قبل نهاية الإيصال (PRINTER_CUT_OFF). الإيصال لم يكتمل — أعد الطباعة.'), { code: 'PRINTER_CUT_OFF', detail: (error as any).message }));
+      flushed = true;
+      // The job is on the wire. Whether paper came out is a different question, and raw TCP cannot answer it:
+      // so ask the printer itself. DLE EOT 1 is the ESC/POS status request every network thermal printer
+      // understands; a printer that answers tells us paper-out or a jam, and one that stays silent is reported
+      // as unconfirmed rather than as printed.
+      askStatus(socket).then((status) => {
+        socket.end();
+        if (settled) return;
+        settled = true; clearTimeout(timer);
+        if (status && (status.paperOut || status.coverOpen || status.offline)) {
+          const why = status.paperOut ? 'الورق خلص' : status.coverOpen ? 'غطاء الطابعة مفتوح' : 'الطابعة مش متصلة';
+          return reject(Object.assign(new Error(`الطابعة رفضت الإيصال: ${why} (${status.raw}). صلّحها وأعد الطباعة.`), { code: 'PRINTER_NOT_READY', detail: status.raw }));
+        }
+        resolve({ transport: 'tcp ' + cfg.host + ':' + cfg.port, bytes: bytes.length, confirmed: Boolean(status), printerStatus: status ? status.raw : null });
+      });
+    }));
+    socket.on('error', (error) => fail(Object.assign(new Error('تعذر الوصول للطابعة (PRINTER_UNREACHABLE). اتأكد من عنوانها ومن الشبكة.'), { code: 'PRINTER_UNREACHABLE', detail: error.message })));
+    socket.on('close', () => { if (!flushed) fail(Object.assign(new Error('الطابعة قطعت الاتصال قبل استلام الإيصال كله (PRINTER_CUT_OFF). الإيصال لم يكتمل — أعد الطباعة.'), { code: 'PRINTER_CUT_OFF' })); });
   });
 }
 
@@ -165,11 +210,13 @@ function sendWindowsQueue(bytes: Buffer, cfg: PrinterConfig): Promise<{ transpor
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Queue', cfg.queue, '-Path', jobPath], { windowsHide: true });
     let stderr = '';
     child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
-    child.on('error', (error) => { cleanup(); reject(new Error('SPOOLER_UNAVAILABLE: ' + error.message)); });
+    child.on('error', (error) => { cleanup(); reject(Object.assign(new Error('خدمة الطباعة على الجهاز مش شغالة (SPOOLER_UNAVAILABLE). شغّل خدمة الطابعات وجرب تاني.'), { code: 'SPOOLER_UNAVAILABLE', detail: error.message })); });
     child.on('close', (code) => {
       cleanup();
       if (code === 0) resolve({ transport: 'windows-queue ' + cfg.queue, bytes: bytes.length });
-      else reject(new Error('SPOOLER_FAILED: ' + (stderr.trim() || 'exit ' + code)));
+      // Paper out, a queue held offline, a driver refusal: the spooler's own words stay in the detail
+      // the office reads; the counter gets a sentence it can act on.
+      else reject(Object.assign(new Error('الطابعة رفضت الإيصال (SPOOLER_FAILED). راجع ورق الطابعة وحالتها على الجهاز.'), { code: 'SPOOLER_FAILED', detail: stderr.trim() || 'exit ' + code }));
     });
   });
 }
