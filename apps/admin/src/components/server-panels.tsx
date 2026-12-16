@@ -4,8 +4,9 @@ import { useEffect, useState } from 'react';
 import { Copy, Plus, Search, Users } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
+import VariantPicker from './variant-picker';
 import { normalizeEgypt } from '@/lib/phone';
-import { foldArabic } from '@/lib/table-utils';
+import { foldArabic, fetchAllPages } from '@/lib/table-utils';
 import { printTransferNote } from '@/lib/transfer-note';
 import { printInvoice, type Invoice } from '@/lib/invoice-document';
 import { fmt, fmtMoney } from '@/lib/format';
@@ -254,18 +255,20 @@ export function StockTable({ db, companyId, locations, locationIds, hideLocation
       const clean = foldArabic(term).replace(/[,()*]/g, ' ').trim();
       if (!clean) return [];
       const like = `%${clean}%`;
+      // Every match, not the first thousand: a search that silently stops at 1,000 hides rows that exist.
       const [byCode, models] = await Promise.all([
-        db.from('variants').select('id').or(`sku.ilike.${like},barcode.ilike.${like}`).limit(1000),
-        db.from('models').select('id').or(`name_normalized.ilike.${like},code.ilike.${like}`).limit(500),
+        fetchAllPages<any>((from, to) => db.from('variants').select('id').or(`sku.ilike.${like},barcode.ilike.${like}`).order('id').range(from, to)),
+        fetchAllPages<any>((from, to) => db.from('models').select('id').or(`name_normalized.ilike.${like},code.ilike.${like}`).order('id').range(from, to)),
       ]);
-      const modelIds = ((models?.data as any[]) || []).map((m) => m.id);
-      let byModel: any[] = [];
-      if (modelIds.length) {
-        const { data } = await db.from('variants').select('id').in('model_id', modelIds).limit(2000);
-        byModel = (data as any[]) || [];
+      const modelIds = models.map((m) => m.id);
+      const byModel: any[] = [];
+      // The id list goes in the URL, so the models are asked for in batches rather than one enormous filter.
+      for (let i = 0; i < modelIds.length; i += 25) {
+        const chunk = modelIds.slice(i, i + 25);
+        byModel.push(...await fetchAllPages<any>((from, to) => db.from('variants').select('id').in('model_id', chunk).order('id').range(from, to)));
       }
       const ids = new Set<string>();
-      for (const v of ((byCode?.data as any[]) || [])) ids.add(v.id);
+      for (const v of byCode) ids.add(v.id);
       for (const v of byModel) ids.add(v.id);
       return [...ids];
     }} searchIdColumn="variant_id" searchPlaceholder="ابحث بكود الصنف أو الباركود أو اسم الموديل…" defaultSort={{ column: 'on_hand', asc: false }} tieBreakers={['location_id', 'variant_id']} rowKey={(r) => `${r.location_id}:${r.variant_id}`} refreshKey={refreshKey} exportName="stock-balances" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper' || role === 'branch_manager'}
@@ -979,7 +982,8 @@ const PC_ERRORS: Record<string, string> = {
   INVALID_BRANCH: 'الفرع غير صحيح.',
   BRANCH_LOCATION_NOT_CONFIGURED: 'هذا الفرع بلا مخزن مسجل — اضبطه من الفروع أولًا.',
   INVALID_LINES: 'أضف سطرًا واحدًا على الأقل.',
-  INVALID_DOCUMENT_NUMBER: 'رقم مستند المرتجع مطلوب — نفس القاعدة على الكاشير هنا.',
+  INVALID_SUPPLIER_RETURN: 'بيانات الإرجاع للمورد غير مكتملة — رقم المستند والكمية والسبب مطلوبين.',
+  INVALID_DOCUMENT_NUMBER: 'رقم المستند غير صالح — استخدم حروفًا وأرقامًا وشرطة فقط.',
   RECEIPT_NOT_FOUND: 'لا يوجد توريد بهذا الرقم في هذا الفرع.',
   VARIANT_NOT_IN_RECEIPT: 'هذا الصنف ليس ضمن التوريد المختار.',
   RETURN_EXCEEDS_DELIVERY: 'الكمية أكبر من المتبقي من هذا التوريد بعد المرتجعات السابقة.',
@@ -1088,7 +1092,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
   async function postReturn() {
     reset();
     if (!r.branch || !r.variant) return setErr('اختر الفرع والصنف.');
-    if (!r.doc.trim()) return setErr(PC_ERRORS.INVALID_DOCUMENT_NUMBER);
+    if (!r.doc.trim() || !r.reason.trim() || !r.qty || Number(r.qty) < 1) return setErr(PC_ERRORS.INVALID_SUPPLIER_RETURN);
     setBusy(true);
     const res = await db.rpc('console_post_supplier_return', {
       p_branch: r.branch, p_variant: r.variant, p_quantity: Number(r.qty), p_reason: r.reason,
@@ -1131,11 +1135,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
   );
   const variantPick = (value: string, onPick: (v: string) => void) => (
     <label className="form-field"><span>الصنف</span>
-      <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث بالكود أو اسم الموديل…" />
-      <select value={value} onChange={(e) => onPick(e.target.value)} required>
-        <option value="">اختر الصنف</option>
-        {variants.map((v) => <option key={v.id} value={v.id}>{v.sku} · {v.models?.name || ''}</option>)}
-      </select>
+      <VariantPicker value={value} onChange={(id) => onPick(id)} />
     </label>
   );
 
@@ -1157,10 +1157,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
         {d.lines.map((l, i) => (
           <div key={i} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr auto', gap: 8, alignItems: 'end' }}>
             <label className="form-field"><span>الصنف</span>
-              <select value={l.variant} onChange={(e) => { const lines = [...d.lines]; lines[i] = { ...l, variant: e.target.value }; setD({ ...d, lines }); }}>
-                <option value="">اختر الصنف</option>
-                {variants.map((v) => <option key={v.id} value={v.id}>{v.sku} · {v.models?.name || ''}</option>)}
-              </select></label>
+              <VariantPicker value={l.variant} onChange={(id) => { const lines = [...d.lines]; lines[i] = { ...l, variant: id }; setD({ ...d, lines }); }} /></label>
             <label className="form-field"><span>الكمية</span><input type="number" min={1} value={l.qty} onChange={(e) => { const lines = [...d.lines]; lines[i] = { ...l, qty: e.target.value }; setD({ ...d, lines }); }} /></label>
             <label className="form-field"><span>تكلفة الوحدة</span><input type="number" min={0} step="0.01" value={l.cost} onChange={(e) => { const lines = [...d.lines]; lines[i] = { ...l, cost: e.target.value }; setD({ ...d, lines }); }} /></label>
             <button className="secondary-action" onClick={() => setD({ ...d, lines: d.lines.filter((_, j) => j !== i) })}>حذف</button>
@@ -1203,10 +1200,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
         {c.lines.map((l, i) => (
           <div key={i} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr auto', gap: 8, alignItems: 'end' }}>
             <label className="form-field"><span>الصنف</span>
-              <select value={l.variant} onChange={async (e) => { const lines = [...c.lines]; lines[i] = { ...l, variant: e.target.value, expected: await onHand(c.branch, e.target.value) }; setC({ ...c, lines }); }}>
-                <option value="">اختر الصنف</option>
-                {variants.map((v) => <option key={v.id} value={v.id}>{v.sku} · {v.models?.name || ''}</option>)}
-              </select></label>
+              <VariantPicker value={l.variant} onChange={async (id) => { const lines = [...c.lines]; lines[i] = { ...l, variant: id, expected: await onHand(c.branch, id) }; setC({ ...c, lines }); }} /></label>
             <label className="form-field"><span>المتوقع في النظام</span><input readOnly value={l.expected ?? ''} placeholder="—" /></label>
             <label className="form-field"><span>الكمية المعدودة</span><input type="number" min={0} value={l.counted} onChange={(e) => { const lines = [...c.lines]; lines[i] = { ...l, counted: e.target.value }; setC({ ...c, lines }); }} /></label>
             <button className="secondary-action" onClick={() => setC({ ...c, lines: c.lines.filter((_, j) => j !== i) })}>حذف</button>
