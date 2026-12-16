@@ -19,7 +19,8 @@ export function ProductImportPanel({ db, categories, canEdit, onDone, notify }: 
 
   async function token() { const { data: s } = await db.auth.getSession(); return s.session?.access_token || ''; }
   async function post(path: string, body: unknown) {
-    const res = await fetch(`${API}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` }, body: JSON.stringify(body) });
+    // A stalled connection must end in a message, not a spinner that never stops: 20s then the caller shows the error.
+    const res = await fetch(`${API}${path}`, { method: 'POST', signal: AbortSignal.timeout(20_000), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` }, body: JSON.stringify(body) });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(json.message || json.error || 'تعذر تنفيذ الطلب.');
     return json;

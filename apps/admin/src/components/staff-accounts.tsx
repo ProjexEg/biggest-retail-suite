@@ -54,7 +54,7 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
     setErr('');
     let response: Response;
     try {
-      response = await fetch(`${API}/v1/admin/staff/accounts`, { headers: { Authorization: `Bearer ${await token()}` } });
+      response = await fetch(`${API}/v1/admin/staff/accounts`, { signal: AbortSignal.timeout(20_000), headers: { Authorization: `Bearer ${await token()}` } });
     } catch {
       setErr('تعذر الوصول إلى خدمة الحسابات. تحقق من الاتصال ثم أعد المحاولة.');
       return;
@@ -81,6 +81,7 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
     try {
       const response = await fetch(`${API}/v1/admin/staff/credentials`, {
         method: 'POST',
+        signal: AbortSignal.timeout(20_000),
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` },
         body: JSON.stringify(payload),
       });
