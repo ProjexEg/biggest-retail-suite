@@ -605,10 +605,12 @@ app.get('/v1/summary', (_req, res) => {
   // The cashier's own share of the truth: invoices this device sold that came back flagged at sync.
   const flagged = db.prepare('select count(*) n from sale_flags f join sales s on s.invoice_no=f.invoice_no').get() as any;
   // What is stuck, and why: a count alone tells the cashier something is wrong but not what to do about it.
-  const syncIssues = (db.prepare(`select event_type, last_error, attempts,
+  // One entry per stuck movement, newest first, each with its own document number and its own reason: a paragraph
+  // of them run together reads as noise, and noise is the one shape that makes a real refusal look ignorable.
+  const syncIssues = (db.prepare(`select event_type, status, last_error, attempts, created_at,
       coalesce(json_extract(payload,'$.invoiceNo'), json_extract(payload,'$.documentNo'), json_extract(payload,'$.returnId'), '') as document
-    from outbox where status in ('failed','blocked','rejected') order by created_at desc, rowid desc limit 3`).all() as any[])
-    .map((row) => ({ type: row.event_type, document: row.document || '', reason: String(row.last_error || '').slice(0, 200), attempts: Number(row.attempts || 0) }));
+    from outbox where status in ('failed','blocked','rejected') order by created_at desc, rowid desc limit 20`).all() as any[])
+    .map((row) => ({ type: row.event_type, status: row.status, document: row.document || '', reason: String(row.last_error || '').slice(0, 200), attempts: Number(row.attempts || 0), at: row.created_at }));
   // A till with no offline allowance looks perfectly ready and cannot sell the moment the internet drops. That is
   // the same silence as a refund with no cashbox, so it is said out loud on the screen instead.
   const quotaRows = db.prepare('select count(*) n, coalesce(sum(offline_quota),0) q from stock_balances where offline_quota>0').get() as any;
@@ -888,12 +890,14 @@ app.post('/v1/shifts/close', (req, res) => {
   const cashier = db.prepare('select display_name from staff_credentials where user_id=?').get(shift.cashier_id) as any;
   const flagged = db.prepare('select count(*) n from sale_flags f join sales s on s.invoice_no=f.invoice_no where s.occurred_at>=?').get(shift.opened_at) as any;
   // What is stuck, and why: a count alone tells the cashier something is wrong but not what to do about it.
-  const syncIssues = (db.prepare(`select event_type, last_error, attempts,
+  const syncIssues = (db.prepare(`select event_type, status, last_error, attempts, created_at,
       coalesce(json_extract(payload,'$.invoiceNo'), json_extract(payload,'$.documentNo'), json_extract(payload,'$.returnId'), '') as document
-    from outbox where status in ('failed','blocked','rejected') order by created_at desc, rowid desc limit 3`).all() as any[])
+    from outbox where status in ('failed','blocked','rejected') order by created_at desc, rowid desc limit 20`).all() as any[])
     .map((row) => ({
       type: row.event_type,
+      status: row.status,
       document: row.document || '',
+      at: row.created_at,
       reason: String(row.last_error || '').slice(0, 200),
       attempts: Number(row.attempts || 0),
     }));
