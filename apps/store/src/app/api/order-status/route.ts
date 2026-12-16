@@ -84,7 +84,7 @@ export async function POST(request: Request) {
   return NextResponse.json({
     ok: true,
     orderNo: order.order_no,
-    hold: liveHolds.length ? 'live' : holdEnded ? 'ended' : 'none',
+    hold: !waiting ? 'none' : liveHolds.length ? 'live' : 'ended',
     needsReReserve: holdEnded,
     status: order.status,
     paymentStatus: order.payment_status,
