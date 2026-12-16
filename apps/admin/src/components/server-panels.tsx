@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import {BusyButton} from './busy-button';
 import { Copy, Plus, Search, Users } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
@@ -522,10 +523,10 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
             <Field label="النقد الفعلي (جنيه)"><input type="number" min="0" step="0.01" dir="ltr" value={cash} onChange={(e) => setCash(e.target.value)} /></Field>
             <Field label="سبب الإغلاق الإداري (مطلوب)"><input value={text} onChange={(e) => setText(e.target.value)} placeholder="مثال: الكاشير نسي الإغلاق نهاية اليوم" /></Field>
           </div>
-          <button type="button" className="primary-action" disabled={busy || cash === '' || text.trim().length < 5} onClick={async () => {
+          <BusyButton type="button" className="primary-action" busy={busy} busyLabel="جارٍ إغلاق الوردية…" disabled={cash === '' || text.trim().length < 5} onClick={async () => {
             if (!window.confirm('سيُغلق الإغلاق الإداري الوردية ويُسجَّل في سجل النشاط. متابعة؟')) return;
             if (await run('تم إغلاق الوردية إداريًا.', () => db.rpc('force_close_cash_shift', { p_shift: force.id, p_actual_cash_minor: Math.round(Number(cash) * 100), p_reason: text.trim() }))) setForce(null);
-          }}>إغلاق الوردية</button>
+          }}>إغلاق الوردية</BusyButton>
         </Modal>
       )}
     </>
@@ -1162,7 +1163,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <button className="secondary-action" onClick={() => setD({ ...d, lines: [...d.lines, { variant: '', qty: '1', cost: '' }] })}>إضافة سطر</button>
           <b>الإجمالي: {fmt(deliveryTotal)}</b>
-          <button className="primary-action" disabled={busy} onClick={postDelivery}>ترحيل التوريد</button>
+          <BusyButton className="primary-action" busy={busy} busyLabel="جارٍ ترحيل التوريد…" onClick={postDelivery}>ترحيل التوريد</BusyButton>
         </div>
       </div>
     </PcBox>}
@@ -1183,7 +1184,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
       </div>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
         {r.onHand != null && r.qty && <b>الرصيد بعد الخصم: {r.onHand - Number(r.qty || 0)}</b>}
-        <button className="primary-action" disabled={busy} onClick={postReturn}>تسجيل المرتجع</button>
+        <BusyButton className="primary-action" busy={busy} busyLabel="جارٍ تسجيل المرتجع…" onClick={postReturn}>تسجيل المرتجع</BusyButton>
       </div>
     </PcBox>}
 
@@ -1207,7 +1208,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
         ))}
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <button className="secondary-action" disabled={!c.branch} onClick={() => setC({ ...c, lines: [...c.lines, { variant: '', counted: '', expected: null }] })}>إضافة سطر</button>
-          <button className="primary-action" disabled={busy} onClick={postCount}>ترحيل الجرد</button>
+          <BusyButton className="primary-action" busy={busy} busyLabel="جارٍ ترحيل الجرد…" onClick={postCount}>ترحيل الجرد</BusyButton>
         </div>
       </div>
     </PcBox>}

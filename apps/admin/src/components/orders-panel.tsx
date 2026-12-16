@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import {BusyButton} from './busy-button';
 import { AlertTriangle, MessageCircle, RefreshCw, X } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { fmtMoney } from '@/lib/format';
@@ -211,7 +212,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
                   <label className="form-field"><span>مرجع التحويل / رقم العملية</span><input value={payRef} onChange={(e) => setPayRef(e.target.value)} dir="ltr" /></label>
                   <label className="form-field"><span>ملاحظة التحقق</span><input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="تم مطابقة التحويل مع كشف الحساب" /></label>
                 </div>
-                <button type="button" className="primary-action compact" disabled={busy || !payTarget} onClick={() => run(`تم تحديث حالة الدفع: ${PAYMENT_STATUS[payTarget]}`, () => db.rpc('set_order_payment_status', { p_order: id, p_status: payTarget, p_method: payMethod, p_reference: payRef.trim() || null, p_note: payNote.trim() || null }), () => { setPayTarget(''); setPayRef(''); setPayNote(''); })}>حفظ حالة الدفع</button>
+                <BusyButton type="button" className="primary-action compact" busy={busy} busyLabel="جارٍ حفظ الدفع…" disabled={!payTarget} onClick={() => run(`تم تحديث حالة الدفع: ${PAYMENT_STATUS[payTarget]}`, () => db.rpc('set_order_payment_status', { p_order: id, p_status: payTarget, p_method: payMethod, p_reference: payRef.trim() || null, p_note: payNote.trim() || null }), () => { setPayTarget(''); setPayRef(''); setPayNote(''); })}>حفظ حالة الدفع</BusyButton>
                 {order.payment_verified_at && <p className="form-hint">آخر تحقق: {when(order.payment_verified_at)} · المرجع: {order.payment_reference || '—'}</p>}
               </section>
             )}
