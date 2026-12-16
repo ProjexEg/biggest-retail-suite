@@ -36,7 +36,10 @@ export async function POST(request: Request) {
   try { body = await request.json(); } catch { /* handled below */ }
   const orderNo = String(body.orderNo || '').trim().toUpperCase();
   const phone = tail(body.phone);
-  if (orderNo.length < 6 || phone.length < 9) return NextResponse.json({ error: 'INVALID_TRACKING_REQUEST', message: 'أدخل رقم الطلب ورقم الموبايل بشكل صحيح.' }, { status: 400 });
+  // The order number is the only part of this request that reaches the database query, so it is pinned to the shape the
+  // system issues (WEB-YYMMDD-XXXXXX). Without that, a value carrying a comma or a PostgREST operator would be read as
+  // extra query conditions instead of a number.
+  if (!/^WEB-\d{6}-[A-Z0-9]{4,12}$/.test(orderNo) || phone.length < 9) return NextResponse.json({ error: 'INVALID_TRACKING_REQUEST', message: 'أدخل رقم الطلب ورقم الموبايل بشكل صحيح.' }, { status: 400 });
 
   const query = new URLSearchParams({
     order_no: `eq.${orderNo}`,
