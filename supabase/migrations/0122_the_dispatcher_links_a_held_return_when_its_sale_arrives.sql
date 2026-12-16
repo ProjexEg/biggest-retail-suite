@@ -1,5 +1,5 @@
--- 0120: when the sale arrives, the return held by its invoice number links to it.
--- 0119 defines link_unmatched_returns; this is the dispatcher calling it the moment sale.posted writes the sale.
+-- 0122: when the sale arrives, the return held by its invoice number links to it.
+-- 0121 defines link_unmatched_returns; this is the dispatcher calling it the moment sale.posted writes the sale.
 
 CREATE OR REPLACE FUNCTION public.process_branch_outbox(p_branch uuid, p_device text)
  RETURNS jsonb
