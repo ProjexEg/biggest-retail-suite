@@ -5,6 +5,7 @@ import { Copy, Plus, Search, Users } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
 import { normalizeEgypt } from '@/lib/phone';
+import { stripArabicMarks } from '@/lib/table-utils';
 import { printTransferNote } from '@/lib/transfer-note';
 import { printInvoice, type Invoice } from '@/lib/invoice-document';
 
@@ -249,7 +250,7 @@ export function StockTable({ db, companyId, locations, locationIds, hideLocation
       // The stock screen has to find a row from what a person actually knows: the SKU, the barcode, the
       // product name, or the model code. PostgREST cannot OR across a two-level embed, so the matches are
       // resolved here and the table filters on the variant ids.
-      const clean = term.replace(/[,()*]/g, ' ').trim();
+      const clean = stripArabicMarks(term).replace(/[,()*]/g, ' ').trim();
       if (!clean) return [];
       const like = `%${clean}%`;
       const [byCode, models] = await Promise.all([

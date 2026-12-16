@@ -41,9 +41,16 @@ export function csvCell(value: unknown): string {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+/** Arabic search input as a person actually pastes it: harakat, tatweel and the presentation marks that come with
+ *  text copied from WhatsApp or Word are dropped, so «بَلِيزر» and «بلـيزر» both find «بليزر» instead of returning an
+ *  empty list. Only the typed term is normalised; the stored names are already plain. */
+export function stripArabicMarks(value: string): string {
+  return value.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '');
+}
+
 /** Strip characters that have meaning inside a PostgREST `or()` / `ilike` filter. */
 export function safeSearch(value: string): string {
-  return value.replace(/[%,()*\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  return stripArabicMarks(value).replace(/[%,()*\\]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export function pageWindow(current: number, total: number): (number | '…')[] {
