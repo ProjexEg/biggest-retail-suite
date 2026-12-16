@@ -21,7 +21,10 @@ type Db = any;
 type Profile = { id: string; company_id: string; branch_id: string | null; full_name: string; role: string };
 type Props = { db: Db; profile: Profile; notify: (m: string) => void };
 
-const ROLES = ['super_admin', 'admin', 'branch_manager', 'stock_keeper', 'online_manager'] as const;
+// Every role the database can store, in the order an administrator reads them. The matrix and the employee form used
+// to list five, so a cashier or an accountant had no column in the matrix, no option in the staff filter, and the edit
+// form showed the first role in the list as if it were theirs.
+const ROLES = ['super_admin', 'admin', 'branch_manager', 'stock_keeper', 'accountant', 'cashier', 'online_manager', 'server_operator'] as const;
 const ROLE_LABEL: Record<string, string> = {
   // The stored values are old names; what a user reads is the current model: no "branch manager", a branch user.
   super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch_manager: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين',
