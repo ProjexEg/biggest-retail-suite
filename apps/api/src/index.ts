@@ -900,7 +900,7 @@ app.post('/v1/store/orders', async c => {
   if ('error' in orderCompany) return c.json(jsonError(orderCompany.error, 503, orderCompany.message), 503);
   const schema = z.object({
     customer: z.object({ name: z.string().trim().min(2).max(100), phone: z.string().min(8).max(30), address: z.string().trim().min(5).max(500), governorate: z.string().max(80).optional().default('') }),
-    items: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(10) })).min(1).max(Number(c.env.STORE_MAX_ORDER_ITEMS || 15)),
+    items: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(10), priceMinor: z.number().int().nonnegative().optional() })).min(1).max(Number(c.env.STORE_MAX_ORDER_ITEMS || 15)),
     source: z.string().max(80).optional().default('direct'), campaign: z.string().max(120).optional(), website: z.string().max(0).optional(),
   }).strict();
   const parsed = schema.safeParse(await c.req.json().catch(() => null));
@@ -910,6 +910,10 @@ app.post('/v1/store/orders', async c => {
   if (normalizeDigits(phone).length < 11 || normalizeDigits(phone).length > 13) return c.json(jsonError('INVALID_PHONE', 400, 'رقم الهاتف غير صحيح.'), 400);
   const db = dbFor(c.env);
   const items = parsed.data.items.map(item => ({ variantId: item.variantId, quantity: item.quantity }));
+  // The price the customer was shown, per line. create_store_order compares it with the catalogue row it is about to
+  // price from; a difference refuses the whole order, because the catalogue the browser reads comes through a cache and
+  // cannot be trusted to notice a change made seconds ago.
+  const expectedPrices = parsed.data.items.filter(item => typeof item.priceMinor === 'number').map(item => ({ variantId: item.variantId, priceMinor: item.priceMinor }));
   const { data, error } = await db.rpc('create_store_order', {
     p_company: orderCompany.id,
     p_location: c.env.STORE_LOCATION_ID || null,
@@ -921,6 +925,7 @@ app.post('/v1/store/orders', async c => {
     p_idempotency_key: idempotencyKey,
     p_source: parsed.data.source,
     p_campaign: parsed.data.campaign || null,
+    p_expected_prices: expectedPrices.length ? expectedPrices : null,
   });
   if (error) {
     const message = error.message || '';
@@ -936,6 +941,13 @@ app.post('/v1/store/orders', async c => {
     }
     // A product priced at zero would make the order worth nothing; the database refuses it, and the customer must be
     // told why rather than asked to try again, which would never work.
+    if (message.includes('PRICE_CHANGED')) {
+      // Every changed line comes back in one refusal, so the customer sees all of them at once rather than one per try.
+      const payload = message.split('PRICE_CHANGED:')[1] || '[]';
+      let changes: unknown = [];
+      try { changes = JSON.parse(payload); } catch { changes = []; }
+      return c.json({ ok: false, error: 'PRICE_CHANGED', message: 'تغيّر سعر بعض القطع منذ عرضها. راجع الأسعار الجديدة وأكّد الطلب.', changes }, 409);
+    }
     if (message.includes('ORDER_TOTAL_INVALID')) return c.json(jsonError('ORDER_NOT_PRICED', 409, 'أحد المنتجات غير مسعّر حاليًا. تواصل معنا لإتمام الطلب.'), 409);
     if (message.includes('UNKNOWN_VARIANT')) return c.json(jsonError('PRODUCT_NOT_FOUND', 409, 'أحد المنتجات لم يعد متاحًا.'), 409);
     if (message.includes('IDEMPOTENCY_CONFLICT')) return c.json(jsonError('DUPLICATE_ORDER', 409, 'تم استلام هذا الطلب بالفعل.'), 409);
