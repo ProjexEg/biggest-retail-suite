@@ -49,12 +49,49 @@ async function jsonRequest(url: string, options: RequestInit = {}) {
   return body;
 }
 
+/**
+ * Where the catalogue may be downloaded from, in order. The shop server answers the same three endpoints from its
+ * own database, so a branch with no internet can still install a till: cloud first then the LAN in auto, the LAN
+ * alone when the branch is set to it.
+ */
+function bootstrapBases(): string[] {
+  const lanBase = lanUrl() ? `${lanUrl()}/v1/lan` : '';
+  const target = syncTarget();
+  if (target === 'lan') return lanBase ? [lanBase] : [];
+  if (target === 'auto') return lanBase ? [apiUrl(), lanBase] : [apiUrl()];
+  return [apiUrl()];
+}
+
 async function bootstrap() {
   if (getState('bootstrapped') === '1') return;
   const { deviceId, branchId } = identity();
+  const bases = bootstrapBases();
+  if (!bases.length) throw new Error('no bootstrap destination configured');
+  // A failure on the first destination is only final if the server answered it; a network failure moves on.
+  let lastError: unknown = null;
+  for (const base of bases) {
+    try {
+      await runBootstrapOnce(base, deviceId, branchId);
+      return;
+    } catch (error) {
+      lastError = error;
+      const status = (error as any)?.status;
+      const offline = typeof status !== 'number' || status >= 500 || /fetch failed|timeout|network|ECONN|ENOTFOUND/i.test(`${(error as any)?.code} ${(error as Error).message}`);
+      if (!offline) throw error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('BOOTSTRAP_UNREACHABLE');
+}
+
+async function runBootstrapOnce(base: string, deviceId: string, branchId: string) {
   await runBootstrap({
     db, deviceId, branchId,
-    request: (path, init) => jsonRequest(`${apiUrl()}${path}`, init?.body === undefined ? { method: init?.method } : { method: init?.method || 'POST', body: JSON.stringify(init.body) }),
+    // The shop server serves the same bootstrap under /v1/lan/sync/bootstrap; the cloud serves it under
+    // /v1/sync/bootstrap. The base says which one this is, so the path is adjusted rather than duplicated.
+    request: (path, init) => {
+      const url = base.endsWith('/v1/lan') ? `${base}${path.replace(/^\/v1\/sync/, '/sync')}` : `${base}${path}`;
+      return jsonRequest(url, init?.body === undefined ? { method: init?.method } : { method: init?.method || 'POST', body: JSON.stringify(init.body) });
+    },
     unsynced: unsyncedNetSales,
     onProgress: (p) => setState('bootstrap_progress', JSON.stringify(p)),
   });

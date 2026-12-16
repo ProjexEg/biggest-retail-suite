@@ -120,6 +120,111 @@ export function lanRouter(options: { pool: Pool }) {
     }
   });
 
+  /**
+   * The catalogue download, served from the shop's own database.
+   *
+   * A till at a branch with no internet still has to get its products, customers and offline quotas from
+   * somewhere, and the shop server already holds all three once it has been replicated or seeded. These three
+   * endpoints answer exactly what the cloud's bootstrap answers - same paths, same fields, same paging - so the
+   * till's bootstrap code does not change and cannot drift from the cloud's version.
+   */
+  const pageMax = 500;
+  router.get('/v1/lan/sync/bootstrap/start', async (req, res) => {
+    const token = String(req.header('x-device-token') || '');
+    const deviceId = String(req.query.deviceId || '');
+    if (!deviceId || !token) return res.status(401).json({ error: 'DEVICE_TOKEN_REQUIRED' });
+    try {
+      const device = await deviceFor(pool, deviceId, token);
+      if (!device) return res.status(403).json({ error: 'DEVICE_NOT_AUTHORIZED' });
+      const asOf = new Date().toISOString();
+      const cursor = await pool.query('select coalesce(max(seq),0) as seq from public.change_log where company_id = $1', [device.company_id]);
+      const branch = await pool.query('select id, code, name, active from public.branches where id = $1 and company_id = $2', [device.branch_id, device.company_id]);
+      const location = await pool.query(`select id, name from public.locations where branch_id = $1 and company_id = $2 and kind = 'branch' and active limit 1`, [device.branch_id, device.company_id]);
+      if (!branch.rows[0]) return res.status(503).json({ error: 'BOOTSTRAP_DATA_UNAVAILABLE' });
+      if (!location.rows[0]) return res.status(409).json({ error: 'BRANCH_LOCATION_NOT_CONFIGURED', message: 'الفرع ليس له مخزن مضبوط على السيرفر المحلي.' });
+      const counts = await pool.query(`select
+          (select count(*) from public.models where company_id = $1) as models,
+          (select count(*) from public.variants v join public.models m on m.id = v.model_id where m.company_id = $1) as variants,
+          (select count(*) from public.customers where company_id = $1 and merged_into is null) as customers,
+          (select count(*) from public.branch_offline_quotas where branch_id = $2 and valid_until > $3) as quotas`, [device.company_id, device.branch_id, asOf]);
+      const c = counts.rows[0];
+      res.json({ ok: true, branch: branch.rows[0], location: location.rows[0], snapshotCursor: Number(cursor.rows[0].seq), asOf, pageMax,
+        counts: { models: Number(c.models), variants: Number(c.variants), customers: Number(c.customers), quotas: Number(c.quotas) } });
+    } catch (error) {
+      res.status(503).json({ error: 'BOOTSTRAP_DATA_UNAVAILABLE', message: (error as Error).message });
+    }
+  });
+
+  router.get('/v1/lan/sync/bootstrap/page', async (req, res) => {
+    const token = String(req.header('x-device-token') || '');
+    const deviceId = String(req.query.deviceId || '');
+    if (!deviceId || !token) return res.status(401).json({ error: 'DEVICE_TOKEN_REQUIRED' });
+    const entity = String(req.query.entity || '');
+    if (!['models', 'variants', 'customers', 'quotas'].includes(entity)) return res.status(400).json({ error: 'INVALID_BOOTSTRAP_ENTITY' });
+    const after = String(req.query.after || '');
+    if (after && !/^[0-9a-f-]{36}$/i.test(after)) return res.status(400).json({ error: 'INVALID_CURSOR' });
+    const asOf = String(req.query.asOf || new Date().toISOString());
+    if (Number.isNaN(Date.parse(asOf))) return res.status(400).json({ error: 'INVALID_CURSOR' });
+    const limit = Math.max(1, Math.min(pageMax, Number(req.query.limit) || 500));
+    try {
+      const device = await deviceFor(pool, deviceId, token);
+      if (!device) return res.status(403).json({ error: 'DEVICE_NOT_AUTHORIZED' });
+      let rows: any[] = [];
+      if (entity === 'models') {
+        rows = (await pool.query(`select id, code, name, base_price_minor, active, created_at from public.models
+          where company_id = $1 and ($2 = '' or id > $2::uuid) order by id limit $3`, [device.company_id, after, limit + 1])).rows;
+      } else if (entity === 'variants') {
+        rows = (await pool.query(`select v.id, v.model_id, v.sku, v.size, v.color_name, v.barcode, v.active, v.price_minor
+          from public.variants v join public.models m on m.id = v.model_id
+          where m.company_id = $1 and ($2 = '' or v.id > $2::uuid) order by v.id limit $3`, [device.company_id, after, limit + 1])).rows;
+      } else if (entity === 'customers') {
+        rows = (await pool.query(`select id, name, phone_normalized, phone_last4, updated_at from public.customers
+          where company_id = $1 and merged_into is null and ($2 = '' or id > $2::uuid) order by id limit $3`, [device.company_id, after, limit + 1])).rows;
+      } else {
+        rows = (await pool.query(`select variant_id, allocated, consumed, valid_until, version from public.branch_offline_quotas
+          where branch_id = $1 and valid_until > $2 and ($3 = '' or variant_id > $3::uuid) order by variant_id limit $4`,
+          [device.branch_id, asOf, after, limit + 1])).rows;
+      }
+      const hasMore = rows.length > limit;
+      const page = hasMore ? rows.slice(0, limit) : rows;
+      const items = entity === 'quotas'
+        ? page.map((q: any) => ({ variantId: q.variant_id, quantity: Math.max(0, Number(q.allocated) - Number(q.consumed)), validUntil: q.valid_until, version: q.version }))
+        : entity === 'variants'
+          ? page.map((v: any) => ({ ...v, priceMinor: v.price_minor == null ? null : Number(v.price_minor) }))
+          : page;
+      const last = page.at(-1) as any;
+      res.json({ ok: true, entity, items, nextAfter: hasMore && last ? (entity === 'quotas' ? last.variant_id : last.id) : null, done: !hasMore });
+    } catch (error) {
+      res.status(503).json({ error: 'BOOTSTRAP_PAGE_FAILED', message: (error as Error).message });
+    }
+  });
+
+  router.post('/v1/lan/sync/bootstrap/complete', async (req, res) => {
+    const body = req.body || {};
+    const deviceId = String(body.deviceId || '');
+    const token = String(req.header('x-device-token') || '');
+    if (!deviceId || !token) return res.status(401).json({ error: 'DEVICE_TOKEN_REQUIRED' });
+    const expected = body.expected || {}, received = body.received || {};
+    const keys = ['models', 'variants', 'customers', 'quotas'] as const;
+    if (keys.some((k) => !Number.isInteger(expected[k]) || !Number.isInteger(received[k]))) return res.status(400).json({ error: 'INVALID_BOOTSTRAP_COMPLETION' });
+    try {
+      const device = await deviceFor(pool, deviceId, token);
+      if (!device) return res.status(403).json({ error: 'DEVICE_NOT_AUTHORIZED' });
+      const mismatch = keys.filter((k) => expected[k] !== received[k]);
+      let changesSinceSnapshot = 0;
+      if (mismatch.length) {
+        const drift = await pool.query(`select count(*)::int n from public.change_log
+          where company_id = $1 and seq > $2 and entity = any($3)`, [device.company_id, Number(body.snapshotCursor) || 0, ['models', 'variants', 'customers', 'branch_offline_quotas']]);
+        changesSinceSnapshot = Number(drift.rows[0].n);
+        if (changesSinceSnapshot === 0) return res.status(409).json({ error: 'BOOTSTRAP_COUNT_MISMATCH', message: 'عدد السجلات المحمّلة لا يطابق عدد سجلات السيرفر. سيُعاد التحميل من البداية.', mismatch, expected, received });
+      }
+      await pool.query('update public.sync_devices set last_cursor = $2, last_seen_at = now() where id = $1', [device.id, Number(body.snapshotCursor) || 0]);
+      res.json({ ok: true, changesSinceSnapshot });
+    } catch (error) {
+      res.status(503).json({ error: 'BOOTSTRAP_COMPLETION_FAILED', message: (error as Error).message });
+    }
+  });
+
   /** Changes for a branch, by cursor, the same shape the cloud returns. */
   router.get('/v1/lan/sync/pull', async (req, res) => {
     const token = String(req.header('x-device-token') || '');
