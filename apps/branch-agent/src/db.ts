@@ -100,6 +100,10 @@ db.exec(`create table if not exists settings(key text primary key, value text no
 // has actually defined. A key the till has never heard of still falls back to the caller's own default.
 db.exec(`create table if not exists setting_definitions(key text primary key, value_type text, min_value real, max_value real, default_value text, updated_at text)`);
 
+// The branch's cashboxes, mirrored so a refund is refused at the counter when there is nowhere for the money to
+// land, instead of being taken from the customer and refused by the office afterwards.
+db.exec(`create table if not exists cashboxes(id text primary key, name text, branch_id text, active integer not null default 1, updated_at text)`);
+
 // The till's own record of its own prints. The office keeps its own sale_prints, which counts the office's
 // paper; this counts what this counter printed, which is what returns.max_reprints limits.
 db.exec(`create table if not exists sale_prints(id text primary key, invoice_no text not null, sale_id text, printed_at text not null, reprint integer not null default 0)`);

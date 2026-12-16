@@ -151,6 +151,17 @@ export const createReturn = db.transaction((input: { saleId: string; documentNo:
   if (Number(sale.training) === 1) throw Object.assign(new Error('فاتورة تدريبية: لا يمكن تسجيل مرتجع عليها'), { code: 'TRAINING_SALE' });
   if (String(sale.status) !== 'posted') throw Object.assign(new Error('الفاتورة ملغاة: لا يمكن تسجيل مرتجع عليها'), { code: 'SALE_VOIDED' });
   if (!input.lines.length || input.lines.length > 100 || input.reason.trim().length < 3) throw Object.assign(new Error('بيانات المرتجع غير مكتملة'), { code: 'INVALID_RETURN' });
+  // A refund with no cashbox to land in is money the office cannot record. The cloud refuses such a return when
+  // the till pushes it, but by then the customer has walked out with the cash, so the counter refuses it up
+  // front with the same sentence the office uses. Only a till that has heard from the server may say there is no
+  // cashbox: before the first successful sync, silence is not evidence, and the return goes through as before.
+  const heardFromServer = Boolean(db.prepare("select 1 from sync_state where key='last_success'").get())
+    || Boolean((db.prepare("select value from sync_state where key='bootstrapped'").get() as any)?.value === '1');
+  if (heardFromServer) {
+    const branchId = (db.prepare("select value from meta where key='branch_id'").get() as any)?.value || process.env.BRANCH_ID || '';
+    const active = Number((db.prepare('select count(*) as n from cashboxes where active=1 and (branch_id is null or branch_id=?)').get(branchId) as any)?.n || 0);
+    if (active === 0) throw Object.assign(new Error('الفرع ليس له خزينة مفعّلة — المرتجع لم يُسجَّل والفلوس مرجعتش.'), { code: 'CASHBOX_REQUIRED' });
+  }
   const returnId = crypto.randomUUID();
   const now = clock.nowIso();
   let refund = 0;

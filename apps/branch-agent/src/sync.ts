@@ -313,6 +313,11 @@ export function applyChanges(changes: any[], locationId: string) {
     } else if (change.entity === 'branch_offline_quotas') {
       if (change.operation === 'DELETE' || (p.valid_until && new Date(p.valid_until).getTime()<=Date.now())) stock.run(p.variant_id,locationId,0,0);
       else { const remaining=Math.max(0,Number(p.allocated||0)-Number(p.consumed||0)-(unsynced.get(p.variant_id)||0)); stock.run(p.variant_id,locationId,remaining,remaining); }
+    } else if (change.entity === 'cashboxes') {
+      if (change.operation === 'DELETE') db.prepare('update cashboxes set active=0,updated_at=? where id=?').run(new Date().toISOString(), change.entity_id);
+      else db.prepare(`insert into cashboxes(id,name,branch_id,active,updated_at) values(?,?,?,?,?)
+        on conflict(id) do update set name=excluded.name,branch_id=excluded.branch_id,active=excluded.active,updated_at=excluded.updated_at`)
+        .run(p.id, p.name || '', p.branch_id || null, p.active ? 1 : 0, p.updated_at || new Date().toISOString());
     } else if (change.entity === 'customers') {
       // a customer merged into another one (migration 0028) disappears from the branch list; its phone resolves to the survivor
       if (change.operation === 'DELETE' || p.merged_into) db.prepare('delete from customers where id=?').run(change.entity_id);
