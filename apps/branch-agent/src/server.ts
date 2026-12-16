@@ -949,11 +949,20 @@ app.post('/v1/stock/receipt', (req, res) => {
   res.status(201).json({ receiptId, documentNo: parsed.data.documentNo, lines });
 });
 
+app.get('/v1/stock/suppliers', (_req, res) => {
+  const rows = db.prepare(`select supplier as name, count(*) n, max(received_at) last_at from stock_receipts
+    where supplier is not null and trim(supplier)<>'' group by supplier order by last_at desc limit 50`).all() as any[];
+  res.json({ suppliers: rows.map((r) => ({ name: r.name, receipts: Number(r.n) })) });
+});
+
 app.post('/v1/stock/supplier-return', (req, res) => {
   const parsed = z.object({
     documentNo: z.string().trim().min(3).max(40),
     reason: z.string().trim().min(2).max(200),
     receiptId: z.string().uuid().optional(),
+    // Who the goods went back to. Left blank it is inherited from the delivery the return came from; with no
+    // delivery either, the office shows the return naming nobody rather than guessing a supplier.
+    supplierName: z.string().trim().max(120).optional(),
     lines: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(100000) })).min(1).max(200),
   }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_SUPPLIER_RETURN', message: 'بيانات الإرجاع للمورد غير مكتملة — رقم المستند والكمية والسبب مطلوبين.' });
@@ -963,6 +972,8 @@ app.post('/v1/stock/supplier-return', (req, res) => {
   const existing = db.prepare('select document_no from stock_documents where document_no=? limit 1').get(parsed.data.documentNo) as any;
   if (existing) return res.status(409).json({ error: 'RETURN_EXISTS', message: 'رقم مستند الإرجاع مسجل قبل كده — كل مستند له رقم واحد.' });
   const now = clock.nowIso();
+  const receipt = parsed.data.receiptId ? db.prepare('select document_no, supplier from stock_receipts where id=?').get(parsed.data.receiptId) as any : null;
+  const supplierName = parsed.data.supplierName || receipt?.supplier || null;
   const done: any[] = [];
   const tx = db.transaction(() => {
     // The header row is what keeps the document number unique; the lines hang off it.
@@ -974,7 +985,7 @@ app.post('/v1/stock/supplier-return', (req, res) => {
       const id = crypto.randomUUID();
       db.prepare('update stock_balances set on_hand=on_hand-? where variant_id=? and location_id=?').run(line.quantity, line.variantId, locationId);
       db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)').run(crypto.randomUUID(), line.variantId, locationId, -line.quantity, 'supplier_return', id, now);
-      db.prepare('insert into supplier_returns(id,receipt_id,variant_id,quantity,reason,created_at,cashier_id,cashier_name,document_no) values(?,?,?,?,?,?,?,?,?)').run(id, parsed.data.receiptId || null, line.variantId, line.quantity, reason, now, staff?.userId || null, staff?.displayName || null, parsed.data.documentNo);
+      db.prepare('insert into supplier_returns(id,receipt_id,variant_id,quantity,reason,created_at,cashier_id,cashier_name,document_no,supplier_name) values(?,?,?,?,?,?,?,?,?,?)').run(id, parsed.data.receiptId || null, line.variantId, line.quantity, reason, now, staff?.userId || null, staff?.displayName || null, parsed.data.documentNo, supplierName);
       done.push({ returnId: id, variantId: line.variantId, quantity: line.quantity, onHandAfter: onHand - line.quantity });
     }
   });
@@ -985,7 +996,7 @@ app.post('/v1/stock/supplier-return', (req, res) => {
   }
   // One event per variant, every one carrying the same document number, so the office can group them.
   for (const line of done) {
-    addOutbox('stock.supplier_returned', { returnId: line.returnId, documentNo: parsed.data.documentNo, variantId: line.variantId, quantity: line.quantity, reason, occurredAt: now, cashierName: staff?.displayName || null, cashierId: staff?.userId || null });
+    addOutbox('stock.supplier_returned', { returnId: line.returnId, documentNo: parsed.data.documentNo, variantId: line.variantId, quantity: line.quantity, reason, occurredAt: now, supplierName, receiptDocumentNo: receipt?.document_no || null, cashierName: staff?.displayName || null, cashierId: staff?.userId || null });
   }
   res.status(201).json({ documentNo: parsed.data.documentNo, lines: done });
 });

@@ -93,6 +93,9 @@ button{cursor:pointer}
 .cart-row-top{display:flex;justify-content:space-between;gap:10px}
 .cart-row strong{display:block;font-size:11.5px;max-width:200px;font-weight:600}
 .cart-row small{display:block;color:var(--muted);font-size:9.5px;margin-top:3px}
+.tabs-row{display:flex;gap:8px;flex-wrap:wrap}
+.tabs-row .tab{border:1px solid var(--line,#e2e7e2);background:#fff;color:#3c4a41;border-radius:999px;padding:7px 14px;font:inherit;font-size:11.5px;cursor:pointer}
+.tabs-row .tab.active{background:var(--green,#1d5c46);border-color:var(--green,#1d5c46);color:#fff;font-weight:700}
 .cart-row-price{font-weight:700;white-space:nowrap;font-size:12px}
 .cart-row-bottom{display:flex;align-items:center;justify-content:space-between;margin-top:9px}
 .qty{display:flex;align-items:center;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -121,9 +124,61 @@ table.grid tr:last-child td{border-bottom:0}
 .state.red{background:#fae9e7;color:#a04c45}
 .state.blue{background:#eaf0f6;color:#3d6285}
 .row-actions{display:flex;gap:5px;justify-content:flex-end}
+.att-summary{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.att-sum-item{flex:1 1 140px;border:1px solid #e3e9e3;border-radius:12px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;background:#fbfdfb}
+.att-sum-item span{font-size:10px;color:#6a7c70}
+.att-sum-item b{font-size:16px;color:#1d4d33}
+.att-last{border:1px dashed #d8e2d8;border-radius:12px;padding:10px 12px;font-size:10.5px;color:#3d5347;background:#f7faf7}
+.att-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
+.att-card{border:1px solid #e3e9e3;border-radius:12px;background:#fff;padding:12px;display:flex;flex-direction:column;gap:8px}
+.att-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.att-card-head b{font-size:11.5px;color:#20302a}
+.att-card-meta{font-size:10px;color:#6a7c70}
+.att-chips{display:flex;gap:6px;flex-wrap:wrap}
+.att-chip{min-width:26px;text-align:center;font-size:9.5px;padding:2px 7px;border-radius:999px;font-weight:700;color:#fff}
+.att-chip.green{background:#1f6f4a}
+.att-chip.blue{background:#2563a8}
+.att-chip.red{background:#a52a2a}
+.att-chip.grey{background:#7a7a7a}
+.att-card.is-in{border-color:#cfe3d6;box-shadow:0 0 0 2px rgba(31,111,74,.06)}
+.att-card-meta{display:flex;gap:10px;flex-wrap:wrap}
+.btn.icon{padding:6px 9px;line-height:1;font-size:13px}
+.request-results{display:flex;flex-direction:column;gap:8px;margin-top:10px;max-height:420px;overflow-y:auto;padding:2px}
+.request-hint{padding:12px 13px;border:1px dashed #d8e2d8;border-radius:10px;background:#f7faf7;color:#6a7c70;font-size:10.5px;text-align:center}
+.request-count{font-size:10px;color:#6a7c70;padding:0 2px}
+.request-card{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border:1px solid #e3e9e3;border-radius:12px;background:#fff}
+.request-card-main{display:flex;flex-direction:column;gap:7px;min-width:0}
+.request-card-main b{font-size:12px;font-weight:700;color:#20302a}
+.request-chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.request-chips .chip{font-size:9.5px;padding:3px 8px;border-radius:999px;background:#eef3ee;color:#3d5347;border:1px solid #e3ebe3}
+.request-chips .chip.code{font-family:ui-monospace,Menlo,monospace;letter-spacing:.3px;background:#f4f6f4}
+.request-branch{font-size:9.5px;color:#6a7c70}
+.request-card-side{display:flex;align-items:center;gap:12px;flex:0 0 auto}
+.request-available{display:flex;flex-direction:column;align-items:center;line-height:1.1}
+.request-available b{font-size:15px;color:#1d4d33}
+.request-available span{font-size:9px;color:#6a7c70}
+#requestSearch:focus{outline:none;border-color:#2f7d55;box-shadow:0 0 0 3px rgba(47,125,85,.15)}
+@media (max-width:560px){.request-card{flex-direction:column;align-items:stretch;gap:10px}.request-card-side{justify-content:space-between}.request-card-side .btn{flex:1 1 auto}}
+@media (max-width:700px){.workspace{grid-template-columns:minmax(0,1fr);min-width:0}.card{min-width:0}.table-wrap{max-width:100%;overflow-x:auto}.summary{grid-template-columns:1fr 1fr}.card-head{flex-wrap:wrap;gap:6px}.search-row{flex-wrap:wrap;gap:6px}.search-row .search-box{flex:1 1 100%}.search-row .date-box,.search-row .status-select{flex:1 1 auto}}
 .veil{position:fixed;inset:0;background:#12251dc4;display:none;align-items:center;justify-content:center;padding:20px;z-index:30;backdrop-filter:blur(3px)}
 .veil.open{display:flex}
-.dialog{background:#fff;width:min(480px,100%);max-height:90vh;overflow:auto;border-radius:17px;padding:20px;box-shadow:0 30px 80px #0004}
+.dialog{background:#fff;width:min(480px,100%);max-height:calc(100vh - 32px);overflow:hidden;display:flex;flex-direction:column;border-radius:17px;padding:20px;box-shadow:0 30px 80px #0004}
+.dialog>.form,.dialog>#saleBody{overflow:auto;min-height:0;flex:1 1 auto}
+.dialog-actions{position:sticky;bottom:0;background:#fff;padding-top:10px;border-top:1px solid var(--line);flex:0 0 auto}
+/* A name may be long; the numbers a cashier is counting must not move for it. */
+.grid.fixed{table-layout:fixed;width:100%;--q:78px;--c:104px;--t:104px;--x:64px;--e:86px;--k:96px;--v:86px}
+.grid.fixed td.clamp{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+.grid.fixed td.num,.grid.fixed th.num{text-align:center;white-space:nowrap}
+.grid.fixed td.num input{width:100%;min-width:0;text-align:center}
+/* A till can be a 320px-wide screen: shrink the number columns and their padding so the name still reads
+   and all three numbers stay on screen. */
+@media (max-width:560px){
+  .grid.fixed{--q:48px;--c:54px;--t:52px;--x:36px;--e:50px;--k:56px;--v:50px}
+  .grid.fixed th,.grid.fixed td{padding:5px 3px;font-size:10px}
+  .grid.fixed td.num input{padding:5px 2px;font-size:11px}
+  .dialog{padding:12px}
+  .table-wrap{max-height:none}
+}
 .dialog.wide{width:min(820px,100%)}
 .dialog-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px;gap:10px}
 .dialog-head h3{font-size:16px;margin:0;font-weight:600}
@@ -136,6 +191,14 @@ table.grid tr:last-child td{border-bottom:0}
 .dialog-actions>*{flex:1}
 .notice{padding:10px 13px;border-radius:10px;margin-bottom:11px;background:#eaf4ed;color:#386f4d;font-size:10.5px}
 .notice.error{background:#faecea;color:#984a43}
+/* A till that was killed mid-sale says so on a bar of its own: it must never push the screen around
+   or hide behind the search box. */
+#recoveryBar{position:fixed;inset:auto 0 0 0;z-index:60;display:flex;align-items:flex-start;gap:10px;background:#faecea;color:#8d3f39;border-top:2px solid #d8a29b;padding:11px 14px;font-size:12px;line-height:1.7;box-shadow:0 -6px 18px rgba(0,0,0,.12)}
+#recoveryBar span{flex:1 1 auto}
+#clockBar{position:fixed;inset:auto 0 0 0;z-index:59;display:flex;align-items:flex-start;gap:10px;background:#fdf3dd;color:#8a5a12;border-top:2px solid #e3c489;padding:11px 14px;font-size:12px;line-height:1.7}
+#clockBar span{flex:1 1 auto}
+#clockBar button{border:1px solid #e3c489;background:#fff;color:#8a5a12;border-radius:8px;width:26px;height:26px;font-size:15px;line-height:1;flex:0 0 auto}
+#recoveryBar button{border:1px solid #d8a29b;background:#fff;color:#8d3f39;border-radius:8px;width:26px;height:26px;font-size:15px;line-height:1;flex:0 0 auto}
 .receipt{font-family:Arial,sans-serif;color:#111;width:280px;max-width:100%;margin:auto;display:none}
 .print-only{display:none}
 .loading{opacity:.55;pointer-events:none}
@@ -157,6 +220,7 @@ table.grid tr:last-child td{border-bottom:0}
 .date-box input{border:0;background:transparent;font:inherit;width:128px;padding:0}
 .status-select{border:1px solid #e3e9e3;border-radius:10px;padding:9px 10px;background:#fff;font:inherit;font-size:12.5px;color:#3d5246}
 .grid tbody tr.row-alert td{background:#fdf4f2}
+.tag{display:inline-block;font-size:10px;line-height:16px;padding:0 6px;border-radius:999px;background:#fff4e0;color:#8a5a00;border:1px solid #f0d9ae;margin-inline-start:4px;font-weight:600}
 </style>
 </head>
 <body>
@@ -167,6 +231,8 @@ table.grid tr:last-child td{border-bottom:0}
     <span class="pill" id="connection"><i class="dot"></i> محلي جاهز</span>
     <span class="pill" id="syncPill"><i class="dot amber"></i> المزامنة —</span>
     <button class="btn" id="shiftBtn">فتح الوردية</button>
+    <button class="btn" id="stockBtn">المخزون</button>
+    <button class="btn" id="cashBtn">حركة نقدية</button>
     <button class="btn" id="printerBtn">الطابعة</button>
     <div class="user-chip" id="userChip"><span class="avatar" id="userAvatar">؟</span><div><b id="userName">غير مسجل</b><small id="userBranch">سجّل الدخول</small></div></div>
     <button class="btn ghost small" id="settingsBtn" title="إعدادات المسؤول">⚙ الإعدادات</button>
@@ -181,6 +247,7 @@ table.grid tr:last-child td{border-bottom:0}
   <button class="mod" data-view="returns"><i></i> المرتجعات والاستبدال</button>
   <button class="mod" data-view="attendance"><i></i> الحضور والنقاط</button>
   <button class="mod" data-view="shifts"><i></i> ورديات الكاشير</button>
+  <button class="mod" data-view="reports"><i></i> التقارير</button>
   <button class="mod" data-view="branches"><i></i> الفروع</button>
 </nav>
 <div class="workspace" id="workspace">
@@ -192,7 +259,7 @@ table.grid tr:last-child td{border-bottom:0}
       <div class="metric"><span>في انتظار المزامنة</span><b id="pendingCount">—</b></div>
       <div class="metric"><span>أصناف محمّلة</span><b id="productCount">—</b></div>
     </section>
-    <div id="notice"></div>
+    <div id="notice"></div><div id="lastSaleBar" class="notice" style="display:none"></div><div id="lastReturnBar" class="notice" style="display:none"></div><div id="syncIssues" class="notice error" style="display:none"></div>
 
     <section id="sellView">
       <div class="card search-panel"><div class="search-row"><label class="search-box"><span>⌕</span><input id="search" autocomplete="off" autofocus placeholder="امسح الباركود أو اكتب اسم المنتج / SKU..."/><kbd style="font-size:9.5px;color:#7b897f">ENTER</kbd></label><button class="btn primary" id="searchBtn">بحث</button></div><div class="search-hint">قارئ الباركود الذي يعمل كلوحة مفاتيح مدعوم مباشرة · اضغط Enter بعد المسح · F2 للبحث · F8 للحفظ</div></div>
@@ -202,32 +269,39 @@ table.grid tr:last-child td{border-bottom:0}
 
     <section id="stockView" class="hidden">
       <div class="card"><div class="card-head"><h2>المخازن والأرصدة</h2><small id="stockMeta">أرصدة مخزن الفرع من نفس قاعدة بيانات الموقع</small></div>
-        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row"><label class="search-box"><span>⌕</span><input id="stockSearch" placeholder="ابحث بكود الصنف أو الباركود…"/></label><label class="date-box">المقاس <input id="stockSize" style="width:90px" placeholder="مثال M"/></label><button class="btn primary" id="stockReload">تحديث</button><button class="btn" id="requestTransferBtn">طلب من فرع</button></div></div>
-        <div class="table-wrap"><table class="grid" id="stockTable"><thead><tr><th>الموقع</th><th>SKU</th><th>الموديل</th><th>المقاس / اللون</th><th>الرصيد الفعلي</th><th>المحجوز</th><th>المتاح</th><th></th></tr></thead><tbody id="stockList"></tbody></table></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row"><label class="search-box"><span>⌕</span><input id="stockSearch" placeholder="ابحث بكود الصنف أو الباركود…"/></label><label class="date-box">المقاس <input id="stockSize" style="width:90px" placeholder="مثال M"/></label><button class="btn icon" id="stockReload" title="تحديث" aria-label="تحديث">↻</button></div></div>
+        <div class="table-wrap"><table class="grid" id="stockTable"><thead><tr><th>الموقع</th><th>SKU</th><th>الموديل</th><th>المقاس / اللون</th><th>الرصيد الفعلي</th><th>المحجوز</th><th>المتاح</th></tr></thead><tbody id="stockList"></tbody></table></div>
       </div>
     </section>
 
     <section id="transfersView" class="hidden">
-      <div class="card"><div class="card-head"><h2>التحويلات</h2><small>الطلبات الصادرة والواردة لفرعك</small><button class="btn primary small" id="newTransferBtn">طلب تحويل جديد</button></div>
+      <div class="card" id="requestCard">
+        <div class="card-head"><h2>اطلب صنف من فرع تاني</h2><small>ابحث بكود الصنف أو اسم الموديل أو اسم الفرع. الأرقام هنا متاح المخزون بس، من غير أي مبيعات أو عملاء.</small></div>
+        <div class="card-body">
+          <div class="search-row"><label class="search-box"><span>⌕</span><input id="requestSearch" placeholder="ابحث بكود الصنف أو اسمه أو اسم الفرع…"/></label></div>
+          <div id="requestResults" class="request-results"><div class="request-hint">اكتب كود الصنف أو اسمه أو اسم الفرع لعرض المتاح.</div></div>
+        </div>
+      </div>
+      <div class="card"><div class="card-head"><h2>التحويلات</h2><small>الطلبات الصادرة والواردة لفرعك</small><div class="row-actions"><button class="btn small" id="transfersCsv">تصدير CSV</button><button class="btn small icon" id="transfersReload" title="تحديث" aria-label="تحديث">↻</button></div></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
           <label class="search-box"><span>⌕</span><input id="transfersSearch" placeholder="رقم المستند…"/></label><select id="transfersStatus" class="status-select"><option value="">كل الحالات</option><option value="draft">مسودة</option><option value="approved">معتمد</option><option value="preparing">قيد التجهيز</option><option value="in_transit">في الطريق</option><option value="partially_received">استلام جزئي</option><option value="completed">مكتمل</option><option value="cancelled">ملغي</option></select>
           <label class="date-box">من <input type="date" lang="ar-EG" id="transfersFrom"/></label>
           <label class="date-box">إلى <input type="date" lang="ar-EG" id="transfersTo"/></label>
           <button class="btn" data-clear="transfers">مسح</button>
         </div></div>
-        <div class="table-wrap"><table class="grid" id="transfersTable"><thead><tr><th>المستند</th><th>من</th><th>إلى</th><th>الحالة</th><th>الأصناف</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody id="transfersList"></tbody></table></div>
+        <div class="table-wrap"><table class="grid" id="transfersTable"><thead><tr><th>المستند</th><th>من</th><th>إلى</th><th>الحالة</th><th>مرسل / مستلم</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody id="transfersList"></tbody></table></div>
       </div>
     </section>
 
     <section id="salesView" class="hidden">
       <div class="card"><div class="card-head"><h2>الفواتير والمبيعات</h2><small id="salesMeta">فواتير الفرع من نفس قاعدة بيانات الموقع</small><button class="btn small" id="salesReload">تحديث</button></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
-          <label class="search-box"><span>⌕</span><input id="salesSearch" placeholder="رقم الفاتورة…"/></label><select id="salesStatus" class="status-select"><option value="">كل الحالات</option><option value="posted">مرحّلة</option><option value="voided">ملغاة</option></select>
+          <label class="search-box"><span>⌕</span><input id="salesSearch" placeholder="رقم الفاتورة…"/></label><select id="salesBranch" class="status-select"><option value="">كل الفروع</option></select><select id="salesStatus" class="status-select"><option value="">كل الحالات</option><option value="posted">مرحّلة</option><option value="voided">ملغاة</option></select>
           <label class="date-box">من <input type="date" lang="ar-EG" id="salesFrom"/></label>
           <label class="date-box">إلى <input type="date" lang="ar-EG" id="salesTo"/></label>
           <button class="btn" data-clear="sales">مسح</button>
         </div></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>الفرع</th><th>الحالة</th><th>رقم الفاتورة</th><th>العميل</th><th>القطع</th><th>الإجمالي</th><th>المدفوع</th><th>التاريخ</th><th></th></tr></thead><tbody id="salesList"></tbody></table></div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>رقم الفاتورة</th><th>الفرع</th><th>العميل</th><th>القطع</th><th>الإجمالي</th><th>المدفوع</th><th>الحالة</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody id="salesList"></tbody></table></div>
       </div>
     </section>
 
@@ -242,12 +316,26 @@ table.grid tr:last-child td{border-bottom:0}
           <label class="date-box">إلى <input type="date" lang="ar-EG" id="returnsTo"/></label>
           <button class="btn" data-clear="returns">مسح</button>
         </div></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>رقم المستند</th><th>الفرع</th><th>الفاتورة الأصلية</th><th>السبب</th><th>القطع</th><th>المسترد</th><th>التاريخ</th></tr></thead><tbody id="returnsList"></tbody></table></div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>رقم المستند</th><th>الفرع</th><th>الفاتورة الأصلية</th><th>السبب</th><th>القطع</th></tr></thead><tbody id="returnsList"></tbody></table></div>
       </div>
     </section>
 
     <section id="attendanceView" class="hidden">
-      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>الحضور والنقاط</h2><small id="attendanceMeta">سجّل حضورك وانصرافك من هنا</small><div class="row-actions"><button class="btn primary small" id="clockInBtn">تسجيل حضور</button><button class="btn small" id="clockOutBtn">تسجيل انصراف</button></div></div>
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-head"><h2>الحضور والانصراف</h2><small id="attendanceMeta">أحداث الحضور واحتساب النقاط وفق قواعد الجدول.</small>
+          <div class="row-actions"><button class="btn small" id="attendanceCsv">تصدير CSV</button><button class="btn small" id="attendanceReload">تحديث البيانات</button><button class="btn primary small" id="attendanceAction">إجراء جديد</button></div></div>
+        <div class="card-body">
+          <div class="att-summary">
+            <div class="att-sum-item"><span>داخل الوردية</span><b id="attIn">0</b></div>
+            <div class="att-sum-item"><span>انصرف</span><b id="attOut">0</b></div>
+            <div class="att-sum-item"><span>لم يسجل</span><b id="attMissing">0</b></div>
+          </div>
+          <div class="att-last" id="attLast">جارٍ قراءة آخر تسجيل…</div>
+        </div>
+      </div>
+      <div id="attendanceGrid" class="att-grid"></div>
+      <div class="card" style="margin-top:14px">
+        <div class="card-head"><h2>سجل الحركات</h2><small>كل أحداث الحضور المسجلة</small></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
           <label class="search-box"><span>⌕</span><input id="attendanceSearch" placeholder="اسم الموظف…"/></label><select id="attendanceSource" class="status-select"><option value="">كل المصادر</option><option value="clock_in">حضور</option><option value="clock_out">انصراف</option></select>
           <label class="date-box">من <input type="date" lang="ar-EG" id="attendanceFrom"/></label>
@@ -267,6 +355,24 @@ table.grid tr:last-child td{border-bottom:0}
           <button class="btn" data-clear="shifts">مسح</button>
         </div></div>
         <div class="table-wrap"><table class="grid"><thead><tr><th>الكاشير</th><th>الفرع</th><th>الفتح</th><th>الإغلاق</th><th>رصيد البداية</th><th>المتوقع</th><th>الفعلي</th><th>الفرق</th><th>المراجعة</th></tr></thead><tbody id="shiftsList"></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="reportsView" class="hidden">
+      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>التقارير</h2><small id="reportsMeta">تقارير الفرع من بياناته المسجلة</small><div class="row-actions"><button class="btn small" id="reportsReload">تحديث</button><button class="btn small" id="reportsCsv">تصدير CSV</button></div></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed">
+          <div class="tabs-row" id="reportsTabs">
+            <button class="tab active" data-report="sales">المبيعات والأرباح</button>
+            <button class="tab" data-report="attendance">الحضور والنقاط</button>
+            <button class="tab" data-report="expenses">المصروفات</button>
+          </div>
+          <div class="search-row" style="margin-top:10px">
+            <label class="date-box">من <input type="date" lang="ar-EG" id="reportsFrom"/></label>
+            <label class="date-box">إلى <input type="date" lang="ar-EG" id="reportsTo"/></label>
+            <button class="btn" data-clear="reports">مسح</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table class="grid"><thead id="reportsHead"></thead><tbody id="reportsList"></tbody></table></div>
       </div>
     </section>
 
@@ -312,8 +418,22 @@ table.grid tr:last-child td{border-bottom:0}
 
 <div class="veil" id="shiftDialog"><div class="dialog"><div class="dialog-head"><h3 id="shiftTitle">فتح وردية جديدة</h3><button data-close="shiftDialog">×</button></div><div class="form" id="shiftForm"><label class="field"><span id="shiftLabel">رصيد النقدية الافتتاحي (جنيه)</span><input id="shiftAmount" inputmode="decimal" value="0"/></label><div class="notice">يتم حساب النقدية المتوقعة من رصيد الافتتاح والمدفوعات النقدية المسجلة خلال الوردية.</div><div class="dialog-actions"><button class="btn" data-close="shiftDialog">إلغاء</button><button class="btn primary" id="shiftSubmit">فتح الوردية</button></div></div></div></div>
 
+<div class="veil" id="cashDialog"><div class="dialog"><div class="dialog-head"><h3>حركة نقدية على الدرج</h3><button data-close="cashDialog">×</button></div><div class="form"><label class="field"><span>نوع الحركة</span><select id="cashKind"><option value="drop">توريد للخزنة (خارج من الدرج)</option><option value="payout">دفع لمورد (خارج من الدرج)</option><option value="topup">إضافة نقدية للدرج (داخل)</option></select></label><label class="field"><span>المبلغ (جنيه)</span><input id="cashAmount" inputmode="decimal" value="0"/></label><label class="field"><span>السبب (مطلوب)</span><input id="cashReason" placeholder="مثال: توريد للخزنة / دفع لمورد"/></label><div class="notice" id="cashHint"></div><div class="dialog-actions"><button class="btn" data-close="cashDialog">إلغاء</button><button class="btn primary" id="cashSubmit">تسجيل الحركة</button></div></div></div></div>
+
+<div class="veil" id="stockDialog"><div class="dialog wide"><div class="dialog-head"><h3>المخزون</h3><button data-close="stockDialog">×</button></div>
+<div class="form"><div class="tabs" style="display:flex;gap:8px;margin-bottom:10px"><button class="btn small" data-stock-tab="receive">استلام من مورد</button><button class="btn small" data-stock-tab="return">إرجاع للمورد</button><button class="btn small" data-stock-tab="count">جرد</button></div><div id="stockPanel"></div><div class="notice" id="stockHint"></div>
+<div class="dialog-actions"><button class="btn" data-close="stockDialog">إغلاق</button><button class="btn primary" id="stockSave">حفظ</button></div></div></div></div>
+
 <div class="veil" id="saleDialog"><div class="dialog wide"><div class="dialog-head"><h3 id="saleTitle">فاتورة</h3><button data-close="saleDialog">×</button></div><div id="saleBody"></div>
-<div class="dialog-actions"><button class="btn" data-close="saleDialog">إغلاق</button><button class="btn" id="salePrintReceipt">طباعة إيصال 80 مم</button><button class="btn primary" id="salePrintA4">طباعة فاتورة A4</button></div></div></div>
+<div class="dialog-actions"><button class="btn" data-close="saleDialog">إغلاق</button><button class="btn" id="saleVoid">إلغاء الفاتورة</button><button class="btn" id="salePrintReceipt">طباعة إيصال 80 مم</button><button class="btn primary" id="salePrintA4">طباعة فاتورة A4</button></div></div></div>
+
+<div class="veil" id="voidDialog"><div class="dialog"><div class="dialog-head"><h3>إلغاء فاتورة</h3><button data-close="voidDialog">×</button></div>
+<div class="form">
+  <div class="notice" id="voidSummary"></div>
+  <label class="field"><span>سبب الإلغاء (مطلوب)</span><input id="voidReason" placeholder="مثال: العميل غيّر رأيه قبل ما يمشي"/></label>
+  <div class="notice error" id="voidHint" style="display:none"></div>
+</div>
+<div class="dialog-actions"><button class="btn" data-close="voidDialog">رجوع</button><button class="btn primary" id="voidSubmit">تأكيد الإلغاء</button></div></div></div>
 
 <div class="veil" id="transferDialog"><div class="dialog wide"><div class="dialog-head"><h3 id="transferTitle">طلب تحويل</h3><button data-close="transferDialog">×</button></div><div id="transferBody" class="form"></div>
 <div class="dialog-actions"><button class="btn" data-close="transferDialog">إغلاق</button><button class="btn primary" id="transferSubmit">إرسال الطلب</button></div></div></div>
@@ -330,29 +450,40 @@ function message(text,type='ok'){const node=$('notice');node.innerHTML=`<div cla
 function openDialog(id){$(id).classList.add('open')}function closeDialog(id){$(id).classList.remove('open')}
 document.addEventListener('click',e=>{const close=e.target.dataset?.close;if(close)closeDialog(close)});
 
-async function refreshSummary(){try{const d=await request('/v1/summary');$('todaySales').textContent=fmt(d.today.total_minor);$('todayCount').textContent=Number(d.today.invoices).toLocaleString('ar-EG');$('pendingCount').textContent=Number(d.pending).toLocaleString('ar-EG');$('productCount').textContent=Number(d.products||0).toLocaleString('ar-EG');currentShift=d.shift;$('shiftBtn').textContent=currentShift?'إغلاق الوردية':'فتح الوردية';$('shiftBtn').classList.toggle('primary',!!currentShift);$('connection').innerHTML='<i class="dot"></i> الخدمة المحلية متصلة';const blocked=Number(d.blocked||0);$('syncPill').innerHTML=blocked?`<i class="dot red"></i> ${blocked} فاتورة متوقفة عن المزامنة`:d.pending?`<i class="dot amber"></i> ${d.pending} في انتظار المزامنة`:'<i class="dot"></i> المزامنة محدثة';if(blocked)message('فيه '+blocked+' حركة مش متزامنة من فترة — متأكدش إنها وصلت للسيرفر. راجع النت أو كلم الإدارة.','error');}catch(e){$('connection').innerHTML='<i class="dot red"></i> تعذر الاتصال';$('syncPill').innerHTML='<i class="dot red"></i> غير متاح'}}
-async function search(){const text=$('search').value.trim();if(!text)return;try{const rows=await request('/v1/catalog/search?q='+encodeURIComponent(text));renderProducts(rows);if(rows.length===1&&rows[0].barcode===text)add(rows[0]);}catch(e){message(e.message,'error')}}
+async function refreshSummary(){try{const d=await request('/v1/summary');
+    // A till that was killed mid-sale says so once, in Arabic, on the first screen after it starts.
+        // A PC whose clock is wrong puts sales in the wrong day: say it, and say that the time is corrected.
+    if(d.clockSkewMinutes&&!window.__clockShown){window.__clockShown=true;const bar=document.createElement('div');bar.id='clockBar';const late=d.clockSkewMinutes>0;bar.innerHTML=`<span>ساعة الجهاز ${late?'متأخرة':'متقدمة'} ${Math.abs(d.clockSkewMinutes)} دقيقة عن السيرفر. وقت تسجيل البيع بيتصحح لوحده، لكن صلّح ساعة الجهاز عشان التقارير تطلع مظبوطة.</span><button type="button" aria-label="إغلاق">×</button>`;document.body.appendChild(bar);bar.querySelector('button').onclick=()=>bar.remove()}
+    // A return the office refuses must be visible with the reason, not just counted.
+    if(Array.isArray(d.syncIssues)&&d.syncIssues.length){const box=$('syncIssues');const label={['sale.posted']:'فاتورة',['return.posted']:'مرتجع',['shift.closed']:'وردية',['cash.moved']:'حركة نقدية',['stock.received']:'استلام',['stock.counted']:'جرد',['sale.voided']:'إلغاء فاتورة'};box.style.display='block';box.innerHTML='<b>حركات لسه ما وصلتش للسيرفر:</b> '+d.syncIssues.map((x)=>`${esc(label[x.type]||x.type)} ${esc(x.document||'')} — ${esc(x.reason||'بدون سبب مسجل')}`).join(' · ')}else{$('syncIssues').style.display='none'}
+    if(d.recovery&&!window.__recoveryShown){window.__recoveryShown=true;const bar=document.createElement('div');bar.id='recoveryBar';bar.innerHTML=`<span>${esc(d.recovery)}</span><button type="button" aria-label="إغلاق">×</button>`;document.body.appendChild(bar);bar.querySelector('button').onclick=()=>bar.remove()}$('todaySales').textContent=fmt(d.today.total_minor);$('todayCount').textContent=Number(d.today.invoices).toLocaleString('ar-EG');$('pendingCount').textContent=Number(d.pending).toLocaleString('ar-EG');$('productCount').textContent=Number(d.products||0).toLocaleString('ar-EG');currentShift=d.shift;$('shiftBtn').textContent=currentShift?'إغلاق الوردية':'فتح الوردية';$('shiftBtn').classList.toggle('primary',!!currentShift);$('connection').innerHTML='<i class="dot"></i> الخدمة المحلية متصلة';const blocked=Number(d.blocked||0);$('syncPill').innerHTML=blocked?`<i class="dot red"></i> ${blocked} فاتورة متوقفة عن المزامنة`:d.pending?`<i class="dot amber"></i> ${d.pending} في انتظار المزامنة`:'<i class="dot"></i> المزامنة محدثة';if(blocked)message('فيه '+blocked+' حركة مش متزامنة من فترة — متأكدش إنها وصلت للسيرفر. راجع النت أو كلم الإدارة.','error');}catch(e){$('connection').innerHTML='<i class="dot red"></i> تعذر الاتصال';$('syncPill').innerHTML='<i class="dot red"></i> غير متاح'}}
+async function search(autoAdd){const text=$('search').value.trim();if(!text)return;try{const rows=await request('/v1/catalog/search?q='+encodeURIComponent(text));renderProducts(rows);if(autoAdd===false)return;const exact=rows.filter(x=>String(x.barcode||'')===text||String(x.sku||'')===text);if(exact.length===1)add(exact[0]);else if(exact.length>1)message('الكود '+text+' مطبوع على أكثر من مقاس. اختر الصنف من القائمة.','error');}catch(e){message(e.message,'error')}}
 function renderProducts(rows){$('resultCount').textContent=rows.length+' نتيجة';if(!rows.length){$('products').innerHTML='<div class="empty"><b>لا توجد نتائج</b>راجع الباركود أو تأكد من تحميل كتالوج الفرع.</div>';return}$('products').innerHTML=rows.map((x,i)=>{const available=Math.max(0,Number(x.available??x.on_hand??0)-Number(x.reserved||0));const label=available===0?'غير متاح':available<=3?`متبقي ${available}`:`المتاح ${available}`;return `<button class="product" data-index="${i}"><span class="sku">${esc(x.model_code)} · ${esc(x.sku)}</span><strong>${esc(x.name)}</strong><div class="variant-meta">${esc(x.size)} · ${esc(x.color)}</div><div class="product-bottom"><span class="price">${fmt(x.price_minor)}</span><span class="available ${available===0?'none':available<=3?'low':''}">${label}</span></div></button>`}).join('');document.querySelectorAll('.product').forEach((b,i)=>b.onclick=()=>add(rows[i]));}
 function add(x){const available=Math.max(0,Number(x.available??x.on_hand??0)-Number(x.reserved||0));if(available<=0){message('لا توجد كمية متاحة من هذا المقاس واللون.','error');return}const found=cart.find(a=>a.variantId===x.variant_id);if(found){if(found.quantity+1>available){message('وصلت للكمية المتاحة من هذا المتغير.','error');return}found.quantity++}else cart.push({variantId:x.variant_id,sku:x.sku,name:x.name,size:x.size,color:x.color,priceMinor:Number(x.price_minor),quantity:1,available});drawCart();$('search').value='';$('search').focus()}
 function changeQty(id,delta){const item=cart.find(x=>x.variantId===id);if(!item)return;const next=item.quantity+delta;if(next<1){cart=cart.filter(x=>x.variantId!==id)}else if(next>item.available){message('لا يمكن تجاوز الرصيد المتاح.','error');return}else item.quantity=next;drawCart()}
 function drawCart(){const total=cart.reduce((n,x)=>n+x.quantity*x.priceMinor,0);$('cartTotal').textContent=fmt(total);if(!cart.length){$('cartItems').innerHTML='<div class="cart-empty"><span class="icon">▤</span>امسح صنفًا أو ابحث عنه لإضافته إلى الفاتورة</div>';return}$('cartItems').innerHTML=cart.map(x=>`<div class="cart-row"><div class="cart-row-top"><div><strong>${esc(x.name)}</strong><small>${esc(x.sku)} · ${esc(x.size)} · ${esc(x.color)}</small></div><span class="cart-row-price">${fmt(x.priceMinor*x.quantity)}</span></div><div class="cart-row-bottom"><div class="qty"><button data-action="minus" data-id="${x.variantId}">−</button><b>${x.quantity}</b><button data-action="plus" data-id="${x.variantId}">＋</button></div><button class="remove" data-action="remove" data-id="${x.variantId}">إزالة</button></div></div>`).join('');document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{const id=b.dataset.id;if(b.dataset.action==='remove'){cart=cart.filter(x=>x.variantId!==id);drawCart()}else changeQty(id,b.dataset.action==='plus'?1:-1)});}
 
-$('searchBtn').onclick=search;$('search').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();search()}});
+$('searchBtn').onclick=()=>search(true);$('search').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();search(true)}});
+// A cashier typing a name should see the shelf move without pressing anything. The barcode path keeps its
+// Enter: a scan ends with Enter, and adding on every keystroke would put the same piece in the cart twice.
+let searchTimer=null;
+$('search').addEventListener('input',()=>{const v=$('search').value.trim();clearTimeout(searchTimer);if(v.length<2)return;searchTimer=setTimeout(()=>{const now=$('search').value.trim();if(now.length>=2&&now===v)search(false)},140)});
 $('customerBtn').onclick=()=>openDialog('customerDialog');
 $('customerSearch').addEventListener('input',async e=>{const text=e.target.value.trim();if(text.length<2){$('customerResults').innerHTML='';return}try{const rows=await request('/v1/customers/search?q='+encodeURIComponent(text));$('customerResults').innerHTML=rows.map((x,i)=>`<button class="btn" style="justify-content:flex-start;width:100%" data-customer="${i}"><b>${esc(x.name)}</b> · •••• ${esc(x.phone_last4)}</button>`).join('')||'<small style="color:var(--muted)">لا نتائج</small>';document.querySelectorAll('[data-customer]').forEach((b,i)=>b.onclick=()=>selectCustomer(rows[i]));}catch(e){}});
 function selectCustomer(x){customer=x;$('customerName').textContent=x.name;$('customerPhone').textContent='•••• '+x.phone_last4;closeDialog('customerDialog')}
 $('createCustomer').onclick=async()=>{try{const d=await request('/v1/customers',{method:'POST',body:JSON.stringify({name:$('newCustomerName').value,phone:$('newCustomerPhone').value})});selectCustomer(d);$('newCustomerName').value='';$('newCustomerPhone').value='';}catch(e){message(e.message,'error')}};
 
 async function receiptModel(sale,reprint){const methodName={cash:'نقدي',card:'بطاقة',instapay:'InstaPay',wallet:'محفظة',other:'أخرى'};return sale;}
-async function tryPrinter(sale,reprint){let status=null;try{status=await request('/v1/print/status')}catch(e){return false}
- if(!status.configured)return false;
- try{const bitmap=await window.RECEIPT.render(sale,reprint,status.width||576);await request('/v1/print/bitmap',{method:'POST',body:JSON.stringify({invoiceNo:sale.invoice_no,reprint:!!reprint,bitmap})});return true}catch(e){message('تعذر إرسال الإيصال للطابعة: '+e.message,'error');return false}}
-async function printReceipt(saleId,reprint){try{const sale=await request('/v1/sales/'+saleId+'/receipt');if(await tryPrinter(sale,reprint))return;const methodName={cash:'نقدي',card:'بطاقة',instapay:'InstaPay',wallet:'محفظة',other:'أخرى'};$('receipt').innerHTML=`<h2>BIGGEST</h2><p>فاتورة بيع</p><p>${esc(sale.invoice_no)}</p><p>${new Date(sale.occurred_at).toLocaleString('ar-EG')}</p>${sale.customer?`<p>${esc(sale.customer.name)}</p>`:''}<table>${sale.lines.map(x=>`<tr><td>${esc(x.name)}<br>${esc(x.sku)} · ${esc(x.size)} · ${esc(x.color)} × ${x.quantity}</td><td style="text-align:left">${fmt(x.quantity*x.unit_price_minor)}</td></tr>`).join('')}<tr class="r-total"><td>الإجمالي</td><td style="text-align:left">${fmt(sale.total_minor)}</td></tr></table>${sale.payments.map(p=>`<p>${methodName[p.method]||p.method}: ${fmt(p.amount_minor)}</p>`).join('')}<p>شكرًا لزيارتكم BIGGEST</p>`;window.print()}catch(e){message('تم الحفظ، لكن تعذر تجهيز الطباعة: '+e.message,'error')}}
+async function tryPrinter(sale,reprint){let status=null;try{status=await request('/v1/print/status')}catch(e){return 'تعذر الوصول لخدمة الطباعة على الجهاز.'}
+ if(!status.configured)return 'مفيش طابعة متظبطة على الجهاز ده.';
+ try{const bitmap=await window.RECEIPT.render(sale,reprint,status.width||576);await request('/v1/print/bitmap',{method:'POST',body:JSON.stringify({invoiceNo:sale.invoice_no,reprint:!!reprint,bitmap})});return ''}catch(e){return e.message||'الطابعة رفضت الإيصال.'}}
+let lastReceiptSale=null;
+async function printReceipt(saleId,reprint){try{const sale=await request('/v1/sales/'+saleId+'/receipt');lastReceiptSale=saleId;const why=await tryPrinter(sale,reprint);if(!why)return true;message('الفاتورة '+sale.invoice_no+' محفوظة، لكن الإيصال لم يُطبع: '+why+' — اضغط F10 لإعادة الطباعة، أو من «الفواتير والمبيعات» ← «عرض وطباعة».','error');return false}catch(e){message('تم الحفظ، لكن تعذر تجهيز الطباعة: '+e.message,'error');return false}}
 
-$('checkout').onclick=async()=>{if(!cart.length)return message('الفاتورة فارغة.','error');if(!currentShift)return message('افتح الوردية قبل تسجيل المبيعات.','error');const total=cart.reduce((n,x)=>n+x.quantity*x.priceMinor,0);const method=$('paymentMethod').value;const payload={invoiceNo:currentInvoice,customerId:customer?.id,lines:cart.map(x=>({variantId:x.variantId,quantity:x.quantity,unitPriceMinor:x.priceMinor})),paidMinor:total,payments:[{method,amountMinor:total}]};try{const result=await request('/v1/sales',{method:'POST',body:JSON.stringify(payload)});message('تم تسجيل البيع محليًا بنجاح.');await printReceipt(result.saleId);await refreshSummary();cart=[];customer=null;$('customerName').textContent='عميل نقدي';$('customerPhone').textContent='اضغط لإضافة عميل للفاتورة';setInvoice();drawCart();}catch(e){message(e.message,'error')}};
+$('checkout').onclick=async()=>{if(!cart.length)return message('الفاتورة فارغة.','error');if(!currentShift)return message('افتح الوردية قبل تسجيل المبيعات.','error');const total=cart.reduce((n,x)=>n+x.quantity*x.priceMinor,0);const method=$('paymentMethod').value;const payload={invoiceNo:currentInvoice,customerId:customer?.id,lines:cart.map(x=>({variantId:x.variantId,quantity:x.quantity,unitPriceMinor:x.priceMinor})),paidMinor:total,payments:[{method,amountMinor:total}]};try{const result=await request('/v1/sales',{method:'POST',body:JSON.stringify(payload)});message('تم تسجيل البيع محليًا بنجاح.');showLastSale(result,payload);await printReceipt(result.saleId);await refreshSummary();cart=[];customer=null;$('customerName').textContent='عميل نقدي';$('customerPhone').textContent='اضغط لإضافة عميل للفاتورة';setInvoice();drawCart();}catch(e){message(e.message,'error')}};
 
 $('shiftBtn').onclick=()=>{if(currentShift){$('shiftTitle').textContent='إغلاق الوردية';$('shiftLabel').textContent='النقدية الفعلية في الدرج (جنيه)';$('shiftAmount').value=''}else{$('shiftTitle').textContent='فتح وردية جديدة';$('shiftLabel').textContent='رصيد النقدية الافتتاحي (جنيه)';$('shiftAmount').value='0'}openDialog('shiftDialog')};
-$('shiftSubmit').onclick=async()=>{const amount=Math.round(Number(String($('shiftAmount').value).replace(',','.'))*100)||0;try{if(currentShift){const d=await request('/v1/shifts/close',{method:'POST',body:JSON.stringify({actualCashMinor:amount})});message(`تم إغلاق الوردية. الفرق: ${fmt(d.varianceMinor)}`)}else{await request('/v1/shifts/open',{method:'POST',body:JSON.stringify({openingCashMinor:amount})});message('تم فتح الوردية.')}closeDialog('shiftDialog');await refreshSummary()}catch(e){message(e.message,'error')}};
+$('shiftSubmit').onclick=async()=>{const amount=Math.round(Number(String($('shiftAmount').value).replace(',','.'))*100)||0;try{if(currentShift){const d=await request('/v1/shifts/close',{method:'POST',body:JSON.stringify({actualCashMinor:amount})});let note='';try{const st=await request('/v1/print/status');if(st&&st.configured){const bm=await window.RECEIPT.renderReport(d,st.width||576);const r=await request('/v1/print/bitmap',{method:'POST',body:JSON.stringify({invoiceNo:'SHIFT-'+String(d.id||'').slice(0,8),bitmap:bm})});note=' · طُبع تقرير الوردية'+(st.queue||st.host?' على الطابعة ('+(st.queue||st.host)+')':' إلى ملف')+(r&&r.bytes?' · '+r.bytes+' بايت':'')}else{note=' · الطابعة غير مهيأة، لم يُطبع تقرير الوردية'}}catch(e){note=' · تعذرت طباعة تقرير الوردية: '+e.message}message(`تم إغلاق الوردية. الفرق: ${fmt(d.varianceMinor)}`+(d.flaggedMessage?' · '+d.flaggedMessage:'')+note)}else{await request('/v1/shifts/open',{method:'POST',body:JSON.stringify({openingCashMinor:amount})});message('تم فتح الوردية.')}closeDialog('shiftDialog');await refreshSummary()}catch(e){message(e.message,'error')}};
 
 $('printerBtn').onclick=()=>{openDialog('printerDialog');loadPrinterOptions();};
 async function loadPrinterOptions(){const box=$('printerStatus');box.textContent='جارٍ قراءة الطابعات…';
@@ -372,10 +503,199 @@ $('printerTest').onclick=async()=>{try{const r=await request('/v1/print/test',{m
 async function loadReturnOptions(){try{history=await request('/v1/sales?limit=60');$('returnSale').innerHTML=history.map(x=>`<option value="${x.id}">${esc(x.invoice_no)} · ${fmt(x.total_minor)}</option>`).join('')||'<option value="">لا توجد فواتير</option>';await renderReturnLines()}catch(e){message(e.message,'error')}}
 $('returnSale').onchange=()=>renderReturnLines();
 async function renderReturnLines(){const saleId=$('returnSale').value;if(!saleId){$('returnLines').innerHTML='';return}try{const sale=await request('/v1/sales/'+saleId+'/receipt');$('returnLines').innerHTML=sale.lines.map((x,i)=>`<label class="field"><span>${esc(x.name)} · ${esc(x.sku)} · ${esc(x.size)} · مباع: ${x.quantity}</span><input type="number" min="0" max="${x.quantity}" value="0" data-return-index="${i}"/></label>`).join('');window.__returnLines=sale.lines}catch(e){message(e.message,'error')}}
-$('returnSave').onclick=async()=>{const saleId=$('returnSale').value;if(!saleId)return message('اختار فاتورة أولًا.','error');const inputs=[...document.querySelectorAll('[data-return-index]')];const lines=inputs.map((input,i)=>({variantId:window.__returnLines[i].variant_id,quantity:Number(input.value)})).filter(x=>x.quantity>0);if(!lines.length)return message('حدد كمية واحدة على الأقل للإرجاع.','error');try{const d=await request('/v1/returns',{method:'POST',body:JSON.stringify({saleId,documentNo:'RT-'+Date.now().toString().slice(-9),reason:$('returnReason').value,lines})});message(`تم تسجيل المرتجع. القيمة المسجلة: ${fmt(d.refundMinor)}`);await refreshSummary();await loadReturnOptions();if(window.OFFICE)window.OFFICE.loadReturns();}catch(e){message(e.message,'error')}};
+$('returnSave').onclick=async()=>{const saleId=$('returnSale').value;if(!saleId)return message('اختار فاتورة أولًا.','error');const inputs=[...document.querySelectorAll('[data-return-index]')];const lines=inputs.map((input,i)=>({variantId:window.__returnLines[i].variant_id,quantity:Number(input.value)})).filter(x=>x.quantity>0);if(!lines.length)return message('حدد كمية واحدة على الأقل للإرجاع.','error');try{const d=await request('/v1/returns',{method:'POST',body:JSON.stringify({saleId,documentNo:(window.__returnDocNo&&window.__returnDocNo.saleId===saleId?window.__returnDocNo.no:(window.__returnDocNo={saleId,no:'RT-'+Date.now().toString().slice(-9)}).no),reason:$('returnReason').value,lines})});window.__returnDocNo=null;if(d.duplicate){message('المرتجع مسجل بالفعل — لم يُسجل مرتجع ثانٍ.')}else{message(`تم تسجيل المرتجع. القيمة المسجلة: ${fmt(d.refundMinor)}`);await printReturn(d.returnId,false);showLastReturn(d.returnId,d.refundMinor)}await refreshSummary();await loadReturnOptions();if(window.OFFICE)window.OFFICE.loadReturns();}catch(e){message(e.message,'error')}};
 
-window.addEventListener('keydown',e=>{if(e.key==='F2'){e.preventDefault();$('search').focus()}if(e.key==='F8'){e.preventDefault();$('checkout').click()}if(e.key==='Escape')document.querySelectorAll('.veil.open').forEach(x=>x.classList.remove('open'))});
+ // A cash movement is money leaving or joining the drawer without a sale: it must be recordable at the counter.
+$('cashBtn').onclick=async()=>{try{const d=await request('/v1/shifts/current');if(!d||!d.id)return message('افتح وردية قبل تسجيل حركة نقدية.','error');$('cashHint').textContent='';$('cashAmount').value='0';$('cashReason').value='';openDialog('cashDialog');setTimeout(()=>$('cashAmount').focus(),50)}catch(e){message(e.message,'error')}};
+$('cashSubmit').onclick=async()=>{const amount=Math.round(Number(String($('cashAmount').value).replace(',','.'))*100)||0;const reason=$('cashReason').value.trim();if(amount<=0)return message('اكتب مبلغ صحيح.','error');if(reason.length<2)return message('السبب مطلوب.','error');try{await request('/v1/cash/movement',{method:'POST',body:JSON.stringify({kind:$('cashKind').value,amountMinor:amount,reason})});message('تم تسجيل الحركة النقدية.');closeDialog('cashDialog');await refreshSummary()}catch(e){$('cashHint').textContent=e.message;message(e.message,'error')}};
+ 
+
+// --- Stock at the counter: a delivery in, part of it back, a count that disagrees ----------
+let stockTab='receive', rcvLines=[], retLines=[], retPick=null, countLines=[];
+const egp=(v)=>fmt(Number(v||0));
+function openStock(tab){stockTab=tab||'receive';$('stockHint').textContent='';$('stockDialog').classList.add('open');drawStock();}
+function drawStock(){
+  document.querySelectorAll('[data-stock-tab]').forEach(b=>b.classList.toggle('primary',b.dataset.stockTab===stockTab));
+  const p=$('stockPanel');
+  if(stockTab==='receive'){
+    p.innerHTML=`<label class="field"><span>المورد</span><input id="rcvSupplier" placeholder="اسم المورد"/></label>
+      <label class="field"><span>رقم مستند الاستلام (مطلوب)</span><input id="rcvDoc" dir="ltr" placeholder="SUP-1001"/></label>
+      <label class="field"><span>امسح الباركود أو ابحث بالاسم لإضافة صنف</span><input id="rcvSearch" placeholder="باركود / كود / اسم"/></label>
+      <div id="rcvResults"></div><div id="rcvLines"></div>
+      <div class="total-line"><span>إجمالي التكلفة</span><b id="rcvTotal">0.00 ج.م</b></div>`;
+    $('rcvSearch').addEventListener('keydown',stockSearch);
+    drawRcvLines();
+  } else if(stockTab==='return'){
+    p.innerHTML=`<label class="field"><span>رقم مستند الإرجاع (مطلوب)</span><input id="retDoc" dir="ltr" placeholder="RET-1001"/></label>
+      <label class="field"><span>السبب (مطلوب)</span><input id="retReason" placeholder="مثال: عيوب تصنيع"/></label>
+      <label class="field"><span>المورد اللي رجعت له البضاعة</span><input id="retSupplier" list="retSupplierList" placeholder="اكتب اسم المورد أو اختاره"/><datalist id="retSupplierList"></datalist></label>
+      <label class="field"><span>امسح الباركود أو ابحث عن الصنف لإضافته للمستند</span><input id="retSearch" placeholder="باركود / كود / اسم"/></label>
+      <div id="retResults"></div><div id="retLines"></div>
+      <div class="total-line"><span>إجمالي القطع المرتجعة</span><b id="retTotal">0</b></div>`;
+    $('retSearch').addEventListener('keydown',stockSearch);
+    drawRetLines();
+    // The suppliers this shop has already bought from, so the cashier picks one instead of typing a name
+    // that the office will then hold as a different supplier.
+    request('/v1/stock/suppliers').then(r=>{const dl=$('retSupplierList'); if(dl) dl.innerHTML=(r.suppliers||[]).map(x=>`<option value="${String(x.name).replace(/"/g,'&quot;')}">`).join('')}).catch(()=>{});
+  } else {
+    p.innerHTML=`<label class="field"><span>سبب الجرد (مطلوب)</span><input id="cntReason" placeholder="مثال: جرد أسبوعي"/></label>
+      <label class="field"><span>ابحث عن صنف لتسجيله في الجرد</span><input id="cntSearch" placeholder="باركود / كود / اسم"/></label>
+      <div id="cntResults"></div><div id="cntLines"></div>`;
+    $('cntSearch').addEventListener('keydown',stockSearch);
+    drawCntLines();
+  }
+}
+async function stockSearch(e){
+  if(e.key!=='Enter')return; e.preventDefault();
+  const input=e.target, q=input.value.trim(); if(!q)return;
+  try{ const rows=await request('/v1/stock/shelf?q='+encodeURIComponent(q));
+    const box=input.id==='rcvSearch'?$('rcvResults'):input.id==='retSearch'?$('retResults'):$('cntResults');
+    if(!rows.length){box.innerHTML='<div class="notice error">مفيش صنف بالكود أو الاسم ده في كتالوج الفرع.</div>';return}
+    box.innerHTML=rows.slice(0,8).map((r,i)=>`<button class="product" data-pick="${i}"><span class="sku">${esc(r.model_code)} · ${esc(r.sku)}</span><strong>${esc(r.name)}</strong><div class="variant-meta">${esc(r.size)} · ${esc(r.color)}</div><div class="product-bottom"><span class="available">المتاح ${r.on_hand}</span><span class="price">${r.avg_cost_minor===null?'بدون تكلفة':egp(r.avg_cost_minor)}</span></div></button>`).join('');
+    box.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>pick(input.id,rows[Number(b.dataset.pick)]));
+  }catch(err){message(err.message,'error')}
+}
+function pick(from,row){
+  if(from==='rcvSearch'){ if(!rcvLines.some(l=>l.variantId===row.variant_id)) rcvLines.push({variantId:row.variant_id,sku:row.sku,name:row.name,quantity:1,unitCostMinor:row.avg_cost_minor||0}); drawRcvLines(); }
+  else if(from==='retSearch'){ if(!retLines.some(l=>l.variantId===row.variant_id)) retLines.push({variantId:row.variant_id,sku:row.sku,name:row.name,quantity:1,onHand:Number(row.on_hand||0)}); drawRetLines(); }
+  else { if(!countLines.some(l=>l.variantId===row.variant_id)) countLines.push({variantId:row.variant_id,sku:row.sku,name:row.name,expected:Number(row.on_hand||0),counted:Number(row.on_hand||0)}); drawCntLines(); }
+  $('stockHint').textContent='';
+}
+function drawRcvLines(){
+  const box=$('rcvLines'); if(!box)return;
+  if(!rcvLines.length){box.innerHTML='<div class="notice">لسه مفيش أصناف. امسح صنف أو ابحث عنه.</div>';$('rcvTotal').textContent=egp(0);return}
+  box.innerHTML=`<div class="table-wrap"><table class="grid fixed"><colgroup><col/><col style="width:var(--q)"/><col style="width:var(--c)"/><col style="width:var(--t)"/><col style="width:var(--x)"/></colgroup><thead><tr><th>الصنف</th><th class="num">الكمية</th><th class="num">تكلفة الوحدة</th><th class="num">الإجمالي</th><th></th></tr></thead><tbody>${
+    rcvLines.map((l,i)=>`<tr><td class="clamp" title="${esc(l.name)}">${esc(l.name)}<br><small>${esc(l.sku)}</small></td>
+      <td class="num"><input data-rcv-q="${i}" inputmode="numeric" value="${l.quantity}"/></td>
+      <td class="num"><input data-rcv-c="${i}" inputmode="decimal" value="${(l.unitCostMinor/100).toFixed(2)}"/></td>
+      <td class="num">${egp(l.quantity*l.unitCostMinor)}</td>
+      <td><button class="btn small" data-rcv-x="${i}">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
+  box.querySelectorAll('[data-rcv-q]').forEach(el=>el.oninput=()=>{const i=Number(el.dataset.rcvQ);rcvLines[i].quantity=Math.max(1,Math.round(Number(el.value)||1));drawRcvLines()});
+  box.querySelectorAll('[data-rcv-c]').forEach(el=>el.oninput=()=>{const i=Number(el.dataset.rcvC);rcvLines[i].unitCostMinor=Math.round((Number(String(el.value).replace(',','.'))||0)*100);drawRcvLines()});
+  box.querySelectorAll('[data-rcv-x]').forEach(el=>el.onclick=()=>{rcvLines.splice(Number(el.dataset.rcvX),1);drawRcvLines()});
+  $('rcvTotal').textContent=egp(rcvLines.reduce((n,l)=>n+l.quantity*l.unitCostMinor,0));
+}
+function drawRetLines(){
+  const box=$('retLines'); if(!box)return;
+  if(!retLines.length){box.innerHTML='<div class="notice">لسه مفيش أصناف في المستند. امسح صنف أو ابحث عنه.</div>';$('retTotal').textContent='0';return}
+  box.innerHTML=`<div class="table-wrap"><table class="grid fixed"><colgroup><col/><col style="width:var(--q)"/><col style="width:var(--e)"/><col style="width:var(--x)"/></colgroup><thead><tr><th>الصنف</th><th class="num">الكمية</th><th class="num">المتاح</th><th></th></tr></thead><tbody>${
+    retLines.map((l,i)=>`<tr><td class="clamp" title="${esc(l.name)}">${esc(l.name)}<br><small>${esc(l.sku)}</small></td>
+      <td class="num"><input data-ret-q="${i}" inputmode="numeric" value="${l.quantity}"/></td>
+      <td class="num">${l.onHand}</td>
+      <td><button class="btn small" data-ret-x="${i}">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
+  box.querySelectorAll('[data-ret-q]').forEach(el=>el.oninput=()=>{const i=Number(el.dataset.retQ);retLines[i].quantity=Math.max(1,Math.round(Number(el.value)||1));drawRetLines()});
+  box.querySelectorAll('[data-ret-x]').forEach(el=>el.onclick=()=>{retLines.splice(Number(el.dataset.retX),1);drawRetLines()});
+  $('retTotal').textContent=String(retLines.reduce((n,l)=>n+l.quantity,0));
+}
+function drawCntLines(){
+  const box=$('cntLines'); if(!box)return;
+  if(!countLines.length){box.innerHTML='<div class="notice">لسه مفيش أصناف في الجرد.</div>';return}
+  box.innerHTML=`<div class="table-wrap"><table class="grid fixed"><colgroup><col/><col style="width:var(--e)"/><col style="width:var(--k)"/><col style="width:var(--v)"/></colgroup><thead><tr><th>الصنف</th><th class="num">المتوقع</th><th class="num">المعدود</th><th class="num">الفرق</th></tr></thead><tbody>${
+    countLines.map((l,i)=>`<tr><td class="clamp" title="${esc(l.name)}">${esc(l.name)}<br><small>${esc(l.sku)}</small></td><td class="num">${l.expected}</td>
+      <td class="num"><input data-cnt="${i}" inputmode="numeric" value="${l.counted}"/></td>
+      <td class="num">${l.counted-l.expected>0?'+':''}${l.counted-l.expected}</td></tr>`).join('')}</tbody></table></div>`;
+  box.querySelectorAll('[data-cnt]').forEach(el=>el.oninput=()=>{const i=Number(el.dataset.cnt);countLines[i].counted=Math.max(0,Math.round(Number(el.value)||0));drawCntLines()});
+}
+$('stockBtn').onclick=()=>openStock('receive');
+document.querySelectorAll('[data-stock-tab]').forEach(b=>b.onclick=()=>{stockTab=b.dataset.stockTab;drawStock()});
+$('stockSave').onclick=async()=>{
+  try{
+    if(stockTab==='receive'){
+      const doc=$('rcvDoc').value.trim(); const supplier=$('rcvSupplier').value.trim();
+      if(doc.length<3)return message('رقم مستند الاستلام مطلوب.','error');
+      if(!rcvLines.length)return message('ضيف صنف واحد على الأقل.','error');
+      const r=await request('/v1/stock/receipt',{method:'POST',body:JSON.stringify({documentNo:doc,supplier:supplier||undefined,lines:rcvLines.map(l=>({variantId:l.variantId,quantity:l.quantity,unitCostMinor:l.unitCostMinor}))})});
+      message('تم تسجيل الاستلام '+r.documentNo+' — '+r.lines.length+' صنف.'); rcvLines=[]; $('stockDialog').classList.remove('open'); await refreshSummary();
+    } else if(stockTab==='return'){
+      const doc=$('retDoc').value.trim(); const reason=$('retReason').value.trim();
+      if(doc.length<3)return message('رقم مستند الإرجاع مطلوب.','error');
+      if(!retLines.length)return message('ضيف صنف واحد على الأقل.','error');
+      if(reason.length<2)return message('السبب مطلوب.','error');
+      const over=retLines.find(l=>l.quantity>l.onHand); if(over)return message('الكمية أكبر من المتاح في '+over.name+' — المتاح '+over.onHand+'.','error');
+      const supplier=$('retSupplier').value.trim();
+      const r=await request('/v1/stock/supplier-return',{method:'POST',body:JSON.stringify({documentNo:doc,reason,supplierName:supplier||undefined,lines:retLines.map(l=>({variantId:l.variantId,quantity:l.quantity}))})});
+      message('تم تسجيل الإرجاع '+r.documentNo+' — '+r.lines.length+' صنف.'); retLines=[]; $('stockDialog').classList.remove('open'); await refreshSummary();
+    } else {
+      const changed=countLines.filter(l=>l.counted!==l.expected);
+      if(!countLines.length)return message('ضيف صنف واحد على الأقل للجرد.','error');
+      const reason=$('cntReason').value.trim(); if(reason.length<2)return message('سبب الجرد مطلوب.','error');
+      const r=await request('/v1/stock/count',{method:'POST',body:JSON.stringify({reason:reason.trim(),lines:countLines.map(l=>({variantId:l.variantId,countedQuantity:l.counted}))})});
+      message('تم تسجيل الجرد — '+r.lines.filter(l=>l.delta!==0).length+' صنف بفرق.'); countLines=[]; $('stockDialog').classList.remove('open'); await refreshSummary();
+    }
+  }catch(e){$('stockHint').textContent=e.message;message(e.message,'error')}
+};
+
+window.addEventListener('keydown',e=>{
+ if(e.key==='F2'){e.preventDefault();$('search').focus()}
+ if(e.key==='F8'){e.preventDefault();$('checkout').click()}
+ // A cashier with a scanner and a numpad should reach the shift without leaving the keyboard.
+ if(e.key==='F9'){e.preventDefault();const open=document.querySelector('.veil.open');if(open){const submit=open.querySelector('.btn.pri,button.pri,#shiftSubmit');if(submit)submit.click();}else{$('shiftBtn').click();setTimeout(()=>$('shiftAmount').focus(),50)}}
+ if(e.key==='Enter'&&document.getElementById('shiftDialog')?.classList.contains('open')){e.preventDefault();$('shiftSubmit').click()}
+ // A receipt that did not print is a queue at the counter: one key brings the same invoice back.
+ if(e.key==='F10'){e.preventDefault();if(lastReceiptSale)printReceipt(lastReceiptSale,true);else message('مفيش إيصال فاتورة محتاج إعادة طباعة.','error')}
+if(e.key==='Escape')document.querySelectorAll('.veil.open').forEach(x=>x.classList.remove('open'))
+});
 setInvoice();drawCart();
+// The customer walks out with a return document, so taking a return prints it, once. A reprint is a
+// separate, deliberate act and carries the "copy" mark so two papers can be told apart.
+async function printReturn(retId,reprint){
+  try{
+    const st=await request('/v1/print/status');
+    if(!st||!st.configured){message('المرتجع اتسجل، لكن الطابعة غير مهيأة فمفيش ورقة اتطبع.','error');return false}
+    const d=await request('/v1/returns/'+retId+'/receipt');
+    const bitmap=await window.RECEIPT.renderReturn(d,!!reprint,st.width||576);
+    await request('/v1/print/bitmap',{method:'POST',body:JSON.stringify({invoiceNo:d.document_no,reprint:!!reprint,bitmap})});
+    message(reprint?'تم إرسال نسخة من إيصال المرتجع للطابعة.':'تم طباعة إيصال المرتجع '+d.document_no+'.');
+    return true;
+  }catch(e){message('المرتجع اتسجل، لكن الإيصال ما طبعش: '+e.message,'error');return false}
+}
+window.printReturn=printReturn;
+function showLastReturn(retId,refundMinor){
+  const bar=$('lastReturnBar'); if(!bar)return;
+  bar.style.display='block';
+  bar.innerHTML=`<span>المرتجع اتسجل بإجمالي <b>${fmt(refundMinor||0)}</b> — القطعة رجعت للمخزن وإيصال المرتجع اتطبع.</span>
+    <button class="btn small" id="reprintReturn">إعادة طباعة الإيصال</button>`;
+  $('reprintReturn').onclick=()=>printReturn(retId,true);
+}
+// The invoice just rung stays on the screen with its two next steps: reprint it, or cancel it. A cashier
+// who rang the wrong invoice should not have to find it in a list first.
+function showLastSale(result,payload){
+  const bar=$('lastSaleBar'); if(!bar)return;
+  const total=payload.lines.reduce((n,l)=>n+l.quantity*l.unitPriceMinor,0);
+  bar.style.display='block';
+  bar.innerHTML=`<span>الفاتورة <b>${esc(payload.invoiceNo)}</b> بإجمالي <b>${fmt(total)}</b> — محفوظة على الجهاز.</span>
+    <button class="btn small" id="voidLast">إلغاء الفاتورة</button>
+    <button class="btn small" id="reprintLast">إعادة طباعة (F10)</button>`;
+  $('voidLast').onclick=()=>openVoid(result.saleId,payload.invoiceNo,total);
+  $('reprintLast').onclick=()=>printReceipt(result.saleId,true);
+}
+function markLastSaleVoided(invoiceNo){
+  const bar=$('lastSaleBar'); if(!bar)return;
+  bar.style.display='block';
+  bar.innerHTML=`<span>الفاتورة <b>${esc(invoiceNo)}</b> ملغية — البضاعة رجعت للمخزن والدرج اتصحح. الفاتورة نفسها لسه في السجل.</span>`;
+}
+// Cancelling an invoice from the till: it says which invoice and how much first, it insists on a reason,
+// and it shows the refusal the server gave in Arabic if the rule says no.
+let voidTarget=null;
+function openVoid(id,invoiceNo,total){
+  voidTarget={id,invoiceNo,total};
+  $('voidSummary').innerHTML=`هتلغي الفاتورة <b>${esc(invoiceNo)}</b> بإجمالي <b>${fmt(total)}</b>. البضاعة هترجع للمخزن، والكاش اللي فيها مش هيتحسب في الدرج، والفاتورة تفضل في السجل معلّمة «ملغية».`;
+  $('voidReason').value=''; $('voidHint').style.display='none'; $('voidHint').textContent='';
+  openDialog('voidDialog'); setTimeout(()=>{try{$('voidReason').focus()}catch{}},60);
+}
+window.openVoid=openVoid;
+$('voidSubmit').onclick=async()=>{
+  if(!voidTarget)return;
+  const reason=$('voidReason').value.trim();
+  if(reason.length<3){$('voidHint').style.display='block';$('voidHint').textContent='اكتب سبب الإلغاء الأول (٣ حروف على الأقل).';return}
+  try{
+    const r=await request('/v1/sales/'+voidTarget.id+'/void',{method:'POST',body:JSON.stringify({reason})});
+    message('تم إلغاء الفاتورة '+r.invoiceNo+' — البضاعة رجعت للمخزن والدرج اتصحح.');
+    closeDialog('voidDialog'); markLastSaleVoided(r.invoiceNo); voidTarget=null;
+    await refreshSummary();
+    if(window.POS&&window.POS.refreshSales)await window.POS.refreshSales();
+  }catch(e){$('voidHint').style.display='block';$('voidHint').textContent=e.message}
+};
 window.POS={request,message,fmt,esc,openDialog,closeDialog,refreshSummary,getShift:()=>currentShift,setShift:(v)=>{currentShift=v},loadReturnOptions};
 $('settingsBtn').onclick=()=>window.branchConfig.openSettings();
 </script>

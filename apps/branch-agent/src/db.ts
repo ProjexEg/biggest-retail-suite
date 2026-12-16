@@ -30,6 +30,8 @@ create table if not exists sales(id text primary key,invoice_no text unique not 
 create table if not exists sale_lines(id text primary key,sale_id text not null,variant_id text not null,quantity integer not null,unit_price_minor integer not null);
 create table if not exists sale_payments(id text primary key,sale_id text not null,method text not null,amount_minor integer not null,reference text);
 create table if not exists returns(id text primary key,original_sale_id text not null,document_no text unique not null,reason text not null,refund_minor integer not null,created_at text not null);
+create table if not exists cash_movements(id text primary key,kind text not null,amount_minor integer not null,reference_type text,reference_id text,created_at text not null);
+create table if not exists sale_flags(invoice_no text primary key,reason text,flagged_at text not null);
 create table if not exists return_lines(id text primary key,return_id text not null,variant_id text not null,quantity integer not null,refund_minor integer not null);
 create table if not exists outbox(id text primary key,device_id text not null,event_type text not null,payload text not null,created_at text not null,status text not null default 'pending',attempts integer not null default 0,last_error text);
 create table if not exists sync_state(key text primary key,value text not null);
@@ -50,13 +52,50 @@ try { db.exec('alter table staff_sessions add column permissions text'); } catch
 try { db.exec('alter table sales add column cashier_name text'); } catch {}
 try { db.exec('alter table shifts add column cashier_name text'); } catch {}
 try { db.exec('alter table sales add column cashier_id text'); } catch {}
+try { db.exec('alter table sale_lines add column list_price_minor integer'); } catch {}
+try { db.exec('alter table sale_lines add column discount_minor integer not null default 0'); } catch {}
+try { db.exec('alter table return_lines add column sale_line_id text'); } catch {}
+// One return per document number: the identity a retry is recognised by.
+try { db.exec('create unique index if not exists returns_document_no on returns(document_no)'); } catch {}
 try { db.exec('alter table shifts add column cashier_id text'); } catch {}
 
 
 function ensureColumn(table: string, column: string, definition: string) {
+  // A till that was installed before this table existed must still start: adding a column to a table
+  // that is not there yet is a boot-time crash, and a shop opens at nine whether or not we are ready.
+  const exists = db.prepare("select count(*) n from sqlite_master where type='table' and name=?").get(table) as any;
+  if (!Number(exists?.n)) return;
   const columns = db.prepare(`pragma table_info(${table})`).all() as Array<{ name: string }>;
   if (!columns.some((item) => item.name === column)) db.exec(`alter table ${table} add column ${column} ${definition}`);
 }
+// A sale and a refund belong to the shift that was open when they were taken, by id. The drawer must not
+// be told it took money that belongs to the shift before it.
+// Who took the money is the question a shop argues about: a shift is opened by one person and closed by
+// another, and a return is often taken by whoever is at the counter, not by whoever sold the piece.
+ensureColumn('shifts', 'closed_by_id', 'text');
+ensureColumn('shifts', 'closed_by_name', 'text');
+ensureColumn('returns', 'cashier_id', 'text');
+ensureColumn('returns', 'cashier_name', 'text');
+ensureColumn('returns', 'refund_cash_minor', 'integer');
+// Receiving stock at the branch: what came in, at what cost, from whom, and who recorded it. The cloud's
+// intake records a quantity only, so the cost a shop actually paid had nowhere to live at the counter.
+ensureColumn('variants', 'avg_cost_minor', 'integer');
+// One number per document, however many lines ride on it; the header row is what keeps the number unique.
+db.exec('create table if not exists stock_documents(document_no text primary key, kind text not null, created_at text not null, cashier_id text, cashier_name text, note text)');
+db.exec(`create table if not exists stock_receipts(id text primary key, document_no text unique not null, supplier text, received_at text not null, cashier_id text, cashier_name text, reason text)`);
+db.exec(`create table if not exists stock_receipt_lines(id text primary key, receipt_id text not null, variant_id text not null, quantity integer not null, unit_cost_minor integer)`);
+db.exec(`create table if not exists supplier_returns(id text primary key, receipt_id text, variant_id text not null, quantity integer not null, reason text not null, created_at text not null, cashier_id text, cashier_name text)`);
+// A supplier return is a document: several variants go back on one piece of paper, so the office can group them.
+ensureColumn('supplier_returns', 'document_no', 'text');
+ensureColumn('supplier_returns', 'supplier_name', 'text');
+db.exec('create index if not exists supplier_returns_document on supplier_returns(document_no)');
+db.exec(`create table if not exists stock_counts(id text primary key, counted_at text not null, reason text not null, cashier_id text, cashier_name text)`);
+db.exec(`create table if not exists stock_count_lines(id text primary key, count_id text not null, variant_id text not null, expected_quantity integer not null, counted_quantity integer not null)`);
+ensureColumn('sales', 'shift_id', 'text');
+ensureColumn('cash_movements', 'shift_id', 'text');
+// A drop or a payout is money leaving a drawer: the till's own copy must say who took it out.
+ensureColumn('cash_movements', 'cashier_id', 'text');
+ensureColumn('cash_movements', 'cashier_name', 'text');
 ensureColumn('outbox', 'last_error', 'text');
 ensureColumn('outbox', 'next_attempt_at', 'text');
 ensureColumn('shifts', 'expected_cash_minor', 'integer');
@@ -68,6 +107,12 @@ ensureColumn('staff_sessions', 'company_id', 'text');
 ensureColumn('staff_sessions', 'access_token', 'text');
 ensureColumn('staff_sessions', 'refresh_token', 'text');
 ensureColumn('staff_sessions', 'access_expires_at', 'text');
+// A sale taken above the downloaded offline quota: allowed, flagged, and reported to the cloud on sync.
+ensureColumn('sales', 'over_quota', 'integer not null default 0');
+
+// A void is a correction, not a deletion: the invoice stays where it is, marked, and this table is the
+// record of who cancelled it and why. The audit then shows the mistake and the correction side by side.
+db.exec(`create table if not exists sale_voids(id text primary key, sale_id text not null unique, reason text not null, created_at text not null, cashier_id text, cashier_name text)`);
 
 export function addOutbox(eventType: string, payload: unknown) {
   const id = crypto.randomUUID();
