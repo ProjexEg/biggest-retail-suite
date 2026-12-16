@@ -18,14 +18,16 @@ function download(name: string, header: string[], rows: unknown[][]) {
 
 type Tab = 'sales' | 'attendance' | 'expenses';
 
-export default function ReportsPanel({ db, role }: { db: any; role: string }) {
+export default function ReportsPanel({ db, role, branchId }: { db: any; role: string; branchId?: string | null }) {
   const today = useMemo(cairoToday, []);
-  const canExport = ['super_admin', 'admin', 'branch_manager'].includes(role);
-  const canPickBranch = canExport;
+  const canExport = ['super_admin', 'admin', 'branch_manager', 'accountant'].includes(role);
+  // A branch manager reads one branch, so the filter offers that branch instead of three they cannot see.
+  const onlyBranch = role === 'branch_manager' ? (branchId || null) : null;
+  const canPickBranch = canExport && !onlyBranch;
   const [tab, setTab] = useState<Tab>('sales');
   const [from, setFrom] = useState(shift(today, -29));
   const [to, setTo] = useState(today);
-  const [branch, setBranch] = useState('');
+  const [branch, setBranch] = useState(onlyBranch || '');
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
   const [sales, setSales] = useState<any>(null);
   const [att, setAtt] = useState<any[]>([]);
@@ -33,7 +35,7 @@ export default function ReportsPanel({ db, role }: { db: any; role: string }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => { if (db && canPickBranch) db.from('branches').select('id,name').eq('active', true).order('name').then((r: any) => setBranches(r.data || [])); }, [db, canPickBranch]);
+  useEffect(() => { if (db && canPickBranch) db.from('branches').select('id,name').eq('active', true).order('name').then((r: any) => setBranches((r.data || []).filter((b: any) => !onlyBranch || b.id === onlyBranch))); }, [db, canPickBranch, onlyBranch]);
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
