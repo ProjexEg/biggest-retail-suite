@@ -36,7 +36,12 @@ export function getSupabase(): SupabaseClient | null {
         autoRefreshToken: true,
         detectSessionInUrl: true,
       },
-      global: { headers: { 'X-Client-Info': 'biggest-admin/2.4.0' } },
+      // Every read goes to the server. A cached GET showed a voided invoice as «مرحّلة» after a reload, so the
+      // browser's HTTP cache could hand back a row set the database had already moved past.
+      global: {
+        headers: { 'X-Client-Info': 'biggest-admin/2.4.0' },
+        fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, { ...init, cache: 'no-store' }),
+      },
     });
     clientFingerprint = fingerprint;
   }
