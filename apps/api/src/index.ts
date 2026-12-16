@@ -934,6 +934,9 @@ app.post('/v1/store/orders', async c => {
         : 'بعض القطع لم تعد متاحة بالكمية المطلوبة.';
       return c.json(jsonError('INSUFFICIENT_STOCK', 409, text), 409);
     }
+    // A product priced at zero would make the order worth nothing; the database refuses it, and the customer must be
+    // told why rather than asked to try again, which would never work.
+    if (message.includes('ORDER_TOTAL_INVALID')) return c.json(jsonError('ORDER_NOT_PRICED', 409, 'أحد المنتجات غير مسعّر حاليًا. تواصل معنا لإتمام الطلب.'), 409);
     if (message.includes('UNKNOWN_VARIANT')) return c.json(jsonError('PRODUCT_NOT_FOUND', 409, 'أحد المنتجات لم يعد متاحًا.'), 409);
     if (message.includes('IDEMPOTENCY_CONFLICT')) return c.json(jsonError('DUPLICATE_ORDER', 409, 'تم استلام هذا الطلب بالفعل.'), 409);
     return c.json(jsonError('ORDER_FAILED', 422, 'تعذر تسجيل الطلب. حاول مرة أخرى.'), 422);
