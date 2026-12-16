@@ -244,3 +244,21 @@ pnpm verify:release
 ## Deployment
 
 This repository is connected to two Vercel projects on the same account: `biggest-admin` (root `apps/admin`) and `biggest-store` (root `apps/store`). Every push to `main` deploys both to production; pull requests get preview deployments.
+
+---
+
+## Docs index
+
+| File | What it answers |
+|---|---|
+| `docs/ARCHITECTURE.md` | the pieces and how data moves between them |
+| `docs/DEPLOYMENT.md` | how each piece is deployed |
+| `docs/MIGRATIONS.md` | migration numbering, who owns which range, and the rules a migration must follow |
+| `docs/OPERATIONS-AND-GUARDS.md` | the branch event pipeline, and every guard on money, stock and returns |
+| `docs/ROLES-AND-PERMISSIONS.md` | the eight roles, what the database lets each one read and do, and what each console screen is worth |
+| `docs/SETTINGS-CATALOGUE.md` | every setting, and what actually reads it |
+| `docs/KNOWN-LIMITS.md` | what has been proved, what has only been read, and the three things that cannot be proved from this repository |
+
+### Deployment in one paragraph
+
+Two Vercel projects share one account: `biggest-admin` (root `apps/admin`) and `biggest-store` (root `apps/store`), both deploying to production on a push to `main`, with a limit of 100 deployments per day across the account. The API is a Cloudflare Worker named `retail-suite-api` (root `apps/api`), deployed by Workers Builds on a push to `main`, watching `apps/api/**`, `packages/**` and `pnpm-lock.yaml`; it binds a KV namespace `RATE_LIMIT`, an R2 bucket `PRODUCT_MEDIA` → `biggest-product-media`, and a plain variable `APP_ENV`. The database is Supabase (PostgreSQL) with the schema and every function in `supabase/migrations/`, applied deliberately rather than on push. Secrets are Worker secrets and Vercel environment variables; this repository names them and never stores their values.
