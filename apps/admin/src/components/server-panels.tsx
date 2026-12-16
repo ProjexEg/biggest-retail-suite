@@ -1189,14 +1189,16 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
         { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => new Date(r.occurred_at).toLocaleString('ar-EG'), exportValue: (r: any) => r.occurred_at },
       ]} />}
 
-    {tab === 'returns' && <ServerTable db={db} table="supplier_returns" base={[['company_id', 'eq', companyId]]} refreshKey={refresh}
-      select="id,document_no,quantity,cost_minor,reason,occurred_at,cashier_name,variant_id"
+    {tab === 'returns' && <ServerTable db={db} table="supplier_return_documents" base={[['company_id', 'eq', companyId]]} refreshKey={refresh}
+      select="group_key,document_no,occurred_at,quantity,value_minor,line_count,reason,cashier_name,lines"
       searchColumns={['document_no', 'reason']} searchPlaceholder="رقم مستند المرتجع أو السبب…" defaultSort={{ column: 'occurred_at', asc: false }}
       exportName="supplier-returns" canExport emptyTitle="لا توجد مرتجعات للمورد"
       columns={[
-        { key: 'd', header: 'المستند', sort: 'document_no', render: (r: any) => r.document_no || <small style={{ color: '#8a938b' }}>بلا مستند</small>, exportValue: (r: any) => r.document_no || '' },
-        { key: 'q', header: 'الكمية', sort: 'quantity', render: (r: any) => r.quantity, exportValue: (r: any) => r.quantity },
-        { key: 'c', header: 'تكلفة الوحدة وقت الخروج', render: (r: any) => money(r.cost_minor), exportValue: (r: any) => (r.cost_minor == null ? '' : Number(r.cost_minor) / 100) },
+        { key: 'd', header: 'المستند', sort: 'document_no', render: (r: any) => r.document_no || <small style={{ color: '#8a938b' }}>بلا مستند</small>, exportValue: (r: any) => r.document_no || 'بلا مستند' },
+        { key: 'l', header: 'الأسطر', render: (r: any) => <span>{(r.lines || []).map((x: any, i: number) => <span key={i} style={{ display: 'block' }}>{x.sku || x.variantId} × {x.quantity}</span>)}</span>,
+          exportValue: (r: any) => (r.lines || []).map((x: any) => `${x.sku || x.variantId} × ${x.quantity}`).join(' / ') },
+        { key: 'q', header: 'إجمالي القطع', sort: 'quantity', render: (r: any) => r.quantity, exportValue: (r: any) => r.quantity },
+        { key: 'v', header: 'قيمة المرتجع', sort: 'value_minor', render: (r: any) => money(r.value_minor), exportValue: (r: any) => Number(r.value_minor || 0) / 100 },
         { key: 'r', header: 'السبب', render: (r: any) => r.reason || '—', exportValue: (r: any) => r.reason || '' },
         { key: 'w', header: 'الكاشير', render: (r: any) => r.cashier_name || '—' },
         { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => new Date(r.occurred_at).toLocaleString('ar-EG'), exportValue: (r: any) => r.occurred_at },
