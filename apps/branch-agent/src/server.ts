@@ -17,6 +17,7 @@ import { CloudError, q, rpc, selectRows } from './cloud.js';
 import { buildBundle, importBundle } from './provision.js';
 import { mirrorAge, mirrorRefreshWindowMs, pendingReplayCount, queueTransfer, queueTransferAction, queueWarehouseRequest, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
 import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity } from './device.js';
+import { heartbeatBody, sendHeartbeat, settingsBlock } from './heartbeat.js';
 import { apiUrl, supabaseReady } from './config.js';
 import * as oplog from './oplog.js';
 import * as clock from './clock.js';
@@ -1166,28 +1167,17 @@ app.post('/v1/receipt/template', (req, res) => {
  *  and every screen looks normal. This answers "what am I enforcing, where did it come from, and when did it
  *  arrive" so the shop and the office can see the silence instead of inferring it. */
 app.get('/v1/settings/state', (_req, res) => {
-  const keys = db.prepare(`select d.key as key, d.value_type, d.default_value, d.updated_at as definition_at,
-      s.value, s.version, s.updated_at as value_at
-    from setting_definitions d left join settings s on s.key = d.key
-    union
-    select s.key, null, null, null, s.value, s.version, s.updated_at
-    from settings s where not exists (select 1 from setting_definitions d where d.key = s.key)
-    order by key`).all() as any[];
-  const state = (k: any) => {
-    const unquote = (v: any) => (v === null || v === undefined ? null : String(v).trim().replace(/^"(.*)"$/, '$1'));
-    if (k.value !== null && k.value !== undefined) return { effective: unquote(k.value), source: 'office_value', version: Number(k.version || 0), receivedAt: k.value_at || null };
-    if (k.default_value !== null && k.default_value !== undefined) return { effective: unquote(k.default_value), source: 'office_default', version: null, receivedAt: k.definition_at || null };
-    return { effective: null, source: 'never_received', version: null, receivedAt: null };
-  };
+  const block = settingsBlock();
   const get = (key: string) => (db.prepare('select value from sync_state where key=?').get(key) as any)?.value || null;
   res.json({
-    keys: keys.map((k) => ({ key: k.key, valueType: k.value_type || null, ...state(k) })),
-    lastSyncAt: get('last_success'),
-    lastBootstrapAt: get('bootstrap_at'),
+    ...block,
     settingsFromBootstrap: get('bootstrap_settings_unsupported') === '1' ? 'the server did not send settings' : (get('bootstrapped') === '1' ? 'carried in the bootstrap' : 'not bootstrapped yet'),
-    silentKeys: keys.filter((k) => state(k).source === 'never_received').map((k) => k.key),
   });
 });
+
+/** The exact body this till sends up with its heartbeat, for the console team to build against. */
+app.get('/v1/device/heartbeat', (_req, res) => { res.json(heartbeatBody()); });
+app.post('/v1/device/heartbeat', async (_req, res) => { await sendHeartbeat(true); res.json({ sent: true, body: heartbeatBody() }); });
 
 app.get('/v1/print/status', (_req, res) => {
   const cfg = printerConfig();

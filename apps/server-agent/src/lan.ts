@@ -241,6 +241,28 @@ export function lanRouter(options: { pool: Pool }) {
   });
 
   /** Changes for a branch, by cursor, the same shape the cloud returns. */
+  /** The till's own account of what it enforces. Kept per device, newest wins, so a screen can show a till whose
+   *  settings never arrived instead of waiting for someone to notice a sale that should have been refused. */
+  router.post('/v1/lan/device/heartbeat', async (req, res) => {
+    const token = String(req.header('x-device-token') || '');
+    const deviceId = String(req.body?.deviceId || '');
+    if (!deviceId || !token) return res.status(401).json({ error: 'DEVICE_TOKEN_REQUIRED' });
+    try {
+      const device = await deviceFor(pool, deviceId, token);
+      if (!device) return res.status(403).json({ error: 'DEVICE_NOT_AUTHORIZED' });
+      const settings = req.body?.settings && typeof req.body.settings === 'object' ? req.body.settings : {};
+      const silent = Array.isArray(settings.silentKeys) ? settings.silentKeys.map((k: any) => String(k)) : [];
+      await pool.query(`insert into public.device_heartbeats(device_id,branch_id,company_id,received_at,sent_at,app_version,settings,silent_keys)
+        values($1,$2,$3,now(),$4,$5,$6,$7)
+        on conflict(device_id) do update set received_at=excluded.received_at,sent_at=excluded.sent_at,
+          app_version=excluded.app_version,settings=excluded.settings,silent_keys=excluded.silent_keys`,
+        [deviceId, device.branch_id, device.company_id, req.body?.sentAt || null, req.body?.appVersion || null, JSON.stringify(settings), silent]);
+      res.json({ ok: true, deviceId, silentKeys: silent.length });
+    } catch (error) {
+      res.status(503).json({ error: 'HEARTBEAT_NOT_STORED', message: (error as Error).message });
+    }
+  });
+
   router.get('/v1/lan/sync/pull', async (req, res) => {
     const token = String(req.header('x-device-token') || '');
     const deviceId = String(req.query.deviceId || '');

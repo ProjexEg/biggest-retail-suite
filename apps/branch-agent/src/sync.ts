@@ -4,6 +4,7 @@ import { apiUrl, lanUrl, syncBaseUrl, syncTarget, userAgent } from './config.js'
 import { onSyncSignal } from './sync-signal.js';
 import { loadDeviceIdentity } from './device.js';
 import { noteServerTime } from './clock.js';
+import { sendHeartbeat } from './heartbeat.js';
 
 // The API address ships inside the installer (cloud.config.json), so a fresh install syncs with no setup.
 // Read on every cycle, not once at import: the PC registers itself at first sign-in, after the
@@ -366,6 +367,9 @@ async function syncOnce(): Promise<boolean> {
     try { await bootstrap(); } catch (error) { setState('bootstrap_error', (error as Error).message.slice(0, 300)); }
     const pushed = await pushPending();
     const pulled = await pullChanges();
+    // What this till enforces about the office's settings goes up with the cycle, so a device screen can show a
+    // till that never heard a setting instead of leaving it to be guessed from its behaviour.
+    void sendHeartbeat();
     setState('last_success',new Date().toISOString());
     return pushed || pulled;
   } catch (error) {
