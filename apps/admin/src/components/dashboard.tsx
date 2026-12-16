@@ -366,7 +366,9 @@ export default function Dashboard(){
     </form></div></div>;
   if(!profile)return loginCard(false);
 
-  const meta=titleMap[currentModule];
+  // With no screens for the role there is no module to title the page after, and saying «نظرة عامة على النشاط» above a
+  // sentence that says there is nothing here reads like a broken page.
+  const meta=allowed.length===0?{title:'مساحة العمل',description:'حسابك مفعّل، ومفيش شاشات مخصصة لدورك في لوحة الإدارة.',code:'WORKSPACE'}:titleMap[currentModule];
   const roleLabel=({super_admin:'سوبر أدمن',admin:'مدير نظام',branch_manager:'فرع',stock_keeper:'مسؤول مخزون',accountant:'محاسب',cashier:'كاشير',online_manager:'مسؤول أونلاين',server_operator:'مسؤول السيرفر المحلي'} as Record<string,string>)[profile.role]||'موظف';
   const showRole=roleLabel.trim()!==String(profile.full_name||'').trim();
   return <DbContext.Provider value={{db,companyId:profile.company_id}}><BusyContext.Provider value={busy}><div className="admin-shell" dir="rtl">
