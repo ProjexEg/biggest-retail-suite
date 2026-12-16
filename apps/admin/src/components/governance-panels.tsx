@@ -529,7 +529,7 @@ function SettingsRegistry({ db, notify }: { db: Db; notify: (m: string) => void 
     <div className="subtle-note" role="status" style={{ display: 'block' }}>هذه القيم تُحفظ بنسخ وتُسجَّل في سجل التدقيق، لكن لا يقرأها أي جزء من النظام بعد؛
       تغييرها لا يغيّر سلوك البيع أو الاسترجاع أو الحجز. التحكم الفعلي في حجز المتجر من تبويب «سياسة مخزون المتجر»،
       وفي حضور الموظفين من سماحية الجدول. العمود الأخير يوضح حالة كل مفتاح.</div>
-    <Grid headers={['الإعداد', 'النوع', 'الحدود', 'القيمة', 'يُقرأ بواسطة', '']} rows={defs.map((d) => [<span key="l">{d.label}<br /><small dir="ltr">{d.key}</small></span>, d.value_type, d.min_value != null || d.max_value != null ? `${d.min_value ?? '—'} → ${d.max_value ?? '—'}` : '—',
+    <Grid headers={['الإعداد', 'النوع', 'الحدود', 'القيمة', 'يُقرأ بواسطة', '']} rows={defs.map((d) => [<span key="l">{d.label}<br /><small dir="ltr">{d.key}</small></span>, d.value_type, d.min_value != null || d.max_value != null ? <span key="b" dir="ltr">{`${d.min_value ?? '—'} → ${d.max_value ?? '—'}`}</span> : '—',
       d.value_type === 'boolean'
         ? <select key="v" value={values[d.key] === 'true' ? 'true' : 'false'} onChange={(e) => setValues({ ...values, [d.key]: e.target.value })}><option value="true">مفعل</option><option value="false">متوقف</option></select>
         : <input key="v" dir="ltr" value={values[d.key] ?? ''} onChange={(e) => setValues({ ...values, [d.key]: e.target.value })} />,
