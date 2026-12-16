@@ -43,7 +43,7 @@ export async function POST(request: Request) {
 
   const query = new URLSearchParams({
     order_no: `eq.${orderNo}`,
-    select: 'id,order_no,status,payment_status,shipping_status,total_minor,created_at,reserved_until,customers!inner(phone_normalized,name),online_order_lines(quantity,unit_price_minor,variants(size,color_name,sku,models(name,code))),stock_reservations(status,expires_at,quantity)',
+    select: 'id,order_no,status,payment_status,shipping_status,total_minor,created_at,reserved_until,customers!inner(phone_normalized,name),online_order_lines(quantity,unit_price_minor,variants(size,color_name,sku,models(name,code)))',
     limit: '1',
   });
   const response = await fetch(`${SUPABASE_URL}/rest/v1/online_orders?${query.toString()}`, {
@@ -66,7 +66,19 @@ export async function POST(request: Request) {
   }));
   // Whether the shop still holds these pieces for the customer. The pieces go back on sale the moment a hold lapses, so a
   // customer looking at «قيد الانتظار» with no word about it is the call we are trying to prevent.
-  const liveHolds = (order.stock_reservations || []).filter((hold: any) => hold.status === 'active' && new Date(hold.expires_at).getTime() > Date.now());
+  // The holds are read separately: an embedded select returns nothing without a foreign key to embed through, and a hold
+  // stored as 'infinity' parses to an invalid date, which would have read as "no hold" for every order.
+  const holdsResponse = await fetch(`${SUPABASE_URL}/rest/v1/stock_reservations?order_id=eq.${encodeURIComponent(String(order.id))}&status=eq.active&select=expires_at,quantity`, {
+    headers: { apikey: SUPABASE_SECRET, Authorization: `Bearer ${SUPABASE_SECRET}`, accept: 'application/json' },
+    cache: 'no-store',
+  });
+  const holdRows = holdsResponse.ok ? await holdsResponse.json().catch(() => []) : [];
+  const liveHolds = (Array.isArray(holdRows) ? holdRows : []).filter((hold: any) => {
+    const raw = String(hold?.expires_at ?? '');
+    if (raw.startsWith('infinity') || raw.startsWith('9999')) return true;
+    const at = new Date(raw).getTime();
+    return Number.isFinite(at) ? at > Date.now() : true;
+  });
   const waiting = ['pending', 'confirmed', 'preparing'].includes(String(order.status));
   const holdEnded = waiting && liveHolds.length === 0;
   return NextResponse.json({
