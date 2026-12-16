@@ -31,6 +31,7 @@ function refusalReason(code: string): string {
   if (code === 'SHIFT_NOT_FOUND') return 'الوردية غير موجودة على السيرفر المحلي — لم تُطبَّق.';
   if (code === 'RETURN_QUANTITY_EXCEEDED') return 'الكمية المرتجعة أكبر من المبيعة — لم يُطبَّق.';
   if (code === 'BRANCH_LOCATION_NOT_CONFIGURED') return 'موقع الفرع غير مضبوط على السيرفر المحلي — لم يُطبَّق.';
+  if (code === 'CASHBOX_NOT_CONFIGURED') return 'الفرع ليس له خزينة مفعّلة — المرتجع لم يُسجَّل والفلوس مرجعتش.';
   if (code === 'NOT_APPLIED') return 'السيرفر المحلي لم يُطبّق العملية.';
   return `السيرفر المحلي رفض العملية (${code}).`;
 }
