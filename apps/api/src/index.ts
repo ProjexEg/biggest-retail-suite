@@ -948,10 +948,16 @@ app.post('/v1/store/orders', async c => {
     ordersNumber = String(contact.whatsapp || contact.phone || '');
   } catch { /* fall through to the environment variable */ }
   if (!ordersNumber) ordersNumber = String(c.env.STORE_WHATSAPP_NUMBER || '');
+  // wa.me only opens a chat for an international number. An admin who types the shop's number the way it is written
+  // on the sign (01061219234) would otherwise produce a link that opens nothing, so a local Egyptian number is lifted
+  // to its country code here. Anything already international is left exactly as stored.
+  let waDigits = normalizeDigits(ordersNumber);
+  if (/^0\d{10}$/.test(waDigits)) waDigits = `20${waDigits.slice(1)}`;
+  else if (waDigits.startsWith('00')) waDigits = waDigits.slice(2);
   let whatsappUrl: string | undefined;
-  if (normalizeDigits(ordersNumber).length >= 10) {
+  if (waDigits.length >= 10) {
     const text = `مرحبًا BIGGEST، أرسلت طلبًا جديدًا رقم ${order.order_no}. الاسم: ${parsed.data.customer.name}. الهاتف: ${parsed.data.customer.phone}. برجاء تأكيد الطلب.`;
-    whatsappUrl = `https://wa.me/${normalizeDigits(ordersNumber)}?text=${encodeURIComponent(text)}`;
+    whatsappUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(text)}`;
   }
   return c.json({ ok: true, orderId: order.id, orderNo: order.order_no, totalMinor: Number(order.total_minor), status: order.status, whatsappUrl }, 201);
 });
