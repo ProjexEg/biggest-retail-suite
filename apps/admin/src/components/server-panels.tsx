@@ -1030,6 +1030,10 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
     reset();
     if (!d.branch) return setErr('اختر الفرع.');
     if (!d.lines.length) return setErr('أضف سطرًا واحدًا على الأقل.');
+    // A blank cost is not zero: a delivery at 0 would rewrite the weighted cost from a field nobody filled in.
+    if (d.lines.some((l) => !l.variant)) return setErr('كل سطر يحتاج صنفًا.');
+    if (d.lines.some((l) => !l.qty || Number(l.qty) < 1)) return setErr('كل سطر يحتاج كمية 1 على الأقل.');
+    if (d.lines.some((l) => l.cost === '' || Number(l.cost) < 0)) return setErr('كل سطر يحتاج تكلفة وحدة. اكتب 0 صراحةً لو التوريد بلا تكلفة.');
     setBusy(true);
     const res = await db.rpc('console_post_delivery', {
       p_branch: d.branch, p_document_no: d.doc || null, p_supplier: d.supplier || null, p_occurred_at: new Date().toISOString(),
@@ -1060,6 +1064,8 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
     reset();
     if (!c.branch) return setErr('اختر الفرع.');
     if (!c.lines.length) return setErr('أضف سطرًا واحدًا على الأقل.');
+    if (c.lines.some((l) => !l.variant)) return setErr('كل سطر يحتاج صنفًا.');
+    if (c.lines.some((l) => l.counted === '' || Number(l.counted) < 0)) return setErr('كل سطر يحتاج الكمية المعدودة. اكتب 0 لو الرف فاضي.');
     setBusy(true);
     const res = await db.rpc('console_post_count', {
       p_branch: c.branch, p_reason: c.reason,
