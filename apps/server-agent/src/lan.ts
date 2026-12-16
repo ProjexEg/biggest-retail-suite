@@ -149,10 +149,11 @@ export function lanRouter(options: { pool: Pool }) {
           (select count(*) from public.models where company_id = $1) as models,
           (select count(*) from public.variants v join public.models m on m.id = v.model_id where m.company_id = $1) as variants,
           (select count(*) from public.customers where company_id = $1 and merged_into is null) as customers,
-          (select count(*) from public.branch_offline_quotas where branch_id = $2 and valid_until > $3) as quotas`, [device.company_id, device.branch_id, asOf]);
+          (select count(*) from public.branch_offline_quotas where branch_id = $2 and valid_until > $3) as quotas,
+          (select count(*) from public.setting_definitions where company_id = $1) as settings`, [device.company_id, device.branch_id, asOf]);
       const c = counts.rows[0];
       res.json({ ok: true, branch: branch.rows[0], location: location.rows[0], snapshotCursor: Number(cursor.rows[0].seq), asOf, pageMax,
-        counts: { models: Number(c.models), variants: Number(c.variants), customers: Number(c.customers), quotas: Number(c.quotas) } });
+        counts: { models: Number(c.models), variants: Number(c.variants), customers: Number(c.customers), quotas: Number(c.quotas), settings: Number(c.settings) } });
     } catch (error) {
       res.status(503).json({ error: 'BOOTSTRAP_DATA_UNAVAILABLE', message: (error as Error).message });
     }
@@ -163,7 +164,7 @@ export function lanRouter(options: { pool: Pool }) {
     const deviceId = String(req.query.deviceId || '');
     if (!deviceId || !token) return res.status(401).json({ error: 'DEVICE_TOKEN_REQUIRED' });
     const entity = String(req.query.entity || '');
-    if (!['models', 'variants', 'customers', 'quotas'].includes(entity)) return res.status(400).json({ error: 'INVALID_BOOTSTRAP_ENTITY' });
+    if (!['models', 'variants', 'customers', 'quotas', 'settings'].includes(entity)) return res.status(400).json({ error: 'INVALID_BOOTSTRAP_ENTITY' });
     const after = String(req.query.after || '');
     if (after && !/^[0-9a-f-]{36}$/i.test(after)) return res.status(400).json({ error: 'INVALID_CURSOR' });
     const asOf = String(req.query.asOf || new Date().toISOString());
@@ -183,6 +184,17 @@ export function lanRouter(options: { pool: Pool }) {
       } else if (entity === 'customers') {
         rows = (await pool.query(`select id, name, phone_normalized, phone_last4, updated_at from public.customers
           where company_id = $1 and merged_into is null and ($2 = '' or id > $2::uuid) order by id limit $3`, [device.company_id, after, limit + 1])).rows;
+      } else if (entity === 'settings') {
+        // Both the values and the definitions, in one page: there are a handful of them and a till that has
+        // just installed needs them all before it takes its first sale. The cursor is the key, not a uuid, so
+        // this entity is always one page.
+        rows = (await pool.query(`select d.key, d.value_type, d.min_value, d.max_value, d.default_value,
+            v.value, coalesce(v.version, 0) as version, v.created_at as updated_at
+          from public.setting_definitions d
+          left join lateral (
+            select value, version, created_at from public.settings_versions
+             where company_id = d.company_id and key = d.key order by version desc limit 1) v on true
+          where d.company_id = $1 order by d.key`, [device.company_id])).rows;
       } else {
         rows = (await pool.query(`select variant_id, allocated, consumed, valid_until, version from public.branch_offline_quotas
           where branch_id = $1 and valid_until > $2 and ($3 = '' or variant_id > $3::uuid) order by variant_id limit $4`,

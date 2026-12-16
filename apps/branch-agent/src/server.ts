@@ -1160,6 +1160,35 @@ app.post('/v1/receipt/template', (req, res) => {
   res.json({ ok: true });
 });
 
+/** What this till actually knows about the office's settings, and when it last heard anything.
+ *
+ *  The dangerous state is not a wrong value, it is silence: the office sets a cap, the till never receives it,
+ *  and every screen looks normal. This answers "what am I enforcing, where did it come from, and when did it
+ *  arrive" so the shop and the office can see the silence instead of inferring it. */
+app.get('/v1/settings/state', (_req, res) => {
+  const keys = db.prepare(`select d.key as key, d.value_type, d.default_value, d.updated_at as definition_at,
+      s.value, s.version, s.updated_at as value_at
+    from setting_definitions d left join settings s on s.key = d.key
+    union
+    select s.key, null, null, null, s.value, s.version, s.updated_at
+    from settings s where not exists (select 1 from setting_definitions d where d.key = s.key)
+    order by key`).all() as any[];
+  const state = (k: any) => {
+    const unquote = (v: any) => (v === null || v === undefined ? null : String(v).trim().replace(/^"(.*)"$/, '$1'));
+    if (k.value !== null && k.value !== undefined) return { effective: unquote(k.value), source: 'office_value', version: Number(k.version || 0), receivedAt: k.value_at || null };
+    if (k.default_value !== null && k.default_value !== undefined) return { effective: unquote(k.default_value), source: 'office_default', version: null, receivedAt: k.definition_at || null };
+    return { effective: null, source: 'never_received', version: null, receivedAt: null };
+  };
+  const get = (key: string) => (db.prepare('select value from sync_state where key=?').get(key) as any)?.value || null;
+  res.json({
+    keys: keys.map((k) => ({ key: k.key, valueType: k.value_type || null, ...state(k) })),
+    lastSyncAt: get('last_success'),
+    lastBootstrapAt: get('bootstrap_at'),
+    settingsFromBootstrap: get('bootstrap_settings_unsupported') === '1' ? 'the server did not send settings' : (get('bootstrapped') === '1' ? 'carried in the bootstrap' : 'not bootstrapped yet'),
+    silentKeys: keys.filter((k) => state(k).source === 'never_received').map((k) => k.key),
+  });
+});
+
 app.get('/v1/print/status', (_req, res) => {
   const cfg = printerConfig();
   if (!cfg) return res.json({ configured: false });

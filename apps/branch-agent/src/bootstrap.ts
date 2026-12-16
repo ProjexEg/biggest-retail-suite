@@ -8,8 +8,8 @@
 //  - the server snapshot cursor is stored first, so changes made during the download are replayed by the normal pull afterwards.
 import type Database from 'better-sqlite3';
 
-export type BootstrapEntity = 'models' | 'variants' | 'customers' | 'quotas';
-export const BOOTSTRAP_ORDER: BootstrapEntity[] = ['models', 'variants', 'customers', 'quotas'];
+export type BootstrapEntity = 'models' | 'variants' | 'customers' | 'quotas' | 'settings';
+export const BOOTSTRAP_ORDER: BootstrapEntity[] = ['models', 'variants', 'customers', 'quotas', 'settings'];
 export type Counts = Record<BootstrapEntity, number>;
 
 type Session = { snapshotCursor: number; asOf: string; expected: Counts; locationId: string; startedAt: string };
@@ -27,7 +27,7 @@ export type BootstrapDeps = {
   onProgress?: (p: BootstrapProgress) => void;
 };
 
-const zero = (): Counts => ({ models: 0, variants: 0, customers: 0, quotas: 0 });
+const zero = (): Counts => ({ models: 0, variants: 0, customers: 0, quotas: 0, settings: 0 });
 
 export function getState(db: Database.Database, key: string) { return (db.prepare('select value from sync_state where key=?').get(key) as any)?.value as string | undefined; }
 export function setState(db: Database.Database, key: string, value: string) { db.prepare('insert into sync_state(key,value) values(?,?) on conflict(key) do update set value=excluded.value').run(key, value); }
@@ -60,6 +60,28 @@ function upsertPage(deps: BootstrapDeps, entity: BootstrapEntity, items: any[], 
     const st = db.prepare(`insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)
       on conflict(phone_normalized) do update set name=case when excluded.updated_at>=customers.updated_at then excluded.name else customers.name end,updated_at=max(customers.updated_at,excluded.updated_at)`);
     for (const c of items) st.run(c.id, c.name, c.phone_normalized, c.phone_last4, c.updated_at || new Date().toISOString());
+  } else if (entity === 'settings') {
+    // A till that installs (or re-installs) after the office set a value would otherwise never hear it: the
+    // snapshot cursor sits after those rows, so the change feed never replays them. The snapshot carries both
+    // the definitions and the values, which is the only chance this till gets to learn them.
+    const stValue = db.prepare(`insert into settings(key,value,version,updated_at) values(?,?,?,?)
+      on conflict(key) do update set value=excluded.value,version=excluded.version,updated_at=excluded.updated_at
+      where excluded.version >= settings.version`);
+    const stDef = db.prepare(`insert into setting_definitions(key,value_type,min_value,max_value,default_value,updated_at) values(?,?,?,?,?,?)
+      on conflict(key) do update set value_type=excluded.value_type,min_value=excluded.min_value,max_value=excluded.max_value,
+        default_value=excluded.default_value,updated_at=excluded.updated_at`);
+    const at = new Date().toISOString();
+    for (const row of items) {
+      const key = String(row.key || '');
+      if (!key) continue;
+      const raw = row.value === undefined || row.value === null ? null : (typeof row.value === 'string' ? row.value : JSON.stringify(row.value));
+      if (raw !== null) stValue.run(key, raw, Number(row.version || 0), row.updated_at || at);
+      if (row.default_value !== undefined) {
+        const def = row.default_value === null ? null : (typeof row.default_value === 'string' ? JSON.stringify(row.default_value) : String(row.default_value));
+        stDef.run(key, row.value_type || null, row.min_value === null || row.min_value === undefined ? null : Number(row.min_value),
+          row.max_value === null || row.max_value === undefined ? null : Number(row.max_value), def, at);
+      }
+    }
   } else {
     const unsynced = deps.unsynced?.() ?? new Map<string, number>();
     const st = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota) values(?,?,?,0,?)
@@ -94,7 +116,16 @@ export async function runBootstrap(deps: BootstrapDeps): Promise<void> {
     let received = Number(getState(db, `bootstrap_received_${entity}`) || 0);
     for (;;) {
       report({ phase: 'running', entity, expected: session.expected });
-      const page = await request(`/v1/sync/bootstrap/page?${q({ entity, after, asOf: session.asOf, limit: deps.pageSize ?? 500 })}`);
+      let page: any;
+      try {
+        page = await request(`/v1/sync/bootstrap/page?${q({ entity, after, asOf: session.asOf, limit: deps.pageSize ?? 500 })}`);
+      } catch (error) {
+        // A server that predates this entity answers 400/404. That is not a failed bootstrap: the till keeps
+        // trading and simply has no settings from this snapshot, which the settings screen shows plainly.
+        const status = Number((error as any)?.status || 0);
+        if (entity === 'settings' && (status === 400 || status === 404)) { setState(db, 'bootstrap_done_settings', '1'); setState(db, 'bootstrap_settings_unsupported', '1'); break; }
+        throw error;
+      }
       const items = Array.isArray(page.items) ? page.items : [];
       // guard against a server that does not advance its cursor (would loop forever)
       if (!page.done && (!page.nextAfter || page.nextAfter === after)) throw new Error('BOOTSTRAP_CURSOR_STALLED');
