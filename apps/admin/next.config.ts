@@ -4,8 +4,9 @@ import {execSync} from 'node:child_process';
 // The build stamps itself, so anyone looking at the console can say which build is live without guessing. It comes from
 // the commit this build was made from plus the moment it was built, both read at build time, never typed by hand.
 function buildId(): string {
-  let sha = 'nogit';
-  try { sha = execSync('git rev-parse --short HEAD', {encoding: 'utf8'}).trim(); } catch {}
+  // Vercel builds from a copy without .git, so the platform's own commit variable comes first; git is the local fallback.
+  let sha = (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7);
+  if (!sha) { try { sha = execSync('git rev-parse --short HEAD', {encoding: 'utf8'}).trim(); } catch { sha = 'nogit'; } }
   return `${sha}-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}`;
 }
 
