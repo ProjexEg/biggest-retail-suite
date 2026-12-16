@@ -14,16 +14,17 @@ away from this repository; it is not the same as wired, and the difference is wo
 
 | Key | Type | Default | Read by | State |
 |---|---|---|---|---|
-| `stock.low_threshold` | number | 3 | `admin_overview_stats` — the dashboard's low-stock count (rows with on_hand between 1 and threshold−1) | wired |
-| `returns.window_days` | number | 14 | `post_sale_return` — a return older than the window is refused (`RETURN_WINDOW_EXPIRED`) | wired |
-| `pos.offline_max_quantity` | number | 5 | `provision_branch_offline_quota` — a per-item offline quota above the limit is refused (`OFFLINE_LIMIT_EXCEEDED`) | wired |
-| `attendance.warning_threshold` | number | −4 | `admin_attendance_report` — the `warning` column | wired |
-| `attendance.report_threshold` | number | −8 | `admin_attendance_report` — the `escalate` column | wired |
-| `attendance.accumulation` | text (`monthly` / `cumulative`) | monthly | `admin_attendance_report` — whether the report counts the month or the running total (0127) | wired |
-| `customers.cashier_sees_full_phone` | boolean | false | the till, through the change feed (0130): the cloud carries the value and the definition, the counter masks or shows the phone | carried to the till |
-| `pos.max_discount_percent` | number | 10 | the till, through the change feed (0130): the discount is taken at the counter, the cloud records the sale after it happened | carried to the till |
-| `returns.max_reprints` | number | 3 | `record_sale_print` — a print beyond the cap is refused (`allowed = false`), against the per-invoice counter in `sale_prints` (0128) | wired |
-| `store.reservation_minutes` | — | — | removed in 0129 — it was a second switch for the hold `inventory_policy.hold_mode` already owns | removed |
+| `stock.low_threshold` | number | 3 | admin_overview_stats — عدد الأصناف المنخفضة على الداشبورد | wired |
+| `returns.window_days` | number | 14 | post_sale_return — مرتجع أقدم من المدة يُرفض (RETURN_WINDOW_EXPIRED) | wired |
+| `returns.held_link_days` | number | 30 | expire_held_returns — بعدها المرتجع المعلّق بيتعلّم «انتهت المدة» | wired |
+| `returns.max_reprints` | number | 3 | record_sale_print — طبعة زيادة عن الحد بترجع allowed = false | wired |
+| `pos.offline_max_quantity` | number | 5 | provision_branch_offline_quota — كمية أوفلاين أكبر من الحد بترفض (OFFLINE_LIMIT_EXCEEDED) | wired |
+| `attendance.warning_threshold` | number | -4 | admin_attendance_report — عمود warning | wired |
+| `attendance.report_threshold` | number | -8 | admin_attendance_report — عمود escalate | wired |
+| `attendance.accumulation` | text | monthly | admin_attendance_report — التقرير بيجمع الشهر ولا الرصيد التراكمي | wired |
+| `customers.cashier_sees_full_phone` | boolean | false | التِل — القيمة بتوصل عبر change feed (0130) والكاشير بيخفي أو يظهر الرقم | carried to the till |
+| `pos.max_discount_percent` | number | 10 | التِل — الحد الأقصى للخصم بيتفرض على الكاشير، والسحابة بتسجل البيعة بعدها | carried to the till |
+| `store.reservation_minutes` | number | 120 | اتشال في 0129 — كان مفتاح تاني لنفس الحجز اللي inventory_policy.hold_mode بيملكه | removed |
 
 Removed: `attendance.auto_payroll_deduction`. It toggled a payroll deduction, and this system has no payroll; a switch
 for something that does not exist is worse than no switch.

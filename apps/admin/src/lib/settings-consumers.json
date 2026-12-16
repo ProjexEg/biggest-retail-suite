@@ -1,0 +1,13 @@
+[
+  { "key": "stock.low_threshold", "type": "number", "default": "3", "state": "wired", "consumer": "admin_overview_stats — عدد الأصناف المنخفضة على الداشبورد" },
+  { "key": "returns.window_days", "type": "number", "default": "14", "state": "wired", "consumer": "post_sale_return — مرتجع أقدم من المدة يُرفض (RETURN_WINDOW_EXPIRED)" },
+  { "key": "returns.held_link_days", "type": "number", "default": "30", "state": "wired", "consumer": "expire_held_returns — بعدها المرتجع المعلّق بيتعلّم «انتهت المدة»" },
+  { "key": "returns.max_reprints", "type": "number", "default": "3", "state": "wired", "consumer": "record_sale_print — طبعة زيادة عن الحد بترجع allowed = false" },
+  { "key": "pos.offline_max_quantity", "type": "number", "default": "5", "state": "wired", "consumer": "provision_branch_offline_quota — كمية أوفلاين أكبر من الحد بترفض (OFFLINE_LIMIT_EXCEEDED)" },
+  { "key": "attendance.warning_threshold", "type": "number", "default": "-4", "state": "wired", "consumer": "admin_attendance_report — عمود warning" },
+  { "key": "attendance.report_threshold", "type": "number", "default": "-8", "state": "wired", "consumer": "admin_attendance_report — عمود escalate" },
+  { "key": "attendance.accumulation", "type": "text", "default": "monthly", "state": "wired", "consumer": "admin_attendance_report — التقرير بيجمع الشهر ولا الرصيد التراكمي" },
+  { "key": "customers.cashier_sees_full_phone", "type": "boolean", "default": "false", "state": "till", "consumer": "التِل — القيمة بتوصل عبر change feed (0130) والكاشير بيخفي أو يظهر الرقم" },
+  { "key": "pos.max_discount_percent", "type": "number", "default": "10", "state": "till", "consumer": "التِل — الحد الأقصى للخصم بيتفرض على الكاشير، والسحابة بتسجل البيعة بعدها" },
+  { "key": "store.reservation_minutes", "type": "number", "default": "120", "state": "removed", "consumer": "اتشال في 0129 — كان مفتاح تاني لنفس الحجز اللي inventory_policy.hold_mode بيملكه" }
+]

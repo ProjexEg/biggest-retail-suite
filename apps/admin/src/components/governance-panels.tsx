@@ -75,10 +75,21 @@ const ERRORS: Record<string, string> = {
 
 // Which code path actually reads each setting. Read from the live database and the five apps: no function, worker or
 // screen outside this table reads any of these keys, so the screen says so instead of implying the value is in force.
-const SETTING_APPLIED_BY: Record<string, string> = {
-  'store.reservation_minutes': 'التحكم الفعلي في تبويب «سياسة مخزون المتجر»: وضع الحجز ومدة الحجز. هذا المفتاح لا يُقرأ.',
-};
-const NOT_READ = 'لا يقرأه أي جزء من النظام — يُسجَّل فقط.';
+// Which code path reads each setting. The list lives in one JSON file that this screen and the generated page in
+// docs/SETTINGS-CATALOGUE.md both read (scripts/settings-catalogue.mjs), because the two drifting apart is how a screen
+// ends up telling an admin that a working switch does nothing.
+import SETTING_CONSUMERS from '../lib/settings-consumers.json';
+const CONSUMERS: Record<string, { consumer: string; state: string }> = Object.fromEntries(
+  (SETTING_CONSUMERS as { key: string; consumer: string; state: string }[]).map((row) => [row.key, row]),
+);
+const STATE_LABEL: Record<string, string> = { wired: 'مقروء', till: 'بيوصل للتِل', removed: 'مُزال' };
+// A key this file has never heard of is "not documented", not "nothing reads it": the screen may not assert an absence
+// it has not checked.
+function consumerFor(key: string): { text: string; state: string } {
+  const row = CONSUMERS[key];
+  if (!row) return { text: 'مش موثّق في كتالوج الإعدادات — راجعه قبل ما تعتمد عليه.', state: 'unknown' };
+  return { text: row.consumer, state: STATE_LABEL[row.state] || row.state };
+}
 function explain(e: unknown): string {
   const msg = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as any).message) : String(e);
   for (const key of Object.keys(ERRORS)) if (msg.includes(key)) return ERRORS[key];
@@ -545,14 +556,15 @@ function SettingsRegistry({ db, notify }: { db: Db; notify: (m: string) => void 
   }
   return <Box title="الإعدادات المحكومة" sub="كل إعداد له حدود دنيا وعليا ونسخة مسجلة في السجل.">
     <ErrorLine text={err} />
-    <div className="subtle-note" role="status" style={{ display: 'block' }}>هذه القيم تُحفظ بنسخ وتُسجَّل في سجل التدقيق، لكن لا يقرأها أي جزء من النظام بعد؛
-      تغييرها لا يغيّر سلوك البيع أو الاسترجاع أو الحجز. التحكم الفعلي في حجز المتجر من تبويب «سياسة مخزون المتجر»،
-      وفي حضور الموظفين من سماحية الجدول. العمود الأخير يوضح حالة كل مفتاح.</div>
-    <Grid headers={['الإعداد', 'النوع', 'الحدود', 'القيمة', 'يُقرأ بواسطة', '']} rows={defs.map((d) => [<span key="l">{d.label}<br /><small dir="ltr">{d.key}</small></span>, d.value_type, d.min_value != null || d.max_value != null ? <span key="b" dir="ltr">{`${d.min_value ?? '—'} → ${d.max_value ?? '—'}`}</span> : '—',
+    <div className="subtle-note" role="status" style={{ display: 'block' }}>كل مفتاح هنا بيقول مين بيقراه فعلًا، والحالة جنبه:
+      «مقروء» يعني فيه دالة أو تقرير في السحابة بيقراه، «بيوصل للتِل» يعني القيمة بتوصل للكاشير عبر change feed وبتتفرض هناك،
+      «مُزال» يعني المفتاح اتشال. لو مفتاح مكتوب «مش موثّق» يبقى محتاج يتسجل في كتالوج الإعدادات قبل ما تعتمد عليه.</div>
+    <Grid headers={['الإعداد', 'النوع', 'الحدود', 'القيمة', 'يُقرأ بواسطة', 'الحالة', '']} rows={defs.map((d) => [<span key="l">{d.label}<br /><small dir="ltr">{d.key}</small></span>, d.value_type, d.min_value != null || d.max_value != null ? <span key="b" dir="ltr">{`${d.min_value ?? '—'} → ${d.max_value ?? '—'}`}</span> : '—',
       d.value_type === 'boolean'
         ? <select key="v" value={values[d.key] === 'true' ? 'true' : 'false'} onChange={(e) => setValues({ ...values, [d.key]: e.target.value })}><option value="true">مفعل</option><option value="false">متوقف</option></select>
         : <input key="v" dir="ltr" value={values[d.key] ?? ''} onChange={(e) => setValues({ ...values, [d.key]: e.target.value })} />,
-      <small key="a" style={{ color: SETTING_APPLIED_BY[d.key] ? '#426b50' : '#8a938b', whiteSpace: 'normal', maxWidth: 260, display: 'inline-block' }}>{SETTING_APPLIED_BY[d.key] || NOT_READ}</small>,
+      <small key="a" style={{ color: CONSUMERS[d.key]?.state === 'removed' ? '#8a938b' : CONSUMERS[d.key] ? '#426b50' : '#b42318', whiteSpace: 'normal', maxWidth: 280, display: 'inline-block' }}>{consumerFor(d.key).text}</small>,
+      <span key="b" className={`state ${CONSUMERS[d.key]?.state === 'wired' ? 'green' : CONSUMERS[d.key]?.state === 'till' ? 'amber' : 'grey'}`}>{consumerFor(d.key).state}</span>,
       <button key="s" className="primary-action" disabled={busy} onClick={() => run(async () => { const v = parse(d, values[d.key] ?? ''); return db.rpc('set_setting', { p_key: d.key, p_value: v }); }, 'تم حفظ الإعداد', load)}>حفظ</button>])} empty="لا توجد إعدادات معرفة." />
   </Box>;
 }
