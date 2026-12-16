@@ -164,8 +164,14 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db, table, select, baseKey, values, debounced, sort, filtersKey, searchKey, relationKey, relation, tieKey, resolved]);
 
+  // One open, one request. The table was firing the identical query twice on mount (a second effect pass with the same
+  // table, filters, sort and page), which showed up as every list in the console costing two round trips instead of one.
+  const lastQuery = useRef('');
   useEffect(() => {
     if (!db) { setLoading(false); return; }
+    const queryKey = [table, select, baseKey, JSON.stringify(values), debounced, JSON.stringify(sort), page, pageSize, reload].join('|');
+    if (lastQuery.current === queryKey) return;
+    lastQuery.current = queryKey;
     const id = ++requestId.current;
     setLoading(true); setError('');
     const from = (page - 1) * pageSize;

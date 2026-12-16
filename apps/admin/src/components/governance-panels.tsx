@@ -515,8 +515,16 @@ function SettingsRegistry({ db, notify }: { db: Db; notify: (m: string) => void 
   const load = useCallback(async () => {
     const d = await db.from('setting_definitions').select('key,label,value_type,min_value,max_value,default_value').order('key');
     const list = d.data || [];
+    // One read for every stored value, newest version first, instead of one rpc per key: eleven keys were eleven
+    // round trips for a table that shows them all at once.
+    const v = await db.from('settings_versions').select('key,value,version').order('version', { ascending: false });
+    const latest = new Map<string, any>();
+    for (const row of v.data || []) if (!latest.has(row.key)) latest.set(row.key, row.value);
     const out: Record<string, string> = {};
-    await Promise.all(list.map(async (x: any) => { const r = await db.rpc('get_setting', { p_key: x.key }); const raw = r.data ?? x.default_value; out[x.key] = typeof raw === 'string' ? raw : JSON.stringify(raw); }));
+    for (const x of list) {
+      const raw = latest.has(x.key) ? latest.get(x.key) : x.default_value;
+      out[x.key] = typeof raw === 'string' ? raw : JSON.stringify(raw);
+    }
     setDefs(list); setValues(out);
   }, [db]);
   useEffect(() => { void load(); }, [load]);
