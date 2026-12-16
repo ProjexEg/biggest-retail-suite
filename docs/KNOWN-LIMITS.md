@@ -55,11 +55,16 @@ with no stop, and then finds the expected functions in the result, is the proof;
 - The till's return path does not call `post_sale_return`; it writes its own local return and mirrors it. The till
   refuses a return on a voided invoice in its own words, but whether it enforces the return window, the refund cap and
   the document-number idempotency the same way has not been checked.
-- Online orders are not yet their own branch. They carry no branch, and the sales policy therefore gives the online
-  manager no sales rows at all.
+- Online orders now carry a branch-shaped home (`branches.kind = 'online'`, one per company, 0133) and `sales_unified`
+  says which one, so the per-branch report shows the channel instead of dropping it. No account has been moved onto
+  that branch: which profile sees it is a decision nobody has made yet, so the online manager's own dashboard can
+  still read zero until it is.
 - The store's stock source (branches, warehouse, or a separate online stock) is not built; `safety_stock` is not
   replaced by it yet.
-- A return whose sale never arrives stays held forever; nothing ages it out or alerts on it.
+- A held return ages out after `returns.held_link_days` (default 30) and is marked expired with an audit row naming the
+  invoice number, counted on the dashboard. Expiry deliberately leaves stock and money alone: the goods are on the
+  shelf, and no cash was ever booked on the cloud for a held return. Nothing runs the expiry on a timer yet; it runs
+  when `expire_held_returns()` is called, which today means a person or a scheduled job, and no schedule exists.
 - `sales_unified` includes voided sales in its rows; consumers must filter `status = 'posted'`, and every consumer found
   so far does.
 

@@ -101,12 +101,14 @@ export default function OverviewPanel({ db, role, onNavigate }: { db: any; role:
 
       {error && <div className="inline-error" role="alert">{error}</div>}
 
-      {data && (pending.approvals > 0 || pending.sync > 0 || stock.out_of_stock_rows > 0 || online.awaiting_payment > 0) && (
+      {data && (pending.approvals > 0 || pending.sync > 0 || pending.held_returns > 0 || pending.held_returns_expired > 0 || stock.out_of_stock_rows > 0 || online.awaiting_payment > 0) && (
         <div className="ov-alerts">
           {pending.approvals > 0 && <button type="button" onClick={() => onNavigate('approvals')}><ClipboardCheck size={15} /> {num(pending.approvals)} طلب موافقة معلق</button>}
           {pending.sync > 0 && <button type="button" onClick={() => onNavigate('quotas')}><Wifi size={15} /> {num(pending.sync)} عملية فرع لم تُزامَن بعد</button>}
           {stock.out_of_stock_rows > 0 && <button type="button" onClick={() => onNavigate('stock')}><AlertTriangle size={15} /> {num(stock.out_of_stock_rows)} صنف/مقاس نافد في المواقع</button>}
           {!branch && online.awaiting_payment > 0 && <button type="button" onClick={() => onNavigate('orders')}><ShoppingBag size={15} /> {num(online.awaiting_payment)} طلب إلكتروني بانتظار تحقق الدفع</button>}
+          {pending.held_returns > 0 && <button type="button" onClick={() => onNavigate('returns')}><AlertTriangle size={15} /> {num(pending.held_returns)} مرتجع مستني فاتورته توصل</button>}
+          {pending.held_returns_expired > 0 && <button type="button" onClick={() => onNavigate('returns')}><AlertTriangle size={15} /> {num(pending.held_returns_expired)} مرتجع انتهت مهلته وملوش فاتورة</button>}
         </div>
       )}
 
