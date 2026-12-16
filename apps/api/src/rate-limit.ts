@@ -1,31 +1,39 @@
 // Request limits and body caps for the API.
 //
-// The counters live in the RATE_LIMIT KV namespace when it is bound, so they hold across Worker
-// instances; without the binding they fall back to an in-memory window inside one instance. Both paths
-// are bucketed by window, so a key expires on its own and the store never grows without bound.
+// Two counters, both bucketed by window so a key expires on its own:
+//   - an in-memory window inside this Worker instance, which is exact but per-instance;
+//   - the RATE_LIMIT KV namespace, which carries the count across instances but is only
+//     eventually consistent between edge replicas.
+// Both always run. Measured on production: a KV-only check let a fast burst through unevenly
+// (429s interleaved with passes inside one minute from one address), because separate replicas
+// read stale counts. Keeping the memory window unconditional makes the limit hold inside each
+// instance; KV still widens it across instances. A KV failure never fails the request.
 
 export type RateLimitEnv = { RATE_LIMIT?: { get(k: string): Promise<string | null>; put(k: string, v: string, o?: { expirationTtl?: number }): Promise<unknown> } };
 
 const memory = new Map<string, number[]>();
 
 export async function hitRateLimit(env: RateLimitEnv, key: string, max = 60, windowMs = 60_000): Promise<boolean> {
+  const now = Date.now();
+  const recent = (memory.get(key) || []).filter((t) => now - t < windowMs);
+  if (recent.length >= max) {
+    memory.set(key, recent);
+    return false;
+  }
+  recent.push(now);
+  memory.set(key, recent);
+  if (memory.size > 5000) memory.clear();
+
   const kv = env.RATE_LIMIT;
   if (kv) {
-    const bucket = Math.floor(Date.now() / windowMs);
+    const bucket = Math.floor(now / windowMs);
     const kvKey = `rl:${key}:${bucket}`;
     try {
       const current = Number((await kv.get(kvKey)) || 0);
       if (current >= max) return false;
       await kv.put(kvKey, String(current + 1), { expirationTtl: Math.max(60, Math.ceil(windowMs / 1000) * 2) });
-      return true;
-    } catch { /* fall through to the in-memory window rather than failing the request */ }
+    } catch { /* the in-memory window above already decided; never fail the request on KV */ }
   }
-  const now = Date.now();
-  const current = (memory.get(key) || []).filter((t) => now - t < windowMs);
-  if (current.length >= max) return false;
-  current.push(now);
-  memory.set(key, current);
-  if (memory.size > 5000) memory.clear();
   return true;
 }
 
