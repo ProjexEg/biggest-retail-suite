@@ -11,6 +11,8 @@ select
   r.company_id,
   r.branch_id,
   coalesce(r.document_no, 'undoc:' || r.return_id::text) as group_key,
+  -- The console's table needs a stable row key, and a document is the row.
+  coalesce(r.document_no, 'undoc:' || r.return_id::text) as id,
   r.document_no,
   min(r.occurred_at) as occurred_at,
   sum(r.quantity)::bigint as quantity,

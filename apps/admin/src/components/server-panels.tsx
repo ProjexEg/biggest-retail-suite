@@ -1196,7 +1196,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
       ]} />}
 
     {tab === 'returns' && <ServerTable db={db} table="supplier_return_documents" base={[['company_id', 'eq', companyId]]} refreshKey={refresh}
-      select="group_key,document_no,occurred_at,quantity,value_minor,line_count,reason,cashier_name,lines"
+      select="id,document_no,occurred_at,quantity,value_minor,line_count,reason,cashier_name,lines"
       searchColumns={['document_no', 'reason']} searchPlaceholder="رقم مستند المرتجع أو السبب…" defaultSort={{ column: 'occurred_at', asc: false }}
       exportName="supplier-returns" canExport emptyTitle="لا توجد مرتجعات للمورد"
       columns={[
