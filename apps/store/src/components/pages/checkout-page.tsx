@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ShieldCheck } from 'lucide-react';
 import type { CartLine } from '@/lib/catalog';
-import { money } from '@/lib/catalog';
+import { money, normalizeProducts } from '@/lib/catalog';
 import { useStore } from '@/components/store-provider';
 import { useCatalog } from '@/lib/use-catalog';
 import { EGYPT_GOVERNORATES } from '@/lib/governorates';
@@ -26,6 +26,9 @@ export function CheckoutPage({ initialCart = [] }: { initialCart?: CartLine[] })
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof Customer, string>>>({});
   const [order, setOrder] = useState<{ orderNo:string; totalMinor:number; whatsappUrl?:string } | null>(null);
+  // A price that changed between the moment this page showed it and the moment the customer pressed confirm. The order
+  // is never written at a price the customer has not seen: the first press only reports the change.
+  const [priceChange, setPriceChange] = useState<null | {items:{label:string;oldPrice:number;newPrice:number}[];missing:string[];newTotal:number}>(null);
   const inFlight = useRef(false);
   const idempotencyKey = useRef('');
   const latestItems = useMemo(() => cart.map(line => {
@@ -41,8 +44,8 @@ export function CheckoutPage({ initialCart = [] }: { initialCart?: CartLine[] })
     setCustomer(previous => ({ ...previous, [field]: value }));
     setFieldErrors(previous => previous[field] ? { ...previous, [field]: undefined } : previous);
   }
-  async function submit(event: FormEvent) {
-    event.preventDefault(); setError('');
+  async function submit(event?: FormEvent, confirmedAtNewPrices = false) {
+    event?.preventDefault(); setError('');
     if (inFlight.current) return;
     const problems: Partial<Record<keyof Customer, string>> = {};
     if (customer.name.trim().length < 2) problems.name = 'اكتب الاسم بالكامل (حرفين على الأقل).';
@@ -63,6 +66,28 @@ export function CheckoutPage({ initialCart = [] }: { initialCart?: CartLine[] })
     }
     const api = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/,'');
     if (!api) { setError('رابط API غير مضبوط في إعدادات المتجر.'); return; }
+    if (!confirmedAtNewPrices) {
+      // Re-read the catalogue and compare it with what this page is showing. A difference stops the order before it is
+      // written; the customer sees the old price, the new price and the new total, and only their second press writes it.
+      try {
+        const catalogResponse = await fetch(`${api}/v1/store/catalog`, {headers:{accept:'application/json'}});
+        const catalogBody = await catalogResponse.json().catch(()=>({}));
+        const fresh: any[] = normalizeProducts(catalogBody.products);
+        const freshVariants = fresh.flatMap(product => (product.variants || []).map((variant: any) => ({...variant, productName: product.name})));
+        const items: {label:string;oldPrice:number;newPrice:number}[] = [];
+        const missing: string[] = [];
+        let newTotal = 0;
+        for (const line of latestItems) {
+          const label = `${line.name} — ${line.size} ${line.color}`.trim();
+          const freshVariant = freshVariants.find(variant => variant.id === line.variantId);
+          if (!freshVariant) { missing.push(label); newTotal += line.price * line.quantity; continue; }
+          newTotal += Number(freshVariant.priceMinor) * line.quantity;
+          if (Number(freshVariant.priceMinor) !== line.price) items.push({label, oldPrice: line.price, newPrice: Number(freshVariant.priceMinor)});
+        }
+        if (items.length || missing.length) { setPriceChange({items, missing, newTotal}); return; }
+      } catch { /* the catalogue could not be re-read; the order is still priced by the server, so it is not blocked */ }
+    }
+    setPriceChange(null);
     setBusy(true); inFlight.current = true;
     if (!idempotencyKey.current) idempotencyKey.current = crypto.randomUUID();
     try {
@@ -76,5 +101,5 @@ export function CheckoutPage({ initialCart = [] }: { initialCart?: CartLine[] })
   }
   if (order) return <main className="content-page checkout-success" dir="rtl"><div className="success-mark"><CheckCircle2 size={44}/></div><span className="fashion-kicker">ORDER RECEIVED</span><h1>تم استلام طلبك بنجاح</h1><p>طلبك الآن في انتظار مراجعة وتأكيد فريق BIGGEST. إرسال الطلب لا يعني تحصيل أي مبلغ.</p><div className="success-order-number"><small>رقم الطلب</small><b>{order.orderNo}</b><small>الإجمالي: {money(order.totalMinor)}</small></div><div className="success-actions">{order.whatsappUrl && <a href={order.whatsappUrl} target="_blank" rel="noopener noreferrer" className="fashion-button dark">تأكيد التفاصيل عبر واتساب <ArrowLeft size={16}/></a>}<Link href="/account" className="fashion-button outline">متابعة الطلب <ArrowLeft size={16}/></Link><Link href="/shop" className="fashion-button outline">العودة للتسوق</Link></div></main>;
   if (hydrated && !cart.length) return <main className="content-page checkout-page" dir="rtl"><div className="catalog-breadcrumb"><Link href="/">الرئيسية</Link><span>/</span><Link href="/cart">حقيبة التسوق</Link><span>/</span><span>إتمام الطلب</span></div><div className="content-title"><span className="fashion-kicker">SECURE CHECKOUT</span><h1>إتمام الطلب</h1><p>أضف القطع إلى الحقيبة ثم أكمل بيانات التوصيل.</p></div><div className="cart-empty-large"><h2>لا توجد منتجات لإتمام الطلب</h2><p>أضف المنتجات إلى الحقيبة أولًا.</p><Link href="/shop" className="fashion-button dark">ابدأ التسوق <ArrowLeft size={16}/></Link></div></main>;
-  return <main className="content-page checkout-page" dir="rtl"><div className="catalog-breadcrumb"><Link href="/">الرئيسية</Link><span>/</span><Link href="/cart">حقيبة التسوق</Link><span>/</span><span>إتمام الطلب</span></div><div className="content-title"><span className="fashion-kicker">SECURE CHECKOUT</span><h1>بيانات التوصيل</h1><p>أدخل بيانات صحيحة حتى يتمكن الفريق من تأكيد طلبك.</p></div><div className="checkout-layout"><form className="checkout-form" noValidate onSubmit={submit}><h2>معلومات العميل</h2><label>الاسم بالكامل<input value={customer.name} maxLength={100} aria-invalid={Boolean(fieldErrors.name)} onChange={e=>editField('name',e.target.value)} placeholder="الاسم كما يظهر في الاستلام"/>{fieldErrors.name && <small className="field-error" role="alert">{fieldErrors.name}</small>}</label><label>رقم الموبايل<input inputMode="tel" autoComplete="tel" value={customer.phone} aria-invalid={Boolean(fieldErrors.phone)} onChange={e=>editField('phone',e.target.value)} placeholder="01xxxxxxxxx"/>{fieldErrors.phone && <small className="field-error" role="alert">{fieldErrors.phone}</small>}</label><label>المحافظة<select value={customer.governorate} aria-invalid={Boolean(fieldErrors.governorate)} onChange={e=>editField('governorate',e.target.value)}><option value="">اختر المحافظة</option>{EGYPT_GOVERNORATES.map(governorate => <option key={governorate} value={governorate}>{governorate}</option>)}</select>{fieldErrors.governorate && <small className="field-error" role="alert">{fieldErrors.governorate}</small>}</label><label>العنوان بالتفصيل<textarea value={customer.address} aria-invalid={Boolean(fieldErrors.address)} onChange={e=>editField('address',e.target.value)} placeholder="المنطقة، الشارع، رقم العقار، علامة مميزة"/>{fieldErrors.address && <small className="field-error" role="alert">{fieldErrors.address}</small>}</label><div className="checkout-note"><ShieldCheck size={18}/><span>لا نطلب بيانات بطاقة بنكية. الإجمالي هنا قيمة المنتجات فقط، ومصاريف الشحن يتم تحديدها وإبلاغك بها قبل الشحن.</span></div>{!live && <div className="catalog-notice">تعذر الاتصال بالكتالوج والمخزون؛ تأكيد الطلب متوقف مؤقتًا ولن يتم تسجيل طلب غير حقيقي.</div>}{error && <div className="inline-error">{error}</div>}<button className="fashion-button dark checkout-submit" disabled={busy || !live}>{busy?'جارٍ إرسال الطلب…':'تأكيد الطلب' } <ArrowLeft size={16}/></button></form><aside className="checkout-summary"><h2>ملخص طلبك</h2>{latestItems.map(item=><div className="checkout-item" key={item.variantId || item.name}><img src={item.image} alt=""/><span><b>{item.name}</b><small>{item.color} · {item.size} · {item.code}</small><small>الكمية: {item.quantity}</small></span><strong>{money(item.price*item.quantity)}</strong></div>)}<div className="checkout-sum-line"><span>قيمة المنتجات</span><b>{money(subtotal)}</b></div><div className="checkout-sum-line"><span>الشحن</span><small>يتم تحديده وإبلاغك به قبل الشحن</small></div><hr/><div className="checkout-sum-total"><span>الإجمالي قبل الشحن</span><b>{money(subtotal)}</b></div></aside></div></main>;
+  return <main className="content-page checkout-page" dir="rtl"><div className="catalog-breadcrumb"><Link href="/">الرئيسية</Link><span>/</span><Link href="/cart">حقيبة التسوق</Link><span>/</span><span>إتمام الطلب</span></div><div className="content-title"><span className="fashion-kicker">SECURE CHECKOUT</span><h1>بيانات التوصيل</h1><p>أدخل بيانات صحيحة حتى يتمكن الفريق من تأكيد طلبك.</p></div><div className="checkout-layout"><form className="checkout-form" noValidate onSubmit={submit}><h2>معلومات العميل</h2><label>الاسم بالكامل<input value={customer.name} maxLength={100} aria-invalid={Boolean(fieldErrors.name)} onChange={e=>editField('name',e.target.value)} placeholder="الاسم كما يظهر في الاستلام"/>{fieldErrors.name && <small className="field-error" role="alert">{fieldErrors.name}</small>}</label><label>رقم الموبايل<input inputMode="tel" autoComplete="tel" value={customer.phone} aria-invalid={Boolean(fieldErrors.phone)} onChange={e=>editField('phone',e.target.value)} placeholder="01xxxxxxxxx"/>{fieldErrors.phone && <small className="field-error" role="alert">{fieldErrors.phone}</small>}</label><label>المحافظة<select value={customer.governorate} aria-invalid={Boolean(fieldErrors.governorate)} onChange={e=>editField('governorate',e.target.value)}><option value="">اختر المحافظة</option>{EGYPT_GOVERNORATES.map(governorate => <option key={governorate} value={governorate}>{governorate}</option>)}</select>{fieldErrors.governorate && <small className="field-error" role="alert">{fieldErrors.governorate}</small>}</label><label>العنوان بالتفصيل<textarea value={customer.address} aria-invalid={Boolean(fieldErrors.address)} onChange={e=>editField('address',e.target.value)} placeholder="المنطقة، الشارع، رقم العقار، علامة مميزة"/>{fieldErrors.address && <small className="field-error" role="alert">{fieldErrors.address}</small>}</label><div className="checkout-note"><ShieldCheck size={18}/><span>لا نطلب بيانات بطاقة بنكية. الإجمالي هنا قيمة المنتجات فقط، ومصاريف الشحن يتم تحديدها وإبلاغك بها قبل الشحن.</span></div>{!live && <div className="catalog-notice">تعذر الاتصال بالكتالوج والمخزون؛ تأكيد الطلب متوقف مؤقتًا ولن يتم تسجيل طلب غير حقيقي.</div>}{error && <div className="inline-error">{error}</div>}{priceChange && <div className="inline-error" role="alert" data-testid="price-change">{priceChange.items.map(change => <div key={change.label}><b>{change.label}</b> — كان {money(change.oldPrice)} وأصبح {money(change.newPrice)}.</div>)}{priceChange.missing.map(label => <div key={label}><b>{label}</b> — لم يعد معروضًا الآن.</div>)}{priceChange.items.length>0 && <div>الإجمالي الجديد قبل الشحن: {money(priceChange.newTotal)}</div>}{priceChange.missing.length>0 && <div>أزل القطع التي لم تعد معروضة من الحقيبة ثم أعد المحاولة.</div>}{priceChange.items.length>0 && !priceChange.missing.length && <button type="button" className="fashion-button dark" onClick={()=>{void submit(undefined,true)}} disabled={busy}>تأكيد الطلب بالسعر الجديد</button>}</div>}<button className="fashion-button dark checkout-submit" disabled={busy || !live}>{busy?'جارٍ إرسال الطلب…':'تأكيد الطلب' } <ArrowLeft size={16}/></button></form><aside className="checkout-summary"><h2>ملخص طلبك</h2>{latestItems.map(item=><div className="checkout-item" key={item.variantId || item.name}><img src={item.image} alt=""/><span><b>{item.name}</b><small>{item.color} · {item.size} · {item.code}</small><small>الكمية: {item.quantity}</small></span><strong>{money(item.price*item.quantity)}</strong></div>)}<div className="checkout-sum-line"><span>قيمة المنتجات</span><b>{money(subtotal)}</b></div><div className="checkout-sum-line"><span>الشحن</span><small>يتم تحديده وإبلاغك به قبل الشحن</small></div><hr/><div className="checkout-sum-total"><span>الإجمالي قبل الشحن</span><b>{money(subtotal)}</b></div></aside></div></main>;
 }
