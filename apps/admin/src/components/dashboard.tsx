@@ -233,7 +233,9 @@ export default function Dashboard(){
         notifications:()=>Promise.resolve({data:[],error:null}),
     security:()=>Promise.resolve({data:[],error:null}),
         storefront:()=>Promise.resolve({data:[],error:null}),
-        labels:()=>db.from('variants').select('id,sku,size,color_name,barcode,models(name,code)').eq('active',true).limit(1000),
+        // The label studio searches for its product with the shared picker and reads a model's sizes on demand, so this
+        // thousand-row list was fetched on every open and passed to a component that never read it.
+        labels:async()=>({data:[]}),
         models:()=>{let q=db.from('models').select('id,code,name,slug,category_id,description,base_price_minor,compare_at_minor,seo_title,seo_description,published,featured,is_new_arrival,audience,fit_segment,cost_minor,active,created_at,categories(name),variants(id,sku,size,color_name,active,barcode,template_version,price_minor),model_images(id,storage_key,sort_order)',{count:'exact'}).eq('company_id',profile.company_id);const s=modelQ.current.search;if(s)q=q.or(`name.ilike.%${s}%,code.ilike.%${s}%`);const from=(modelQ.current.page-1)*24;return q.order('code',{ascending:true}).order('id',{ascending:true}).range(from,from+23)},
         intake:()=>db.from('stock_intakes').select('id,document_no,status,created_at,locations(name),stock_intake_lines(quantity,variants(sku,size,color_name))').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(200),
         // The stock screen renders its own paged table (StockTable); this module-level query pulled 5,000 rows
