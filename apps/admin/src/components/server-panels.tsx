@@ -1121,7 +1121,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
         ))}
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <button className="secondary-action" onClick={() => setD({ ...d, lines: [...d.lines, { variant: '', qty: '1', cost: '' }] })}>إضافة سطر</button>
-          <b>الإجمالي: {money(deliveryTotal)}</b>
+          <b>الإجمالي: {fmt(deliveryTotal)}</b>
           <button className="primary-action" disabled={busy} onClick={postDelivery}>ترحيل التوريد</button>
         </div>
       </div>
