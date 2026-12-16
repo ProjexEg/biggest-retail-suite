@@ -258,6 +258,17 @@ This repository is connected to two Vercel projects on the same account: `bigges
 | `docs/ROLES-AND-PERMISSIONS.md` | the eight roles, what the database lets each one read and do, and what each console screen is worth |
 | `docs/SETTINGS-CATALOGUE.md` | every setting, and what actually reads it |
 | `docs/KNOWN-LIMITS.md` | what has been proved, what has only been read, and the three things that cannot be proved from this repository |
+| `docs/DESIGN-SYSTEM.md` | the console's visual language: spacing, type, colour, components |
+| `docs/PRODUCT-MODULES.md` | the product and inventory modules and what each one owns |
+| `docs/STOREFRONT-CONTENT-MANAGEMENT.md` | how the storefront's content and images are edited |
+| `docs/ADMIN-SUPABASE-SETUP.md` | standing up the Supabase project and the admin's environment |
+| `docs/GO-LIVE-CHECKLIST.md` | what to check before this goes in front of a customer |
+| `docs/ORIGINAL-REQUIREMENTS.md` | the original requirement list, with the state of each item |
+| `docs/CHANGELOG-2.9.md` | what changed in 2.9 |
+| `docs/WINDOWS-DEVELOPMENT-TROUBLESHOOTING.md` | building the Windows programs locally |
+| `docs/WINDOWS-WISHLIST-AND-SERVER-HEALTH.md` | the wishlist program and the local server's health page |
+
+Start with `docs/ARCHITECTURE.md`, then `docs/OPERATIONS-AND-GUARDS.md` if you are touching money, stock or returns, and `docs/MIGRATIONS.md` before you write a migration.
 
 ### Deployment in one paragraph
 
