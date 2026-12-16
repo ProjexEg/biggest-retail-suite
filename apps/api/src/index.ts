@@ -1022,7 +1022,11 @@ app.post('/v1/store/order-status', async c => {
 // (all branch-side writes are idempotent upserts). The legacy single-shot endpoint silently truncated at 2000/3000/10000/20000 rows and is retired.
 // ---------------------------------------------------------------------------------------------
 const BOOTSTRAP_PAGE_MAX = 1000;
-const BOOTSTRAP_ENTITIES = ['models', 'variants', 'customers', 'quotas'] as const;
+// The snapshot a till takes at first boot. Settings belong in it: a till that bootstraps after the office has changed a
+// setting used to receive nothing, because the settings rows fell before the snapshot cursor, so it ran on defaults with
+// nothing on screen saying so. The definition travels with the value, because the till needs the default for a key it
+// has never been given a value for.
+const BOOTSTRAP_ENTITIES = ['models', 'variants', 'customers', 'quotas', 'setting_definitions', 'settings_versions'] as const;
 type BootstrapEntity = (typeof BOOTSTRAP_ENTITIES)[number];
 
 async function authorizedDevice(c: any, deviceId: string | undefined, branchId: string | undefined) {
@@ -1046,20 +1050,23 @@ app.get('/v1/sync/bootstrap/start', async c => {
   const { data: cursorRows, error: cursorError } = await db.from('change_log').select('seq').eq('company_id', device.company_id).order('seq', { ascending: false }).limit(1);
   if (cursorError) return c.json(jsonError('BOOTSTRAP_DATA_UNAVAILABLE', 503), 503);
   const asOf = new Date().toISOString();
-  const [branch, location, models, variants, customers, quotas] = await Promise.all([
+  const [branch, location, models, variants, customers, quotas, settingDefs, settingVals] = await Promise.all([
     db.from('branches').select('id,code,name,active').eq('id', branchId).eq('company_id', device.company_id).single(),
     db.from('locations').select('id,name').eq('branch_id', branchId).eq('company_id', device.company_id).eq('kind', 'branch').eq('active', true).limit(1).maybeSingle(),
     db.from('models').select('id', { count: 'exact', head: true }).eq('company_id', device.company_id),
     db.from('variants').select('id,models!inner(company_id)', { count: 'exact', head: true }).eq('models.company_id', device.company_id),
     db.from('customers').select('id', { count: 'exact', head: true }).eq('company_id', device.company_id).is('merged_into', null),
     db.from('branch_offline_quotas').select('variant_id', { count: 'exact', head: true }).eq('branch_id', branchId).gt('valid_until', asOf),
+    db.from('setting_definitions').select('key', { count: 'exact', head: true }).eq('company_id', device.company_id),
+    db.from('settings_versions').select('id', { count: 'exact', head: true }).eq('company_id', device.company_id),
   ]);
-  if (!branch.data || branch.error || models.error || variants.error || customers.error || quotas.error) return c.json(jsonError('BOOTSTRAP_DATA_UNAVAILABLE', 503), 503);
+  if (!branch.data || branch.error || models.error || variants.error || customers.error || quotas.error || settingDefs.error || settingVals.error) return c.json(jsonError('BOOTSTRAP_DATA_UNAVAILABLE', 503), 503);
   if (!location.data) return c.json(jsonError('BRANCH_LOCATION_NOT_CONFIGURED', 409), 409);
   return c.json({
     ok: true, branch: branch.data, location: location.data,
     snapshotCursor: Number(cursorRows?.[0]?.seq || 0), asOf, pageMax: BOOTSTRAP_PAGE_MAX,
-    counts: { models: models.count ?? 0, variants: variants.count ?? 0, customers: customers.count ?? 0, quotas: quotas.count ?? 0 },
+    counts: { models: models.count ?? 0, variants: variants.count ?? 0, customers: customers.count ?? 0, quotas: quotas.count ?? 0,
+              setting_definitions: settingDefs.count ?? 0, settings_versions: settingVals.count ?? 0 },
   });
 });
 
@@ -1082,6 +1089,12 @@ app.get('/v1/sync/bootstrap/page', async c => {
     query = db.from('variants').select('id,model_id,sku,size,color_name,barcode,active,price_minor,models!inner(company_id)').eq('models.company_id', device.company_id);
   } else if (entity === 'customers') {
     query = db.from('customers').select('id,name,phone_normalized,phone_last4,updated_at').eq('company_id', device.company_id).is('merged_into', null);
+  } else if (entity === 'setting_definitions') {
+    // The definition carries the default the till uses for a key nobody has set, so it has to travel with the value.
+    query = db.from('setting_definitions').select('company_id,key,label,value_type,min_value,max_value,default_value').eq('company_id', device.company_id);
+    keyColumn = 'key';
+  } else if (entity === 'settings_versions') {
+    query = db.from('settings_versions').select('id,company_id,key,value,version,change_level,created_at').eq('company_id', device.company_id);
   } else {
     keyColumn = 'variant_id';
     query = db.from('branch_offline_quotas').select('variant_id,allocated,consumed,valid_until,version').eq('branch_id', device.branch_id).gt('valid_until', asOf);
