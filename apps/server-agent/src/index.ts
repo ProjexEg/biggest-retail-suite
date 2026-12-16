@@ -198,6 +198,9 @@ function connectionEnv(parsed: URL): NodeJS.ProcessEnv {
   return { ...process.env, PGPASSWORD: parsed.password ? decodeURIComponent(parsed.password) : (process.env.PGPASSWORD || ''), PGSSLMODE: parsed.searchParams.get('sslmode') || process.env.PGSSLMODE || 'prefer' };
 }
 function parsePgUrl(url: string): URL {
+  // A missing field is not a bad URL: telling someone their connection string is wrong when they simply left it
+  // out sends them looking in the wrong place.
+  if (!String(url || '').trim()) throw new Error('حدد قاعدة البيانات الهدف في الحقل targetUrl.');
   let parsed: URL;
   try { parsed = new URL(url); } catch { throw new Error('رابط قاعدة البيانات غير صالح.'); }
   if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) throw new Error('رابط قاعدة البيانات يجب أن يبدأ بـ postgresql://');
