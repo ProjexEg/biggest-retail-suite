@@ -241,6 +241,8 @@ export function applyChanges(changes: any[], locationId: string) {
   // branch's own shelf belongs to the branch: a pull must not put back stock already sold offline.
   const stock = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota) values(?,?,?,0,?)
     on conflict(variant_id,location_id) do update set offline_quota=excluded.offline_quota`);
+  const supplier = db.prepare(`insert into suppliers(id,name,phone,active,updated_at) values(?,?,?,?,?)
+    on conflict(id) do update set name=excluded.name,phone=excluded.phone,active=excluded.active,updated_at=excluded.updated_at`);
   const customer = db.prepare(`insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)
     on conflict(phone_normalized) do update set name=case when excluded.updated_at>=customers.updated_at then excluded.name else customers.name end,updated_at=max(customers.updated_at,excluded.updated_at)`);
   const unsynced = unsyncedNetSales();
@@ -249,6 +251,9 @@ export function applyChanges(changes: any[], locationId: string) {
     if (change.entity === 'models') {
       if (change.operation === 'DELETE') db.prepare('update products set active=0,updated_at=? where id=?').run(new Date().toISOString(),change.entity_id);
       else product.run(p.id,p.code,p.name,Number(p.base_price_minor||0),p.active?1:0,p.created_at||new Date().toISOString());
+    } else if (change.entity === 'suppliers') {
+      if (change.operation === 'DELETE') db.prepare('update suppliers set active=0,updated_at=? where id=?').run(new Date().toISOString(), change.entity_id);
+      else supplier.run(p.id, p.name || '', p.phone || null, p.active ? 1 : 0, p.updated_at || new Date().toISOString());
     } else if (change.entity === 'variants') {
       if (change.operation === 'DELETE') db.prepare('update variants set active=0 where id=?').run(change.entity_id);
       else {

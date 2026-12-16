@@ -88,6 +88,9 @@ db.exec(`create table if not exists supplier_returns(id text primary key, receip
 // A supplier return is a document: several variants go back on one piece of paper, so the office can group them.
 ensureColumn('supplier_returns', 'document_no', 'text');
 ensureColumn('supplier_returns', 'supplier_name', 'text');
+// The office's supplier list, mirrored down with the catalogue, so the return screen offers the same names the
+// office has instead of whatever each cashier types.
+db.exec(`create table if not exists suppliers(id text primary key, name text not null, phone text, active integer not null default 1, updated_at text)`);
 db.exec('create index if not exists supplier_returns_document on supplier_returns(document_no)');
 db.exec(`create table if not exists stock_counts(id text primary key, counted_at text not null, reason text not null, cashier_id text, cashier_name text)`);
 db.exec(`create table if not exists stock_count_lines(id text primary key, count_id text not null, variant_id text not null, expected_quantity integer not null, counted_quantity integer not null)`);

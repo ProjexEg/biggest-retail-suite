@@ -961,9 +961,13 @@ app.post('/v1/stock/receipt', (req, res) => {
 });
 
 app.get('/v1/stock/suppliers', (_req, res) => {
+  // The office's list first: those are the names the office knows, so a return names one supplier and not two.
+  // A shop that has never received the list still gets the suppliers it has actually bought from.
+  const mirrored = db.prepare('select id, name, phone from suppliers where active=1 order by name limit 200').all() as any[];
+  if (mirrored.length) return res.json({ source: 'office', suppliers: mirrored.map((r) => ({ id: r.id, name: r.name, phone: r.phone || null })) });
   const rows = db.prepare(`select supplier as name, count(*) n, max(received_at) last_at from stock_receipts
     where supplier is not null and trim(supplier)<>'' group by supplier order by last_at desc limit 50`).all() as any[];
-  res.json({ suppliers: rows.map((r) => ({ name: r.name, receipts: Number(r.n) })) });
+  res.json({ source: 'deliveries', suppliers: rows.map((r) => ({ name: r.name, receipts: Number(r.n) })) });
 });
 
 app.post('/v1/stock/supplier-return', (req, res) => {

@@ -222,7 +222,7 @@ export const createReturn = db.transaction((input: { saleId: string; documentNo:
     const topups = db.prepare(`select coalesce(sum(amount_minor),0) total from cash_movements where shift_id=? and kind='topup'`).get(openShift.id) as any;
     const drawer = Number(opening?.opening_cash_minor || 0) + Number(cashIn.total) - Number(out.total) + Number(topups.total);
     if (cashShare > drawer) {
-      throw Object.assign(new Error(`الدرج فيه ${(drawer / 100).toFixed(2)} ج.م بس، والمرتجع محتاج ${(cashShare / 100).toFixed(2)} ج.م كاش. زوّد الدرج أو رجّع على الكارت.`), { code: 'INSUFFICIENT_DRAWER' });
+      throw Object.assign(new Error(`الدرج فيه ${(drawer / 100).toFixed(2)} ج.م بس، والمرتجع محتاج ${(cashShare / 100).toFixed(2)} ج.م كاش. زوّد الدرج أو افتح وردية بالعُهدة.`), { code: 'INSUFFICIENT_DRAWER' });
     }
   }
   if (cashShare > 0) {
