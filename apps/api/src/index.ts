@@ -869,7 +869,10 @@ app.get('/v1/store/catalog', async c => {
   const base = publicMediaBase(c.env.R2_PUBLIC_URL);
   const result = (models || []).map((model: any) => {
     const images = [...(model.model_images || [])].sort((a: any, b: any) => a.sort_order - b.sort_order).map((x: any) => resolveImageUrl(base, String(x.storage_key || ''))).filter(Boolean);
-    const modelVariants = (model.variants || []).filter((v: any) => v.active).map((v: any) => ({
+    // A size with no price is not a size anybody can buy: it is hidden rather than priced by guesswork, and it comes back
+    // the moment the office sets a price. A model whose every size is unpriced loses all its variants here and drops out
+    // of the catalogue below, which is the same decision applied to the whole product.
+    const modelVariants = (model.variants || []).filter((v: any) => v.active && v.price_minor != null).map((v: any) => ({
       id: v.id, sku: v.sku, size: v.size, color: v.color_name, colorCode: v.color_code,
       available: Math.max(0, (stockByVariant.get(v.id) || 0) - (policy?.safety_stock || 0)),
       // A size with its own price carries it; every other size keeps the product price.
