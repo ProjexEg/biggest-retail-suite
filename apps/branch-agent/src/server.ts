@@ -800,9 +800,10 @@ app.post('/v1/returns', (req, res) => {
   const returnStaff = staffOf(req)?.staff;
   try { return res.status(201).json(createReturn({ ...parsed.data, cashier: returnStaff ? { id: returnStaff.userId, name: returnStaff.displayName || undefined } : undefined })); }
   catch (error) {
+    // The machine code goes in «error» and the sentence the cashier reads goes in «message»: a response whose
+    // «error» field is Arabic prose is a code no client can branch on.
     const code = (error as any)?.code;
-    if (code === 'INSUFFICIENT_DRAWER') return res.status(409).json({ error: 'INSUFFICIENT_DRAWER', message: (error as Error).message });
-    return res.status(409).json({ error: (error as Error).message });
+    return res.status(409).json({ error: code || 'RETURN_REFUSED', message: (error as Error).message });
   }
 });
 

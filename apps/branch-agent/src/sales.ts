@@ -132,11 +132,11 @@ export const createReturn = db.transaction((input: { saleId: string; documentNo:
     return { returnId: existingReturn.id, refundMinor: Number(existingReturn.refund_minor), occurredAt: existingReturn.created_at, duplicate: true };
   }
   const sale = db.prepare('select * from sales where id=?').get(input.saleId) as any;
-  if (!sale) throw new Error('الفاتورة الأصلية غير موجودة');
+  if (!sale) throw Object.assign(new Error('الفاتورة الأصلية غير موجودة'), { code: 'SALE_NOT_FOUND' });
   // A training sale never moved money and a voided one is not a sale any more: neither can be returned.
-  if (Number(sale.training) === 1) throw new Error('فاتورة تدريبية: لا يمكن تسجيل مرتجع عليها');
-  if (String(sale.status) !== 'posted') throw new Error('الفاتورة ملغاة: لا يمكن تسجيل مرتجع عليها');
-  if (!input.lines.length || input.lines.length > 100 || input.reason.trim().length < 3) throw new Error('بيانات المرتجع غير مكتملة');
+  if (Number(sale.training) === 1) throw Object.assign(new Error('فاتورة تدريبية: لا يمكن تسجيل مرتجع عليها'), { code: 'TRAINING_SALE' });
+  if (String(sale.status) !== 'posted') throw Object.assign(new Error('الفاتورة ملغاة: لا يمكن تسجيل مرتجع عليها'), { code: 'SALE_VOIDED' });
+  if (!input.lines.length || input.lines.length > 100 || input.reason.trim().length < 3) throw Object.assign(new Error('بيانات المرتجع غير مكتملة'), { code: 'INVALID_RETURN' });
   const returnId = crypto.randomUUID();
   const now = clock.nowIso();
   let refund = 0;
@@ -154,13 +154,13 @@ export const createReturn = db.transaction((input: { saleId: string; documentNo:
     .get(input.saleId) as any;
   let paidLeft = Math.max(paid - Number(refundedSoFar.total), 0);
   for (const line of input.lines) {
-    if (!Number.isSafeInteger(line.quantity) || line.quantity < 1) throw new Error('كمية المرتجع غير صحيحة');
+    if (!Number.isSafeInteger(line.quantity) || line.quantity < 1) throw Object.assign(new Error('كمية المرتجع غير صحيحة'), { code: 'INVALID_QUANTITY' });
     const soldLines = db.prepare('select id,quantity,unit_price_minor from sale_lines where sale_id=? and variant_id=? order by id')
       .all(input.saleId, line.variantId) as any[];
     const sold = soldLines.reduce((n, l) => n + Number(l.quantity), 0);
     const already = db.prepare('select coalesce(sum(rl.quantity),0) as quantity from return_lines rl join returns r on r.id=rl.return_id where r.original_sale_id=? and rl.variant_id=?')
       .get(input.saleId, line.variantId) as any;
-    if (!sold || Number(already.quantity) + line.quantity > sold) throw new Error('كمية المرتجع أكبر من الكمية المباعة المتبقية');
+    if (!sold || Number(already.quantity) + line.quantity > sold) throw Object.assign(new Error('كمية المرتجع أكبر من الكمية المباعة المتبقية'), { code: 'RETURN_QUANTITY_EXCEEDED' });
     // Units already returned are consumed from the front of those lines, so a second return continues where
     // the first one stopped instead of starting again at the first line.
     let skip = Number(already.quantity);
@@ -180,9 +180,9 @@ export const createReturn = db.transaction((input: { saleId: string; documentNo:
         linesTouched += 1;
       }
     }
-    if (need > 0) throw new Error('كمية المرتجع أكبر من الكمية المباعة المتبقية');
+    if (need > 0) throw Object.assign(new Error('كمية المرتجع أكبر من الكمية المباعة المتبقية'), { code: 'RETURN_QUANTITY_EXCEEDED' });
     // A caller that names the invoice line must name the one these units actually come from.
-    if (line.saleLineId && line.saleLineId !== fromLine) throw new Error('سطر الفاتورة المحدد ليس السطر التالي للإرجاع');
+    if (line.saleLineId && line.saleLineId !== fromLine) throw Object.assign(new Error('سطر الفاتورة المحدد ليس السطر التالي للإرجاع'), { code: 'WRONG_SALE_LINE' });
     const value = Math.min(Math.round(share * ratio), paidLeft);
     paidLeft -= value;
     refund += value;
