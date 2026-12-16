@@ -247,7 +247,9 @@ export function StockTable({ db, companyId, locations, locationIds, hideLocation
   // main warehouse and the online-store location, which are company stock.
   const base: [string, 'eq' | 'neq' | 'is' | 'gte' | 'lte' | 'in', unknown][] = [['company_id', 'eq', companyId]];
   if (locationIds && locationIds.length) base.push(['location_id', 'in', locationIds]);
-  return <ServerTable db={db} table="inventory_balances" select="location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants!inner(sku,size,color_name,models(name,code))" base={base}
+  // Reads the rollup view: same columns and same numbers as inventory_balances, which stays as the definition of the truth,
+  // without re-adding the whole movement ledger on every page of the screen.
+  return <ServerTable db={db} table="stock_balances" select="location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants!inner(sku,size,color_name,models(name,code))" base={base}
     columns={columns} filters={filters} resolveSearchIds={async (term: string) => {
       // The stock screen has to find a row from what a person actually knows: the SKU, the barcode, the
       // product name, or the model code. PostgREST cannot OR across a two-level embed, so the matches are
