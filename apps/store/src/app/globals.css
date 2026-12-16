@@ -208,6 +208,10 @@ html,body{overflow-x:hidden}
 .order-track-items li>span:first-child{display:grid;gap:2px;text-align:right}
 .order-track-items small{color:#4c5049;font-size:13px}
 .order-track-qty{color:#4c5049}
+/* Phone: the item row keeps the price on one line and never splits a code like M-0015 across two lines. */
+.order-track-items strong{white-space:nowrap;flex:0 0 auto}
+.order-track-items small>span{white-space:nowrap}
+
 
 /* Phone: the announcement bar holds one line instead of overflowing the header */
 @media(max-width:760px){
