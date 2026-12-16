@@ -189,9 +189,13 @@ export default function Dashboard(){
 
   useEffect(()=>{
     const client=getSupabase();setDb(client);if(!client){setAuthReady(true);return;}
-    let disposed=false;let lastLoadedUser='';
+    let disposed=false;let lastLoadedUser='';let settled=false;
+    // A session check that never answers left the screen on «جارٍ التحقق من الجلسة…» for good: the person waits, nothing
+    // happens, and there is no way forward from that screen. After eight seconds the login form is shown instead.
+    const watchdog=window.setTimeout(()=>{if(disposed||settled)return;settled=true;setLoginError('تعذر التحقق من الجلسة خلال ٨ ثوانٍ. سجّل الدخول من جديد.');setAuthReady(true);},8000);
     const loadFromSession=(session:any)=>{
       if(disposed)return;
+      settled=true;window.clearTimeout(watchdog);
       if(!session?.user){lastLoadedUser='';setProfile(null);setAuthReady(true);document.documentElement.removeAttribute('data-session');return;}
       if(lastLoadedUser===session.user.id)return;
       lastLoadedUser=session.user.id;
@@ -200,9 +204,9 @@ export default function Dashboard(){
     client.auth.getSession().then(({data,error}:any)=>{
       if(error)throw error;
       loadFromSession(data.session);
-    }).catch((error:any)=>{if(!disposed){setLoginError(`تعذر استعادة جلسة الدخول: ${friendlySupabaseAuthError(error?.message||'')}`);setAuthReady(true);}});
+    }).catch((error:any)=>{if(!disposed){settled=true;window.clearTimeout(watchdog);setLoginError(`تعذر استعادة جلسة الدخول: ${friendlySupabaseAuthError(error?.message||'')}`);setAuthReady(true);}});
     const {data:{subscription}}=client.auth.onAuthStateChange((_event: string, session: any)=>loadFromSession(session));
-    return()=>{disposed=true;subscription.unsubscribe();};
+    return()=>{disposed=true;window.clearTimeout(watchdog);subscription.unsubscribe();};
   },[]);
   async function loadProfile(client:any,user:any){
     const userId=String(user?.id||'');
