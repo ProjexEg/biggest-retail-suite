@@ -153,7 +153,7 @@ export function CustomersPanel({ db, companyId, role }: { db: any; companyId: st
   }
 
   const columns: Col[] = [
-    { key: 'name', header: 'الاسم', sort: 'name', render: (r) => <b>{r.name}</b>, exportValue: (r) => r.name },
+    { key: 'name', header: 'الاسم', sort: 'name', render: (r) => <b className="clamp-cell" title={r.name}>{r.name}</b>, exportValue: (r) => r.name },
     { key: 'phone', header: 'الهاتف', render: (r) => <span dir="ltr" className="code-text">{r.phone_normalized}</span>, exportValue: (r) => r.phone_normalized },
     { key: 'gov', header: 'المحافظة', sort: 'governorate', render: (r) => dash(r.governorate), exportValue: (r) => r.governorate },
     { key: 'src', header: 'المصدر', sort: 'source', render: (r) => dash(r.source), exportValue: (r) => r.source },
