@@ -74,6 +74,15 @@ type Props<T> = {
 
 export { pageWindow };
 
+// One answer per question, shared between mounts. Panels are loaded lazily, and a panel that mounts twice in quick
+// succession (the fallback, then the real component) asked the database the same question twice: الموافقات asked for
+// permission_grants twice and الموظفون asked for profiles twice, both with identical queries. The second mount now reads
+// what the first already fetched. The window is short on purpose: a revisit a few seconds later is a real request, and a
+// refresh, a filter change, a page change or a panel's own refreshKey all produce a different key and fetch.
+const RECENT_MS = 8000;
+const recentResults = new Map<string, { at: number; rows: any[]; total: number }>();
+const inFlight = new Map<string, Promise<{ rows: any[]; total: number }>>();
+
 export default function ServerTable<T extends Record<string, any>>(props: Props<T>) {
   const {
     db, table, select, columns, base = [], filters = [], searchColumns = [], searchRelation, resolveSearchIds, searchIdColumn, searchPlaceholder = 'بحث…', defaultSort,
@@ -175,16 +184,30 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
     const id = ++requestId.current;
     setLoading(true); setError('');
     const from = (page - 1) * pageSize;
+    const cached = recentResults.get(queryKey);
+    if (cached && Date.now() - cached.at < RECENT_MS) {
+      setRows(cached.rows as T[]); setTotal(cached.total); setLoading(false);
+      return;
+    }
     (async () => {
       try {
-        const res: any = await build(true).range(from, from + pageSize - 1);
+        let job = inFlight.get(queryKey);
+        if (!job) {
+          job = (async () => {
+            const res: any = await build(true).range(from, from + pageSize - 1);
+            if (res.error) throw new Error(res.error.message || 'تعذر تحميل البيانات');
+            return { rows: (res.data || []) as any[], total: res.count ?? 0 };
+          })();
+          inFlight.set(queryKey, job);
+          job.catch(() => undefined).then(() => inFlight.delete(queryKey));
+        }
+        const out = await job;
         if (id !== requestId.current) return; // a newer request owns the screen now
-        if (res.error) throw new Error(res.error.message || 'تعذر تحميل البيانات');
-        const count = res.count ?? 0;
         // the page no longer exists (e.g. its last row was deleted): go back to the last valid page and let that request render
-        const pageCount = Math.max(1, Math.ceil(count / pageSize));
-        if (page > pageCount) { setTotal(count); setPage(pageCount); return; }
-        setRows(res.data || []); setTotal(count);
+        const pageCount = Math.max(1, Math.ceil(out.total / pageSize));
+        if (page > pageCount) { setTotal(out.total); setPage(pageCount); return; }
+        recentResults.set(queryKey, { at: Date.now(), rows: out.rows, total: out.total });
+        setRows(out.rows as T[]); setTotal(out.total);
       } catch (e: any) {
         if (id !== requestId.current) return;
         setError(friendlyDbError(e?.message)); setRows([]); setTotal(0);
