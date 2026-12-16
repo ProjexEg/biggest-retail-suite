@@ -10,7 +10,7 @@ import { EmptyState } from '@/components/empty-state';
 export const dynamic = 'force-dynamic';
 
 type TrackedItem = { name: string; code: string; color: string; size: string; quantity: number; unitPriceMinor: number };
-type OrderStatus = { orderNo: string; status: string; paymentStatus?: string; shippingStatus?: string; totalMinor: number; createdAt: string; reservedUntil?: string | null; items?: TrackedItem[] };
+type OrderStatus = { orderNo: string; hold?: 'live'|'ended'|'none'; needsReReserve?: boolean; status: string; paymentStatus?: string; shippingStatus?: string; totalMinor: number; createdAt: string; reservedUntil?: string | null; items?: TrackedItem[] };
 const labels: Record<string,string> = { pending:'في انتظار التأكيد', confirmed:'تم التأكيد', preparing:'قيد التجهيز', ready:'جاهز للشحن', shipped:'تم الشحن', delivered:'تم التسليم', fulfilled:'تم التسليم', cancelled:'ملغي', returned:'مرتجع' };
 
 export default function AccountPage() {
@@ -26,13 +26,14 @@ export default function AccountPage() {
       const response = await fetch('/api/order-status',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({orderNo:orderNo.trim(),phone:phone.trim()})});
       const data = await response.json().catch(()=>({}));
       if (!response.ok) throw new Error(data.message || 'لم يتم العثور على طلب يطابق رقم الطلب ورقم الهاتف.');
-      setResult({ orderNo:data.orderNo, status:data.status, paymentStatus:data.paymentStatus, shippingStatus:data.shippingStatus, totalMinor:Number(data.totalMinor), createdAt:data.createdAt, reservedUntil:data.reservedUntil, items:Array.isArray(data.items) ? data.items : [] });
+      setResult({ orderNo:data.orderNo, status:data.status, paymentStatus:data.paymentStatus, shippingStatus:data.shippingStatus, totalMinor:Number(data.totalMinor), createdAt:data.createdAt, reservedUntil:data.reservedUntil, hold:data.hold, needsReReserve:data.needsReReserve===true, items:Array.isArray(data.items) ? data.items : [] });
     } catch (reason) { setErrorKind('notfound'); setError(reason instanceof Error ? reason.message : 'تعذر متابعة الطلب.'); }
     finally { setBusy(false); }
   }
   return <main className="content-page account-page" dir="rtl"><div className="content-title"><span className="fashion-kicker">ORDER CARE</span><h1>متابعة طلبك</h1><p>يمكنك متابعة حالة الطلب باستخدام رقم الطلب ورقم الموبايل المسجل عند الشراء.</p></div><div className="account-track-card"><div className="account-track-intro"><PackageCheck size={32}/><h2>أين وصل طلبك؟</h2><p>لن تحتاج إلى إنشاء حساب. استخدم بيانات الطلب التي وصلتك بعد إتمام الشراء.</p></div><form onSubmit={track} noValidate><label>رقم الطلب<input required value={orderNo} onChange={e=>setOrderNo(e.target.value)} placeholder="WEB-261211-XXXXXX"/></label><label>رقم الموبايل<input required inputMode="tel" value={phone} onChange={e=>setPhone(e.target.value)} placeholder="رقم الهاتف المستخدم في الطلب"/></label><button className="fashion-button dark" disabled={busy}>{busy?'جارٍ البحث…':'متابعة الطلب'} <Search size={16}/></button></form>
     {error && <EmptyState title={errorKind==='input'?'راجع البيانات':'لم نجد هذا الطلب'} description={`${error} راجع رقم الطلب ورقم الموبايل، أو تواصل مع خدمة العملاء.`} action={<Link href="/contact" className="fashion-button dark">تواصل مع خدمة العملاء</Link>} />}
     {result && <div className="order-track-result"><small>رقم الطلب · {result.orderNo}</small><b>{labels[result.status]||result.status}</b><span>الإجمالي: {money(result.totalMinor)}</span><span>تاريخ الطلب: {formatDateTime(result.createdAt)}</span>
+      {result.needsReReserve && <div className="catalog-notice" role="status" data-testid="hold-ended"><b>انتهى حجز هذه القطع.</b> القطع رجعت للبيع في المتجر قبل أن يؤكد فريقنا طلبك، ولسنا نضمن توفرها الآن. فريقنا سيراجع الطلب ويعيد حجز القطع أو يتواصل معك لتأكيد البديل قبل الشحن — لا تحتاج إلى إعادة الطلب.</div>}
       {result.items && result.items.length > 0 && <ul className="order-track-items">{result.items.map((item,index) => <li key={`${item.code}-${item.size}-${index}`}><span><b>{item.name}</b><small>{item.color} · {item.size} · {item.code}</small></span><span className="order-track-qty">×{item.quantity}</span><strong>{money(item.unitPriceMinor * item.quantity)}</strong></li>)}</ul>}
     </div>}</div><p className="account-help">تحتاج إلى مساعدة؟ <Link href="/contact">تواصل مع خدمة العملاء</Link>.</p></main>;
 }

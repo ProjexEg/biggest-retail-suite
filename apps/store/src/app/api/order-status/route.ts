@@ -43,7 +43,7 @@ export async function POST(request: Request) {
 
   const query = new URLSearchParams({
     order_no: `eq.${orderNo}`,
-    select: 'id,order_no,status,payment_status,shipping_status,total_minor,created_at,reserved_until,customers!inner(phone_normalized,name),online_order_lines(quantity,unit_price_minor,variants(size,color_name,sku,models(name,code)))',
+    select: 'id,order_no,status,payment_status,shipping_status,total_minor,created_at,reserved_until,customers!inner(phone_normalized,name),online_order_lines(quantity,unit_price_minor,variants(size,color_name,sku,models(name,code))),stock_reservations(status,expires_at,quantity)',
     limit: '1',
   });
   const response = await fetch(`${SUPABASE_URL}/rest/v1/online_orders?${query.toString()}`, {
@@ -64,9 +64,16 @@ export async function POST(request: Request) {
     quantity: Number(line.quantity || 0),
     unitPriceMinor: Number(line.unit_price_minor || 0),
   }));
+  // Whether the shop still holds these pieces for the customer. The pieces go back on sale the moment a hold lapses, so a
+  // customer looking at «قيد الانتظار» with no word about it is the call we are trying to prevent.
+  const liveHolds = (order.stock_reservations || []).filter((hold: any) => hold.status === 'active' && new Date(hold.expires_at).getTime() > Date.now());
+  const waiting = ['pending', 'confirmed', 'preparing'].includes(String(order.status));
+  const holdEnded = waiting && liveHolds.length === 0;
   return NextResponse.json({
     ok: true,
     orderNo: order.order_no,
+    hold: liveHolds.length ? 'live' : holdEnded ? 'ended' : 'none',
+    needsReReserve: holdEnded,
     status: order.status,
     paymentStatus: order.payment_status,
     shippingStatus: order.shipping_status,
