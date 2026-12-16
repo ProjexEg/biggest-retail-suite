@@ -115,6 +115,7 @@ function friendlyDbError(message: string): string {
     RETURN_QUANTITY_EXCEEDED: 'الكمية المرتجعة أكبر من اللي اتباع.',
     SALE_NOT_RETURNABLE: 'الفاتورة دي مش قابلة للاسترجاع.',
     SALE_VOIDED: 'الفاتورة دي ملغاة — المخزون رجع والخزنة اتظبطت وقت الإلغاء، فمفيش مرتجع عليها.',
+    RETURN_WINDOW_EXPIRED: 'فات الفترة المسموح بيها للاسترجاع على الفاتورة دي. راجع مدة الاسترجاع في الإعدادات.',
     INVALID_TRANSFER_STATE: 'حالة التحويل مش بتسمح بالخطوة دي — اعمل تحديث للصفحة.',
     INSUFFICIENT_STOCK: 'الرصيد مش كافي في المكان المرسل.',
     BRANCH_LOCATION_MISSING: 'فرعك مالوش مخزن متسجل — كلم الأدمن.',
