@@ -314,6 +314,14 @@ export default function Dashboard(){
   const branchLocations=branchScoped?locations.filter((item:any)=>item.id===myBranchLocationId):visibleLocations.filter((item:any)=>item.kind!=='main_warehouse');
   const branchLocationIds=branchScoped?[myBranchLocationId||'00000000-0000-0000-0000-000000000000']:undefined;
   const currentModule:ModuleKey=allowed.some(item=>item.key===active)?active:(allowed[0]?.key||'overview');
+  // A route the role may not open falls back to the first screen it may open; the address bar has to say so too,
+  // otherwise a bookmark or a shared link sits on a URL that names a screen the person is not looking at.
+  useEffect(()=>{
+    if(typeof window==='undefined')return;
+    if(allowed.some(item=>item.key===active))return;
+    const fallback=allowed[0]?.key;
+    if(fallback&&window.location.hash!=='#/'+fallback)window.location.hash='#/'+fallback;
+  },[active,allowed]);
   const groups=[...new Set(allowed.map(x=>x.group))];
 
   const loginCard=(checking:boolean)=><div className="auth-stage">
