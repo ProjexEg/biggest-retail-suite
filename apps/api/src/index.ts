@@ -1039,6 +1039,37 @@ async function authorizedDevice(c: any, deviceId: string | undefined, branchId: 
   return { db, device: device as { id: string; company_id: string; branch_id: string } };
 }
 
+// The till's heartbeat carries what it actually holds. The cloud stores it and the console shows it, so a device running
+// on a default, or one that never received a key at all, is visible instead of assumed fine.
+app.post('/v1/sync/settings-report', async c => {
+  const auth = await authorizedDevice(c, c.req.query('deviceId'), c.req.query('branchId'));
+  if ('error' in auth) return c.json(auth.error, auth.status);
+  const { db, device } = auth;
+  const keyShape = z.object({
+    value: z.any().optional(),
+    source: z.enum(['office', 'default', 'never']).optional(),
+    version: z.number().int().nullable().optional(),
+    arrivedAt: z.string().nullable().optional(),
+  });
+  const schema = z.object({
+    lastSyncAt: z.string().nullable().optional(),
+    lastBootstrapAt: z.string().nullable().optional(),
+    silentKeys: z.array(z.string()).default([]),
+    settings: z.record(z.string(), keyShape).default({}),
+  });
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('INVALID_SETTINGS_REPORT', 400, 'صيغة بلاغ إعدادات الجهاز غير صحيحة.'), 400);
+  const body = parsed.data;
+  const { error } = await db.from('device_settings_reports').upsert({
+    device_id: device.id, company_id: device.company_id, branch_id: device.branch_id,
+    reported_at: new Date().toISOString(),
+    last_sync_at: body.lastSyncAt || null, last_bootstrap_at: body.lastBootstrapAt || null,
+    silent_keys: body.silentKeys, settings: body.settings,
+  }, { onConflict: 'device_id' });
+  if (error) return c.json(jsonError('SETTINGS_REPORT_FAILED', 503), 503);
+  return c.json({ ok: true, keys: Object.keys(body.settings).length, silent: body.silentKeys.length });
+});
+
 app.get('/v1/sync/bootstrap', c => c.json(jsonError('BOOTSTRAP_PAGED_REQUIRED', 426, 'هذا الإصدار من برنامج الفرع قديم. حدّث البرنامج لإكمال تحميل البيانات كاملة.'), 426));
 
 app.get('/v1/sync/bootstrap/start', async c => {

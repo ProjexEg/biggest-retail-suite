@@ -1,0 +1,123 @@
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+
+// What each till actually holds, reported with its heartbeat (0136). The point of this screen is that a device running on
+// a default, or one that never received a key at all, looks wrong from across the room: silent keys and a missing report
+// are red, a key that fell back to the office default is amber, and only "the office's value, arrived" is green.
+
+type KeyReport = { value?: unknown; source?: 'office' | 'default' | 'never'; version?: number | null; arrivedAt?: string | null };
+type Row = { device_id: string; branch_id: string; reported_at: string; last_sync_at: string | null; last_bootstrap_at: string | null; silent_keys: string[] | null; settings: Record<string, KeyReport> | null };
+
+const when = (v?: string | null) => {
+  if (!v) return '—';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' });
+};
+const SOURCE: Record<string, { label: string; cls: string }> = {
+  office: { label: 'قيمة المكتب', cls: 'state green' },
+  default: { label: 'الافتراضي', cls: 'state amber' },
+  never: { label: 'لم يصل', cls: 'state red' },
+};
+
+export default function DeviceSettingsPanel({ db }: { db: any }) {
+  const [rows, setRows] = useState<Row[]>([]);
+  const [branches, setBranches] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    const [reports, brs] = await Promise.all([
+      db.from('device_settings_reports').select('device_id,branch_id,reported_at,last_sync_at,last_bootstrap_at,silent_keys,settings').order('reported_at', { ascending: false }),
+      db.from('branches').select('id,name').eq('active', true),
+    ]);
+    if (reports.error) setError(reports.error.message);
+    setRows(reports.data || []);
+    setBranches(Object.fromEntries((brs.data || []).map((b: any) => [b.id, b.name])));
+    setLoading(false);
+  }, [db]);
+  useEffect(() => { void load(); }, [load]);
+
+  const silent = rows.filter((r) => (r.silent_keys || []).length > 0).length;
+  const clean = rows.length - silent;
+  const keyCount = (r: Row) => Object.keys(r.settings || {}).length;
+
+  return (
+    <section className="panel" style={{ marginTop: 16 }}>
+      <header className="panel-head">
+        <div>
+          <h3>ما يعرفه كل جهاز</h3>
+          <p>آخر بلاغ من كل تِل: قيمة كل مفتاح ومن أين جاءت، وهل وصلته فعلًا. الجهاز اللي على الافتراضي أو اللي مفيهوش بلاغ بيبان أحمر.</p>
+        </div>
+        <button type="button" className="secondary-action" onClick={() => void load()} disabled={loading}>{loading ? 'جارٍ التحديث…' : 'تحديث'}</button>
+      </header>
+
+      {error && <div className="inline-error" role="alert">{error}</div>}
+
+      <div className="stat-grid" style={{ marginBottom: 12 }}>
+        <div className="metric-card"><div className="metric-top"><span>أجهزة بتبلّغ</span></div><b>{rows.length}</b></div>
+        <div className="metric-card"><div className="metric-top"><span>مفاتيح صامتة</span></div><b style={{ color: silent ? 'var(--danger, #b42318)' : undefined }}>{silent}</b></div>
+        <div className="metric-card"><div className="metric-top"><span>سليمة</span></div><b>{clean}</b></div>
+      </div>
+
+      {rows.length === 0 && !loading && (
+        <div className="inline-error" role="alert">لا يوجد أي جهاز أرسل بلاغ إعدادات. أي تِل شغّال دلوقتي بيلعب بقيم افتراضية ومحدش عارف.</div>
+      )}
+
+      <table className="data-table">
+        <thead><tr><th>الجهاز</th><th>الفرع</th><th>آخر مزامنة</th><th>آخر تحميل كامل</th><th>مفاتيح</th><th>الحالة</th><th /></tr></thead>
+        <tbody>
+          {rows.map((r) => {
+            const silentKeys = r.silent_keys || [];
+            const defaults = Object.entries(r.settings || {}).filter(([, v]) => v?.source === 'default').length;
+            const state = silentKeys.length ? { label: `صامت (${silentKeys.length})`, cls: 'state red' }
+              : defaults ? { label: `على الافتراضي (${defaults})`, cls: 'state amber' } : { label: 'سليم', cls: 'state green' };
+            return (
+              <tr key={r.device_id} className={silentKeys.length ? 'row-alert' : undefined}>
+                <td dir="ltr"><b>{r.device_id}</b></td>
+                <td>{branches[r.branch_id] || '—'}</td>
+                <td>{when(r.last_sync_at)}</td>
+                <td>{when(r.last_bootstrap_at)}</td>
+                <td>{keyCount(r)}</td>
+                <td><span className={state.cls}>{state.label}</span><div style={{ fontSize: 11, opacity: 0.7 }}>بلّغ {when(r.reported_at)}</div></td>
+                <td><button type="button" className="table-action" onClick={() => setOpen(open === r.device_id ? null : r.device_id)}>{open === r.device_id ? 'إغلاق' : 'التفاصيل'}</button></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+
+      {open && (() => {
+        const r = rows.find((x) => x.device_id === open);
+        if (!r) return null;
+        const silentKeys = r.silent_keys || [];
+        return (
+          <div style={{ marginTop: 12 }}>
+            {silentKeys.length > 0 && (
+              <div className="inline-error" role="alert">الجهاز {r.device_id} مش واصل له: {silentKeys.join('، ')}. أي مفتاح هنا شغّال على قيمة مش من المكتب.</div>
+            )}
+            <table className="data-table">
+              <thead><tr><th>المفتاح</th><th>القيمة الفعلية</th><th>المصدر</th><th>الإصدار</th><th>وصل امتى</th></tr></thead>
+              <tbody>
+                {Object.entries(r.settings || {}).sort(([a], [b]) => a.localeCompare(b)).map(([key, v]) => {
+                  const src = SOURCE[v?.source || 'never'] || SOURCE.never;
+                  return (
+                    <tr key={key} className={src.cls === 'state red' ? 'row-alert' : undefined}>
+                      <td dir="ltr">{key}</td>
+                      <td dir="ltr">{v?.value === undefined || v?.value === null ? '—' : String(typeof v.value === 'object' ? JSON.stringify(v.value) : v.value)}</td>
+                      <td><span className={src.cls}>{src.label}</span></td>
+                      <td>{v?.version ?? '—'}</td>
+                      <td>{when(v?.arrivedAt)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        );
+      })()}
+    </section>
+  );
+}

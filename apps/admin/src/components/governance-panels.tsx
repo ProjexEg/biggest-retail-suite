@@ -5,6 +5,7 @@ import ServerTable, { type Col, type FilterDef } from './data-table';
 import { Table } from './dashboard-panels';
 import { PermissionGrantsTable, AttendanceEventsTable } from './server-panels';
 import StaffAccountsPanel from './staff-accounts';
+import DeviceSettingsPanel from './device-settings-panel';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { PERMISSION_LABELS, permissionLabel } from '@/lib/permission-labels';
 
@@ -511,7 +512,7 @@ export function SystemAdminPanel({ db, profile, notify }: Props) {
     {tab === 'settings' && <SettingsRegistry db={db} notify={notify} />}
     {tab === 'inventory' && <InventoryPolicy db={db} profile={profile} notify={notify} />}
     {tab === 'flags' && <Flags db={db} isSuper={profile.role === 'super_admin'} notify={notify} />}
-    {tab === 'devices' && <Devices db={db} profile={profile} notify={notify} />}
+    {tab === 'devices' && <><Devices db={db} profile={profile} notify={notify} /><DeviceSettingsPanel db={db} /></>}
   </>;
 }
 
