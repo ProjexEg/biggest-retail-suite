@@ -44,7 +44,19 @@ export function ProductBuyBox({ product, live: initialLive }: { product: Product
   const saved = wishlist.includes(fresh.id);
   const availableColors = colors.filter(color => variants.some(v => v.color === color));
   const currentColor = selected?.color || availableColors[0];
-  const sizes = variants.filter(v => !currentColor || v.color === currentColor);
+  // Sizes read the way a person reads them: 3XL before 4XL, 44 before 46, S before M. Sorting them as text put 4XL
+  // first and made the row look arbitrary.
+  const sizeRank = (size: string): number => {
+    const s = String(size || '').trim().toUpperCase();
+    const xl = /^(\d*)XL$/.exec(s);
+    if (xl) return 100 + (xl[1] ? Number(xl[1]) : 1);
+    const letter: Record<string, number> = { 'XXS': 90, 'XS': 91, 'S': 92, 'M': 93, 'L': 94 };
+    if (s in letter) return letter[s];
+    const n = Number(s);
+    if (!Number.isNaN(n) && s !== '') return n;
+    return 500;
+  };
+  const sizes = variants.filter(v => !currentColor || v.color === currentColor).slice().sort((a, b) => sizeRank(a.size) - sizeRank(b.size) || String(a.size).localeCompare(String(b.size), 'en'));
   function chooseColor(color: string) {
     // Keep the size the customer already picked: each size can carry its own price, so jumping to another
     // size when the colour changes would show a price for a piece they did not choose.
@@ -69,7 +81,7 @@ export function ProductBuyBox({ product, live: initialLive }: { product: Product
     <div className="detail-sizes">{sizes.map(v => <button key={v.id} onClick={() => selectVariant(v.id)} className={`${selected?.id === v.id ? 'active' : ''} ${(live && (v.available || 0) <= 0) ? 'out' : ''}`} disabled={live && (v.available || 0) <= 0}>{v.size}</button>)}</div>
     <div className="detail-stock">{selected ? live ? (selected.available ? `متاح · ${selected.available} قطعة` : 'غير متوفر') : 'تظهر الكمية الفعلية بعد ربط المخزون' : 'غير متاح حاليًا'}</div>
     <div className="detail-buy-row">
-      <div className="detail-quantity"><button onClick={() => setQuantity(q => Math.max(1, q - 1))}><Minus size={15} /></button><b>{quantity}</b><button onClick={() => setQuantity(q => Math.min(selected?.available ?? 10, q + 1))} disabled={selected?.available !== undefined && quantity >= selected.available}><Plus size={15} /></button></div>
+      <div className="detail-quantity"><button aria-label="تقليل الكمية" onClick={() => setQuantity(q => Math.max(1, q - 1))}><Minus size={15} /></button><b aria-live="polite">{quantity}</b><button aria-label="زيادة الكمية" onClick={() => setQuantity(q => Math.min(selected?.available ?? 10, q + 1))} disabled={selected?.available !== undefined && quantity >= selected.available}><Plus size={15} /></button></div>
       <button className="fashion-button dark" onClick={handleAdd} disabled={!selected || (live && (selected.available || 0) <= 0)}>أضف إلى الحقيبة <ArrowLeft size={16} /></button>
       <button className={`detail-save ${saved ? 'active' : ''}`} onClick={() => toggleWishlist(fresh.id)} aria-label="المفضلة"><Heart fill={saved ? 'currentColor' : 'none'} /></button>
     </div>

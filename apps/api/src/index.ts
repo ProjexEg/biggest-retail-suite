@@ -367,6 +367,13 @@ app.patch('/v1/admin/models/:modelId', async c => {
   const modelId = c.req.param('modelId');
   const { data: model } = await auth.db.from('models').select('id').eq('id', modelId).eq('company_id', auth.profile.company_id).maybeSingle();
   if (!model) return c.json(jsonError('MODEL_NOT_FOUND', 404), 404);
+  // The card price comes from the cheapest variant, so a base price below it is a number the store would never charge.
+  const { data: cheapestVariant } = await auth.db.from('variants').select('price_minor,size')
+    .eq('model_id', modelId).eq('active', true).not('price_minor', 'is', null).order('price_minor', { ascending: true }).limit(1).maybeSingle();
+  if (cheapestVariant?.price_minor != null && value.base_price_minor < Number(cheapestVariant.price_minor)) {
+    return c.json(jsonError('BASE_PRICE_BELOW_VARIANTS', 422,
+      `سعر المنتج (${value.base_price_minor / 100}) أقل من أرخص مقاس (${Number(cheapestVariant.price_minor) / 100}). خلّي سعر المنتج مساويًا أو أعلى من أرخص مقاس، أو عدّل سعر المقاس.`), 422);
+  }
   if (value.published) {
     if (!value.category_id || !category?.active || !category?.storefront_visible) return c.json(jsonError('PRODUCT_CATEGORY_REQUIRED', 422, 'اختر تصنيفًا نشطًا وظاهرًا قبل نشر المنتج.'), 422);
     const [{ count: imageCount, error: imageError }, { count: variantCount, error: variantError }] = await Promise.all([
@@ -868,9 +875,14 @@ app.get('/v1/store/catalog', async c => {
       // A size with its own price carries it; every other size keeps the product price.
       ...(v.price_minor == null ? {} : { priceMinor: Number(v.price_minor) }),
     })).filter((v: any) => !policy?.hide_unavailable || v.available > 0);
+    // The price a customer is shown has to be a price a customer can pay. The card used to read models.base_price_minor
+    // while the cart and the order read the variant, so the shop window quoted a number nobody could buy at. The card
+    // now shows the cheapest active variant; base_price is the fallback only for a model with no priced variant at all.
+    const pricedVariants = modelVariants.map((v: any) => v.priceMinor).filter((n: any) => typeof n === 'number' && n > 0) as number[];
+    const productPrice = pricedVariants.length ? Math.min(...pricedVariants) : Number(model.base_price_minor || 0);
     return {
       id: model.id, slug: model.slug || model.code?.toLowerCase(), code: model.code, name: model.name, category: model.categories?.name || 'ملابس رجالي', categorySlug: model.categories?.slug || '',
-      categoryDescription: model.categories?.description || '', priceMinor: Number(model.base_price_minor || 0), compareAtMinor: model.compare_at_minor == null ? undefined : Number(model.compare_at_minor), description: model.description || '', seoTitle: model.seo_title || undefined, seoDescription: model.seo_description || undefined, featured: !!model.featured, isNewArrival: !!model.is_new_arrival, createdAt: model.created_at, updatedAt: model.updated_at || model.created_at, images: images.filter(Boolean),
+      categoryDescription: model.categories?.description || '', priceMinor: productPrice, compareAtMinor: model.compare_at_minor == null ? undefined : Number(model.compare_at_minor), description: model.description || '', seoTitle: model.seo_title || undefined, seoDescription: model.seo_description || undefined, featured: !!model.featured, isNewArrival: !!model.is_new_arrival, createdAt: model.created_at, updatedAt: model.updated_at || model.created_at, images: images.filter(Boolean),
       badge: model.is_new_arrival ? 'وصل حديثًا' : undefined,
       variants: modelVariants,
     };

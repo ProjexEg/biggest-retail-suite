@@ -11,7 +11,8 @@ export function ProductCard({ product, index = 0, variantId }: { product: Produc
   const { wishlist, toggleWishlist } = useStore();
   const saved = wishlist.includes(product.id);
   const image = product.images[0];
-  const availableVariants = product.variants.filter(variant => (variant.available || 0) > 0).length;
+  // Distinct sizes, not variant rows: a model carrying two SKUs for one size used to advertise twice the sizes it has.
+  const availableVariants = new Set(product.variants.filter(variant => (variant.available || 0) > 0).map(variant => variant.size)).size;
   return <article className="fashion-product-card" style={{ ['--card-index' as any]: index }}>
     <div className="fashion-product-image"><Link href={href}><Image src={image} alt={product.name} fill sizes="(max-width:760px) 50vw, 25vw" style={{objectFit:'cover'}}/></Link>
       {product.badge && <span className="fashion-product-badge">{product.badge}</span>}
