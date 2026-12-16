@@ -7,6 +7,7 @@
 import { Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Download, RefreshCw, Search, X } from 'lucide-react';
 import { cairoNextDay, cairoStartOfDay, csvCell, pageWindow, safeSearch } from '../lib/table-utils';
+import { fmt } from '@/lib/format';
 
 export type Col<T = any> = {
   key: string;
@@ -206,7 +207,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
       const chunk = 1000; const ceiling = 500_000; // PostgREST returns at most 1000 rows per request; we read every page of the SAME filtered query
       let exported = 0;
       for (let from = 0; ; from += chunk) {
-        if (from >= ceiling) throw new Error(`النتائج أكبر من ${ceiling.toLocaleString('ar-EG')} سجل. ضيّق الفلاتر (مثلًا بالتاريخ) ثم صدّر على أجزاء.`);
+        if (from >= ceiling) throw new Error(`النتائج أكبر من ${fmt(ceiling)} سجل. ضيّق الفلاتر (مثلًا بالتاريخ) ثم صدّر على أجزاء.`);
         const res: any = await build(false).range(from, from + chunk - 1);
         if (res.error) throw new Error(res.error.message);
         const batch: T[] = res.data || [];
@@ -214,7 +215,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         exported += batch.length;
         if (batch.length < chunk) break;
       }
-      if (exported !== total) setWarning(`تم تصدير ${exported.toLocaleString('ar-EG')} سجل بينما العدد المعروض ${total.toLocaleString('ar-EG')}؛ تغيّرت البيانات أثناء التصدير. أعد التصدير للتأكد.`);
+      if (exported !== total) setWarning(`تم تصدير ${fmt(exported)} سجل بينما العدد المعروض ${fmt(total)}؛ تغيّرت البيانات أثناء التصدير. أعد التصدير للتأكد.`);
       const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a'); a.href = url; a.download = `${exportName}-${new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' })}.csv`; a.click();
@@ -225,7 +226,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
   async function runBulk(action: BulkAction<T>) {
     const targets = selectedRows;
     if (!targets.length || bulkRunning) return;
-    if (action.danger && !window.confirm(`سيتم تنفيذ «${action.label}» على ${targets.length.toLocaleString('ar-EG')} سجل. هل أنت متأكد؟`)) return;
+    if (action.danger && !window.confirm(`سيتم تنفيذ «${action.label}» على ${fmt(targets.length)} سجل. هل أنت متأكد؟`)) return;
     setBulkRunning(true);
     try { await action.run(targets); setSelected({}); setReload((n) => n + 1); }
     catch (e: any) { setError(e?.message || 'تعذر تنفيذ الإجراء'); }
@@ -307,11 +308,11 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
       </div>
 
       <div className="srv-pager">
-        <small>{loading && total === 0 ? 'جارٍ التحميل…' : total === 0 ? 'لا توجد سجلات' : `عرض ${from.toLocaleString('ar-EG')}–${to.toLocaleString('ar-EG')} من ${total.toLocaleString('ar-EG')} · صفحة ${page.toLocaleString('ar-EG')} من ${pages.toLocaleString('ar-EG')}`}</small>
+        <small>{loading && total === 0 ? 'جارٍ التحميل…' : total === 0 ? 'لا توجد سجلات' : `عرض ${fmt(from)}–${fmt(to)} من ${fmt(total)} · صفحة ${fmt(page)} من ${fmt(pages)}`}</small>
         <div className="srv-pages">
           <button type="button" className="table-action" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)} aria-label="السابق"><ChevronRight size={14} /> السابق</button>
           {pageWindow(page, pages).map((p, i) => p === '…' ? <span key={`g${i}`} className="srv-gap">…</span> : (
-            <button key={p} type="button" className={`table-action ${p === page ? 'active' : ''}`} aria-current={p === page ? 'page' : undefined} disabled={loading} onClick={() => setPage(p)}>{p.toLocaleString('ar-EG')}</button>
+            <button key={p} type="button" className={`table-action ${p === page ? 'active' : ''}`} aria-current={p === page ? 'page' : undefined} disabled={loading} onClick={() => setPage(p)}>{fmt(p)}</button>
           ))}
           <button type="button" className="table-action" disabled={page >= pages || loading} onClick={() => setPage((p) => p + 1)} aria-label="التالي">التالي <ChevronLeft size={14} /></button>
         </div>

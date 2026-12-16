@@ -163,6 +163,10 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 }
 .notice.success,.notice.error{position:fixed;top:14px;inset-inline:14px;max-width:520px;margin-inline:auto;z-index:80;box-shadow:0 10px 30px rgba(0,0,0,.18);font-size:12px;animation:toastin .25s ease}
 @keyframes toastin{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+/* On a phone the toast sat over the modal it was talking about, covering the form's own title and
+   crowding its close button. It moves to the bottom edge there: still above everything, never over
+   the heading of the thing it describes. */
+@media(max-width:480px){.notice.success,.notice.error{top:auto;bottom:14px}}
 .skeleton-row{display:grid;gap:8px;justify-items:stretch;padding:14px 8px}
 .skeleton-row span{height:14px;border-radius:6px;background:linear-gradient(90deg,#eef1ed 25%,#f8faf7 50%,#eef1ed 75%);background-size:200% 100%;animation:shimmer 1.2s infinite}
 .skeleton-row b{text-align:center;color:#819087;font-size:11px;font-weight:500}

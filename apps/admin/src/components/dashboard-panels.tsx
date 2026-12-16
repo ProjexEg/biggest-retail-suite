@@ -7,12 +7,13 @@ import {
   ArrowDownToLine, Boxes, Check, ChevronDown, Clock3, Plus, RefreshCw, ShieldCheck,
   Truck, Users, Wallet, X,
 } from 'lucide-react';
+import { fmtMoney } from '@/lib/format';
 
  type Setter<T> = Dispatch<SetStateAction<T>>;
  type LocationOption = { id: string; name: string; kind?: string };
  type VariantOption = { id: string; sku: string; size?: string; color_name?: string; models?: { name?: string; code?: string } | null };
 
-const money = (minor: unknown) => new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 2 }).format(Number(minor || 0) / 100);
+const money = (minor: unknown) => fmtMoney(minor);
 const date = (value: unknown) => value ? new Date(String(value)).toLocaleString('ar-EG') : '—';
 const text = (value: unknown, fallback = '—') => value == null || value === '' ? fallback : String(value);
 

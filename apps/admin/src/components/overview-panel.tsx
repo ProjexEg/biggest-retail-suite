@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Boxes, CalendarClock, ClipboardCheck, FileText, RefreshCw, ShoppingBag, TrendingUp, Users, Wallet, Wifi } from 'lucide-react';
+import { fmt, fmtMoney } from '@/lib/format';
 
-const money = (minor: unknown) => new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 0 }).format(Number(minor || 0) / 100);
-const num = (n: unknown) => Number(n || 0).toLocaleString('ar-EG');
+const money = (minor: unknown) => fmtMoney(minor);
+const num = (n: unknown) => fmt(Number(n || 0));
 const cairoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
 const shift = (iso: string, days: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 const monthStart = (iso: string) => `${iso.slice(0, 8)}01`;

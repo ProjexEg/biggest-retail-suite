@@ -8,8 +8,9 @@ import { normalizeEgypt } from '@/lib/phone';
 import { foldArabic } from '@/lib/table-utils';
 import { printTransferNote } from '@/lib/transfer-note';
 import { printInvoice, type Invoice } from '@/lib/invoice-document';
+import { fmt, fmtMoney } from '@/lib/format';
 
-const money = (minor: unknown) => new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 2 }).format(Number(minor || 0) / 100);
+const money = (minor: unknown) => fmtMoney(minor);
 const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v))) : '—';
 const dash = (v: unknown) => v == null || v === '' ? '—' : String(v);
 const ADMIN_ROLES = ['super_admin', 'admin'];
@@ -316,8 +317,8 @@ export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, o
     const sent = lines(r).reduce((n: number, l: any) => n + Number(l.quantity_sent || 0), 0);
     const got = lines(r).reduce((n: number, l: any) => n + Number(l.quantity_received || 0), 0);
     return <div className="srv-detail-grid">
-      <div><small>الأصناف</small><b>{lines(r).length.toLocaleString('ar-EG')}</b></div>
-      <div><small>مرسل / مستلم</small><b>{sent.toLocaleString('ar-EG')} / {got.toLocaleString('ar-EG')}</b></div>
+      <div><small>الأصناف</small><b>{fmt(lines(r).length)}</b></div>
+      <div><small>مرسل / مستلم</small><b>{fmt(sent)} / {fmt(got)}</b></div>
       <div><small>ملاحظات</small><b>{r.notes || '—'}</b></div>
       <div className="srv-detail-actions"><small>طباعة وتتبع</small><div className="model-row-actions">
         <button type="button" className="secondary-action" onClick={() => setTracking(r)}>التتبع</button>
@@ -606,10 +607,10 @@ export function ModelsPager({ page, setPage, search, setSearch, count, size, bus
     <div className="srv-toolbar models-pager">
       <label className="table-search"><input value={text} onChange={(e) => setText(e.target.value)} placeholder="بحث باسم الموديل أو كوده…" aria-label="بحث في الموديلات" /></label>
       <span className="srv-spacer" />
-      <small>{count === 0 ? 'لا توجد موديلات' : `عرض ${from.toLocaleString('ar-EG')}–${to.toLocaleString('ar-EG')} من ${count.toLocaleString('ar-EG')}`}</small>
+      <small>{count === 0 ? 'لا توجد موديلات' : `عرض ${fmt(from)}–${fmt(to)} من ${fmt(count)}`}</small>
       <div className="srv-pages">
         <button type="button" className="table-action" disabled={page <= 1 || busy} onClick={() => setPage(page - 1)}>السابق</button>
-        {win.map((p, i) => p === '…' ? <span key={`g${i}`} className="srv-gap">…</span> : <button key={p} type="button" className={`table-action ${p === page ? 'active' : ''}`} disabled={busy} onClick={() => setPage(p)}>{p.toLocaleString('ar-EG')}</button>)}
+        {win.map((p, i) => p === '…' ? <span key={`g${i}`} className="srv-gap">…</span> : <button key={p} type="button" className={`table-action ${p === page ? 'active' : ''}`} disabled={busy} onClick={() => setPage(p)}>{fmt(p)}</button>)}
         <button type="button" className="table-action" disabled={page >= pages || busy} onClick={() => setPage(page + 1)}>التالي</button>
       </div>
     </div>
@@ -898,12 +899,12 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
           </div>
         </div>
         <div className="availability-side">
-          <span className="availability-qty"><b>{Number(r.available).toLocaleString('ar-EG')}</b><small>متاح</small></span>
+          <span className="availability-qty"><b>{fmt(Number(r.available))}</b><small>متاح</small></span>
           <button type="button" className="secondary-action" onClick={() => onPick(r.location_id || locations[r.branch_id] || '', r.variant_id)}>{r.location_kind === 'main_warehouse' ? 'اطلب من المخزن' : 'اطلب من الفرع'}</button>
         </div>
       </div>)}
     </div>}
-    {!err && filtered.length > limit && <button type="button" className="table-action" style={{ marginTop: 12 }} onClick={() => setLimit((current) => current + 12)}>عرض {Math.min(12, filtered.length - limit).toLocaleString('ar-EG')} نتيجة كمان</button>}
+    {!err && filtered.length > limit && <button type="button" className="table-action" style={{ marginTop: 12 }} onClick={() => setLimit((current) => current + 12)}>عرض {fmt(Math.min(12, filtered.length - limit))} نتيجة كمان</button>}
   </Panel>;
 }
 

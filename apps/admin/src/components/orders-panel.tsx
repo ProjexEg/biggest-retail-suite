@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, MessageCircle, RefreshCw, X } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
+import { fmtMoney } from '@/lib/format';
 
-const money = (minor: unknown) => new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 2 }).format(Number(minor || 0) / 100);
+const money = (minor: unknown) => fmtMoney(minor);
 const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v))) : '—';
 /** A hold now belongs to the order until it is cancelled or delivered, so a missing or unreadable expiry means held. */
 const heldNow = (expiresAt: unknown) => { if (!expiresAt) return true; const t = new Date(String(expiresAt)).getTime(); return Number.isNaN(t) || t > Date.now(); };

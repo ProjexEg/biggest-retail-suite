@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Archive, Bell, Check, CheckCheck, RotateCcw } from 'lucide-react';
+import { fmt } from '@/lib/format';
 
 type Item = {
   id: string; kind: string; severity: 'info' | 'warning' | 'critical'; title: string; body: string | null;
@@ -100,7 +101,7 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
   return (
     <div className="notif-wrap" ref={box}>
       <button type="button" className="top-icon notif-button" aria-label={`الإشعارات${unread ? ` — ${unread} غير مقروءة` : ''}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <Bell size={18} />{unread > 0 && <span className="notif-badge">{unread > 99 ? '99+' : unread.toLocaleString('ar-EG')}</span>}
+        <Bell size={18} />{unread > 0 && <span className="notif-badge">{unread > 99 ? '99+' : fmt(unread)}</span>}
       </button>
       {open && (
         <div className="notif-panel" role="dialog" aria-label="الإشعارات">

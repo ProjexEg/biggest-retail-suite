@@ -12,6 +12,7 @@ import { getSupabase, getSupabaseConfigStatus } from '@/lib/supabase';
 import NotificationBell from './notification-bell';
 import VariantPicker, { DbContext, BusyContext } from './variant-picker';
 import { fetchAllPages } from '../lib/table-utils';
+import { fmt as fmtNumber, fmtMoney } from '@/lib/format';
 
 // Every screen below is its own chunk, fetched the first time it is opened. The login screen and the
 // shell used to ship the whole console (panels, tables, charts, barcode and QR encoders) before the
@@ -145,7 +146,8 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
  settings:{title:'إعدادات النظام',description:'إعدادات الشركة والسياسات وقوالب الأكواد والفواتير.',code:'SYSTEM SETTINGS'},
  security:{title:'الأمان والتحقق بخطوتين',description:'تفعيل اختياري لكود من تطبيق المصادقة عند الدخول.',code:'SECURITY'},
 };
-const fmt=(minor:number)=>new Intl.NumberFormat('ar-EG',{style:'currency',currency:'EGP',maximumFractionDigits:0}).format((minor||0)/100);
+// Money on this screen goes through the shared formatter, so a figure reads the same here as on the printed invoice.
+const fmt=(minor:number)=>fmtMoney(minor);
 const date=(value:string)=>value?new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
 const friendlySupabaseAuthError=(message:string,status?:number)=>{
   const value=message.toLowerCase();
@@ -403,7 +405,7 @@ function Table({headers,rows,details,empty='لا توجد بيانات مسجل�
     const hasDetail=!!details&&!!details[i];
     const open=openRow===i;
     return <Fragment key={i}>
-      <tr>{details&&<td className="srv-expand">{hasDetail&&<button type="button" className={open?'open':''} aria-expanded={open} aria-label={open?'إخفاء التفاصيل':'عرض التفاصيل'} onClick={()=>setOpenRow(open?null:i)}><ChevronDown size={14}/></button>}</td>}{row.map((cell,j)=><td key={j} data-label={headers[j]}>{typeof cell==='number'?cell.toLocaleString('ar-EG'):(cell??'—')}</td>)}</tr>
+      <tr>{details&&<td className="srv-expand">{hasDetail&&<button type="button" className={open?'open':''} aria-expanded={open} aria-label={open?'إخفاء التفاصيل':'عرض التفاصيل'} onClick={()=>setOpenRow(open?null:i)}><ChevronDown size={14}/></button>}</td>}{row.map((cell,j)=><td key={j} data-label={headers[j]}>{typeof cell==='number'?fmt(cell):(cell??'—')}</td>)}</tr>
       {hasDetail&&open&&<tr className="srv-detail"><td className="srv-detail-cell" colSpan={headers.length+1}>{details![i]}</td></tr>}
     </Fragment>;
   }):loading?<tr><td colSpan={headers.length}><div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div></td></tr>:<tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>;
@@ -481,7 +483,7 @@ function Models({rows,categories,busy,showCreate,form,setForm,onSave,onClose,onU
   // scans for, so the table fits a laptop screen with no sideways scroll.
   const rowDetail = (r:any) => <div className="model-detail-images"><div className="model-images" key={`images-${r.id}`}>{(()=>{const imgs=[...(r.model_images||[])].sort((a:any,b:any)=>Number(a.sort_order)-Number(b.sort_order));const move=(i:number,dir:number)=>{const ids=imgs.map((x:any)=>x.id);const j=i+dir;if(j<0||j>=ids.length)return;[ids[i],ids[j]]=[ids[j],ids[i]];onReorderImage(r.id,ids);};return <>{imgs.map((image:any,i:number)=><div className="model-image-thumb" key={image.id}>{mediaBase?<img src={`${mediaBase}/${String(image.storage_key||'').replace(/^\/+/, '')}`} alt={image.alt||r.name} loading="lazy"/>:<span>صورة</span>}{i===0&&<i className="cover-tag">الغلاف</i>}{canEdit&&<span className="image-tools"><button type="button" title={i===0?"دي الغلاف بالفعل":"اجعلها صورة الغلاف"} aria-label="اجعلها صورة الغلاف" disabled={i===0} onClick={()=>onReorderImage(r.id,[image.id,...imgs.filter((x:any)=>x.id!==image.id).map((x:any)=>x.id)])}><Star size={10}/></button><button type="button" title={i===0?"دي أول صورة في الترتيب":"تقديم الصورة"} aria-label="تقديم الصورة" disabled={i===0} onClick={()=>move(i,-1)}><ArrowRight size={13}/></button><button type="button" title={i===imgs.length-1?"دي آخر صورة في الترتيب":"تأخير الصورة"} aria-label="تأخير الصورة" disabled={i===imgs.length-1} onClick={()=>move(i,1)}><ArrowLeft size={13}/></button><button type="button" title="حذف الصورة" aria-label="حذف الصورة" onClick={()=>{if(window.confirm('حذف صورة المنتج نهائيًا؟'))onDeleteImage(r.id,image.id)}}><Trash2 size={11}/></button></span>}</div>)}{!imgs.length&&<span className="muted">لا توجد صور</span>}</>;})()}</div><label className="upload-control">رفع صور<input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={e=>{const files=Array.from(e.currentTarget.files||[]);if(files.length)onUploadImage(r.id,files);e.currentTarget.value=''}}/></label></div>;
   return <>
-    <Panel title="كتالوج الملابس الرجالي الكبيرة" sub={`${rows.length.toLocaleString('ar-EG')} موديل محمّل · لا يظهر المنتج على المتجر قبل نشره`} tools={<span className="soft-tag">MEN · BIG & TALL</span>}>
+    <Panel title="كتالوج الملابس الرجالي الكبيرة" sub={`${fmtNumber(rows.length)} موديل محمّل · لا يظهر المنتج على المتجر قبل نشره`} tools={<span className="soft-tag">MEN · BIG & TALL</span>}>
       <Table headers={['كود الموديل','اسم الموديل','الفئة','السعر','المتغيرات','ظهور المتجر / إجراءات']} rows={rows.map(r=>[
         <b className="code-text" key={`code-${r.id}`}>{r.code}</b>,<span className="clamp-cell" key={`name-${r.id}`} title={r.name}>{r.name}</span>,r.categories?.name||'—',fmt(Number(r.base_price_minor)),<span className="variant-summary" key={`variants-${r.id}`}>{(()=>{const vs=(r.variants||[]).filter((v:any)=>v.active!==false);const sizes=[...new Set(vs.map((v:any)=>String(v.size)))].sort();const colors=[...new Set(vs.map((v:any)=>String(v.color_name||'')))].filter(Boolean);return sizes.length?<><b>{sizes.join(' · ')}</b><small>{sizes.length} مقاس · {colors.length} لون · {vs.length} SKU</small></>:<small className="muted">لا مقاسات</small>;})()}</span>,
         
