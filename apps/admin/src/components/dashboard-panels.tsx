@@ -121,6 +121,8 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
   const [lines, setLines] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [grossMinor, setGrossMinor] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [slow, setSlow] = useState('');
   useEffect(() => {
     if (!showCreate) return;
     let alive = true;
@@ -159,6 +161,14 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
   const maxQty = picked ? picked.remaining : 0;
   const qty = Number(form.quantity || 0);
   const blocked = !form.saleId || !form.variant || qty < 1 || qty > maxQty || form.reason.trim().length < 3;
+  // A save that never comes back must not leave the screen silent and the button live: the button locks while it runs
+  // and, if the server has not answered after fifteen seconds, the screen says so and warns that it may still land.
+  const submit = async () => {
+    if (saving) return;
+    setSaving(true); setSlow('');
+    const timer = setTimeout(() => setSlow('لم يصل رد من الخادم بعد. قد يكون المرتجع قد سُجل فعلًا: أعد تحميل الصفحة وتحقق من الجدول قبل المحاولة مرة أخرى.'), 15000);
+    try { await Promise.resolve(onSave()); } finally { clearTimeout(timer); setSaving(false); }
+  };
   return <><Panel title="المرتجعات والاستبدال" sub="كل مرتجع مرتبط بفاتورة أصلية مع حركة مخزون عكسية" tools={<button type="button" className="primary-action" onClick={onOpen}>تسجيل مرتجع</button>}><Tbl headers={['رقم المستند','الفرع','الفاتورة الأصلية','السبب','القطع','التاريخ']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.branches?.name), text(row.original_sale_id), text(row.reason), (row.return_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
     {showCreate && <Modal title="تسجيل مرتجع على فاتورة أصلية" onClose={onClose}><div className="form-grid">
       <Field label="الفاتورة الأصلية"><select value={form.saleId} onChange={(event) => setForm((current) => ({ ...current, saleId: event.target.value, variant: '', quantity: '1' }))}>
@@ -173,7 +183,8 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
       <Field label="سبب المرتجع"><textarea value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field>
     </div>
     <p className="form-hint">{picked ? 'المتبقي من هذا الصنف ' + maxQty + ' قطعة، والاسترداد المتوقع ' + (Math.round(Math.round(picked.unit * ratio) * qty) / 100).toFixed(2) : 'اختر الفاتورة ثم الصنف لعرض الكمية المتبقية والحصة المدفوعة لكل قطعة.'}</p>
-    <button type="button" className="primary-action" disabled={blocked} onClick={onSave}>تسجيل المرتجع <RefreshCw size={16}/></button></Modal>}
+    {slow && <p className="inline-error" role="alert">{slow}</p>}
+    <button type="button" className="primary-action" disabled={blocked || saving} onClick={submit}>{saving ? 'جارٍ تسجيل المرتجع…' : 'تسجيل المرتجع'} <RefreshCw size={16}/></button></Modal>}
   </>;
 }
 
