@@ -960,3 +960,67 @@ export function MfaPanel({ db }: { db: any }) {
     </div>}
   </Panel>;
 }
+
+/* ============================== Purchasing: what the branch sent ============================== */
+// Read side of the three stock events the till pushes. The numbers shown are the cloud's own: quantity from the movement
+// ledger, cost from variant_costs, and — for a count — the shelf the cloud held next to the shelf the till counted.
+export function PurchasingPanel({ db, companyId }: { db: any; companyId: string }) {
+  const [tab, setTab] = useState<'receipts' | 'returns' | 'counts'>('receipts');
+  const [suppliers, setSuppliers] = useState<any[]>([]);
+  useEffect(() => {
+    void db.from('suppliers').select('id,name,phone,active').eq('company_id', companyId).order('name')
+      .then((r: any) => setSuppliers(r.data || []));
+  }, [db, companyId]);
+  const money = (v: any) => (v == null ? '—' : fmt(Number(v) / 100));
+  const tabs: [typeof tab, string][] = [['receipts', 'التوريدات'], ['returns', 'مرتجعات الموردين'], ['counts', 'الجرد']];
+  return <>
+    <div className="tab-row" role="tablist" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
+      {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'primary-action' : 'secondary-action'} onClick={() => setTab(k)}>{l}</button>)}
+    </div>
+    {tab === 'receipts' && <ServerTable db={db} table="purchase_receipts" base={[['company_id', 'eq', companyId]]} refreshKey={0}
+      select="id,document_no,supplier_name,occurred_at,total_cost_minor,cashier_name,source,purchase_receipt_lines(quantity,unit_cost_minor,cost_after_minor,till_cost_after_minor,on_hand_before,on_hand_after)"
+      searchColumns={['document_no', 'supplier_name']} searchPlaceholder="رقم المستند أو المورد…" defaultSort={{ column: 'occurred_at', asc: false }}
+      exportName="purchases" canExport emptyTitle="لا توجد توريدات مسجلة" emptyHint="كل توريد يرسله الفرع يظهر هنا بعد وصوله."
+      columns={[
+        { key: 'd', header: 'المستند', sort: 'document_no', render: (r: any) => r.document_no, exportValue: (r: any) => r.document_no },
+        { key: 's', header: 'المورد', sort: 'supplier_name', render: (r: any) => r.supplier_name || '—', exportValue: (r: any) => r.supplier_name || '' },
+        { key: 'l', header: 'الأصناف', render: (r: any) => { const ls = r.purchase_receipt_lines || []; const q = ls.reduce((n: number, x: any) => n + (x.quantity || 0), 0); return `${ls.length} سطر · ${q} قطعة`; },
+          exportValue: (r: any) => (r.purchase_receipt_lines || []).reduce((n: number, x: any) => n + (x.quantity || 0), 0) },
+        { key: 'c', header: 'تكلفة الوحدة بعد التوريد', render: (r: any) => (r.purchase_receipt_lines || []).map((x: any, i: number) => {
+            const diff = x.till_cost_after_minor != null && x.cost_after_minor != null && Number(x.till_cost_after_minor) !== Number(x.cost_after_minor);
+            return <span key={i} style={{ display: 'block' }}>{money(x.cost_after_minor)}{diff && <small style={{ color: '#a64c46' }}> (الفرع: {money(x.till_cost_after_minor)})</small>}</span>;
+          }) },
+        { key: 't', header: 'الإجمالي', sort: 'total_cost_minor', render: (r: any) => money(r.total_cost_minor), exportValue: (r: any) => Number(r.total_cost_minor) / 100 },
+        { key: 'w', header: 'الكاشير', render: (r: any) => r.cashier_name || '—' },
+        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => new Date(r.occurred_at).toLocaleString('ar-EG'), exportValue: (r: any) => r.occurred_at },
+      ]} />}
+    {tab === 'returns' && <ServerTable db={db} table="supplier_returns" base={[['company_id', 'eq', companyId]]} refreshKey={0}
+      select="id,document_no,quantity,cost_minor,reason,occurred_at,cashier_name,variant_id"
+      searchColumns={['document_no', 'reason']} searchPlaceholder="رقم مستند المرتجع أو السبب…" defaultSort={{ column: 'occurred_at', asc: false }}
+      exportName="supplier-returns" canExport emptyTitle="لا توجد مرتجعات للمورد"
+      columns={[
+        { key: 'd', header: 'المستند', sort: 'document_no', render: (r: any) => r.document_no || <small style={{ color: '#8a938b' }}>بلا مستند</small>, exportValue: (r: any) => r.document_no || '' },
+        { key: 'q', header: 'الكمية', sort: 'quantity', render: (r: any) => r.quantity, exportValue: (r: any) => r.quantity },
+        { key: 'c', header: 'تكلفة الوحدة وقت الخروج', render: (r: any) => money(r.cost_minor), exportValue: (r: any) => (r.cost_minor == null ? '' : Number(r.cost_minor) / 100) },
+        { key: 'r', header: 'السبب', render: (r: any) => r.reason || '—', exportValue: (r: any) => r.reason || '' },
+        { key: 'w', header: 'الكاشير', render: (r: any) => r.cashier_name || '—' },
+        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => new Date(r.occurred_at).toLocaleString('ar-EG'), exportValue: (r: any) => r.occurred_at },
+      ]} />}
+    {tab === 'counts' && <ServerTable db={db} table="stock_counts" base={[['company_id', 'eq', companyId]]} refreshKey={0}
+      select="id,count_id,reason,occurred_at,cashier_name,stale_lines,stale_max_diff,stock_count_lines(expected,counted,delta,cloud_on_hand)"
+      searchColumns={['reason']} searchPlaceholder="سبب الجرد…" defaultSort={{ column: 'occurred_at', asc: false }}
+      exportName="stock-counts" canExport emptyTitle="لا يوجد جرد مسجل"
+      columns={[
+        { key: 'r', header: 'السبب', render: (r: any) => r.reason || '—', exportValue: (r: any) => r.reason || '' },
+        { key: 'l', header: 'الأسطر', render: (r: any) => { const ls = r.stock_count_lines || []; const adj = ls.filter((x: any) => x.delta !== 0).length; return `${ls.length} سطر · ${adj} تعديل`; } },
+        { key: 'f', header: 'رف مختلف عن النظام', render: (r: any) => (Number(r.stale_lines) > 0
+            ? <span className="state amber">{r.stale_lines} سطر · فرق {r.stale_max_diff > 0 ? '+' : ''}{r.stale_max_diff}</span>
+            : <span className="state green">مطابق</span>) },
+        { key: 'w', header: 'الكاشير', render: (r: any) => r.cashier_name || '—' },
+        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => new Date(r.occurred_at).toLocaleString('ar-EG'), exportValue: (r: any) => r.occurred_at },
+      ]} />}
+    {tab === 'receipts' && <p className="subtle-note" style={{ display: 'block' }}>
+      الموردون المسجلون: {suppliers.length ? suppliers.map((s) => s.name).join(' · ') : 'لا يوجد بعد — يُسجَّل المورد من أول توريد يرسله الفرع.'}
+    </p>}
+  </>;
+}

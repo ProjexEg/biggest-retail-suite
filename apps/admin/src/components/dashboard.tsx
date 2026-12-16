@@ -34,6 +34,7 @@ const TeamAdminPanel=screen(()=>import('./governance-panels').then(m=>m.TeamAdmi
 const OverviewPanel=screen(()=>import('./overview-panel').then(m=>m.default));
 const OrdersPanel=screen(()=>import('./orders-panel').then(m=>m.default));
 const NotificationSettings=screen(()=>import('./notification-settings').then(m=>m.default));
+const PurchasingPanel=screen(()=>import('./server-panels').then(m=>m.PurchasingPanel));
 const AuditPanel=screen(()=>import('./server-panels').then(m=>m.AuditPanel));
 const BranchAvailability=screen(()=>import('./server-panels').then(m=>m.BranchAvailability));
 const CashboxLedger=screen(()=>import('./server-panels').then(m=>m.CashboxLedger));
@@ -59,7 +60,7 @@ const AttendanceBoard=screen(()=>import('./attendance-board').then(m=>m.default)
 const ReportsPanel=screen(()=>import('./reports-panel').then(m=>m.default));
 
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
-type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications'|'security';
+type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications'|'security';
 type NavItem = { key:ModuleKey; label:string; icon:any; group:string; roles:string[] };
 const ALL_ROLES=['super_admin','admin','branch_manager','stock_keeper','online_manager'];
 const nav:NavItem[] = [
@@ -69,6 +70,7 @@ const nav:NavItem[] = [
   {key:'intake',label:'إدخال البضاعة',icon:ArrowDownToLine,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
   {key:'stock',label:'المخازن والأرصدة',icon:Boxes,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','branch_manager']},
   {key:'transfers',label:'التحويلات',icon:Truck,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','branch_manager']},
+  {key:'purchasing',label:'المشتريات والتوريدات',icon:Truck,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
   {key:'sales',label:'الفواتير والمبيعات',icon:ShoppingCart,group:'المبيعات والعملاء',roles:['super_admin','admin','branch_manager']},
   {key:'returns',label:'المرتجعات والاستبدال',icon:RefreshCw,group:'المبيعات والعملاء',roles:['super_admin','admin','branch_manager']},
   {key:'orders',label:'الطلبات الإلكترونية',icon:ShoppingBag,group:'المبيعات والعملاء',roles:['super_admin','admin','online_manager']},
@@ -123,6 +125,7 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
  models:{title:'الموديلات والمنتجات',description:'إدارة الموديلات والأكواد والمقاسات والألوان والأسعار.',code:'PRODUCT CATALOG'},
  labels:{title:'ملصقات المنتجات',description:'إنشاء ملصقات SKU قابلة للطباعة مع QR وCode 128 لكل مقاس ولون.',code:'SKU LABEL STUDIO'},
  intake:{title:'إدخال البضاعة',description:'تسجيل الكميات الفعلية في المخزن بمستند حركة واضح.',code:'STOCK INTAKE'},
+ purchasing:{title:'المشتريات والتوريدات',description:'ما يرسله الفرع: توريدات بمستند وتكلفة وحدة، مرتجعات للمورد، وجرد بمقارنة رف الفرع برف النظام.',code:'PURCHASING'},
  stock:{title:'المخازن والأرصدة',description:'الأرصدة المحسوبة من دفتر حركات المخزون، وليست أرقامًا قابلة للتعديل مباشرة.',code:'INVENTORY'},
  transfers:{title:'التحويلات بين المواقع',description:'إنشاء التحويل واعتماده وإرساله واستلامه كليًا أو جزئيًا.',code:'STOCK TRANSFERS'},
  sales:{title:'الفواتير والمبيعات',description:'سجل الفواتير المرحلة من الفروع مع تتبع حالة المزامنة.',code:'SALES'},
@@ -222,6 +225,7 @@ export default function Dashboard(){
     try{
       const jobs:Record<ModuleKey,()=>Promise<any>>={
         overview:async()=>{const [sales,models,customers,orders,stock]=await Promise.all([db.from('sales').select('id,total_minor,status').eq('company_id',profile.company_id).eq('training',false).order('occurred_at',{ascending:false}).limit(200),db.from('models').select('id').eq('company_id',profile.company_id).eq('active',true),db.from('customers').select('id').eq('company_id',profile.company_id),db.from('online_orders').select('id').eq('company_id',profile.company_id),db.from('inventory_balances').select('on_hand').eq('company_id',profile.company_id)]);const sum=(sales.data||[]).reduce((n:number,x:any)=>n+Number(x.total_minor||0),0);setOverview({sales:sum,invoices:sales.data?.length||0,models:models.data?.length||0,customers:customers.data?.length||0,orders:orders.data?.length||0,stockUnits:(stock.data||[]).reduce((n:number,x:any)=>n+Number(x.on_hand||0),0),pendingSync:0});return {data:sales.data||[],error:sales.error||models.error||customers.error||orders.error||stock.error};},
+        purchasing:()=>Promise.resolve({data:[],error:null}),
         notifications:()=>Promise.resolve({data:[],error:null}),
     security:()=>Promise.resolve({data:[],error:null}),
         storefront:()=>Promise.resolve({data:[],error:null}),
@@ -364,6 +368,7 @@ export default function Dashboard(){
       {currentModule==='customers'&&<CustomersPanel db={db} companyId={profile.company_id} role={profile.role}/>}
       {currentModule==='intake'&&<Intake table={<IntakeTable db={db} companyId={profile.company_id} locations={locations} refreshKey={version} role={profile.role}/>} rows={filtered} locations={locations} variants={variants} form={intakeForm} setForm={setIntakeForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(async()=>{const {data,error}=await db.rpc('post_stock_intake',{p_location:intakeForm.location,p_lines:[{variantId:intakeForm.variant,quantity:Number(intakeForm.quantity)}],p_reason:intakeForm.reason||null});if(error)throw error;return data},'تم ترحيل مستند إدخال البضاعة وتحديث دفتر المخزون.')} />}
       {currentModule==='stock'&&<Stock table={<StockTable db={db} companyId={profile.company_id} locations={branchLocations} locationIds={branchLocationIds} hideLocationFilter={branchScoped} refreshKey={version} role={profile.role}/>} rows={filtered} locations={branchLocations} variants={variants} form={adjustmentForm} setForm={setAdjustmentForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('post_stock_adjustment',{p_location:adjustmentForm.location,p_reason:adjustmentForm.reason,p_lines:[{variantId:adjustmentForm.variant,quantityDelta:Number(adjustmentForm.quantityDelta)}]}),'تم ترحيل التسوية وتسجيل الأثر في دفتر المخزون.')} />}
+      {currentModule==='purchasing'&&<PurchasingPanel db={db} companyId={profile.company_id} />}
       {currentModule==='transfers'&&<BranchAvailability db={db} onPick={(fromLocationId,variantId)=>{setTransferForm({...transferForm,from:fromLocationId,variant:variantId,quantity:'1'});setShowCreate(true)}} />}
       {currentModule==='transfers'&&<Transfers tableFactory={(h)=><TransfersTable db={db} companyId={profile.company_id} refreshKey={version} canAct={['super_admin','admin','stock_keeper','branch_manager'].includes(profile.role)} {...h}/>} rows={filtered} locations={visibleLocations} variants={variants} role={profile.role} myLocationId={(locations.find((l:any)=>l.branch_id===profile.branch_id&&l.kind==='branch')||{}).id||null} form={transferForm} setForm={setTransferForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onApprove={id=>runMutation(()=>db.rpc('approve_stock_transfer',{p_transfer:id}),'تم اعتماد التحويل بعد التحقق من الرصيد المتاح.')} onSave={()=>runMutation(async()=>{const {data,error}=await db.rpc('create_stock_transfer',{p_from:transferForm.from,p_to:transferForm.to,p_lines:[{variantId:transferForm.variant,quantity:Number(transferForm.quantity)}]});if(error)throw error;return data},'تم إنشاء التحويل كمسودة.')} onDispatch={id=>runMutation(()=>db.rpc('dispatch_stock_transfer',{p_transfer:id}),'تم إرسال التحويل وخصم الكمية من الموقع المرسل. اطبع إذن التحويل وسلّمه للمندوب.')} onReceive={row=>runMutation(()=>db.rpc('receive_stock_transfer',{p_transfer:row.id,p_lines:row.receiveLines||[]}),'تم تسجيل الاستلام وتحديث مخزون الموقع المستلم.')} onRefuse={(id,reason)=>runMutation(()=>db.rpc('refuse_stock_transfer',{p_transfer:id,p_reason:reason||null}),'تم رفض/إلغاء التحويل ولم تتحرك أي كمية.')} />}
       {currentModule==='sales'&&<SalesPanel db={db} companyId={profile.company_id} role={profile.role}/>}
