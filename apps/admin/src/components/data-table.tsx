@@ -8,6 +8,7 @@ import { Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState 
 import { ChevronDown, ChevronLeft, ChevronRight, Download, RefreshCw, Search, X } from 'lucide-react';
 import { cairoNextDay, cairoStartOfDay, csvCell, pageWindow, safeSearch } from '../lib/table-utils';
 import { buildXlsx, type Cell } from '../lib/xlsx';
+import { friendlyDbError } from '../lib/errors';
 import { fmt } from '@/lib/format';
 
 export type Col<T = any> = {
@@ -180,7 +181,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         setRows(res.data || []); setTotal(count);
       } catch (e: any) {
         if (id !== requestId.current) return;
-        setError(e?.message || 'تعذر تحميل البيانات'); setRows([]); setTotal(0);
+        setError(friendlyDbError(e?.message)); setRows([]); setTotal(0);
       } finally {
         if (id === requestId.current) setLoading(false);
       }
@@ -221,7 +222,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a'); a.href = url; a.download = `${exportName}-${new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' })}.csv`; a.click();
       URL.revokeObjectURL(url);
-    } catch (e: any) { setError(e?.message || 'فشل التصدير'); } finally { setExporting(false); }
+    } catch (e: any) { setError(friendlyDbError(e?.message)); } finally { setExporting(false); }
   }
 
   // The CSV stays for anyone who wants it; this one is for the shop that opens the file in Excel on an Arabic
@@ -254,7 +255,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a'); a.href = url; a.download = `${exportName}-${new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' })}.xlsx`; a.click();
       URL.revokeObjectURL(url);
-    } catch (e: any) { setError(e?.message || 'فشل التصدير'); } finally { setExporting(false); }
+    } catch (e: any) { setError(friendlyDbError(e?.message)); } finally { setExporting(false); }
   }
 
   async function runBulk(action: BulkAction<T>) {
@@ -263,7 +264,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
     if (action.danger && !window.confirm(`سيتم تنفيذ «${action.label}» على ${fmt(targets.length)} سجل. هل أنت متأكد؟`)) return;
     setBulkRunning(true);
     try { await action.run(targets); setSelected({}); setReload((n) => n + 1); }
-    catch (e: any) { setError(e?.message || 'تعذر تنفيذ الإجراء'); }
+    catch (e: any) { setError(friendlyDbError(e?.message)); }
     finally { setBulkRunning(false); }
   }
 

@@ -44,7 +44,37 @@ const ERRORS: Record<string, string> = {
   INVALID_POINTS: 'النقاط يجب أن تكون بين -50 و50.',
   LAST_SUPER_ADMIN: 'لا يمكن إزالة آخر سوبر أدمن في النظام.',
   MONTH_CLOSED: 'هذا الشهر مغلق؛ التعديلات تسجل كتصحيحات.',
+  // Permissions matrix and custom roles: the database answers in codes, and the admin should read why.
+  UNKNOWN_PERMISSION: 'اسم الصلاحية غير معروف للنظام. اخترها من القائمة بدل كتابتها.',
+  EMPTY_PERMISSION_SET: 'اختر صلاحية واحدة على الأقل قبل الحفظ.',
+  SUPER_ADMIN_IS_FIXED: 'صلاحيات السوبر أدمن ثابتة ولا تُعدّل من المصفوفة.',
+  ROLE_NOT_FOUND: 'هذا الدور غير موجود في الشركة.',
+  ROLE_KEY_EXISTS: 'يوجد دور بنفس المفتاح. اختر مفتاحًا آخر.',
+  INVALID_ROLE_KEY: 'مفتاح الدور يقبل حروفًا إنجليزية صغيرة وأرقامًا وشرطة سفلية فقط.',
+  INVALID_ROLE_NAME: 'اسم الدور قصير جدًا.',
+  ROLE_IN_USE: 'الدور مسند لحسابات. أزله عنها أولًا.',
+  INVALID_LEVEL: 'مستوى العملية غير معروف.',
+  UNKNOWN_ACTION: 'هذه العملية غير مسجّلة في العمليات الحساسة.',
+  // Approvals inbox.
+  REQUEST_ALREADY_OPEN: 'لديك طلب مفتوح لنفس الصلاحية. انتظر قراره أو استخدم التصريح الحالي أولًا.',
+  REQUEST_NOT_PENDING: 'هذا الطلب لم يعد معلّقًا؛ تم البتّ فيه بالفعل.',
+  INVALID_GRANT: 'مدة التصريح يجب أن تكون بين دقيقة و1440 دقيقة، وعدد الاستخدامات بين 1 و10.',
+  INVALID_PERMISSION_REQUEST: 'اكتب سببًا واضحًا (8 أحرف على الأقل) واختر العملية.',
+  UNKNOWN_SENSITIVE_ACTION: 'هذه العملية غير موجودة في قائمة العمليات الحساسة.',
+  CANNOT_DECIDE_OWN_REQUEST: 'لا يمكنك البتّ في طلبك أنت. اطلب من سوبر أدمن آخر.',
+  ALREADY_DECIDED: 'تم البتّ في هذا الطلب بالفعل.',
+  // Settings registry.
+  SETTING_OUT_OF_RANGE: 'القيمة خارج الحدود المسموحة لهذا الإعداد.',
+  INVALID_SETTING_VALUE: 'نوع القيمة لا يطابق نوع الإعداد (رقم/نعم-لا/نص).',
+  UNKNOWN_SETTING: 'هذا المفتاح غير معروف للنظام.',
 };
+
+// Which code path actually reads each setting. Read from the live database and the five apps: no function, worker or
+// screen outside this table reads any of these keys, so the screen says so instead of implying the value is in force.
+const SETTING_APPLIED_BY: Record<string, string> = {
+  'store.reservation_minutes': 'التحكم الفعلي في تبويب «سياسة مخزون المتجر»: وضع الحجز ومدة الحجز. هذا المفتاح لا يُقرأ.',
+};
+const NOT_READ = 'لا يقرأه أي جزء من النظام — يُسجَّل فقط.';
 function explain(e: unknown): string {
   const msg = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as any).message) : String(e);
   for (const key of Object.keys(ERRORS)) if (msg.includes(key)) return ERRORS[key];
@@ -494,12 +524,16 @@ function SettingsRegistry({ db, notify }: { db: Db; notify: (m: string) => void 
     if (def.value_type === 'text') { try { const v = JSON.parse(text); return typeof v === 'string' ? v : text; } catch { return text; } }
     return JSON.parse(text);
   }
-  return <Box title="الإعدادات المحكومة" sub="كل إعداد له حدود دنيا وعليا ونسخة مسجلة. لا توجد قيم مكتوبة داخل الكود.">
+  return <Box title="الإعدادات المحكومة" sub="كل إعداد له حدود دنيا وعليا ونسخة مسجلة في السجل.">
     <ErrorLine text={err} />
-    <Grid headers={['الإعداد', 'النوع', 'الحدود', 'القيمة', '']} rows={defs.map((d) => [<span key="l">{d.label}<br /><small dir="ltr">{d.key}</small></span>, d.value_type, d.min_value != null || d.max_value != null ? `${d.min_value ?? '—'} → ${d.max_value ?? '—'}` : '—',
+    <div className="subtle-note" role="status" style={{ display: 'block' }}>هذه القيم تُحفظ بنسخ وتُسجَّل في سجل التدقيق، لكن لا يقرأها أي جزء من النظام بعد؛
+      تغييرها لا يغيّر سلوك البيع أو الاسترجاع أو الحجز. التحكم الفعلي في حجز المتجر من تبويب «سياسة مخزون المتجر»،
+      وفي حضور الموظفين من سماحية الجدول. العمود الأخير يوضح حالة كل مفتاح.</div>
+    <Grid headers={['الإعداد', 'النوع', 'الحدود', 'القيمة', 'يُقرأ بواسطة', '']} rows={defs.map((d) => [<span key="l">{d.label}<br /><small dir="ltr">{d.key}</small></span>, d.value_type, d.min_value != null || d.max_value != null ? `${d.min_value ?? '—'} → ${d.max_value ?? '—'}` : '—',
       d.value_type === 'boolean'
         ? <select key="v" value={values[d.key] === 'true' ? 'true' : 'false'} onChange={(e) => setValues({ ...values, [d.key]: e.target.value })}><option value="true">مفعل</option><option value="false">متوقف</option></select>
         : <input key="v" dir="ltr" value={values[d.key] ?? ''} onChange={(e) => setValues({ ...values, [d.key]: e.target.value })} />,
+      <small key="a" style={{ color: SETTING_APPLIED_BY[d.key] ? '#426b50' : '#8a938b', whiteSpace: 'normal', maxWidth: 260, display: 'inline-block' }}>{SETTING_APPLIED_BY[d.key] || NOT_READ}</small>,
       <button key="s" className="primary-action" disabled={busy} onClick={() => run(async () => { const v = parse(d, values[d.key] ?? ''); return db.rpc('set_setting', { p_key: d.key, p_value: v }); }, 'تم حفظ الإعداد', load)}>حفظ</button>])} empty="لا توجد إعدادات معرفة." />
   </Box>;
 }
