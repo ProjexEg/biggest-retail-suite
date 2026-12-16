@@ -164,7 +164,7 @@ const friendlySupabaseAuthError=(message:string,status?:number)=>{
 };
 
 export default function Dashboard(){
-  const [db,setDb]=useState<any>(null);const [profile,setProfile]=useState<Profile|null>(null);const [authReady,setAuthReady]=useState(false);const [login,setLogin]=useState({email:'',password:''})
+  const [db,setDb]=useState<any>(null);const [profile,setProfile]=useState<Profile|null>(null);const [authReady,setAuthReady]=useState(false);const readyRef=useRef(false);useEffect(()=>{if(authReady)readyRef.current=true;},[authReady]);const [login,setLogin]=useState({email:'',password:''})
   const [mfa,setMfa]=useState<{factorId:string;code:string;error:string}|null>(null);const [loginBusy,setLoginBusy]=useState(false);const [loginError,setLoginError]=useState('');const [profileSetupRequired,setProfileSetupRequired]=useState(false);const [profileSetupError,setProfileSetupError]=useState('');
   const [version,setVersion]=useState(0);const [modelPage,setModelPage]=useState(1);const [modelSearch,setModelSearch]=useState('');const [modelCount,setModelCount]=useState(0);const refsLoaded=useRef(false);const modelQ=useRef({page:1,search:''});modelQ.current={page:modelPage,search:modelSearch};const [active,setActive]=useState<ModuleKey>('overview');const [mobileOpen,setMobileOpen]=useState(false);const [search,setSearch]=useState('');const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [success,setSuccess]=useState('');const [rows,setRows]=useState<any[]>([]);const [locations,setLocations]=useState<any[]>([]);const [variants,setVariants]=useState<any[]>([]);const [categories,setCategories]=useState<any[]>([]);const [branches,setBranches]=useState<any[]>([]);const [employees,setEmployees]=useState<any[]>([]);const [cashboxes,setCashboxes]=useState<any[]>([]);const [overview,setOverview]=useState({sales:0,invoices:0,models:0,customers:0,orders:0,stockUnits:0,pendingSync:0});
   const [modelForm,setModelForm]=useState({code:'',name:'',price:'',category:'',description:'',sizes:'2XL,3XL,4XL,5XL,6XL,7XL,8XL',colors:'أسود,كحلي,أبيض,رمادي'});
@@ -189,13 +189,17 @@ export default function Dashboard(){
 
   useEffect(()=>{
     const client=getSupabase();setDb(client);if(!client){setAuthReady(true);return;}
-    let disposed=false;let lastLoadedUser='';let settled=false;
-    // A session check that never answers left the screen on «جارٍ التحقق من الجلسة…» for good: the person waits, nothing
-    // happens, and there is no way forward from that screen. After eight seconds the login form is shown instead.
-    const watchdog=window.setTimeout(()=>{if(disposed||settled)return;settled=true;setLoginError('تعذر التحقق من الجلسة خلال ٨ ثوانٍ. سجّل الدخول من جديد.');setAuthReady(true);},8000);
+    let disposed=false;let lastLoadedUser='';
+    // A check that never answers left the screen on «جارٍ التحقق من الجلسة…» for good. The watchdog now runs until the
+    // screen is actually ready — not until the session resolves — because the profile load can hang just as well, and that
+    // is the one I hit: the session came back, the profile query never did, and the screen waited for ever.
+    const watchdog=window.setTimeout(()=>{
+      if(disposed||readyRef.current)return;
+      setLoginError('تعذر التحقق من الجلسة خلال ٨ ثوانٍ. سجّل الدخول من جديد.');
+      setProfile(null);setAuthReady(true);
+    },8000);
     const loadFromSession=(session:any)=>{
       if(disposed)return;
-      settled=true;window.clearTimeout(watchdog);
       if(!session?.user){lastLoadedUser='';setProfile(null);setAuthReady(true);document.documentElement.removeAttribute('data-session');return;}
       if(lastLoadedUser===session.user.id)return;
       lastLoadedUser=session.user.id;
@@ -204,7 +208,7 @@ export default function Dashboard(){
     client.auth.getSession().then(({data,error}:any)=>{
       if(error)throw error;
       loadFromSession(data.session);
-    }).catch((error:any)=>{if(!disposed){settled=true;window.clearTimeout(watchdog);setLoginError(`تعذر استعادة جلسة الدخول: ${friendlySupabaseAuthError(error?.message||'')}`);setAuthReady(true);}});
+    }).catch((error:any)=>{if(!disposed){setLoginError(`تعذر استعادة جلسة الدخول: ${friendlySupabaseAuthError(error?.message||'')}`);setAuthReady(true);}});
     const {data:{subscription}}=client.auth.onAuthStateChange((_event: string, session: any)=>loadFromSession(session));
     return()=>{disposed=true;window.clearTimeout(watchdog);subscription.unsubscribe();};
   },[]);
