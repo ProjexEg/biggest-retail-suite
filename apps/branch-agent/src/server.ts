@@ -1229,10 +1229,13 @@ app.post('/v1/print/receipt', async (req, res) => {
   try {
     const job = buildReceiptJob(parsed.data.bitmap, cfg, { qr: sale.invoice_no });
     const result = await sendJob(job, cfg);
-    // Counted only after the printer took it: a job that never reached the paper must not eat a reprint.
-    db.prepare('insert into sale_prints(id,invoice_no,sale_id,printed_at,reprint) values(?,?,?,?,?)')
+    // The cap exists to stop paper being wasted, not to trap a cashier who may be holding an empty hand: only a
+    // print the printer confirmed moves the counter. A refusal never reaches this line, and an unconfirmed print
+    // (the printer took the job and said nothing) is not counted either, because it may never have come out.
+    const counted = result.confirmed !== false;
+    if (counted) db.prepare('insert into sale_prints(id,invoice_no,sale_id,printed_at,reprint) values(?,?,?,?,?)')
       .run(crypto.randomUUID(), sale.invoice_no, sale.id, new Date().toISOString(), printed > 0 ? 1 : 0);
-    res.json({ printed: true, invoiceNo: sale.invoice_no, reprint: Boolean(parsed.data.reprint), prints: printed + 1, ...result,
+    res.json({ printed: true, invoiceNo: sale.invoice_no, reprint: Boolean(parsed.data.reprint), prints: counted ? printed + 1 : printed, counted, ...result,
       // confirmed:false means the bytes reached the printer and it never answered its own status query: the
       // cashier should look at the paper before trusting it. Only a printer that answered gets confirmed:true.
       message: result.confirmed === false ? 'الإيصال اتبعت للطابعة، لكنها ما أكدتش إنه اطبع — بص على الورق قبل ما تعيد الطباعة.' : null });
@@ -1259,9 +1262,11 @@ app.post('/v1/print/bitmap', async (req, res) => {
   try {
     const job = buildReceiptJob(parsed.data.bitmap, cfg, { qr: parsed.data.invoiceNo });
     const result = await sendJob(job, cfg);
-    db.prepare('insert into sale_prints(id,invoice_no,sale_id,printed_at,reprint) values(?,?,?,?,?)')
+    // Only a confirmed print counts against returns.max_reprints: see the receipt route for the reason.
+    const counted = result.confirmed !== false;
+    if (counted) db.prepare('insert into sale_prints(id,invoice_no,sale_id,printed_at,reprint) values(?,?,?,?,?)')
       .run(crypto.randomUUID(), parsed.data.invoiceNo, null, new Date().toISOString(), printed > 0 ? 1 : 0);
-    res.json({ printed: true, invoiceNo: parsed.data.invoiceNo, reprint: Boolean(parsed.data.reprint), prints: printed + 1, ...result,
+    res.json({ printed: true, invoiceNo: parsed.data.invoiceNo, reprint: Boolean(parsed.data.reprint), prints: counted ? printed + 1 : printed, counted, ...result,
       message: result.confirmed === false ? 'الإيصال اتبعت للطابعة، لكنها ما أكدتش إنه اطبع — بص على الورق قبل ما تعيد الطباعة.' : null });
   } catch (error) {
     // The counter reads the Arabic sentence; the machine code and the spooler's own words ride along for
