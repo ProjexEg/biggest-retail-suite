@@ -80,8 +80,12 @@ export { pageWindow };
 // what the first already fetched. The window is short on purpose: a revisit a few seconds later is a real request, and a
 // refresh, a filter change, a page change or a panel's own refreshKey all produce a different key and fetch.
 const RECENT_MS = 8000;
-const recentResults = new Map<string, { at: number; rows: any[]; total: number }>();
-const inFlight = new Map<string, Promise<{ rows: any[]; total: number }>>();
+// Kept on the window, not in the module: the panels are separate lazy chunks and a table module can be bundled into
+// more than one of them, so a module-level map was only shared inside one copy and the second copy still asked again.
+const queryStore: { recent: Map<string, { at: number; rows: any[]; total: number }>; inFlight: Map<string, Promise<{ rows: any[]; total: number }>> } =
+  ((globalThis as any).__biggestQueryStore ||= { recent: new Map(), inFlight: new Map() });
+const recentResults = queryStore.recent;
+const inFlight = queryStore.inFlight;
 
 export default function ServerTable<T extends Record<string, any>>(props: Props<T>) {
   const {
