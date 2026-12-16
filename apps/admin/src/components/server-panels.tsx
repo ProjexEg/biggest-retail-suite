@@ -1008,16 +1008,34 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
   useEffect(() => {
     void db.from('locations').select('id,name,branch_id').eq('company_id', companyId).eq('kind', 'branch').eq('active', true).order('name')
       .then((res: any) => setLocs(res.data || []));
-    void db.from('variants').select('id,sku,models(name)').eq('active', true).order('sku').limit(400)
+    void db.from('variants').select('id,sku,models(name)').eq('active', true).order('sku').limit(30)
       .then((res: any) => setVariants(res.data || []));
     void db.from('suppliers').select('id,name').eq('company_id', companyId).order('name')
       .then((res: any) => setSuppliers(res.data || []));
   }, [db, companyId]);
 
+  // The picker used to be the first 400 products by code, so most of a large catalogue could not be reached at all.
+  // Typing now searches the catalogue: the code and the model name.
+  useEffect(() => {
+    const q = search.trim();
+    if (q.length < 2) return;
+    let alive = true;
+    const timer = setTimeout(async () => {
+      const [bySku, byName] = await Promise.all([
+        db.from('variants').select('id,sku,models(name)').eq('active', true).ilike('sku', `%${q}%`).order('sku').limit(30),
+        db.from('variants').select('id,sku,models!inner(name)').eq('active', true).ilike('models.name', `%${q}%`).order('sku').limit(30),
+      ]);
+      if (!alive) return;
+      const merged = new Map<string, any>();
+      for (const row of [...(bySku.data || []), ...(byName.data || [])]) merged.set(row.id, row);
+      setVariants([...merged.values()].sort((a, b) => String(a.sku).localeCompare(String(b.sku))));
+    }, 350);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [db, search]);
+
   const money = (v: any) => (v == null ? '—' : fmt(Number(v) / 100));
   const locOf = (branch: string) => locs.find((l) => l.branch_id === branch);
   const variantLabel = (id: string) => { const v = variants.find((x) => x.id === id); return v ? `${v.sku} · ${v.models?.name || ''}` : id; };
-  const filtered = variants.filter((v) => !search || `${v.sku} ${v.models?.name || ''}`.toLowerCase().includes(search.toLowerCase())).slice(0, 60);
 
   async function onHand(branch: string, variant: string): Promise<number | null> {
     const loc = locOf(branch);
@@ -1116,7 +1134,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
       <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ابحث بالكود أو اسم الموديل…" />
       <select value={value} onChange={(e) => onPick(e.target.value)} required>
         <option value="">اختر الصنف</option>
-        {filtered.map((v) => <option key={v.id} value={v.id}>{v.sku} · {v.models?.name || ''}</option>)}
+        {variants.map((v) => <option key={v.id} value={v.id}>{v.sku} · {v.models?.name || ''}</option>)}
       </select>
     </label>
   );
