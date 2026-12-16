@@ -1092,7 +1092,14 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
       p_document_no: r.doc.trim(), p_receipt_document: r.receiptDoc || null, p_client_key: keys.r,
     });
     setBusy(false);
-    if (res.error) return setErr(pcError(res.error));
+    if (res.error) {
+      // The refusal may be caused by a balance that moved after the form read it, so re-read before pointing the clerk at a number.
+      const [fresh, freshDeliveries] = await Promise.all([onHand(r.branch, r.variant), deliveriesFor(r.branch, r.variant)]);
+      setR((cur) => ({ ...cur, onHand: fresh, deliveries: freshDeliveries }));
+      if (String((res.error as any)?.message || '').includes('RETURN_EXCEEDS_ON_HAND') && fresh != null)
+        return setErr(`الكمية أكبر من رصيد الفرع — الرصيد الحالي ${fresh}.`);
+      return setErr(pcError(res.error));
+    }
     setOk(res.data?.applied === false
       ? 'هذا المرتجع مُسجَّل بالفعل ولم يُخصم مرتين.'
       : `تم تسجيل المرتجع${r.receiptDoc ? ' على التوريد ' + r.receiptDoc : ''}. الرصيد بعد الخصم: ${res.data?.onHandAfter ?? '—'}.`);
