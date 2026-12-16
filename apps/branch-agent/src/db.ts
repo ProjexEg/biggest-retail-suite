@@ -91,6 +91,40 @@ ensureColumn('supplier_returns', 'supplier_name', 'text');
 // The office's supplier list, mirrored down with the catalogue, so the return screen offers the same names the
 // office has instead of whatever each cashier types.
 db.exec(`create table if not exists suppliers(id text primary key, name text not null, phone text, active integer not null default 1, updated_at text)`);
+// The company's settings, mirrored from the office. The counter reads two of them: the discount cap and whether a
+// cashier may see a customer's full phone number.
+db.exec(`create table if not exists settings(key text primary key, value text not null, version integer not null default 0, updated_at text)`);
+
+// The office's definitions: one row per key, carrying the type and the default the office means. It travels
+// with the values so a till can apply a default it was never explicitly told, but only for a key the office
+// has actually defined. A key the till has never heard of still falls back to the caller's own default.
+db.exec(`create table if not exists setting_definitions(key text primary key, value_type text, min_value real, max_value real, default_value text, updated_at text)`);
+
+// The till's own record of its own prints. The office keeps its own sale_prints, which counts the office's
+// paper; this counts what this counter printed, which is what returns.max_reprints limits.
+db.exec(`create table if not exists sale_prints(id text primary key, invoice_no text not null, sale_id text, printed_at text not null, reprint integer not null default 0)`);
+db.exec('create index if not exists sale_prints_invoice on sale_prints(invoice_no)');
+
+/** A company setting as the till sees it: the value the office set, else the office's default for that key,
+ *  else the fallback the caller names. Read on every call, never cached, so a value changed at 10am applies
+ *  to the 10:05 sale. */
+export function setting(key: string, fallback: string): string {
+  try {
+    const row = db.prepare('select value from settings where key=?').get(key) as any;
+    if (row) {
+      const text = String(row.value ?? '').trim();
+      // jsonb strings arrive quoted; numbers and booleans do not.
+      return text.replace(/^"(.*)"$/, '$1');
+    }
+    // No value has arrived. The office's definition still says what the default is, and that default counts
+    // only once the definition itself has synced: a till that has never heard of a key does not invent one.
+    const def = db.prepare('select default_value from setting_definitions where key=?').get(key) as any;
+    if (def && def.default_value !== null && def.default_value !== undefined) {
+      return String(def.default_value).trim().replace(/^"(.*)"$/, '$1');
+    }
+    return fallback;
+  } catch { return fallback; }
+}
 db.exec('create index if not exists supplier_returns_document on supplier_returns(document_no)');
 db.exec(`create table if not exists stock_counts(id text primary key, counted_at text not null, reason text not null, cashier_id text, cashier_name text)`);
 db.exec(`create table if not exists stock_count_lines(id text primary key, count_id text not null, variant_id text not null, expected_quantity integer not null, counted_quantity integer not null)`);

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { db, addOutbox, getBranchLocationId } from './db.js';
+import { db, addOutbox, getBranchLocationId, setting } from './db.js';
 import { createSale, createReturn } from './sales.js';
 import { startSync } from './sync.js';
 import { startLocalBackup } from './backup.js';
@@ -676,7 +676,10 @@ app.get('/v1/customers/search', (req, res) => {
   const phone = normalizePhone(text);
   const rows = db.prepare('select id,name,phone_normalized,phone_last4,updated_at from customers where name like ? or phone_normalized like ? or phone_last4 like ? order by updated_at desc limit 15')
     .all(`%${text}%`, `%${phone.replace('+', '')}%`, `%${text.replace(/\D/g, '')}%`);
-  res.json(rows);
+  // The office decides whether a cashier may see a customer's whole number. Nothing arrived means no: privacy
+  // fails closed, and last-four is what the mirrored customers carry anyway.
+  const fullPhone = setting('customers.cashier_sees_full_phone', 'false') === 'true';
+  res.json(rows.map((row: any) => ({ ...row, phone: fullPhone ? row.phone_normalized : `•••• ${row.phone_last4}` })));
 });
 
 
@@ -716,7 +719,7 @@ app.post('/v1/sales', (req, res) => {
   }
   catch (error) {
     oplog.fail('sale', parsed.data.invoiceNo, { error: (error as Error).message });
-    return res.status(409).json({ error: (error as Error).message });
+    return res.status(409).json({ error: (error as any)?.code || 'SALE_REFUSED', message: (error as Error).message });
   }
 });
 
@@ -1163,6 +1166,29 @@ app.get('/v1/print/status', (_req, res) => {
   res.json({ configured: true, transport: cfg.transport, queue: cfg.queue, host: cfg.host, port: cfg.port, width: cfg.width, cut: cfg.cut, drawer: cfg.drawer, fileTarget: Boolean(cfg.file) });
 });
 
+/** How many times this invoice has been printed at this counter, from the till's own record of its own prints. */
+function printsSoFar(invoiceNo: string): number {
+  return Number((db.prepare('select count(*) as c from sale_prints where invoice_no=?').get(invoiceNo) as any)?.c || 0);
+}
+
+/** The office's cap on reprints, or null when there is no cap. 0 means no cap. Nothing arrived and no definition
+ *  synced means no cap either: a cashier who cannot reprint a receipt because a setting never came down is worse
+ *  off than one who reprints too often, so this one fails open like the discount cap. */
+function reprintCap(): number | null {
+  const text = setting('returns.max_reprints', '').trim();
+  if (text === '') return null;
+  const cap = Number(text);
+  return Number.isFinite(cap) && cap > 0 ? cap : null;
+}
+
+/** The sentence a cashier reads when the reprint cap stops them. It names the rule and the limit. */
+function reprintRefusal(invoiceNo: string, printed: number, cap: number) {
+  return {
+    error: 'REPRINT_LIMIT', key: 'returns.max_reprints', limit: cap, prints: printed,
+    message: `الفاتورة ${invoiceNo} اتطبع عليها ${printed} مرة، والحد المسموح ${cap} (returns.max_reprints) — خُد موافقة المدير.`,
+  };
+}
+
 app.post('/v1/print/receipt', async (req, res) => {
   const cfg = printerConfig();
   if (!cfg) return res.status(409).json({ error: 'PRINTER_NOT_CONFIGURED' });
@@ -1174,10 +1200,16 @@ app.post('/v1/print/receipt', async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_PRINT_JOB' });
   const sale = db.prepare('select id,invoice_no from sales where id=?').get(parsed.data.saleId) as any;
   if (!sale) return res.status(404).json({ error: 'SALE_NOT_FOUND' });
+  const printed = printsSoFar(sale.invoice_no);
+  const cap = reprintCap();
+  if (cap !== null && printed > cap) return res.status(409).json(reprintRefusal(sale.invoice_no, printed, cap));
   try {
     const job = buildReceiptJob(parsed.data.bitmap, cfg, { qr: sale.invoice_no });
     const result = await sendJob(job, cfg);
-    res.json({ printed: true, invoiceNo: sale.invoice_no, reprint: Boolean(parsed.data.reprint), ...result });
+    // Counted only after the printer took it: a job that never reached the paper must not eat a reprint.
+    db.prepare('insert into sale_prints(id,invoice_no,sale_id,printed_at,reprint) values(?,?,?,?,?)')
+      .run(crypto.randomUUID(), sale.invoice_no, sale.id, new Date().toISOString(), printed > 0 ? 1 : 0);
+    res.json({ printed: true, invoiceNo: sale.invoice_no, reprint: Boolean(parsed.data.reprint), prints: printed + 1, ...result });
   } catch (error) {
     // The counter reads the Arabic sentence; the machine code and the spooler's own words ride along for
     // the office, never in front of the cashier.
@@ -1195,10 +1227,15 @@ app.post('/v1/print/bitmap', async (req, res) => {
     bitmap: z.object({ width: z.number().int(), height: z.number().int(), data: z.string().min(16).max(2000000) }),
   }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_PRINT_JOB' });
+  const printed = printsSoFar(parsed.data.invoiceNo);
+  const cap = reprintCap();
+  if (cap !== null && printed > cap) return res.status(409).json(reprintRefusal(parsed.data.invoiceNo, printed, cap));
   try {
     const job = buildReceiptJob(parsed.data.bitmap, cfg, { qr: parsed.data.invoiceNo });
     const result = await sendJob(job, cfg);
-    res.json({ printed: true, invoiceNo: parsed.data.invoiceNo, reprint: Boolean(parsed.data.reprint), ...result });
+    db.prepare('insert into sale_prints(id,invoice_no,sale_id,printed_at,reprint) values(?,?,?,?,?)')
+      .run(crypto.randomUUID(), parsed.data.invoiceNo, null, new Date().toISOString(), printed > 0 ? 1 : 0);
+    res.json({ printed: true, invoiceNo: parsed.data.invoiceNo, reprint: Boolean(parsed.data.reprint), prints: printed + 1, ...result });
   } catch (error) {
     // The counter reads the Arabic sentence; the machine code and the spooler's own words ride along for
     // the office, never in front of the cashier.

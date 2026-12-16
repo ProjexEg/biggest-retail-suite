@@ -132,7 +132,7 @@ export async function applyLocalSchema(pool: Pool): Promise<SchemaReport> {
         for t in select c.relname, g.tgname from pg_trigger g join pg_class c on c.oid = g.tgrelid
                   join pg_namespace n on n.oid = c.relnamespace
                  where n.nspname = 'public' and not g.tgisinternal and g.tgname like '%\_change\_log'
-                   and c.relname not in ('models','variants','customers','branch_offline_quotas','suppliers')
+                   and c.relname not in ('models','variants','customers','branch_offline_quotas','suppliers','settings_versions','setting_definitions')
         loop
           execute format('alter table public.%I disable trigger %I', t.relname, t.tgname);
         end loop;

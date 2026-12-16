@@ -1,5 +1,5 @@
 import * as clock from './clock.js';
-import { db, addOutbox, getBranchLocationId } from './db.js';
+import { db, addOutbox, getBranchLocationId, setting } from './db.js';
 import { noteSaleForBackup } from './backup.js';
 import crypto from 'node:crypto';
 
@@ -63,6 +63,20 @@ export const createSale = db.transaction((input: SaleInput) => {
     const listPrice = stock.list_price === null || stock.list_price === undefined ? null : Number(stock.list_price);
     if (listPrice !== null) {
       if (line.discountMinor > listPrice) throw new Error('الخصم أكبر من سعر الصنف');
+      // The office's cap on what a cashier may knock off. Deliberately one-sided: a setting that has ARRIVED is
+      // enforced exactly, and a setting that has never arrived imposes no cap at all. Refusing a sale because a
+      // setting never synced would leave the cashier stuck in front of a customer, which is worse than a discount
+      // that was allowed. The office ships 10; the till only enforces 10 once it has been told.
+      const capText = setting('pos.max_discount_percent', '').trim();
+      if (capText !== '' && line.discountMinor > 0 && listPrice > 0) {
+        const cap = Number(capText);
+        const percent = (line.discountMinor / listPrice) * 100;
+        if (Number.isFinite(cap) && cap >= 0 && percent > cap + 1e-9) {
+          // The refusal names the rule and the limit, so the cashier can tell which setting stopped the sale
+          // without guessing and without reading a machine code.
+          throw Object.assign(new Error(`الخصم ${percent.toFixed(0)}% أكبر من الحد المسموح ${cap}% (pos.max_discount_percent) — قلّل الخصم أو خُد موافقة المدير.`), { code: 'DISCOUNT_ABOVE_LIMIT', key: 'pos.max_discount_percent', limit: cap });
+        }
+      }
       const expected = listPrice - line.discountMinor;
       if (expected !== line.unitPriceMinor) {
         throw new Error(`السعر لا يطابق قائمة أسعار الفرع (${(listPrice / 100).toLocaleString('en-US')} ج.م) ناقص الخصم المعلن`);

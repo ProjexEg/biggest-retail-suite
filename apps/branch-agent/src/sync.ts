@@ -260,12 +260,43 @@ export function applyChanges(changes: any[], locationId: string) {
     on conflict(id) do update set name=excluded.name,phone=excluded.phone,active=excluded.active,updated_at=excluded.updated_at`);
   const customer = db.prepare(`insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)
     on conflict(phone_normalized) do update set name=case when excluded.updated_at>=customers.updated_at then excluded.name else customers.name end,updated_at=max(customers.updated_at,excluded.updated_at)`);
+  const settingDefinition = db.prepare(`insert into setting_definitions(key,value_type,min_value,max_value,default_value,updated_at) values(?,?,?,?,?,?)
+    on conflict(key) do update set value_type=excluded.value_type,min_value=excluded.min_value,max_value=excluded.max_value,
+      default_value=excluded.default_value,updated_at=excluded.updated_at
+    where excluded.updated_at>=setting_definitions.updated_at`);
   const unsynced = unsyncedNetSales();
   for (const change of changes) {
     const p = change.payload || {};
     if (change.entity === 'models') {
       if (change.operation === 'DELETE') db.prepare('update products set active=0,updated_at=? where id=?').run(new Date().toISOString(),change.entity_id);
       else product.run(p.id,p.code,p.name,Number(p.base_price_minor||0),p.active?1:0,p.created_at||new Date().toISOString());
+    } else if (change.entity === 'settings_versions') {
+      const key = String(p.key || '');
+      if (change.operation === 'DELETE') {
+        // The office removed a value. The till keeps only the latest value, so the row goes and the till falls
+        // back to the definition's default until the office sets a value again. Re-applying the deleted row,
+        // which is what an upsert would do with a DELETE payload, would leave the till enforcing a value the
+        // office has withdrawn.
+        db.prepare('delete from settings where key=? and version<=?').run(key, Number(p.version || 0));
+      } else {
+        // Only a newer version wins: the feed can replay an older row after a reconnect.
+        const raw = p.value === undefined || p.value === null ? '' : (typeof p.value === 'string' ? p.value : JSON.stringify(p.value));
+        db.prepare(`insert into settings(key,value,version,updated_at) values(?,?,?,?)
+          on conflict(key) do update set value=excluded.value,version=excluded.version,updated_at=excluded.updated_at
+          where excluded.version >= settings.version`).run(key, raw, Number(p.version || 0), p.created_at || new Date().toISOString());
+      }
+    } else if (change.entity === 'setting_definitions') {
+      // The definition carries the default the office means. Its default_value is jsonb, so a text setting
+      // arrives as a JSON string (quoted) and a number or boolean arrives bare; the till strips the quotes
+      // when it reads it.
+      if (change.operation === 'DELETE') db.prepare('delete from setting_definitions where key=?').run(String(p.key || ''));
+      else settingDefinition.run(
+        String(p.key || ''),
+        p.value_type === undefined || p.value_type === null ? null : String(p.value_type),
+        p.min_value === undefined || p.min_value === null ? null : Number(p.min_value),
+        p.max_value === undefined || p.max_value === null ? null : Number(p.max_value),
+        p.default_value === undefined || p.default_value === null ? null : (typeof p.default_value === 'string' ? JSON.stringify(p.default_value) : String(p.default_value)),
+        p.created_at || new Date().toISOString());
     } else if (change.entity === 'suppliers') {
       if (change.operation === 'DELETE') db.prepare('update suppliers set active=0,updated_at=? where id=?').run(new Date().toISOString(), change.entity_id);
       else supplier.run(p.id, p.name || '', p.phone || null, p.active ? 1 : 0, p.updated_at || new Date().toISOString());
