@@ -1,16 +1,12 @@
 -- A return whose refund has no cashbox to land in is refused instead of silently half-applied.
 --
--- Before this, process_branch_outbox wrote the return, its lines and the stock movement, then found no active
--- cashbox for the branch and simply skipped the money. The return looked complete, the goods came back, and the
--- cashbox stayed high by the refund with nothing anywhere saying so. Now the event fails with a reason the till
--- shows the cashier, and it stays in the till's queue until the branch has a cashbox.
-
--- 0094 — the dispatcher accepts the three stock events the branch till already pushes.
+-- Before this, the dispatcher wrote the return, its lines and the stock movement, then found no active cashbox for
+-- the branch and simply skipped the money. The return looked complete, the goods came back, and the cashbox stayed
+-- high by the refund with nothing anywhere saying so. Now the event fails with a reason the till shows the cashier,
+-- and it stays in the till's queue until the branch has a cashbox.
 --
--- stock.received, stock.supplier_returned and stock.counted fell through to UNSUPPORTED_BRANCH_EVENT and were quarantined,
--- so every delivery, supplier return and count the branch made alerted the admins and reached the cloud as nothing. Each
--- branch now calls its own handler, which is idempotent on the till's receiptId / returnId / countId.
--- The body below is the live definition with these three branches added; nothing else in the dispatcher changed.
+-- This is the dispatcher as 0113 left it, with only that guard changed: 0113's void case and everything else in it
+-- are carried through untouched, so applying this after 0113 cannot undo it.
 
 CREATE OR REPLACE FUNCTION public.process_branch_outbox(p_branch uuid, p_device text)
  RETURNS jsonb
@@ -176,6 +172,12 @@ begin
     elsif ev.event_type='stock.supplier_returned' then
       if branch_location is null then raise exception 'BRANCH_LOCATION_NOT_CONFIGURED'; end if;
       perform public.apply_stock_supplier_returned(company,p_branch,branch_location,p_device,payload);
+
+    elsif ev.event_type='sale.voided' then
+      -- A void rung at the till used to fall through to UNSUPPORTED_BRANCH_EVENT and be quarantined, so the office kept
+      -- counting the invoice as revenue. It now lands as the same state the console writes.
+      if branch_location is null then raise exception 'BRANCH_LOCATION_NOT_CONFIGURED'; end if;
+      perform public.apply_sale_voided(company, p_branch, payload);
 
     elsif ev.event_type='stock.counted' then
       if branch_location is null then raise exception 'BRANCH_LOCATION_NOT_CONFIGURED'; end if;
