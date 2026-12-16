@@ -193,13 +193,14 @@ export function lanRouter(options: { pool: Pool }) {
         // Both the values and the definitions, in one page: there are a handful of them and a till that has
         // just installed needs them all before it takes its first sale. The cursor is the key, not a uuid, so
         // this entity is always one page.
+        // The whole value history, exactly as the cloud serves it: several rows per key, oldest version first.
+        // A till must end on the highest version per key whatever order they arrive in, and serving the history
+        // here means that rule is exercised on every bootstrap instead of only on a cloud one.
         rows = (await pool.query(`select d.key, d.value_type, d.min_value, d.max_value, d.default_value,
             v.value, coalesce(v.version, 0) as version, v.created_at as updated_at
           from public.setting_definitions d
-          left join lateral (
-            select value, version, created_at from public.settings_versions
-             where company_id = d.company_id and key = d.key order by version desc limit 1) v on true
-          where d.company_id = $1 order by d.key`, [device.company_id])).rows;
+          left join public.settings_versions v on v.company_id = d.company_id and v.key = d.key
+          where d.company_id = $1 order by d.key, coalesce(v.version, 0)`, [device.company_id])).rows;
       } else {
         rows = (await pool.query(`select variant_id, allocated, consumed, valid_until, version from public.branch_offline_quotas
           where branch_id = $1 and valid_until > $2 and ($3 = '' or variant_id > $3::uuid) order by variant_id limit $4`,

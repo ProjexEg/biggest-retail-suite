@@ -76,7 +76,10 @@ function upsertPage(deps: BootstrapDeps, entity: BootstrapEntity, items: any[], 
       on conflict(key) do update set value_type=excluded.value_type,min_value=excluded.min_value,max_value=excluded.max_value,
         default_value=excluded.default_value,updated_at=excluded.updated_at`);
     const at = new Date().toISOString();
-    for (const row of items) {
+    // The page carries the value history, several rows per key, and the order is not promised: apply oldest
+    // version first so the last write for a key is its highest version, whatever the server sent.
+    const ordered = [...items].sort((a, b) => Number(a?.version || 0) - Number(b?.version || 0));
+    for (const row of ordered) {
       const key = String(row.key || '');
       if (!key) continue;
       const raw = row.value === undefined || row.value === null ? null : (typeof row.value === 'string' ? row.value : JSON.stringify(row.value));
