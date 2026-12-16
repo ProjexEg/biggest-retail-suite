@@ -169,7 +169,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
   const lastQuery = useRef('');
   useEffect(() => {
     if (!db) { setLoading(false); return; }
-    const queryKey = [table, select, baseKey, JSON.stringify(values), debounced, JSON.stringify(sort), page, pageSize, reload].join('|');
+    const queryKey = [table, select, baseKey, JSON.stringify(values), debounced, JSON.stringify(sort), page, pageSize, reload, refreshKey].join('|');
     if (lastQuery.current === queryKey) return;
     lastQuery.current = queryKey;
     const id = ++requestId.current;
