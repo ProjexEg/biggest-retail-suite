@@ -1039,35 +1039,55 @@ async function authorizedDevice(c: any, deviceId: string | undefined, branchId: 
   return { db, device: device as { id: string; company_id: string; branch_id: string } };
 }
 
-// The till's heartbeat carries what it actually holds. The cloud stores it and the console shows it, so a device running
-// on a default, or one that never received a key at all, is visible instead of assumed fine.
-app.post('/v1/sync/settings-report', async c => {
-  const auth = await authorizedDevice(c, c.req.query('deviceId'), c.req.query('branchId'));
-  if ('error' in auth) return c.json(auth.error, auth.status);
-  const { db, device } = auth;
+// The till's heartbeat, in the shape the till sends: token in a header, ids in the body, and a `keys` array that lists
+// every key the till reads even when nothing arrived for it. That array is why this exists: a list built only from what
+// arrived cannot tell "the office never set this" from "this till never heard it". A 404 here is meaningful to the till
+// (it logs once and stops retrying), so this route must exist on any cloud new enough to be asked.
+app.post('/v1/device/heartbeat', async c => {
+  const token = c.req.header('x-device-token') || '';
   const keyShape = z.object({
-    value: z.any().optional(),
-    source: z.enum(['office', 'default', 'never']).optional(),
+    key: z.string().min(1).max(120),
+    valueType: z.enum(['boolean', 'number', 'text']).nullable().optional(),
+    effective: z.string().nullable().optional(),
+    source: z.enum(['office_value', 'office_default', 'never_received']),
     version: z.number().int().nullable().optional(),
-    arrivedAt: z.string().nullable().optional(),
+    receivedAt: z.string().nullable().optional(),
   });
   const schema = z.object({
-    lastSyncAt: z.string().nullable().optional(),
-    lastBootstrapAt: z.string().nullable().optional(),
-    silentKeys: z.array(z.string()).default([]),
-    settings: z.record(z.string(), keyShape).default({}),
+    deviceId: z.string().min(1).max(120),
+    branchId: z.string().uuid().nullable().optional(),
+    sentAt: z.string().optional(),
+    appVersion: z.string().nullable().optional(),
+    settings: z.object({
+      lastSyncAt: z.string().nullable().optional(),
+      lastBootstrapAt: z.string().nullable().optional(),
+      fromBootstrap: z.boolean().optional(),
+      silentKeys: z.array(z.string()).default([]),
+      keys: z.array(keyShape).default([]),
+    }),
   });
   const parsed = schema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json(jsonError('INVALID_SETTINGS_REPORT', 400, 'صيغة بلاغ إعدادات الجهاز غير صحيحة.'), 400);
+  if (!parsed.success) return c.json(jsonError('INVALID_HEARTBEAT', 400, 'صيغة بلاغ الجهاز غير صحيحة.'), 400);
   const body = parsed.data;
-  const { error } = await db.from('device_settings_reports').upsert({
+  if (!token) return c.json(jsonError('BOOTSTRAP_PARAMETERS_REQUIRED', 400), 400);
+  const db = dbFor(c.env);
+  const { data: device, error: deviceError } = await db.from('sync_devices')
+    .select('id,company_id,branch_id,active,token_hash').eq('id', body.deviceId).maybeSingle();
+  if (deviceError) return c.json(jsonError('HEARTBEAT_FAILED', 503), 503);
+  if (!device || !device.active) return c.json(jsonError('DEVICE_NOT_AUTHORIZED', 403), 403);
+  if (device.branch_id !== (body.branchId || device.branch_id)) return c.json(jsonError('DEVICE_NOT_AUTHORIZED', 403), 403);
+  if (!constantTimeEqual(await sha256Hex(token), device.token_hash)) return c.json(jsonError('DEVICE_TOKEN_INVALID', 403), 403);
+  const silent = body.settings.silentKeys.length
+    ? body.settings.silentKeys
+    : body.settings.keys.filter(k => k.source === 'never_received').map(k => k.key);
+  const { error } = await db.from('device_heartbeats').upsert({
     device_id: device.id, company_id: device.company_id, branch_id: device.branch_id,
-    reported_at: new Date().toISOString(),
-    last_sync_at: body.lastSyncAt || null, last_bootstrap_at: body.lastBootstrapAt || null,
-    silent_keys: body.silentKeys, settings: body.settings,
+    sent_at: body.sentAt || null, received_at: new Date().toISOString(), app_version: body.appVersion || null,
+    last_sync_at: body.settings.lastSyncAt || null, last_bootstrap_at: body.settings.lastBootstrapAt || null,
+    from_bootstrap: Boolean(body.settings.fromBootstrap), silent_keys: silent, keys: body.settings.keys,
   }, { onConflict: 'device_id' });
-  if (error) return c.json(jsonError('SETTINGS_REPORT_FAILED', 503), 503);
-  return c.json({ ok: true, keys: Object.keys(body.settings).length, silent: body.silentKeys.length });
+  if (error) return c.json(jsonError('HEARTBEAT_FAILED', 503), 503);
+  return c.json({ ok: true, keys: body.settings.keys.length, silent: silent.length });
 });
 
 app.get('/v1/sync/bootstrap', c => c.json(jsonError('BOOTSTRAP_PAGED_REQUIRED', 426, 'هذا الإصدار من برنامج الفرع قديم. حدّث البرنامج لإكمال تحميل البيانات كاملة.'), 426));
