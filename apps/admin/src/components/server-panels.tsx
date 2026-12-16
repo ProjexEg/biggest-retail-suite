@@ -979,7 +979,10 @@ const PC_ERRORS: Record<string, string> = {
   INVALID_BRANCH: 'الفرع غير صحيح.',
   BRANCH_LOCATION_NOT_CONFIGURED: 'هذا الفرع بلا مخزن مسجل — اضبطه من الفروع أولًا.',
   INVALID_LINES: 'أضف سطرًا واحدًا على الأقل.',
-  INVALID_DOCUMENT_NUMBER: 'رقم المستند غير صالح.',
+  INVALID_DOCUMENT_NUMBER: 'رقم مستند المرتجع مطلوب — نفس القاعدة على الكاشير هنا.',
+  RECEIPT_NOT_FOUND: 'لا يوجد توريد بهذا الرقم في هذا الفرع.',
+  VARIANT_NOT_IN_RECEIPT: 'هذا الصنف ليس ضمن التوريد المختار.',
+  RETURN_EXCEEDS_DELIVERY: 'الكمية أكبر من المتبقي من هذا التوريد بعد المرتجعات السابقة.',
   FORBIDDEN: 'لا تملك صلاحية هذا الإجراء.',
 };
 const pcError = (e: any) => {
@@ -999,7 +1002,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
   const [d, setD] = useState({ branch: '', doc: '', supplier: '', lines: [] as { variant: string; qty: string; cost: string }[] });
-  const [r, setR] = useState({ branch: '', variant: '', qty: '', reason: '', doc: '', onHand: null as number | null });
+  const [r, setR] = useState({ branch: '', variant: '', qty: '', reason: '', doc: '', receiptDoc: '', onHand: null as number | null, deliveries: [] as { documentNo: string; remaining: number }[] });
   const [c, setC] = useState({ branch: '', reason: '', lines: [] as { variant: string; counted: string; expected: number | null }[] });
 
   useEffect(() => {
@@ -1023,6 +1026,24 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
     return res.error ? null : Number(res.data ?? 0);
   }
 
+  // The deliveries this branch received for a variant, and how much of each is still returnable.
+  async function deliveriesFor(branch: string, variant: string) {
+    if (!branch || !variant) return [];
+    const recs = await db.from('purchase_receipts').select('id,document_no,occurred_at')
+      .eq('company_id', companyId).eq('branch_id', branch).order('occurred_at', { ascending: false }).limit(50);
+    const ids = (recs.data || []).map((x: any) => x.id);
+    if (!ids.length) return [];
+    const [lines, rets] = await Promise.all([
+      db.from('purchase_receipt_lines').select('receipt_id,variant_id,quantity').in('receipt_id', ids).eq('variant_id', variant),
+      db.from('supplier_returns').select('purchase_receipt_id,quantity').in('purchase_receipt_id', ids).eq('variant_id', variant),
+    ]);
+    const back = new Map<string, number>();
+    for (const x of rets.data || []) back.set(x.purchase_receipt_id, (back.get(x.purchase_receipt_id) || 0) + Number(x.quantity));
+    return (lines.data || []).map((x: any) => {
+      const rec = (recs.data || []).find((y: any) => y.id === x.receipt_id);
+      return { documentNo: String(rec?.document_no || ''), remaining: Number(x.quantity) - (back.get(x.receipt_id) || 0) };
+    }).filter((x: any) => x.remaining > 0);
+  }
   const reset = () => { setErr(''); setOk(''); };
   const deliveryTotal = d.lines.reduce((n, l) => n + (Number(l.qty) || 0) * (Number(l.cost) || 0), 0);
 
@@ -1049,14 +1070,16 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
   async function postReturn() {
     reset();
     if (!r.branch || !r.variant) return setErr('اختر الفرع والصنف.');
+    if (!r.doc.trim()) return setErr(PC_ERRORS.INVALID_DOCUMENT_NUMBER);
     setBusy(true);
     const res = await db.rpc('console_post_supplier_return', {
-      p_branch: r.branch, p_variant: r.variant, p_quantity: Number(r.qty), p_reason: r.reason, p_document_no: r.doc || null,
+      p_branch: r.branch, p_variant: r.variant, p_quantity: Number(r.qty), p_reason: r.reason,
+      p_document_no: r.doc.trim(), p_receipt_document: r.receiptDoc || null,
     });
     setBusy(false);
     if (res.error) return setErr(pcError(res.error));
-    setOk(`تم تسجيل المرتجع. الرصيد بعد الخصم: ${res.data?.onHandAfter ?? '—'}.`);
-    setR({ branch: r.branch, variant: '', qty: '', reason: '', doc: '', onHand: null });
+    setOk(`تم تسجيل المرتجع${r.receiptDoc ? ' على التوريد ' + r.receiptDoc : ''}. الرصيد بعد الخصم: ${res.data?.onHandAfter ?? '—'}.`);
+    setR({ branch: r.branch, variant: '', qty: '', reason: '', doc: '', receiptDoc: '', onHand: null, deliveries: [] });
     setRefresh((n) => n + 1);
   }
 
@@ -1136,11 +1159,16 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
     {tab === 'returns' && <PcBox title="مرتجع للمورد" sub="الكمية محدودة برصيد الفرع، والسبب مطلوب. التكلفة تُؤخذ من متوسط التكلفة وقت الخروج.">
       <div className="form-grid" style={{ display: 'grid', gap: 12 }}>
         {branchPick(r.branch, (v) => setR({ ...r, branch: v, onHand: null }))}
-        {variantPick(r.variant, async (v) => setR({ ...r, variant: v, onHand: await onHand(r.branch, v) }))}
-        <label className="form-field"><span>الكمية {r.onHand != null && <small>· رصيد الفرع {r.onHand}</small>}</span>
-          <input type="number" min={1} max={r.onHand ?? undefined} value={r.qty} onChange={(e) => setR({ ...r, qty: e.target.value })} /></label>
+        {variantPick(r.variant, async (v) => setR({ ...r, variant: v, onHand: await onHand(r.branch, v), receiptDoc: '', deliveries: await deliveriesFor(r.branch, v) }))}
+        <label className="form-field"><span>التوريد المرتجع منه</span>
+          <select value={r.receiptDoc} onChange={(e) => setR({ ...r, receiptDoc: e.target.value })}>
+            <option value="">بدون ربط بتوريد</option>
+            {r.deliveries.map((x) => <option key={x.documentNo} value={x.documentNo}>{x.documentNo} · متبقٍ {x.remaining}</option>)}
+          </select></label>
+        <label className="form-field"><span>الكمية {r.onHand != null && <small>· رصيد الفرع {r.onHand}{r.receiptDoc && ` · متبقٍ من التوريد ${r.deliveries.find((x) => x.documentNo === r.receiptDoc)?.remaining ?? 0}`}</small>}</span>
+          <input type="number" min={1} max={Math.min(r.onHand ?? Infinity, r.receiptDoc ? (r.deliveries.find((x) => x.documentNo === r.receiptDoc)?.remaining ?? 0) : Infinity) || undefined} value={r.qty} onChange={(e) => setR({ ...r, qty: e.target.value })} /></label>
         <label className="form-field"><span>السبب</span><input value={r.reason} onChange={(e) => setR({ ...r, reason: e.target.value })} required /></label>
-        <label className="form-field"><span>رقم مستند المرتجع</span><input value={r.doc} onChange={(e) => setR({ ...r, doc: e.target.value })} placeholder="اختياري" /></label>
+        <label className="form-field"><span>رقم مستند المرتجع (مطلوب)</span><input value={r.doc} onChange={(e) => setR({ ...r, doc: e.target.value })} required placeholder="مثال: RET-7002" /></label>
       </div>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
         {r.onHand != null && r.qty && <b>الرصيد بعد الخصم: {r.onHand - Number(r.qty || 0)}</b>}
@@ -1196,13 +1224,14 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
       ]} />}
 
     {tab === 'returns' && <ServerTable db={db} table="supplier_return_documents" base={[['company_id', 'eq', companyId]]} refreshKey={refresh}
-      select="id,document_no,occurred_at,quantity,value_minor,line_count,reason,cashier_name,lines"
+      select="id,document_no,receipt_document_no,occurred_at,quantity,value_minor,line_count,reason,cashier_name,lines"
       searchColumns={['document_no', 'reason']} searchPlaceholder="رقم مستند المرتجع أو السبب…" defaultSort={{ column: 'occurred_at', asc: false }}
       exportName="supplier-returns" canExport emptyTitle="لا توجد مرتجعات للمورد"
       columns={[
         { key: 'd', header: 'المستند', sort: 'document_no', render: (r: any) => r.document_no || <small style={{ color: '#8a938b' }}>بلا مستند</small>, exportValue: (r: any) => r.document_no || 'بلا مستند' },
         { key: 'l', header: 'الأسطر', render: (r: any) => <span>{(r.lines || []).map((x: any, i: number) => <span key={i} style={{ display: 'block' }}>{x.sku || x.variantId} × {x.quantity}</span>)}</span>,
           exportValue: (r: any) => (r.lines || []).map((x: any) => `${x.sku || x.variantId} × ${x.quantity}`).join(' / ') },
+        { key: 'rd', header: 'ضد توريد', render: (r: any) => r.receipt_document_no || <small style={{ color: '#8a938b' }}>غير مرتبط</small>, exportValue: (r: any) => r.receipt_document_no || '' },
         { key: 'q', header: 'إجمالي القطع', sort: 'quantity', render: (r: any) => r.quantity, exportValue: (r: any) => r.quantity },
         { key: 'v', header: 'قيمة المرتجع', sort: 'value_minor', render: (r: any) => money(r.value_minor), exportValue: (r: any) => Number(r.value_minor || 0) / 100 },
         { key: 'r', header: 'السبب', render: (r: any) => r.reason || '—', exportValue: (r: any) => r.reason || '' },
