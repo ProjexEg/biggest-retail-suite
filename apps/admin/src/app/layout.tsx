@@ -13,5 +13,5 @@ const sessionHint = supabaseRef
   : '';
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return <html lang="ar" dir="rtl"><head>{sessionHint && <script dangerouslySetInnerHTML={{ __html: sessionHint }}/>}<link rel="preload" href="/fonts/alexandria-arabic.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/><link rel="preload" href="/fonts/alexandria-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/><link rel="preload" href="/fonts/dmsans-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/></head><body><RegisterSW />{children}</body></html>;
+  return <html lang="ar" dir="rtl"><head>{sessionHint && <script dangerouslySetInnerHTML={{ __html: sessionHint }}/>}<link rel="preload" href="/fonts/alexandria-arabic.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/><link rel="preload" href="/fonts/alexandria-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/><link rel="preload" href="/fonts/dmsans-latin-2.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/></head><body><RegisterSW />{children}</body></html>;
 }
