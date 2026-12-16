@@ -19,6 +19,7 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
   const [tab, setTab] = useState<Tab>('all');
   const [items, setItems] = useState<Item[]>([]);
   const [unread, setUnread] = useState(0);
+  const [shown, setShown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const box = useRef<HTMLDivElement>(null);
@@ -29,11 +30,20 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
     if (!e && typeof data === 'number') setUnread(data);
   }, [db]);
 
-  const refreshList = useCallback(async () => {
+  // The list is read a page at a time, newest first. It used to ask for the newest 40 and stop, so once the shop had
+  // more than that the rest were unreachable from the bell — real notifications nobody could open. The server caps one
+  // call at 100 rows, so paging is by offset rather than by asking for a bigger and bigger page.
+  const PAGE = 40;
+  const refreshList = useCallback(async (offset: number) => {
     if (!db) return;
     setLoading(true); setError('');
-    const { data, error: e } = await db.rpc('my_notifications', { p_limit: 40, p_offset: 0, p_unread_only: tab === 'unread', p_archived: tab === 'archived' });
-    if (e) setError(e.message); else setItems(data || []);
+    const { data, error: e } = await db.rpc('my_notifications', { p_limit: PAGE, p_offset: offset, p_unread_only: tab === 'unread', p_archived: tab === 'archived' });
+    if (e) setError(e.message);
+    else {
+      const page = (data || []) as typeof items;
+      setItems((current) => offset === 0 ? page : [...current, ...page]);
+      setShown(offset === 0 ? page.length : offset + page.length);
+    }
     setLoading(false);
   }, [db, tab]);
 
@@ -56,13 +66,13 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
     if (!db) return;
     let channel: any = null;
     try {
-      channel = db.channel('notifications-feed').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, () => { void refreshCount(); if (open) void refreshList(); }).subscribe();
+      channel = db.channel('notifications-feed').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, () => { void refreshCount(); if (open) void refreshList(0); }).subscribe();
     } catch { /* realtime not enabled: polling covers it */ }
     const timer = window.setInterval(() => { void refreshCount(); }, 45_000);
     return () => { window.clearInterval(timer); if (channel) { try { db.removeChannel(channel); } catch { /* ignore */ } } };
   }, [db, open, refreshCount, refreshList]);
 
-  useEffect(() => { if (open) void refreshList(); }, [open, tab, refreshList]);
+  useEffect(() => { if (open) void refreshList(0); }, [open, tab, refreshList]);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
@@ -74,17 +84,17 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
   async function markRead(ids: string[] | null) {
     const { error: e } = await db.rpc('mark_notifications_read', { p_ids: ids });
     if (e) setError(e.message);
-    await Promise.all([refreshCount(), refreshList()]);
+    await Promise.all([refreshCount(), refreshList(0)]);
   }
   async function archive(id: string, restore = false) {
     const { error: e } = await db.rpc('archive_notifications', { p_ids: [id], p_restore: restore });
     if (e) setError(e.message);
-    await Promise.all([refreshCount(), refreshList()]);
+    await Promise.all([refreshCount(), refreshList(0)]);
   }
   async function openItem(item: Item) {
     if (!item.read_at) await db.rpc('mark_notifications_read', { p_ids: [item.id] });
     void refreshCount();
-    if (item.link_module && validModules.includes(item.link_module)) { setOpen(false); onNavigate(item.link_module); } else void refreshList();
+    if (item.link_module && validModules.includes(item.link_module)) { setOpen(false); onNavigate(item.link_module); } else void refreshList(0);
   }
 
   return (
@@ -116,6 +126,9 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
                 </span>
               </article>
             ))}
+            {!loading && items.length > 0 && items.length >= PAGE && items.length === shown && (
+              <button type="button" className="table-action notif-more" onClick={() => void refreshList(items.length)}>عرض المزيد</button>
+            )}
           </div>
         </div>
       )}
