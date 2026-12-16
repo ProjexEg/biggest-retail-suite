@@ -257,6 +257,7 @@ This repository is connected to two Vercel projects on the same account: `bigges
 | `docs/OPERATIONS-AND-GUARDS.md` | the branch event pipeline, and every guard on money, stock and returns |
 | `docs/ROLES-AND-PERMISSIONS.md` | the eight roles, what the database lets each one read and do, and what each console screen is worth |
 | `docs/SETTINGS-CATALOGUE.md` | every setting, and what actually reads it |
+| `docs/TILL-SETTINGS-CONTRACT.md` | the three settings the till enforces, with their keys, types and defaults |
 | `docs/KNOWN-LIMITS.md` | what has been proved, what has only been read, and the three things that cannot be proved from this repository |
 | `docs/DESIGN-SYSTEM.md` | the console's visual language: spacing, type, colour, components |
 | `docs/PRODUCT-MODULES.md` | the product and inventory modules and what each one owns |
