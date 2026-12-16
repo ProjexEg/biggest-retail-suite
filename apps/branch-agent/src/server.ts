@@ -12,11 +12,14 @@ import { createSale, createReturn } from './sales.js';
 import { startSync } from './sync.js';
 import { startLocalBackup } from './backup.js';
 import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueues, savePrinterConfig } from './printer.js';
-import { STAFF_SIGNIN_ENABLED, closeSession, openSession, rememberCredential, resolveStaff, verifyCachedCredential, verifyOnline, type StaffSession } from './staff-auth.js';
+import { STAFF_SIGNIN_ENABLED, closeSession, hasCachedCredential, openSession, rememberCredential, resolveStaff, verifyCachedCredential, verifyOnline, type StaffSession } from './staff-auth.js';
 import { CloudError, q, rpc, selectRows } from './cloud.js';
-import { mirrorAge, pendingReplayCount, queueTransfer, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
+import { buildBundle, importBundle } from './provision.js';
+import { mirrorAge, mirrorRefreshWindowMs, pendingReplayCount, queueTransfer, queueTransferAction, queueWarehouseRequest, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
 import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity } from './device.js';
 import { apiUrl, supabaseReady } from './config.js';
+import * as oplog from './oplog.js';
+import * as clock from './clock.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -45,20 +48,26 @@ function normalizePhone(value: string) {
   if (digits.startsWith('0')) digits = digits.slice(1);
   return `+20${digits}`;
 }
-function getTodayStart() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); }
+function getTodayStart() { return clock.dayStart(); }
 
 // --- The branch account ----------------------------------------------------------------
 // One person, one account, the same email and password as the website. The device token above still
 // gates the local API so another program on the PC cannot talk to it.
-const STAFF_ROUTES = [/^\/v1\/(sales|returns|customers|shifts|attendance|summary|catalog|cloud|auth\/session)/];
+const STAFF_ROUTES = [/^\/v1\/(sales|returns|customers|shifts|attendance|summary|catalog|cloud|stock|cash|auth\/session)/];
 const sessionToken = (req: express.Request) => req.get('x-session-token') || undefined;
 
 app.post('/v1/auth/login', async (req, res) => {
   const parsed = z.object({ email: z.string().trim().email().max(200), password: z.string().min(1).max(200) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_SIGN_IN', message: 'أدخل البريد وكلمة المرور.' });
+  // Know what time it really is before writing a session that expires: a PC an hour behind would
+  // otherwise write an expiry that is already in the past the moment the clock is put right.
+  await clock.measureFromServer();
   const online = await verifyOnline(parsed.data.email, parsed.data.password);
   if (online.staff) {
-    rememberCredential(online.staff, parsed.data.password);
+    // The offline copy of this person is a convenience, never a condition of signing in: a cache that
+    // cannot be written must not turn a good password into a 500 page in English.
+    try { rememberCredential(online.staff, parsed.data.password); }
+    catch (error) { console.error('[auth] credential cache not written:', (error as Error).message); }
     if (!process.env.BRANCH_ID && online.staff.branchId) process.env.BRANCH_ID = online.staff.branchId;
     const session = openSession(online.staff, online.tokens);
     // Provision this PC and start the offline copy before answering, so a fresh install can sell
@@ -81,8 +90,21 @@ app.post('/v1/auth/login', async (req, res) => {
   if (online.error === 'NO_PROFILE') return res.status(403).json({ error: 'NO_PROFILE', message: 'الحساب مالوش ملف موظف — كلم الإدارة.' });
   const cached = verifyCachedCredential(parsed.data.email, parsed.data.password);
   if (cached && !process.env.BRANCH_ID && cached.branchId) process.env.BRANCH_ID = cached.branchId;
-  if (!cached) return res.status(401).json({ error: 'SIGN_IN_NEEDS_INTERNET', message: 'أول دخول على الجهاز يحتاج إنترنت. اتأكد من الاتصال وجرب تاني.' });
-  return res.json({ ...openSession(cached), offline: true });
+  if (!cached) {
+    // A machine that knows this person and refused the password is a wrong password, not a missing
+    // internet line: telling a cashier "first sign-in needs internet" for a typo sends them to the router.
+    if (hasCachedCredential(parsed.data.email)) {
+      return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'البريد أو كلمة المرور غير صحيحة.' });
+    }
+    return res.status(401).json({ error: 'SIGN_IN_NEEDS_INTERNET', message: 'أول دخول على الجهاز يحتاج إنترنت. اتأكد من الاتصال وجرب تاني.' });
+  }
+  // Never lock a working till out of its own data: an old credential still signs in, and the answer
+  // carries how old it is so the screen can ask for a fresh sign-in when the internet returns.
+  return res.json({
+    ...openSession(cached), offline: true,
+    credentialAgeDays: cached.credentialAgeDays ?? null,
+    credentialExpired: cached.credentialExpired === true,
+  });
 });
 app.post('/v1/auth/logout', (req, res) => {
   closeSession(sessionToken(req) || '');
@@ -119,7 +141,9 @@ function cloudFailure(res: express.Response, error: unknown) {
     const offline = error.status >= 500 || error.code === 'CLOUD_NOT_CONFIGURED' || /fetch failed|timed out|network/i.test(error.code);
     return res.status(offline ? 503 : error.status).json({ error: offline ? 'CLOUD_UNREACHABLE' : error.code, message: offline ? 'تعذر الوصول للخادم. اتأكد من الإنترنت.' : error.message });
   }
-  return res.status(502).json({ error: 'CLOUD_ERROR', message: error instanceof Error ? error.message : 'تعذر تنفيذ الطلب.' });
+  // A failure that is really "no internet" must not reach the operator as the runtime's English "fetch failed".
+  const offline = error instanceof Error && /fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|network|timed out/i.test(error.message);
+  return res.status(502).json({ error: 'CLOUD_ERROR', message: offline ? 'تعذر الوصول للخادم. اتأكد من الإنترنت، والبيانات دي مش محفوظة على الجهاز.' : (error instanceof Error ? error.message : 'تعذر تنفيذ الطلب.') });
 }
 /** A mirrored screen only needs the person: without a token it serves the saved copy. */
 function requireStaff(req: express.Request, res: express.Response): StaffSession | null {
@@ -163,6 +187,23 @@ async function fetchContext(session: StaffSession) {
   return context;
 }
 
+// Provisioning a branch PC that has never seen the internet. Export on a PC that has the data, carry the
+// file on a USB stick, import on the new one. The import needs only the device token, because a fresh PC
+// has no staff session yet; it carries no password and no session, so a person still signs in.
+app.get('/v1/cloud/provision-bundle', (req, res) => {
+  const session = requireStaff(req, res); if (!session) return;
+  try { res.json(buildBundle()); }
+  catch (error) { res.status(409).json({ error: 'PROVISION_NOT_READY', message: (error as Error).message }); }
+});
+app.post('/v1/provision/import', (req, res) => {
+  try {
+    const result = importBundle(req.body?.bundle ?? req.body);
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    res.status(400).json({ error: 'PROVISION_FAILED', message: (error as Error).message });
+  }
+});
+
 app.get('/v1/cloud/context', async (req, res) => {
   const session = requireStaff(req, res); if (!session) return;
   try {
@@ -179,19 +220,79 @@ function cachedContext() {
   try { return row ? JSON.parse(row) : null; } catch { return null; }
 }
 
+/**
+ * The branch's own rows, in the same shape the website returns, so a screen does not know the difference.
+ *
+ * Sales, returns, attendance and shifts happen on this machine. Reading them from the downloaded copy
+ * meant a screen could be missing the last ten minutes of trading, and a day with no internet never saw
+ * them at all. They are read from the local tables now and merged in front of the copy, newest first;
+ * the copy still supplies everything the branch does not own (transfers, other people's shifts, points).
+ * `sync_status` says whether the cloud has that row yet, so the screen can mark what is still on its way.
+ */
+function localRowsFor(table: string): any[] {
+  if (table === 'sales') {
+    const pending = new Set<string>();
+    for (const row of db.prepare("select payload from outbox where event_type='sale.posted' and status in ('pending','failed','blocked')").all() as any[]) {
+      try { const p = JSON.parse(row.payload); if (p.saleId) pending.add(String(p.saleId)); } catch { /* ignore a broken payload */ }
+    }
+    const customerName = db.prepare('select name from customers where id=?');
+    const lines = db.prepare('select variant_id,quantity,unit_price_minor from sale_lines where sale_id=?');
+    const sales = db.prepare('select id,invoice_no,customer_id,total_minor,paid_minor,status,training,occurred_at,cashier_name,cashier_id,over_quota from sales order by occurred_at desc limit 1000').all() as any[];
+    return sales.map((sale) => ({
+      ...sale,
+      over_quota: !!sale.over_quota,
+      customers: sale.customer_id ? { name: (customerName.get(sale.customer_id) as any)?.name || null } : null,
+      sale_lines: lines.all(sale.id),
+      sync_status: pending.has(String(sale.id)) ? 'pending' : 'synced',
+      local: true,
+    }));
+  }
+  if (table === 'returns') {
+    const pending = new Set<string>();
+    for (const row of db.prepare("select payload from outbox where event_type='return.posted' and status in ('pending','failed','blocked')").all() as any[]) {
+      try { const p = JSON.parse(row.payload); if (p.returnId) pending.add(String(p.returnId)); } catch { /* ignore */ }
+    }
+    const rows = db.prepare('select id,original_sale_id,document_no,reason,refund_minor,created_at from returns order by created_at desc limit 1000').all() as any[];
+    return rows.map((row) => ({ ...row, sync_status: pending.has(String(row.id)) ? 'pending' : 'synced', local: true }));
+  }
+  if (table === 'attendance') {
+    const pending = new Set<string>();
+    for (const row of db.prepare("select payload from outbox where event_type='attendance.recorded' and status in ('pending','failed','blocked')").all() as any[]) {
+      try { const p = JSON.parse(row.payload); if (p.eventId) pending.add(String(p.eventId)); } catch { /* ignore */ }
+    }
+    const name = db.prepare('select display_name from staff_sessions where user_id=? order by created_at desc limit 1');
+    const rows = db.prepare('select id,employee_id,event_type,occurred_at,clock_source,points,reason from attendance order by occurred_at desc limit 1000').all() as any[];
+    return rows.map((row) => ({
+      ...row,
+      profiles: { full_name: (name.get(row.employee_id) as any)?.display_name || null },
+      sync_status: pending.has(String(row.id)) ? 'pending' : 'synced',
+      local: true,
+    }));
+  }
+  if (table === 'shifts') {
+    const rows = db.prepare('select id,cashier_id,cashier_name,opened_at,closed_at,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor from shifts order by opened_at desc limit 500').all() as any[];
+    return rows.map((row) => ({ ...row, profiles: { full_name: row.cashier_name || null }, local: true }));
+  }
+  return [];
+}
+
 /** One shape for every mirrored screen: the rows, when they were pulled, and whether we are offline. */
-async function serveMirror(req: express.Request, res: express.Response, table: 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances') {
+async function serveMirror(req: express.Request, res: express.Response, table: 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees' | 'schedule' | 'points') {
   const session = requireStaff(req, res); if (!session) return;
   rememberSession(session);
   const refresh = session.accessToken ? await refreshMirror(session, { force: req.query.refresh === '1' }) : { ok: false, error: 'CLOUD_OFFLINE' };
   // We just talked to the cloud, so anything the branch accepted while offline goes now, not on the tick.
   if (refresh.ok && session.accessToken && pendingReplayCount() > 0) void replayNow(session).catch(() => null);
-  const rows = readMirror(table);
+  const local = localRowsFor(table);
+  const mirrored = readMirror(table) as any[];
+  // The branch's own rows win: a sale made here is in front of the copy even before the cloud has it.
+  const seen = new Set(local.map((row) => String(row.id)));
+  const rows = local.concat(mirrored.filter((row) => !seen.has(String(row.id))));
   const age = mirrorAge();
   if (!rows.length && !refresh.ok) {
     return res.status(503).json({ error: 'MIRROR_EMPTY', message: 'مفيش نسخة محفوظة من البيانات دي على الجهاز، والإنترنت مش متاح. اتصل بالنت مرة واحدة.', fetchedAt: age.fetchedAt, ageMs: age.ageMs, lastError: age.error });
   }
-  res.json({ rows, fetchedAt: age.fetchedAt, ageMs: age.ageMs, stale: age.ageMs === null || age.ageMs > 10 * 60_000, offline: !refresh.ok, lastError: refresh.ok ? null : refresh.error });
+  res.json({ rows, fetchedAt: age.fetchedAt, ageMs: age.ageMs, stale: age.ageMs === null || age.ageMs > mirrorRefreshWindowMs(), offline: !refresh.ok, lastError: refresh.ok ? null : refresh.error });
 }
 
 app.get('/v1/cloud/stock', (req, res) => void serveMirror(req, res, 'balances'));
@@ -200,6 +301,9 @@ app.get('/v1/cloud/returns', (req, res) => void serveMirror(req, res, 'returns')
 app.get('/v1/cloud/attendance', (req, res) => void serveMirror(req, res, 'attendance'));
 app.get('/v1/cloud/shifts', (req, res) => void serveMirror(req, res, 'shifts'));
 app.get('/v1/cloud/transfers', (req, res) => void serveMirror(req, res, 'transfers'));
+app.get('/v1/cloud/employees', (req, res) => void serveMirror(req, res, 'employees'));
+app.get('/v1/cloud/schedule', (req, res) => void serveMirror(req, res, 'schedule'));
+app.get('/v1/cloud/points', (req, res) => void serveMirror(req, res, 'points'));
 
 app.get('/v1/cloud/sales/:id', async (req, res) => {
   const session = requireStaff(req, res); if (!session) return;
@@ -214,7 +318,10 @@ app.get('/v1/cloud/availability', async (req, res) => {
   try {
     const variantId = typeof req.query.variant_id === 'string' ? req.query.variant_id : null;
     const rows = await rpc('branch_availability', { p_variant: variantId }, session.accessToken);
-    res.json(rows || []);
+    // The database already hides the warehouse from a branch, but this program must never hand a
+    // warehouse quantity to any screen or export, whatever account is signed in on the till.
+    const visible = (Array.isArray(rows) ? rows : []).filter((row: any) => (row.location_kind || 'branch') !== 'main_warehouse');
+    res.json(visible);
   } catch (error) { cloudFailure(res, error); }
 });
 
@@ -244,6 +351,48 @@ app.post('/v1/cloud/transfers', async (req, res) => {
   }
 });
 
+// Asking the warehouse for an item the branch cannot see. The database has a dedicated function for
+// this: it picks the warehouse itself and reveals no stock numbers, which is the rule a branch lives by.
+app.post('/v1/cloud/warehouse-request', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  const parsed = z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(1000) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_REQUEST', message: 'راجع الصنف والكمية.' });
+  try {
+    const id = await rpc('request_from_warehouse', { p_variant: parsed.data.variantId, p_quantity: parsed.data.quantity }, session.accessToken);
+    await refreshMirror(session, { force: true });
+    res.status(201).json({ id, queued: false });
+  } catch (error) {
+    const offline = !(error instanceof CloudError) || error.status >= 500 || /fetch failed|timed out|network|CLOUD_/i.test(error.code);
+    if (offline) {
+      queueWarehouseRequest(parsed.data.variantId, parsed.data.quantity);
+      return res.status(202).json({ queued: true, message: 'الطلب محفوظ على الجهاز وهيتسجل أول ما النت يرجع.' });
+    }
+    cloudFailure(res, error);
+  }
+});
+
+// The sending half of a transfer. A branch that another branch asked stock from has to approve the
+// request and then dispatch it; the till could only receive and refuse, so the request stalled.
+for (const [action, rpcName] of [['approve', 'approve_stock_transfer'], ['dispatch', 'dispatch_stock_transfer']] as const) {
+  app.post(`/v1/cloud/transfers/:id/${action}`, async (req, res) => {
+    const session = requireCloud(req, res); if (!session) return;
+    const id = String(req.params.id || '');
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'INVALID_TRANSFER' });
+    try {
+      await rpc(rpcName, { p_transfer: id }, session.accessToken);
+      await refreshMirror(session, { force: true });
+      res.json({ ok: true, action, queued: false });
+    } catch (error) {
+      const offline = !(error instanceof CloudError) || error.status >= 500 || /fetch failed|timed out|network|CLOUD_/i.test(error.code);
+      if (offline) {
+        queueTransferAction(action, id);
+        return res.status(202).json({ queued: true, message: 'الطلب محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.' });
+      }
+      cloudFailure(res, error);
+    }
+  });
+}
+
 app.post('/v1/cloud/transfers/:id/receive', async (req, res) => {
   const session = requireCloud(req, res); if (!session) return;
   const parsed = z.object({ lines: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().min(0).max(1000) })).min(1).max(200) }).safeParse(req.body);
@@ -252,7 +401,14 @@ app.post('/v1/cloud/transfers/:id/receive', async (req, res) => {
     const status = await rpc('receive_stock_transfer', { p_transfer: req.params.id, p_lines: parsed.data.lines }, session.accessToken);
     await refreshMirror(session, { force: true });
     res.json({ status });
-  } catch (error) { cloudFailure(res, error); }
+  } catch (error) {
+    const offline = !(error instanceof CloudError) || error.status >= 500 || /fetch failed|timed out|network|CLOUD_/i.test(error.code);
+    if (offline) {
+      queueTransferAction('receive', String(req.params.id), { lines: parsed.data.lines });
+      return res.status(202).json({ queued: true, message: 'الاستلام محفوظ على الجهاز وهيتسجل أول ما النت يرجع.' });
+    }
+    cloudFailure(res, error);
+  }
 });
 
 app.post('/v1/cloud/transfers/:id/refuse', async (req, res) => {
@@ -261,7 +417,14 @@ app.post('/v1/cloud/transfers/:id/refuse', async (req, res) => {
     await rpc('refuse_stock_transfer', { p_transfer: req.params.id, p_reason: String(req.body?.reason || '').slice(0, 300) || null }, session.accessToken);
     await refreshMirror(session, { force: true });
     res.json({ ok: true });
-  } catch (error) { cloudFailure(res, error); }
+  } catch (error) {
+    const offline = !(error instanceof CloudError) || error.status >= 500 || /fetch failed|timed out|network|CLOUD_/i.test(error.code);
+    if (offline) {
+      queueTransferAction('refuse', String(req.params.id), { reason: String(req.body?.reason || '').slice(0, 300) || undefined });
+      return res.status(202).json({ queued: true, message: 'الرفض محفوظ على الجهاز وهيتسجل أول ما النت يرجع.' });
+    }
+    cloudFailure(res, error);
+  }
 });
 
 /**
@@ -341,6 +504,16 @@ app.post('/v1/cloud/mirror', async (req, res) => {
   res.json({ ...result, ...mirrorAge() });
 });
 
+app.get('/v1/cloud/expenses', async (req, res) => {
+  const session = requireStaff(req, res); if (!session) return;
+  try {
+    if (!session.accessToken) throw new CloudError('CLOUD_OFFLINE', 503);
+    // Expenses are not mirrored: they are read when the screen opens, and the screen says so when offline.
+    const rows = await selectRows('expenses?select=id,category,amount_minor,description,created_at,branches(name)&order=created_at.desc&limit=500', session.accessToken);
+    res.json(Array.isArray(rows) ? rows : []);
+  } catch (error) { cloudFailure(res, error); }
+});
+
 app.get('/v1/cloud/branches', async (req, res) => {
   const session = requireStaff(req, res); if (!session) return;
   try {
@@ -394,15 +567,48 @@ app.get('/health', (_req, res) => res.json({
   device: deviceStatus(),
 }));
 
+// What the last run was doing when it stopped. Read once at boot; the cashier sees it on the first screen.
+const bootReport = oplog.openSession();
+const bootRecovery = (() => {
+  if (!bootReport.unclean) return '';
+  // The log is the honest witness: the last money action it names is the one that was running.
+  const tail = oplog.tailLines(20).reverse();
+  const last = tail.find((e) => e.op === 'sale' || e.op === 'shift.close' || e.op === 'cash.move');
+  const at = String(last?.ts || bootReport.previous?.at || '').replace('T', ' ').slice(0, 16);
+  if (!last) return `الجهاز قفل قبل كده الساعة ${at} من غير ما يقفل بشكل سليم. الحركات المحفوظة في الطابور هتترفع لوحدها لما النت يرجع.`;
+  const label = last.op === 'sale' ? `فاتورة ${last.id || ''}` : last.op === 'shift.close' ? 'إغلاق وردية' : `حركة نقدية ${last.id || ''}`;
+  const saleInTill = last.op === 'sale' && last.id && db.prepare('select id from sales where invoice_no=?').get(last.id);
+  if (last.op === 'sale' && saleInTill) {
+    return `الجهاز قفل قبل كده أثناء ${label} الساعة ${at}. الفاتورة محفوظة في الجهاز، والإيصال ممكن يكون ما طبعش — F10 يعيد طباعة آخر فاتورة.`;
+  }
+  if (last.op === 'sale') {
+    return `الجهاز قفل قبل كده أثناء ${label} الساعة ${at}. الفاتورة ما اتسجلتش في الجهاز خالص — راجع الدرج، ولو اتدفع اكتب البيع تاني.`;
+  }
+  return `الجهاز قفل قبل كده أثناء ${label} الساعة ${at}. راجع الحركة دي قبل ما تفتح وردية جديدة.`;
+})();
+clock.startWatching(60_000);
+oplog.note('boot.pending', { pending: Number((db.prepare("select count(*) n from outbox where status<>'synced'").get() as any)?.n || 0) });
+process.on('SIGTERM', () => { oplog.closeSession(); process.exit(0); });
+process.on('SIGINT', () => { oplog.closeSession(); process.exit(0); });
+
 app.get('/v1/summary', (_req, res) => {
   const start = getTodayStart();
-  const today = db.prepare('select count(*) invoices, coalesce(sum(total_minor),0) total_minor from sales where occurred_at>=?').get(start) as any;
+  const today = db.prepare("select count(*) invoices, coalesce(sum(total_minor),0) total_minor from sales where occurred_at>=? and status<>'void'").get(start) as any;
+  // A voided invoice is not a sale, but the shop still wants to know it happened: counted, never summed.
+  const voidsToday = db.prepare("select count(*) n, coalesce(sum(total_minor),0) total_minor from sales where occurred_at>=? and status='void'").get(start) as any;
   const pending = db.prepare("select count(*) n from outbox where status in ('pending','failed','blocked')").get() as any;
   const failed = db.prepare("select count(*) n from outbox where status='failed'").get() as any;
   const blocked = db.prepare("select count(*) n from outbox where status='blocked'").get() as any;
   const shift = db.prepare('select id,opened_at,opening_cash_minor from shifts where closed_at is null order by opened_at desc limit 1').get() || null;
   const products = db.prepare('select count(*) n from variants where active=1').get() as any;
-  res.json({ today, pending: Number(pending.n), failed: Number(failed.n), blocked: Number(blocked.n), shift, products: Number(products.n), deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured' });
+  // The cashier's own share of the truth: invoices this device sold that came back flagged at sync.
+  const flagged = db.prepare('select count(*) n from sale_flags f join sales s on s.invoice_no=f.invoice_no').get() as any;
+  // What is stuck, and why: a count alone tells the cashier something is wrong but not what to do about it.
+  const syncIssues = (db.prepare(`select event_type, last_error, attempts,
+      coalesce(json_extract(payload,'$.invoiceNo'), json_extract(payload,'$.documentNo'), json_extract(payload,'$.returnId'), '') as document
+    from outbox where status in ('failed','blocked') order by created_at desc, rowid desc limit 3`).all() as any[])
+    .map((row) => ({ type: row.event_type, document: row.document || '', reason: String(row.last_error || '').slice(0, 200), attempts: Number(row.attempts || 0) }));
+  res.json({ today: { ...today, voids: Number(voidsToday.n), voidedMinor: Number(voidsToday.total_minor) }, pending: Number(pending.n), failed: Number(failed.n), blocked: Number(blocked.n), shift, products: Number(products.n), flagged: Number(flagged.n), deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured', recovery: bootRecovery, clockSkewMinutes: clock.skewMinutes(), syncIssues });
 });
 
 app.get('/v1/catalog/search', async (req, res) => {
@@ -466,24 +672,53 @@ app.get('/v1/customers/search', (req, res) => {
   res.json(rows);
 });
 
+
+/** The sentence a shop operator reads when a form is wrong: Arabic, naming the field that failed. */
+function validationMessage(error: { issues?: Array<{ path?: Array<string|number>; message?: string }> }, fallback: string): string {
+  const issue = error.issues?.[0];
+  const field = issue?.path?.[0] === 'reason' ? 'سبب المرتجع لازم ٣ حروف على الأقل.'
+    : issue?.path?.[0] === 'lines' ? 'كمية المرتجع لازم تكون أكبر من صفر.'
+    : issue?.path?.[0] === 'saleId' ? 'رقم الفاتورة غير صحيح.'
+    : issue?.path?.[0] === 'documentNo' ? 'رقم المرتجع غير صحيح.'
+    : issue?.path?.[0] === 'invoiceNo' ? 'رقم الفاتورة غير صحيح.'
+    : issue?.path?.[0] === 'paidMinor' ? 'المبلغ المدفوع غير صحيح.'
+    : issue?.path?.[0] === 'openingCashMinor' || issue?.path?.[0] === 'actualCashMinor' ? 'المبلغ النقدي غير صحيح.'
+    : fallback;
+  return field;
+}
+
 app.post('/v1/sales', (req, res) => {
   const schema = z.object({
     invoiceNo: z.string().min(5).max(40), customerId: z.string().uuid().optional(),
-    lines: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(50), unitPriceMinor: z.number().int().nonnegative() })).min(1).max(100),
+    lines: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(50), unitPriceMinor: z.number().int().nonnegative(), discountMinor: z.number().int().nonnegative().max(100000000).optional() })).min(1).max(100),
     paidMinor: z.number().int().nonnegative(),
     payments: z.array(z.object({ method: z.enum(['cash','card','instapay','wallet','other']), amountMinor: z.number().int().nonnegative(), reference: z.string().max(100).optional() })).min(1).max(10).optional(),
   }).strict();
   const parsed = schema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: 'INVALID_SALE', details: parsed.error.flatten() });
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_SALE', message: validationMessage(parsed.error, 'بيانات الفاتورة غير مكتملة أو غير صحيحة.'), details: parsed.error.flatten() });
   if (!db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_REQUIRED', message: 'يجب فتح وردية قبل تسجيل البيع.' });
   const staff = staffOf(req)?.staff;
-  try { return res.status(201).json(createSale({ ...parsed.data, cashier: staff ? { id: staff.userId, name: staff.displayName || undefined } : undefined })); }
-  catch (error) { return res.status(409).json({ error: (error as Error).message }); }
+  const cashier = staff ? { id: staff.userId, name: staff.displayName || undefined } : undefined;
+  oplog.begin('sale', parsed.data.invoiceNo, { lines: parsed.data.lines.length, paidMinor: parsed.data.paidMinor, cashier: cashier?.name || null });
+  try {
+    const sale = createSale({ ...parsed.data, cashier });
+    oplog.end('sale', parsed.data.invoiceNo, { saleId: sale.saleId, totalMinor: sale.totalMinor });
+    // A test hook, and only a test hook: it lets a run prove what a hard kill mid-sale leaves behind.
+    if (process.env.BRANCH_TEST_CRASH_POINT === 'sale.after_commit') process.kill(process.pid, 'SIGKILL');
+    return res.status(201).json(sale);
+  }
+  catch (error) {
+    oplog.fail('sale', parsed.data.invoiceNo, { error: (error as Error).message });
+    return res.status(409).json({ error: (error as Error).message });
+  }
 });
 
 app.get('/v1/sales', (req, res) => {
   const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));
-  const rows = db.prepare('select id,invoice_no,total_minor,paid_minor,status,occurred_at from sales order by occurred_at desc limit ?').all(limit);
+  const rows = db.prepare(`select s.id,s.invoice_no,s.total_minor,s.paid_minor,s.status,s.occurred_at,
+      case when f.invoice_no is null then 0 else 1 end as flagged, f.reason as flag_reason
+    from sales s left join sale_flags f on f.invoice_no=s.invoice_no
+    order by s.occurred_at desc limit ?`).all(limit);
   res.json(rows);
 });
 
@@ -491,7 +726,9 @@ app.get('/v1/sales/:id/receipt', (req, res) => {
   const sale = db.prepare('select * from sales where id=?').get(req.params.id) as any;
   if (!sale) return res.sendStatus(404);
   const customer = sale.customer_id ? db.prepare('select name,phone_last4 from customers where id=?').get(sale.customer_id) : null;
-  const lines = db.prepare('select sl.quantity,sl.unit_price_minor,v.id as variant_id,v.sku,v.size,v.color,p.name from sale_lines sl join variants v on v.id=sl.variant_id join products p on p.id=v.product_id where sl.sale_id=?').all(sale.id);
+  // The paper must be able to say what the screen says: the discount on each line, and why the invoice
+  // is voided if it is.
+  const lines = db.prepare('select sl.quantity,sl.unit_price_minor,sl.discount_minor,sl.list_price_minor,v.id as variant_id,v.sku,v.size,v.color,p.name from sale_lines sl join variants v on v.id=sl.variant_id join products p on p.id=v.product_id where sl.sale_id=?').all(sale.id);
   const payments = db.prepare('select method,amount_minor,reference from sale_payments where sale_id=?').all(sale.id);
   let info: any = {};
   try { const row = db.prepare("select value from meta where key='branch_info'").get() as any; info = row ? JSON.parse(row.value) : {}; } catch { info = {}; }
@@ -501,14 +738,60 @@ app.get('/v1/sales/:id/receipt', (req, res) => {
     phone: info.phone || process.env.BRANCH_PHONE || '',
     cashier: sale.cashier_name || '',
   };
-  res.json({ ...sale, customer, lines, payments, branch });
+  const voidRow = db.prepare('select reason,created_at,cashier_name from sale_voids where sale_id=?').get(sale.id) as any;
+  res.json({ ...sale, customer, lines, payments, branch, voidReason: voidRow?.reason || null, voidedAt: voidRow?.created_at || null, voidedBy: voidRow?.cashier_name || null });
+});
+
+// Cancelling an invoice is a correction, not a deletion. The invoice stays, marked voided, with the void
+// beside it; the stock it moved goes back on the shelf and the cash it took was never in the drawer. All of
+// it in one transaction, because half a reversal is worse than none.
+app.post('/v1/sales/:id/void', (req, res) => {
+  const parsed = z.object({ reason: z.string().trim().min(3).max(300) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_VOID', message: 'سبب الإلغاء مطلوب (٣ حروف على الأقل).' });
+  const sale = db.prepare('select * from sales where id=?').get(req.params.id) as any;
+  if (!sale) return res.status(404).json({ error: 'SALE_NOT_FOUND', message: 'الفاتورة مش موجودة.' });
+  if (sale.status === 'void') return res.status(409).json({ error: 'ALREADY_VOID', message: 'الفاتورة دي ملغية بالفعل.' });
+  // Only while the sale's own shift is still open: once the drawer is counted and closed, the money has
+  // been reconciled and cancelling the sale afterwards would rewrite a closed day.
+  const shift = sale.shift_id ? db.prepare('select id,closed_at from shifts where id=?').get(sale.shift_id) as any : null;
+  if (sale.shift_id && (!shift || shift.closed_at)) return res.status(409).json({ error: 'SHIFT_CLOSED', message: 'الوردية اللي فيها الفاتورة دي اتقفلت — الإلغاء بقى مرتجع أو تسوية من الإدارة.' });
+  if (!db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'NO_OPEN_SHIFT', message: 'افتح وردية قبل إلغاء فاتورة.' });
+  // A sale that already has a return against it is not voidable: its pieces are partly back already and a
+  // void would put them back twice.
+  if (db.prepare('select id from returns where original_sale_id=? limit 1').get(sale.id)) {
+    return res.status(409).json({ error: 'SALE_HAS_RETURN', message: 'الفاتورة دي عليها مرتجع — اعمل مرتجع للباقي بدل الإلغاء.' });
+  }
+  const staff = staffOf(req)?.staff;
+  const lines = db.prepare('select variant_id, quantity from sale_lines where sale_id=?').all(sale.id) as any[];
+  const locationId = getBranchLocationId();
+  const voidId = crypto.randomUUID();
+  const now = clock.nowIso();
+  oplog.begin('sale.void', sale.invoice_no, { saleId: sale.id, reason: parsed.data.reason, cashier: staff?.displayName || null });
+  const tx = db.transaction(() => {
+    db.prepare('insert into sale_voids(id,sale_id,reason,created_at,cashier_id,cashier_name) values(?,?,?,?,?,?)')
+      .run(voidId, sale.id, parsed.data.reason, now, staff?.userId || null, staff?.displayName || null);
+    db.prepare("update sales set status='void' where id=?").run(sale.id);
+    for (const line of lines) {
+      db.prepare('update stock_balances set on_hand=on_hand+? where variant_id=? and location_id=?').run(line.quantity, line.variant_id, locationId);
+      db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)')
+        .run(crypto.randomUUID(), line.variant_id, locationId, Number(line.quantity), 'void', voidId, now);
+    }
+  });
+  try { tx(); } catch (error) { oplog.fail('sale.void', sale.invoice_no, { error: (error as Error).message }); return res.status(409).json({ error: 'VOID_FAILED', message: 'تعذر إلغاء الفاتورة — مفيش حاجة اتغيرت.' }); }
+  addOutbox('sale.voided', { saleId: sale.id, invoiceNo: sale.invoice_no, voidId, reason: parsed.data.reason, lines: lines.map((l) => ({ variantId: l.variant_id, quantity: Number(l.quantity) })), occurredAt: now, cashierName: staff?.displayName || null, cashierId: staff?.userId || null });
+  oplog.end('sale.void', sale.invoice_no, { voidId });
+  res.status(201).json({ saleId: sale.id, invoiceNo: sale.invoice_no, status: 'void', voidId, reason: parsed.data.reason, reversedLines: lines.length, by: staff?.displayName || null, at: now });
 });
 
 app.post('/v1/returns', (req, res) => {
-  const schema = z.object({ saleId: z.string().uuid(), documentNo: z.string().min(4).max(40), reason: z.string().min(3).max(300), lines: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(50) })).min(1).max(100) }).strict();
+  const schema = z.object({ saleId: z.string().uuid(), documentNo: z.string().min(4).max(40), reason: z.string().min(3).max(300), lines: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(50), saleLineId: z.string().uuid().optional() })).min(1).max(100) }).strict();
   const parsed = schema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: 'INVALID_RETURN', details: parsed.error.flatten() });
-  try { return res.status(201).json(createReturn(parsed.data)); }
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_RETURN', message: validationMessage(parsed.error, 'بيانات المرتجع غير مكتملة أو غير صحيحة.'), details: parsed.error.flatten() });
+  // A refund is cash leaving a drawer. With no shift open there is no drawer to take it from, and the money
+  // would land on no shift at all: the next close would never see it.
+  if (!db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_REQUIRED', message: 'افتح وردية قبل تسجيل مرتجع.' });
+  const returnStaff = staffOf(req)?.staff;
+  try { return res.status(201).json(createReturn({ ...parsed.data, cashier: returnStaff ? { id: returnStaff.userId, name: returnStaff.displayName || undefined } : undefined })); }
   catch (error) { return res.status(409).json({ error: (error as Error).message }); }
 });
 
@@ -520,7 +803,7 @@ app.post('/v1/customers', (req, res) => {
   const existing = db.prepare('select id,name,phone_last4 from customers where phone_normalized=?').get(phoneNormalized) as any;
   if (existing) return res.status(200).json({ ...existing, existing: true });
   const id = crypto.randomUUID();
-  const now = new Date().toISOString();
+  const now = clock.nowIso();
   try {
     const create = db.transaction(() => {
       db.prepare('insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)').run(id, parsed.data.name, phoneNormalized, phoneNormalized.slice(-4), now);
@@ -542,7 +825,7 @@ app.post('/v1/shifts/open', (req, res) => {
   const parsed = z.object({ openingCashMinor: z.number().int().nonnegative().max(100000000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_OPENING_CASH' });
   if (db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_ALREADY_OPEN' });
-  const id = crypto.randomUUID(); const openedAt = new Date().toISOString();
+  const id = crypto.randomUUID(); const openedAt = clock.nowIso();
   db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name) values(?,?,?,?,?)').run(id,cashierId,openedAt,parsed.data.openingCashMinor,staff?.displayName || process.env.BRANCH_CASHIER_NAME || null);
   addOutbox('shift.opened',{shiftId:id,cashierId,deviceId:process.env.BRANCH_DEVICE_ID||'device-local',openedAt,openingCashMinor:parsed.data.openingCashMinor});
   res.status(201).json({ id, openedAt, openingCashMinor: parsed.data.openingCashMinor });
@@ -552,13 +835,229 @@ app.post('/v1/shifts/close', (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_ACTUAL_CASH' });
   const shift = db.prepare('select * from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
   if (!shift) return res.status(409).json({ error: 'NO_OPEN_SHIFT' });
-  const cashSales = db.prepare("select coalesce(sum(p.amount_minor),0) total from sale_payments p join sales s on s.id=p.sale_id where p.method='cash' and s.occurred_at>=?").get(shift.opened_at) as any;
-  const expected = Number(shift.opening_cash_minor) + Number(cashSales.total);
+  // Counted by the shift the sale was taken in, not by the clock. Two shifts back to back on one till can
+  // overlap in the same second, and a time window would then tell this drawer it took money it never took.
+  // Rows written before sales carried a shift id keep the old time rule so an upgrade does not lose them.
+  // A voided sale never happened: its cash is not in the drawer and its refund is not an expense.
+  const cashSales = db.prepare(`select coalesce(sum(p.amount_minor),0) total from sale_payments p join sales s on s.id=p.sale_id
+    where p.method='cash' and s.status<>'void' and (s.shift_id=? or (s.shift_id is null and s.occurred_at>=?))`).get(shift.id, shift.opened_at) as any;
+  // The cloud's rule (close_cash_shift, migration 0084): opening plus cash sales, minus the refunds and the
+  // expenses that left the drawer during the shift. A drawer that paid a refund is not short by that money.
+  const refunds = db.prepare(`select coalesce(sum(amount_minor),0) total from cash_movements
+    where kind='refund' and (shift_id=? or (shift_id is null and created_at>=?))`).get(shift.id, shift.opened_at) as any;
+  const localExpenses = db.prepare(`select coalesce(sum(amount_minor),0) total from cash_movements
+    where kind in ('expense','drop','payout') and (shift_id=? or (shift_id is null and created_at>=?))`).get(shift.id, shift.opened_at) as any;
+  // Expenses recorded in the console arrive here as mirrored rows; they left the same drawer.
+  const mirroredExpenses = db.prepare("select coalesce(sum(json_extract(payload,'$.amountMinor')),0) total from cloud_rows where table_name='expenses' and coalesce(json_extract(payload,'$.occurredAt'),json_extract(payload,'$.createdAt'),'')>=?").get(shift.opened_at) as any;
+  const expensesTotal = Number(localExpenses.total) + Number(mirroredExpenses.total);
+  const topups = db.prepare(`select coalesce(sum(amount_minor),0) total from cash_movements
+    where kind='topup' and (shift_id=? or (shift_id is null and created_at>=?))`).get(shift.id, shift.opened_at) as any;
+  const expected = Number(shift.opening_cash_minor) + Number(cashSales.total) - Number(refunds.total) - expensesTotal + Number(topups.total);
   const variance = parsed.data.actualCashMinor - expected;
-  const closedAt = new Date().toISOString();
-  db.prepare('update shifts set closed_at=?,expected_cash_minor=?,actual_cash_minor=?,variance_minor=? where id=?').run(closedAt,expected,parsed.data.actualCashMinor,variance,shift.id);
-  addOutbox('shift.closed',{shiftId:shift.id,closedAt,expectedCashMinor:expected,actualCashMinor:parsed.data.actualCashMinor,varianceMinor:variance});
-  res.json({ id: shift.id, expectedCashMinor: expected, actualCashMinor: parsed.data.actualCashMinor, varianceMinor: variance, closedAt });
+  const closedAt = clock.nowIso();
+  // The person at the counter when it closed may not be the person who opened it.
+  const closer = staffOf(req)?.staff;
+  const closedByName = closer?.displayName || shift.cashier_name || null;
+  const closedById = closer?.userId || shift.cashier_id || null;
+  oplog.begin('shift.close', shift.id, { expected, actual: parsed.data.actualCashMinor, closedByName });
+  db.prepare('update shifts set closed_at=?,expected_cash_minor=?,actual_cash_minor=?,variance_minor=?,closed_by_id=?,closed_by_name=? where id=?').run(closedAt,expected,parsed.data.actualCashMinor,variance,closedById,closedByName,shift.id);
+  addOutbox('shift.closed',{shiftId:shift.id,closedAt,expectedCashMinor:expected,actualCashMinor:parsed.data.actualCashMinor,varianceMinor:variance,refundsMinor:Number(refunds.total),expensesMinor:expensesTotal,openedByName:shift.cashier_name||null,closedByName,closedById});
+  oplog.end('shift.close', shift.id, { expected, actual: parsed.data.actualCashMinor, variance });
+  const cashier = db.prepare('select display_name from staff_credentials where user_id=?').get(shift.cashier_id) as any;
+  const flagged = db.prepare('select count(*) n from sale_flags f join sales s on s.invoice_no=f.invoice_no where s.occurred_at>=?').get(shift.opened_at) as any;
+  // What is stuck, and why: a count alone tells the cashier something is wrong but not what to do about it.
+  const syncIssues = (db.prepare(`select event_type, last_error, attempts,
+      coalesce(json_extract(payload,'$.invoiceNo'), json_extract(payload,'$.documentNo'), json_extract(payload,'$.returnId'), '') as document
+    from outbox where status in ('failed','blocked') order by created_at desc, rowid desc limit 3`).all() as any[])
+    .map((row) => ({
+      type: row.event_type,
+      document: row.document || '',
+      reason: String(row.last_error || '').slice(0, 200),
+      attempts: Number(row.attempts || 0),
+    }));
+  res.json({ id: shift.id, flaggedInvoices: Number(flagged.n), flaggedMessage: Number(flagged.n) ? `${Number(flagged.n)} فاتورة اتعلّمت عند المزامنة — راجعها قبل ما تقفل الوردية.` : null, expectedCashMinor: expected, actualCashMinor: parsed.data.actualCashMinor, varianceMinor: variance, closedAt,
+    openingCashMinor: Number(shift.opening_cash_minor), cashSalesMinor: Number(cashSales.total), refundsMinor: Number(refunds.total), expensesMinor: expensesTotal, openedAt: shift.opened_at,
+    cashier: cashier?.display_name || shift.cashier_name || null,
+    openedBy: shift.cashier_name || null,
+    closedBy: closedByName,
+    cashTopUpsMinor: Number(topups.total),
+    // What left the drawer without a sale, so the paper can show it rather than only its effect on the total.
+    cashMovements: db.prepare(`select kind,amount_minor,reference_id,created_at from cash_movements
+      where kind in ('drop','payout','topup','expense') and (shift_id=? or (shift_id is null and created_at>=?)) order by created_at`).all(shift.id, shift.opened_at) });
+});
+
+// --- Receiving stock at the branch ---------------------------------------------------------
+// The cloud's stock intake records a quantity and nothing else: no supplier, no unit cost, no average.
+// A shop that buys at a different price each time cannot answer "what did this shelf cost me" without
+// it, so the branch keeps the receipt, the weighted average cost and the person who recorded it.
+
+/** The shelf as this till holds it: what the count screen compares against, and what a receipt starts from. */
+app.get('/v1/stock/shelf', (req, res) => {
+  const text = String(req.query.q || '').trim().slice(0, 60);
+  const like = `%${text}%`;
+  const locationId = getBranchLocationId();
+  const rows = db.prepare(`select v.id variant_id, v.sku, v.size, v.color, p.name, p.model_code,
+      coalesce(b.on_hand,0) on_hand, v.avg_cost_minor, coalesce(v.price_minor,p.price_minor) price_minor
+    from variants v join products p on p.id=v.product_id
+    left join stock_balances b on b.variant_id=v.id and b.location_id=?
+    where v.active=1 and p.active=1 ${text ? 'and (p.name like ? or p.model_code like ? or v.sku like ? or v.barcode=?)' : ''}
+    order by p.name limit 200`).all(...(text ? [locationId, like, like, like, text] : [locationId]));
+  res.json(rows);
+});
+
+app.post('/v1/stock/receipt', (req, res) => {
+  const parsed = z.object({
+    documentNo: z.string().trim().min(3).max(40),
+    supplier: z.string().trim().max(120).optional(),
+    reason: z.string().trim().max(200).optional(),
+    lines: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(100000), unitCostMinor: z.number().int().nonnegative().max(100000000) })).min(1).max(500),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_RECEIPT', message: 'بيانات إيصال الاستلام غير مكتملة أو غير صحيحة.' });
+  const staff = staffOf(req)?.staff;
+  const locationId = getBranchLocationId();
+  const existing = db.prepare('select id from stock_receipts where document_no=?').get(parsed.data.documentNo) as any;
+  if (existing) return res.status(409).json({ error: 'RECEIPT_EXISTS', message: 'رقم مستند الاستلام مسجل قبل كده.', receiptId: existing.id });
+  const receiptId = crypto.randomUUID();
+  const now = clock.nowIso();
+  const lines: any[] = [];
+  const tx = db.transaction(() => {
+    db.prepare('insert into stock_documents(document_no,kind,created_at,cashier_id,cashier_name,note) values(?,?,?,?,?,?)').run(parsed.data.documentNo, 'supplier_receipt', now, staff?.userId || null, staff?.displayName || null, parsed.data.supplier || null);
+    for (const line of parsed.data.lines) {
+      const variant = db.prepare('select id,sku,avg_cost_minor from variants where id=?').get(line.variantId) as any;
+      // A variant that is not in the catalogue is a catalogue decision, not something a receipt invents.
+      if (!variant) throw Object.assign(new Error('الصنف مش موجود في كتالوج الفرع. أضفه من الموقع الأول.'), { status: 409, code: 'UNKNOWN_VARIANT' });
+      const balance = db.prepare('select on_hand from stock_balances where variant_id=? and location_id=?').get(line.variantId, locationId) as any;
+      const onHand = Number(balance?.on_hand || 0);
+      const oldCost = variant.avg_cost_minor === null || variant.avg_cost_minor === undefined ? null : Number(variant.avg_cost_minor);
+      // Weighted average over what is on the shelf, so a price change on the new delivery does not rewrite
+      // the cost of what is already there.
+      const newAvg = onHand > 0 && oldCost !== null ? Math.round((onHand * oldCost + line.quantity * line.unitCostMinor) / (onHand + line.quantity)) : line.unitCostMinor;
+      db.prepare('insert into stock_receipt_lines(id,receipt_id,variant_id,quantity,unit_cost_minor) values(?,?,?,?,?)').run(crypto.randomUUID(), receiptId, line.variantId, line.quantity, line.unitCostMinor);
+      db.prepare('insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota) values(?,?,?,0,?) on conflict(variant_id,location_id) do update set on_hand=on_hand+excluded.on_hand, offline_quota=offline_quota+excluded.offline_quota').run(line.variantId, locationId, line.quantity, line.quantity);
+      db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)').run(crypto.randomUUID(), line.variantId, locationId, line.quantity, 'intake', receiptId, now);
+      db.prepare('update variants set avg_cost_minor=? where id=?').run(newAvg, line.variantId);
+      lines.push({ variantId: line.variantId, sku: variant.sku, quantity: line.quantity, unitCostMinor: line.unitCostMinor, costBefore: oldCost, costAfter: newAvg, onHandBefore: onHand, onHandAfter: onHand + line.quantity });
+    }
+    db.prepare('insert into stock_receipts(id,document_no,supplier,received_at,cashier_id,cashier_name,reason) values(?,?,?,?,?,?,?)').run(receiptId, parsed.data.documentNo, parsed.data.supplier || null, now, staff?.userId || null, staff?.displayName || null, parsed.data.reason || null);
+  });
+  try { tx(); } catch (error) {
+    const msg = String((error as Error).message || '');
+    if (msg.includes('UNIQUE') || msg.includes('PRIMARY KEY')) return res.status(409).json({ error: 'RECEIPT_EXISTS', message: 'رقم المستند ده مستخدم في مستند تاني — كل مستند له رقم واحد.' });
+    return res.status((error as any).status || 409).json({ error: (error as any).code || 'RECEIPT_FAILED', message: (error as any).status ? (error as Error).message : 'تعذر تسجيل الاستلام — المحاولة لم تحفظ حاجة.' });
+  }
+  addOutbox('stock.received', { receiptId, documentNo: parsed.data.documentNo, supplier: parsed.data.supplier || null, lines, occurredAt: now, cashierName: staff?.displayName || null, cashierId: staff?.userId || null });
+  res.status(201).json({ receiptId, documentNo: parsed.data.documentNo, lines });
+});
+
+app.post('/v1/stock/supplier-return', (req, res) => {
+  const parsed = z.object({
+    documentNo: z.string().trim().min(3).max(40),
+    reason: z.string().trim().min(2).max(200),
+    receiptId: z.string().uuid().optional(),
+    lines: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(100000) })).min(1).max(200),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_SUPPLIER_RETURN', message: 'بيانات الإرجاع للمورد غير مكتملة — رقم المستند والكمية والسبب مطلوبين.' });
+  const staff = staffOf(req)?.staff;
+  const reason = parsed.data.reason.trim();
+  const locationId = getBranchLocationId();
+  const existing = db.prepare('select document_no from stock_documents where document_no=? limit 1').get(parsed.data.documentNo) as any;
+  if (existing) return res.status(409).json({ error: 'RETURN_EXISTS', message: 'رقم مستند الإرجاع مسجل قبل كده — كل مستند له رقم واحد.' });
+  const now = clock.nowIso();
+  const done: any[] = [];
+  const tx = db.transaction(() => {
+    // The header row is what keeps the document number unique; the lines hang off it.
+    db.prepare('insert into stock_documents(document_no,kind,created_at,cashier_id,cashier_name,note) values(?,?,?,?,?,?)').run(parsed.data.documentNo, 'supplier_return', now, staff?.userId || null, staff?.displayName || null, reason);
+    for (const line of parsed.data.lines) {
+      const balance = db.prepare('select on_hand from stock_balances where variant_id=? and location_id=?').get(line.variantId, locationId) as any;
+      const onHand = Number(balance?.on_hand || 0);
+      if (line.quantity > onHand) throw Object.assign(new Error(`المتاح في المخزن ${onHand} بس.`), { status: 409, code: 'INSUFFICIENT_STOCK' });
+      const id = crypto.randomUUID();
+      db.prepare('update stock_balances set on_hand=on_hand-? where variant_id=? and location_id=?').run(line.quantity, line.variantId, locationId);
+      db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)').run(crypto.randomUUID(), line.variantId, locationId, -line.quantity, 'supplier_return', id, now);
+      db.prepare('insert into supplier_returns(id,receipt_id,variant_id,quantity,reason,created_at,cashier_id,cashier_name,document_no) values(?,?,?,?,?,?,?,?,?)').run(id, parsed.data.receiptId || null, line.variantId, line.quantity, reason, now, staff?.userId || null, staff?.displayName || null, parsed.data.documentNo);
+      done.push({ returnId: id, variantId: line.variantId, quantity: line.quantity, onHandAfter: onHand - line.quantity });
+    }
+  });
+  try { tx(); } catch (error) {
+    const msg = String((error as Error).message || '');
+    if (msg.includes('UNIQUE') || msg.includes('PRIMARY KEY')) return res.status(409).json({ error: 'RETURN_EXISTS', message: 'رقم مستند الإرجاع مسجل قبل كده — كل مستند له رقم واحد.' });
+    return res.status((error as any).status || 409).json({ error: (error as any).code || 'SUPPLIER_RETURN_FAILED', message: (error as any).status ? (error as Error).message : 'تعذر تسجيل الإرجاع للمورد — المحاولة لم تحفظ حاجة.' });
+  }
+  // One event per variant, every one carrying the same document number, so the office can group them.
+  for (const line of done) {
+    addOutbox('stock.supplier_returned', { returnId: line.returnId, documentNo: parsed.data.documentNo, variantId: line.variantId, quantity: line.quantity, reason, occurredAt: now, cashierName: staff?.displayName || null, cashierId: staff?.userId || null });
+  }
+  res.status(201).json({ documentNo: parsed.data.documentNo, lines: done });
+});
+
+app.post('/v1/stock/count', (req, res) => {
+  const parsed = z.object({ reason: z.string().trim().min(2).max(200), lines: z.array(z.object({ variantId: z.string().uuid(), countedQuantity: z.number().int().nonnegative().max(1000000) })).min(1).max(2000) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_COUNT', message: 'بيانات الجرد غير مكتملة — الكمية والسبب مطلوبين.' });
+  const staff = staffOf(req)?.staff;
+  const locationId = getBranchLocationId();
+  const countId = crypto.randomUUID();
+  const now = clock.nowIso();
+  const lines: any[] = [];
+  db.transaction(() => {
+    for (const line of parsed.data.lines) {
+      const balance = db.prepare('select on_hand from stock_balances where variant_id=? and location_id=?').get(line.variantId, locationId) as any;
+      const expected = Number(balance?.on_hand || 0);
+      const delta = line.countedQuantity - expected;
+      db.prepare('insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota) values(?,?,?,0,?) on conflict(variant_id,location_id) do update set on_hand=excluded.on_hand, offline_quota=max(0,offline_quota+?)').run(line.variantId, locationId, line.countedQuantity, line.countedQuantity, delta);
+      if (delta !== 0) db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)').run(crypto.randomUUID(), line.variantId, locationId, delta, 'count_adjust', countId, now);
+      db.prepare('insert into stock_count_lines(id,count_id,variant_id,expected_quantity,counted_quantity) values(?,?,?,?,?)').run(crypto.randomUUID(), countId, line.variantId, expected, line.countedQuantity);
+      lines.push({ variantId: line.variantId, expected, counted: line.countedQuantity, delta });
+    }
+    db.prepare('insert into stock_counts(id,counted_at,reason,cashier_id,cashier_name) values(?,?,?,?,?)').run(countId, now, parsed.data.reason.trim(), staff?.userId || null, staff?.displayName || null);
+  })();
+  addOutbox('stock.counted', { countId, reason: parsed.data.reason.trim(), lines, occurredAt: now, cashierName: staff?.displayName || null, cashierId: staff?.userId || null });
+  res.status(201).json({ countId, lines });
+});
+
+// Money that leaves the drawer without a sale or a refund: a drop to the safe or the bank, a payout to a
+// supplier. Without a way to record it the close can only report a variance and blame the cashier.
+// The paper a customer gets when they bring something back: the return's own number, the invoice it
+// belongs to, what came back, and how the money went out.
+app.get('/v1/returns/:id/receipt', (req, res) => {
+  const ret = db.prepare('select * from returns where id=?').get(req.params.id) as any;
+  if (!ret) return res.sendStatus(404);
+  const original = ret.original_sale_id ? db.prepare('select invoice_no,total_minor,occurred_at from sales where id=?').get(ret.original_sale_id) as any : null;
+  const lines = db.prepare('select rl.quantity,rl.refund_minor,v.sku,v.size,v.color,p.name from return_lines rl join variants v on v.id=rl.variant_id join products p on p.id=v.product_id where rl.return_id=?').all(ret.id);
+  const cash = Number(ret.refund_cash_minor || 0);
+  const card = Number(ret.refund_minor || 0) - cash;
+  let info: any = {};
+  try { const row = db.prepare("select value from meta where key='branch_info'").get() as any; info = row ? JSON.parse(row.value) : {}; } catch { info = {}; }
+  res.json({
+    ...ret,
+    original: original ? { invoiceNo: original.invoice_no, totalMinor: original.total_minor, occurredAt: original.occurred_at } : null,
+    lines,
+    refund: { totalMinor: Number(ret.refund_minor || 0), cashMinor: cash, cardMinor: card > 0 ? card : 0 },
+    branch: { name: info.name || process.env.BRANCH_NAME || 'BIGGEST', address: info.address || '', phone: info.phone || '', cashier: ret.cashier_name || '' },
+  });
+});
+
+app.post('/v1/cash/movement', (req, res) => {
+  const parsed = z.object({ kind: z.enum(['drop', 'payout', 'topup']), amountMinor: z.number().int().positive().max(100000000), reason: z.string().trim().min(2).max(200) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_CASH_MOVEMENT', message: 'المبلغ أو السبب غير صحيح — السبب مطلوب.' });
+  const shift = db.prepare('select id,opened_at,opening_cash_minor from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
+  if (!shift) return res.status(409).json({ error: 'NO_OPEN_SHIFT', message: 'افتح وردية قبل تسجيل حركة نقدية.' });
+  // Money can only leave the drawer if it is in the drawer. The cashier is told the figure they can take.
+  if (parsed.data.kind !== 'topup') {
+    const cashIn = db.prepare("select coalesce(sum(p.amount_minor),0) total from sale_payments p join sales s on s.id=p.sale_id where p.method='cash' and s.status<>'void' and s.shift_id=?").get(shift.id) as any;
+    const out = db.prepare("select coalesce(sum(amount_minor),0) total from cash_movements where shift_id=? and kind in ('refund','expense','drop','payout')").get(shift.id) as any;
+    const topups = db.prepare("select coalesce(sum(amount_minor),0) total from cash_movements where shift_id=? and kind='topup'").get(shift.id) as any;
+    const drawer = Number(shift.opening_cash_minor) + Number(cashIn.total) - Number(out.total) + Number(topups.total);
+    if (parsed.data.amountMinor > drawer) {
+      return res.status(409).json({ error: 'INSUFFICIENT_DRAWER', message: `الدرج فيه ${(drawer / 100).toFixed(2)} ج.م بس. متقدرش تخرج ${(parsed.data.amountMinor / 100).toFixed(2)} ج.م.`, drawerMinor: drawer });
+    }
+  }
+  const id = crypto.randomUUID();
+  const occurredAt = clock.nowIso();
+  const staff = staffOf(req)?.staff;
+  db.prepare('insert into cash_movements(id,kind,amount_minor,reference_type,reference_id,created_at,shift_id,cashier_id,cashier_name) values(?,?,?,?,?,?,?,?,?)')
+    .run(id, parsed.data.kind, parsed.data.amountMinor, 'manual', id, occurredAt, shift.id, staff?.userId || null, staff?.displayName || null);
+  addOutbox('cash.moved', { movementId: id, shiftId: shift.id, kind: parsed.data.kind, amountMinor: parsed.data.amountMinor, reason: parsed.data.reason, occurredAt, cashierName: staff?.displayName || null, cashierId: staff?.userId || null });
+  res.status(201).json({ id, kind: parsed.data.kind, amountMinor: parsed.data.amountMinor, occurredAt, shiftId: shift.id });
 });
 
 app.post('/v1/attendance', (req, res) => {
@@ -570,7 +1069,7 @@ app.post('/v1/attendance', (req, res) => {
   const last = db.prepare('select event_type from attendance where employee_id=? order by occurred_at desc limit 1').get(employeeId) as any;
   if (parsed.data.eventType === 'clock_in' && last?.event_type === 'clock_in') return res.status(409).json({ error: 'ALREADY_CLOCKED_IN', message: 'انت مسجل حضور بالفعل.' });
   if (parsed.data.eventType === 'clock_out' && (!last || last.event_type === 'clock_out')) return res.status(409).json({ error: 'NOT_CLOCKED_IN', message: 'مفيش حضور مسجل للانصراف.' });
-  const id = crypto.randomUUID(); const occurredAt = new Date().toISOString();
+  const id = crypto.randomUUID(); const occurredAt = clock.nowIso();
   db.prepare('insert into attendance(id,employee_id,event_type,occurred_at,clock_source,points,reason) values(?,?,?,?,?,?,?)').run(id,employeeId,parsed.data.eventType,occurredAt,'branch-pos',0,parsed.data.reason||null);
   addOutbox('attendance.recorded',{eventId:id,employeeId,eventType:parsed.data.eventType,occurredAt,clockSource:'branch-pos',reason:parsed.data.reason||null});
   res.status(201).json({ id, eventType: parsed.data.eventType, occurredAt });
@@ -647,7 +1146,9 @@ app.post('/v1/print/receipt', async (req, res) => {
     const result = await sendJob(job, cfg);
     res.json({ printed: true, invoiceNo: sale.invoice_no, reprint: Boolean(parsed.data.reprint), ...result });
   } catch (error) {
-    res.status(502).json({ error: 'PRINT_FAILED', message: error instanceof Error ? error.message : 'PRINT_FAILED' });
+    // The counter reads the Arabic sentence; the machine code and the spooler's own words ride along for
+    // the office, never in front of the cashier.
+    res.status(502).json({ error: 'PRINT_FAILED', code: (error as any)?.code || null, detail: (error as any)?.detail || null, message: error instanceof Error ? error.message : 'تعذرت الطباعة.' });
   }
 });
 
@@ -666,7 +1167,9 @@ app.post('/v1/print/bitmap', async (req, res) => {
     const result = await sendJob(job, cfg);
     res.json({ printed: true, invoiceNo: parsed.data.invoiceNo, reprint: Boolean(parsed.data.reprint), ...result });
   } catch (error) {
-    res.status(502).json({ error: 'PRINT_FAILED', message: error instanceof Error ? error.message : 'PRINT_FAILED' });
+    // The counter reads the Arabic sentence; the machine code and the spooler's own words ride along for
+    // the office, never in front of the cashier.
+    res.status(502).json({ error: 'PRINT_FAILED', code: (error as any)?.code || null, detail: (error as any)?.detail || null, message: error instanceof Error ? error.message : 'تعذرت الطباعة.' });
   }
 });
 
@@ -691,7 +1194,9 @@ app.post('/v1/print/test', async (_req, res) => {
     const result = await sendJob(buildTestJob(cfg), cfg);
     res.json({ printed: true, ...result });
   } catch (error) {
-    res.status(502).json({ error: 'PRINT_FAILED', message: error instanceof Error ? error.message : 'PRINT_FAILED' });
+    // The counter reads the Arabic sentence; the machine code and the spooler's own words ride along for
+    // the office, never in front of the cashier.
+    res.status(502).json({ error: 'PRINT_FAILED', code: (error as any)?.code || null, detail: (error as any)?.detail || null, message: error instanceof Error ? error.message : 'تعذرت الطباعة.' });
   }
 });
 
