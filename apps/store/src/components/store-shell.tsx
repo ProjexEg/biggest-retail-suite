@@ -120,7 +120,8 @@ export function StoreFooter({ initial }: { initial?: { config: import('@/lib/sto
 // footer ask for the WebP, which is a third of the bytes, and fall back to the PNG only if the file is not there.
 function logoSource(url: string | undefined, fallback: string) {
   const chosen = safeImage(url, fallback);
-  return chosen.replace(/^\/brand\/(logo-(?:black|white))\.png$/, '/brand/$1.webp');
+  // The -2 suffix is the second cut of the same picture: a new name so a browser holding the old one for a week asks again.
+  return chosen.replace(/^\/brand\/(logo-(?:black|white))\.png$/, '/brand/$1-2.webp');
 }
 
 export function StoreShell({ children, initial }: { children: React.ReactNode; initial?: { config: import('@/lib/storefront').StorefrontConfig; branches: import('@/lib/storefront').StoreBranch[] } }) {
