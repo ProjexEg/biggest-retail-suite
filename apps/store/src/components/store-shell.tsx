@@ -44,7 +44,7 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
     <div className="store-announcement"><span>{config.homepage?.announcement || 'ملابس رجالي بمقاسات كبيرة — BIG & TALL'}</span><i/><span>اعرف مقاسك قبل الطلب من دليل المقاسات</span></div>
     <header className="store-header" dir="rtl">
       <button className="store-mobile-toggle" onClick={() => setMenuOpen(v => !v)} aria-label="فتح القائمة" aria-expanded={menuOpen}>{menuOpen ? <X/> : <Menu/>}</button>
-      <Link href="/" className="store-logo" aria-label={brandName}><img src={safeImage(config.brand?.logoUrl, '/brand/logo-black.png')} alt={brandName}/></Link>
+      <Link href="/" className="store-logo" aria-label={brandName}><img src={logoSource(config.brand?.logoUrl, '/brand/logo-black.png')} alt={brandName}/></Link>
       <nav className={`store-nav ${menuOpen ? 'is-open' : ''}`} aria-label="القائمة الرئيسية">
         {navLinks.map(item => <Link key={`${item.href}-${item.label}`} href={safeHref(item.href)} onClick={() => setMenuOpen(false)}>{item.label}</Link>)}
       </nav>
@@ -82,7 +82,7 @@ export function StoreFooter({ initial }: { initial?: { config: import('@/lib/sto
   return <footer className="store-footer" dir="rtl">
     <div className="store-footer-top">
       <div className="store-footer-brand">
-        <img src={(config.brand?.logoUrl || '').includes('logo-black') ? '/brand/logo-white.png' : safeImage(config.brand?.logoUrl, '/brand/logo-white.png')} alt={brandName}/>
+        <img src={logoSource((config.brand?.logoUrl || '').includes('logo-black') ? '/brand/logo-white.png' : config.brand?.logoUrl, '/brand/logo-white.png')} alt={brandName}/>
         <p>{config.brand?.tagline || 'ملابس رجالي بمقاسات كبيرة، بقصّات مريحة ومقاسات واضحة.'}</p>
         {socials.length > 0 && <div className="store-footer-social">{socials.map(({ key, label, href, Icon }) => <a key={key} href={href} target="_blank" rel="noopener noreferrer" aria-label={label} title={label}><Icon size={18}/></a>)}</div>}
       </div>
@@ -114,6 +114,13 @@ export function StoreFooter({ initial }: { initial?: { config: import('@/lib/sto
       <span className="store-footer-trust">الدفع عند الاستلام · شحن لكل المحافظات · استبدال واسترجاع خلال 14 يومًا</span>
     </div>
   </footer>;
+}
+
+// The two brand marks are shipped twice: the PNG the settings point at, and a WebP of the same picture. The header and
+// footer ask for the WebP, which is a third of the bytes, and fall back to the PNG only if the file is not there.
+function logoSource(url: string | undefined, fallback: string) {
+  const chosen = safeImage(url, fallback);
+  return chosen.replace(/^\/brand\/(logo-(?:black|white))\.png$/, '/brand/$1.webp');
 }
 
 export function StoreShell({ children, initial }: { children: React.ReactNode; initial?: { config: import('@/lib/storefront').StorefrontConfig; branches: import('@/lib/storefront').StoreBranch[] } }) {
