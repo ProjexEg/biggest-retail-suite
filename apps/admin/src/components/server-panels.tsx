@@ -995,6 +995,8 @@ const PC_ERRORS: Record<string, string> = {
   VARIANT_NOT_IN_RECEIPT: 'هذا الصنف ليس ضمن التوريد المختار.',
   RETURN_EXCEEDS_DELIVERY: 'الكمية أكبر من المتبقي من هذا التوريد بعد المرتجعات السابقة.',
   FORBIDDEN: 'لا تملك صلاحية هذا الإجراء.',
+  INVALID_DOCUMENT_KIND: 'تعذر توليد رقم المستند لهذا النوع. اكتب رقم المستند يدويًا ثم أعد المحاولة.',
+  INVALID_DOCUMENT_NUMBER: 'رقم المستند غير صالح. اكتب رقمًا واضحًا أو اتركه فارغًا ليُولَّد تلقائيًا.',
 };
 const pcError = (e: any) => {
   const m = String(e?.message || e || '');
