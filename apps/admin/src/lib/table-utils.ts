@@ -49,8 +49,16 @@ export function stripArabicMarks(value: string): string {
 }
 
 /** Strip characters that have meaning inside a PostgREST `or()` / `ilike` filter. */
+/** The same fold the database applies in models.name_normalized / customers.name_normalized / profiles.full_name_normalized:
+ *  harakat, tatweel and the presentation marks dropped, then أ إ آ ٱ ى ة folded to ا ا ا ا ي ه. The typed term and the
+ *  stored name end up in the same shape, so «أوفر» finds «اوفر» and the other way round. */
+export function foldArabic(value: string): string {
+  const stripped = stripArabicMarks(value);
+  return stripped.replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627').replace(/\u0649/g, '\u064A').replace(/\u0629/g, '\u0647');
+}
+
 export function safeSearch(value: string): string {
-  return stripArabicMarks(value).replace(/[%,()*\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  return foldArabic(value).replace(/[%,()*\\]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export function pageWindow(current: number, total: number): (number | '…')[] {

@@ -5,7 +5,7 @@ import { Copy, Plus, Search, Users } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
 import { normalizeEgypt } from '@/lib/phone';
-import { stripArabicMarks } from '@/lib/table-utils';
+import { foldArabic } from '@/lib/table-utils';
 import { printTransferNote } from '@/lib/transfer-note';
 import { printInvoice, type Invoice } from '@/lib/invoice-document';
 
@@ -170,7 +170,7 @@ export function CustomersPanel({ db, companyId, role }: { db: any; companyId: st
     <>
       <Panel title="ملفات العملاء" sub="رقم الهاتف المطبَّع هو هوية العميل، لذلك لا يتكرر. استخدم كشف التكرار لاكتشاف نفس العميل بأرقام مختلفة.">
         <ServerTable db={db} table="customers" select="id,name,phone_normalized,phone_last4,governorate,source,created_at"
-          base={[['company_id', 'eq', companyId], ['merged_into', 'is', null]]} columns={columns} filters={filters} searchColumns={['name', 'phone_normalized']} searchPlaceholder="اسم أو رقم هاتف…"
+          base={[['company_id', 'eq', companyId], ['merged_into', 'is', null]]} columns={columns} filters={filters} searchColumns={['name_normalized', 'phone_normalized']} searchPlaceholder="اسم أو رقم هاتف…"
           defaultSort={{ column: 'created_at', asc: false }} refreshKey={refresh} exportName="customers" canExport={ADMIN_ROLES.includes(role)} emptyTitle="لا يوجد عملاء" emptyHint="أضف أول عميل أو انتظر أول طلب من المتجر."
           toolbar={<>{canManage && <button type="button" className="secondary-action" onClick={() => setDups(true)}><Copy size={14} /> كشف التكرار</button>}<button type="button" className="primary-action compact" onClick={() => setCreate(true)}><Plus size={15} /> عميل جديد</button></>} />
       </Panel>
@@ -250,12 +250,12 @@ export function StockTable({ db, companyId, locations, locationIds, hideLocation
       // The stock screen has to find a row from what a person actually knows: the SKU, the barcode, the
       // product name, or the model code. PostgREST cannot OR across a two-level embed, so the matches are
       // resolved here and the table filters on the variant ids.
-      const clean = stripArabicMarks(term).replace(/[,()*]/g, ' ').trim();
+      const clean = foldArabic(term).replace(/[,()*]/g, ' ').trim();
       if (!clean) return [];
       const like = `%${clean}%`;
       const [byCode, models] = await Promise.all([
         db.from('variants').select('id').or(`sku.ilike.${like},barcode.ilike.${like}`).limit(1000),
-        db.from('models').select('id').or(`name.ilike.${like},code.ilike.${like}`).limit(500),
+        db.from('models').select('id').or(`name_normalized.ilike.${like},code.ilike.${like}`).limit(500),
       ]);
       const modelIds = ((models?.data as any[]) || []).map((m) => m.id);
       let byModel: any[] = [];
@@ -725,7 +725,7 @@ export function AttendanceEventsTable({ db, companyId, branches, refreshKey }: {
   ];
   return <ServerTable db={db} table="attendance_events"
     select="id,employee_id,event_type,occurred_at,clock_source,points,reason,profiles:profiles!attendance_events_employee_id_fkey!inner(full_name),branches(name)"
-    base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchRelation={{ table: 'profiles', columns: ['full_name'] }} searchPlaceholder="اسم الموظف…"
+    base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchRelation={{ table: 'profiles', columns: ['full_name_normalized'] }} searchPlaceholder="اسم الموظف…"
     defaultSort={{ column: 'occurred_at', asc: false }} refreshKey={refreshKey} exportName="attendance-events" canExport emptyTitle="لا توجد أحداث حضور" />;
 }
 
