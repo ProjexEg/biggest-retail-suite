@@ -537,15 +537,30 @@ function Labels(_props:{variants?:any[]}) {
   const [picked,setPicked]=useState<string[]>([]);
   const [loadingSizes,setLoadingSizes]=useState(false);
   const [count,setCount]=useState('1');
-  const [paper,setPaper]=useState('50x30');
   const [notFound,setNotFound]=useState(false);
+  const [tpl,setTpl]=useState<any>(null);
+  const [isSuper,setIsSuper]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [savedNote,setSavedNote]=useState('');
   const companyId=ctx?.companyId||'';
   const amount=Math.min(100,Math.max(1,Number(count)||1));
   const chosen=sizes.filter(v=>picked.includes(v.id));
   const totalLabels=chosen.length*amount;
+  const wmm=Number(tpl?.width_mm||50), hmm=Number(tpl?.height_mm||30);
 
-  // A product that already exists is printable: the search runs over the catalogue in the database, so it reaches every
-  // product, not only the ones created today and not only the first page of a list loaded into the browser.
+  // The design is the company's setting, not the screen's: whoever prints later reads the same row.
+  useEffect(()=>{
+    if(!ctx?.db||!companyId) return; let live=true;
+    ctx.db.from('label_templates').select('*').eq('company_id',companyId).maybeSingle()
+      .then(({data}:any)=>{ if(live&&data) setTpl(data); });
+    ctx.db.auth.getUser().then(async ({data}:any)=>{
+      const uid=data?.user?.id; if(!uid) return;
+      const {data:row}=await ctx.db.from('profiles').select('role').eq('id',uid).maybeSingle();
+      if(live) setIsSuper(row?.role==='super_admin');
+    }).catch(()=>{});
+    return ()=>{live=false;};
+  },[ctx,companyId]);
+
   useEffect(()=>{
     const q=term.trim();
     if(!ctx?.db||!companyId||q.length<2){setResults([]);setSearching(false);setNotFound(false);return;}
@@ -570,7 +585,7 @@ function Labels(_props:{variants?:any[]}) {
     setProduct(row); setTerm(row.name||row.code||''); setResults([]); setNotFound(false);
     setLoadingSizes(true); setSizes([]); setPicked([]);
     try{
-      const {data,error}=await ctx!.db.from('variants').select('id,sku,size,color_name,model_id').eq('model_id',row.id).eq('active',true).order('size').order('sku');
+      const {data,error}=await ctx!.db.from('variants').select('id,sku,size,color_name,model_id,price_minor').eq('model_id',row.id).eq('active',true).order('size').order('sku');
       if(error) throw error;
       const rows=data||[];
       setSizes(rows); setPicked(rows.map((v:any)=>v.id));
@@ -579,9 +594,20 @@ function Labels(_props:{variants?:any[]}) {
   }
   const clear=()=>{setProduct(null);setTerm('');setResults([]);setSizes([]);setPicked([]);setCount('1');setNotFound(false);};
   const toggle=(id:string)=>setPicked(list=>list.includes(id)?list.filter(x=>x!==id):[...list,id]);
+  const saveTemplate=async()=>{
+    if(!ctx?.db||!companyId||!tpl) return;
+    setSaving(true); setSavedNote('');
+    try{
+      const {error}=await ctx.db.from('label_templates').upsert({company_id:companyId,width_mm:wmm,height_mm:hmm,font_size:Number(tpl.font_size||8),logo_url:tpl.logo_url||null,show:tpl.show,updated_at:new Date().toISOString()},{onConflict:'company_id'});
+      if(error) throw error;
+      setSavedNote('تم حفظ تصميم الملصق. كل طباعة بعده تتبعه.');
+    }catch(e:any){ setSavedNote('تعذر الحفظ: '+(e?.message||'حاول مرة أخرى')); }
+    finally{ setSaving(false); }
+  };
 
   return <>
-    <Panel title="ملصقات المنتجات" sub="ابحث باسم المنتج أو بكوده، اختر المقاسات، وحدّد عدد الملصقات. كل ملصق يحمل الكود نفسه في QR وCode 128 ويُقرأ دون اتصال.">
+    <style>{`@media print{@page{size:${wmm}mm ${hmm}mm;margin:0}}`}</style>
+    <Panel title="ملصقات المنتجات" sub="ابحث باسم المنتج أو بكوده، اختر المقاسات، وحدّد عدد النسخ. كل ملصق يحمل الكود نفسه في QR وCode 128.">
       <div className="label-search">
         <label className="form-field"><span>ابحث عن منتج</span>
           <div className="label-search-box">
@@ -614,37 +640,53 @@ function Labels(_props:{variants?:any[]}) {
         {!loadingSizes && sizes.length===0 && <p className="form-hint">هذا المنتج بلا مقاسات مسجّلة بعد.</p>}
       </div>
       <div className="label-toolbar">
-        <label>عدد الملصقات لكل مقاس<input type="number" min="1" max="100" value={count} onChange={e=>setCount(e.target.value)}/></label>
-        <label>مقاس الملصق<select value={paper} onChange={e=>setPaper(e.target.value)}><option value="50x30">50 × 30 مم</option><option value="40x25">40 × 25 مم</option></select></label>
+        <label>عدد النسخ لكل مقاس<input type="number" min="1" max="100" value={count} onChange={e=>setCount(e.target.value)}/></label>
         <button type="button" className="secondary-action" onClick={()=>setPicked(picked.length===sizes.length?[]:sizes.map(v=>v.id))}>{picked.length===sizes.length?'إلغاء تحديد الكل':'تحديد كل المقاسات'}</button>
         <button type="button" className="primary-action" disabled={!chosen.length} onClick={()=>window.print()}>طباعة {totalLabels} ملصق <ArrowLeft size={16}/></button>
       </div>
-      <p className="form-hint">استخدم سكانر 2D لقراءة QR أو سكانر خطي لقراءة Code 128. اطبع ورقة واحدة أولًا واضبط الهوامش على «بدون» قبل طباعة كمية كبيرة.</p>
+      <p className="label-count-line" aria-live="polite">سيتم طباعة <b>{totalLabels}</b> ملصق: <b>{chosen.length}</b> مقاس/لون × <b>{amount}</b> نسخة لكل مقاس — على ورق {wmm} × {hmm} مم، ملصق واحد في كل صفحة.</p>
     </Panel>}
 
-    {chosen.length>0 && <section className={`label-print-area paper-${paper}`} aria-label="معاينة الملصقات">
-      {chosen.flatMap((v:any)=>Array.from({length:amount},(_,i)=><ProductLabel key={`${v.id}-${i}`} sku={v.sku} name={product?.name||product?.code||'BIGGEST'} size={v.size} color={v.color_name}/>))}
+    {chosen.length>0 && <section className="label-print-area" aria-label="معاينة الملصقات">
+      {chosen.flatMap((v:any)=>Array.from({length:amount},(_,i)=><ProductLabel key={`${v.id}-${i}`} sku={v.sku} name={product?.name||product?.code||'BIGGEST'} size={v.size} color={v.color_name} price={v.price_minor} tpl={tpl}/>))}
     </section>}
 
     {product && <Panel title="ملخص ما سيُطبع" sub="راجع الأرقام قبل أن تدفع ورقة إلى الطابعة.">
       <dl className="kv">
         <dt>المنتج</dt><dd>{product.name} <span className="code-text">{product.code}</span></dd>
         <dt>المقاسات المختارة</dt><dd>{chosen.length} من {sizes.length}</dd>
-        <dt>ملصقات لكل مقاس</dt><dd>{amount}</dd>
+        <dt>نسخ لكل مقاس</dt><dd>{amount}</dd>
         <dt>إجمالي الملصقات</dt><dd><b>{totalLabels}</b></dd>
-        <dt>مقاس الملصق</dt><dd>{paper==='50x30'?'50 × 30 مم':'40 × 25 مم'}</dd>
+        <dt>مقاس الملصق</dt><dd>{wmm} × {hmm} مم</dd>
       </dl>
       <div className="drawer-actions">
         <button type="button" className="primary-action compact" disabled={!chosen.length} onClick={()=>window.print()}>طباعة {totalLabels} ملصق <ArrowLeft size={15}/></button>
         <button type="button" className="secondary-action" onClick={clear}>إغلاق وإفراغ الاختيار</button>
       </div>
     </Panel>}
+
+    {isSuper && tpl && <Panel title="تصميم الملصق (سوبر أدمن)" sub="يُحفظ مرة واحدة، وكل طباعة بعده تتبعه — الشعار، الحقول الظاهرة، حجم الخط، ومقاس الملصق.">
+      <div className="label-design">
+        <label className="form-field"><span>رابط الشعار</span><input dir="ltr" value={tpl.logo_url||''} placeholder="https://…" onChange={e=>setTpl({...tpl,logo_url:e.target.value})}/></label>
+        <label className="form-field"><span>العرض (مم)</span><input type="number" min="20" max="120" value={wmm} onChange={e=>setTpl({...tpl,width_mm:e.target.value})}/></label>
+        <label className="form-field"><span>الارتفاع (مم)</span><input type="number" min="15" max="120" value={hmm} onChange={e=>setTpl({...tpl,height_mm:e.target.value})}/></label>
+        <label className="form-field"><span>حجم الخط (pt)</span><input type="number" min="5" max="16" value={tpl.font_size||8} onChange={e=>setTpl({...tpl,font_size:e.target.value})}/></label>
+      </div>
+      <div className="label-design-fields">
+        {([['name','اسم المنتج'],['code','كود SKU'],['size','المقاس'],['color','اللون'],['price','السعر'],['qr','QR'],['barcode','الباركود']] as [string,string][]).map(([key,label])=>
+          <label key={key} className="label-size on"><input type="checkbox" checked={(tpl.show||{})[key]!==false} onChange={()=>setTpl({...tpl,show:{...(tpl.show||{}),[key]:(tpl.show||{})[key]===false}})}/><b>{label}</b></label>)}
+      </div>
+      <div className="drawer-actions">
+        <button type="button" className="primary-action compact" disabled={saving} onClick={()=>void saveTemplate()}>{saving?'جارٍ الحفظ…':'حفظ التصميم'}</button>
+        {savedNote && <p className="form-hint">{savedNote}</p>}
+      </div>
+    </Panel>}
   </>;
 }
-function ProductLabel({sku,name,size,color}:{sku:string;name:string;size:string;color:string}) {
+function ProductLabel({sku,name,size,color,price,tpl}:{sku:string;name:string;size:string;color:string;price?:number;tpl?:any}) {
   // The label prints the SKU in the barcode and in the QR: it is unique per size and colour and always present.
-  // (Printing the size's EAN instead is waiting on his decision, so nothing here changes until he answers.)
   const code = sku;
+  const show = tpl?.show || {name:true,code:true,size:true,color:true,price:false,qr:true,barcode:true};
   const qr=useRef<HTMLCanvasElement>(null);
   const barcode=useRef<SVGSVGElement>(null);
   const [invalid,setInvalid]=useState(false);
@@ -654,15 +696,25 @@ function ProductLabel({sku,name,size,color}:{sku:string;name:string;size:string;
     void (async()=>{
       const [{default:QRCode},{default:JsBarcode}]=await Promise.all([import('qrcode'),import('jsbarcode')]);
       if(!active) return;
-      if(qr.current) void QRCode.toCanvas(qr.current,sku,{width:96,margin:1,errorCorrectionLevel:'M',color:{dark:'#14251d',light:'#ffffff'}}).catch(()=>{if(active)setInvalid(true)});
-      if(barcode.current) {
+      if(qr.current&&show.qr!==false) void QRCode.toCanvas(qr.current,sku,{width:96,margin:1,errorCorrectionLevel:'M',color:{dark:'#14251d',light:'#ffffff'}}).catch(()=>{if(active)setInvalid(true)});
+      if(barcode.current&&show.barcode!==false) {
         try { JsBarcode(barcode.current,code,{format:'CODE128',displayValue:false,margin:0,width:1.25,height:28,lineColor:'#14251d'}); }
         catch { if(active)setInvalid(true); }
       }
     })().catch(()=>{if(active)setInvalid(true)});
     return ()=>{active=false};
-  },[sku]);
-  return <article className="product-label"><div className="label-copy"><b>BIGGEST</b><strong>{name}</strong><small>{color} · {size}</small><svg ref={barcode} className="label-barcode"/><code>{sku}</code></div><div className="label-qr-wrap">{invalid?<span>تحقق من الكود</span>:<canvas ref={qr} aria-label={`QR ${sku}`}/>}</div></article>;
+  },[sku,show.qr,show.barcode]);
+  return <article className="product-label" style={{fontSize:`${tpl?.font_size||8}pt`}}>
+    <div className="label-copy">
+      {tpl?.logo_url? <img className="label-logo" src={tpl.logo_url} alt=""/> : <b>BIGGEST</b>}
+      {show.name!==false && <strong>{name}</strong>}
+      {show.size!==false && <small>{[color,size].filter(Boolean).join(' · ')}</small>}
+      {show.price!==false && price? <small className="label-price">{fmtMoney(price)}</small> : null}
+      {show.barcode!==false && <svg ref={barcode} className="label-barcode"/>}
+      {show.code!==false && <code>{sku}</code>}
+    </div>
+    {show.qr!==false && <div className="label-qr-wrap">{invalid?<span>تحقق من الكود</span>:<canvas ref={qr} aria-label={`QR ${sku}`}/>}</div>}
+  </article>;
 }
 
 function Models({rows,categories,busy,actionIssue,showCreate,form,setForm,onSave,onClose,onUploadImage,onDeleteImage,onReorderImage,onSetSizePrice,onSetSizePrices,onSetVariantPrice,onEdit,onDelete,canEdit}:{rows:any[];categories:any[];busy:boolean;actionIssue:string;showCreate:boolean;form:any;setForm:any;onSave:()=>void;onClose:()=>void;onUploadImage:(modelId:string,files:File[])=>void;onDeleteImage:(modelId:string,imageId:string)=>void;onReorderImage:(modelId:string,imageIds:string[])=>void;onSetSizePrice:(modelId:string,size:string,priceMinor:number|null)=>void;onSetVariantPrice:(variantId:string,priceMinor:number|null)=>void;onSetSizePrices:(modelId:string,sizes:string[],priceMinor:number|null)=>void;onEdit:(modelId:string,values:any)=>Promise<boolean>;onDelete:(row:any)=>void;canEdit:boolean}){
