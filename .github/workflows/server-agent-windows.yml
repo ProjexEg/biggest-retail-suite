@@ -150,5 +150,5 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             exit 0
           }
-          gh release upload $tag $file.FullName
+          gh release upload $tag $file.FullName --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
