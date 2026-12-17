@@ -740,7 +740,9 @@ window.POS={request,message,fmt,esc,openDialog,closeDialog,refreshSummary,getShi
   const replaceBox = document.createElement('div');
   replaceBox.style.display = 'none';
   replaceBox.innerHTML = '<b>البديل</b><label class="field"><span>ابحث عن الصنف البديل</span><input id="replaceSearch" placeholder="كود أو اسم الموديل"/></label><div id="replaceResults" class="row-actions" style="flex-wrap:wrap"></div><div id="replaceLines"></div><div id="replaceDiff" class="notice"></div>';
-  card.insertBefore(replaceBox, $('returnSave'));
+  // The save button is not always a direct child of the card body, so the replacement block goes in beside it.
+  const saveParent = $('returnSave').parentElement || card;
+  saveParent.insertBefore(replaceBox, $('returnSave'));
 
   let replacement = [];
   const setMode = (next) => {
