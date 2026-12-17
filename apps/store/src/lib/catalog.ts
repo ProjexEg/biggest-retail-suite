@@ -89,6 +89,46 @@ export function normalizeArabic(input: string): string {
     .trim();
 }
 
+/** Trigram set of a normalized string, used for typo tolerance in search. */
+function trigrams(value: string): Set<string> {
+  const padded = ` ${value} `;
+  const set = new Set<string>();
+  for (let i = 0; i + 3 <= padded.length; i++) set.add(padded.slice(i, i + 3));
+  return set;
+}
+
+/** Dice coefficient over trigrams: 1 for identical strings, 0 when they share nothing. */
+function similarity(a: string, b: string): number {
+  if (!a || !b) return 0;
+  const A = trigrams(a), B = trigrams(b);
+  let shared = 0;
+  for (const g of A) if (B.has(g)) shared++;
+  return (2 * shared) / (A.size + B.size);
+}
+
+/**
+ * How well one product answers what was typed. Exact code and name come first, then a word that starts with the
+ * query, then a near-miss that reads as a typo. A product that shares nothing scores 0 and is dropped, so a
+ * nonsense query returns an empty list rather than the whole catalogue.
+ */
+export function searchScore(query: string, product: { name: string; code: string; category?: string; variants?: { color?: string; size?: string; sku?: string }[] }): number {
+  const needle = normalizeArabic(query).trim();
+  if (!needle) return 0;
+  const name = normalizeArabic(product.name || '');
+  const code = normalizeArabic(product.code || '');
+  const rest = normalizeArabic(`${product.category || ''} ${(product.variants || []).map(v => `${v.color || ''} ${v.size || ''} ${v.sku || ''}`).join(' ')}`);
+  if (code === needle) return 100;
+  if (name === needle) return 95;
+  if (name.startsWith(needle)) return 85;
+  if (name.split(/\s+/).some(word => word.startsWith(needle))) return 75;
+  if (name.includes(needle)) return 65;
+  if (code.includes(needle)) return 60;
+  if (rest.includes(needle)) return 45;
+  const words = name.split(/\s+/);
+  const near = Math.max(similarity(needle, name), similarity(needle, code), ...words.map(word => similarity(needle, word)));
+  return near >= 0.45 ? 40 * near : 0;
+}
+
 /** Egyptian numbers read best locally: +201061219234 shows as 0106 121 9234, while links keep the full number. */
 export function formatPhoneDisplay(raw?: string): string {
   const value = (raw || '').trim();

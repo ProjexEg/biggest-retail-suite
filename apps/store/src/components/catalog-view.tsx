@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Search, SlidersHorizontal } from 'lucide-react';
 import { useCatalog } from '@/lib/use-catalog';
 import { ProductCard } from './product-card';
-import { normalizeArabic, formatNumber } from '@/lib/catalog';
+import { normalizeArabic, formatNumber, searchScore } from '@/lib/catalog';
 import { EmptyState } from './empty-state';
 import type { Product, StoreCategory } from '@/lib/catalog';
 
@@ -32,7 +32,11 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
   const visible = useMemo(() => {
     // The SKU and the size are searchable too: a printed label carries the SKU, so scanning or typing it must land on
     // the piece it is stuck on, not on an empty page.
-    let rows = needle ? products.filter(p => normalizeArabic(`${p.name} ${p.code} ${p.category} ${(p.variants||[]).map(v=>`${v.color} ${v.size} ${v.sku}`).join(' ')}`).includes(needle)) : products.slice();
+    // Ranked and forgiving: exact code or name first, then word prefixes, then near-misses that read as typos.
+    // A query that matches nothing scores 0 everywhere, so it returns an empty list, not the whole catalogue.
+    let rows = needle
+      ? products.map(p => ({ p, score: searchScore(query, p) })).filter(row => row.score > 0).sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name, 'ar')).slice(0, 60).map(row => row.p)
+      : products.slice();
     if (category && category !== 'الكل') rows = rows.filter(p => p.category === category || p.categorySlug === category);
     if (selectedSize) rows = rows.filter(p => p.variants.some(variant => variant.size === selectedSize));
     if (selectedColor) rows = rows.filter(p => p.variants.some(variant => variant.color === selectedColor));
