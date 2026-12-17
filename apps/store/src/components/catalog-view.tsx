@@ -9,10 +9,10 @@ import { normalizeArabic, formatNumber, searchScore } from '@/lib/catalog';
 import { EmptyState } from './empty-state';
 import type { Product, StoreCategory } from '@/lib/catalog';
 
-export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق ملابس رجالي بمقاسات كبيرة من BIGGEST.', initialCategory = '', initialQuery = '', mode = 'all', initial, headingExtra }: { title?: string; subtitle?: string; initialCategory?: string; initialQuery?: string; mode?: 'all'|'new'; initial?: { products: Product[]; categories: StoreCategory[]; live: boolean }; headingExtra?: ReactNode }) {
+export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق ملابس رجالي بمقاسات كبيرة من BIGGEST.', initialCategory = '', initialQuery = '', mode = 'all', initial, headingExtra, initialPage = 1, initialSize = 20 }: { title?: string; subtitle?: string; initialCategory?: string; initialQuery?: string; mode?: 'all'|'new'; initial?: { products: Product[]; categories: StoreCategory[]; live: boolean; total?: number; pages?: number }; headingExtra?: ReactNode; initialPage?: number; initialSize?: number }) {
   const SIZES = [20, 30, 50];
-  const [pageSize, setPageSize] = useState(20);
-  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(initialSize);
+  const [page, setPage] = useState(initialPage);
   const [filtersActive, setFiltersActive] = useState(false);
   // The size the customer picked sticks: it lives in the address bar and in this browser.
   useEffect(() => {
@@ -111,7 +111,7 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
   const noFiltersActive = !query.trim() && !selectedSize && !selectedColor && !minPrice && !maxPrice && (!category || category === 'الكل' || category === initialCategory);
   return <main className="catalog-page" dir="rtl">
     <div className="catalog-breadcrumb"><a href="/">الرئيسية</a><span>/</span><span>{title}</span></div>
-    <section className="catalog-heading"><div><span className="fashion-kicker">THE BIGGEST COLLECTION</span><h1>{title}</h1><p>{subtitle}</p></div><div className="catalog-heading-note"><b>{formatNumber(visible.length)}</b><span>قطعة مختارة</span></div></section>
+    <section className="catalog-heading"><div><span className="fashion-kicker">THE BIGGEST COLLECTION</span><h1>{title}</h1><p>{subtitle}</p></div><div className="catalog-heading-note"><b>{formatNumber(filtersActive ? visible.length : (total ?? visible.length))}</b><span>{filtersActive ? 'نتيجة للبحث' : 'قطعة في المتجر'}</span></div></section>
     {headingExtra}
     <div className="catalog-toolbar"><div className="catalog-search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث…"/></div><label className="catalog-select"><SlidersHorizontal size={16}/><select value={sort} onChange={e => setSort(e.target.value)} aria-label="ترتيب المنتجات"><option value="featured">ترتيب مقترح</option><option value="price-low">السعر: الأقل أولًا</option><option value="price-high">السعر: الأعلى أولًا</option><option value="name">الاسم</option></select></label></div>
     <button type="button" className="filters-toggle" onClick={() => setFiltersOpen(true)}><SlidersHorizontal size={15}/> تصفية</button>{filtersOpen && <div className="filters-backdrop" onClick={() => setFiltersOpen(false)}/>}

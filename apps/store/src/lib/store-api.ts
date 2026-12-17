@@ -16,10 +16,13 @@ async function loadPublicData(path: string) {
   } catch (error) { console.error('[store] public data request failed', { path, error }); return null; }
 }
 
-export async function getServerStoreData(): Promise<{ products: Product[]; categories: StoreCategory[]; config: StorefrontConfig; branches: StoreBranch[]; live: boolean }> {
+// A listing page asks the API for the page it shows: the first paint must not carry the whole catalogue.
+// Product lookup still uses the full catalogue, because it has to find any piece by slug.
+export async function getServerStoreData(slice?: { page: number; size: number }): Promise<{ products: Product[]; categories: StoreCategory[]; config: StorefrontConfig; branches: StoreBranch[]; live: boolean; total?: number; pages?: number }> {
   void releaseExpiredReservations();
-  const [catalog, storefront] = await Promise.all([loadPublicData('/v1/store/catalog'), getServerStorefront()]);
-  return { products: normalizeProducts(catalog?.products), categories: normalizeCategories(catalog?.categories), ...storefront, live: Array.isArray(catalog?.products) };
+  const path = slice ? `/v1/store/catalog?page=${slice.page}&size=${slice.size}` : '/v1/store/catalog';
+  const [catalog, storefront] = await Promise.all([loadPublicData(path), getServerStorefront()]);
+  return { products: normalizeProducts(catalog?.products), categories: normalizeCategories(catalog?.categories), ...storefront, live: Array.isArray(catalog?.products), total: typeof catalog?.total === 'number' ? catalog.total : undefined, pages: typeof catalog?.pages === 'number' ? catalog.pages : undefined };
 }
 
 export async function getServerStorefront(): Promise<{ config: StorefrontConfig; branches: StoreBranch[] }> {

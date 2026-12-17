@@ -3,15 +3,16 @@ import { useEffect, useState } from 'react';
 import { normalizeCategories, normalizeProducts, Product, StoreCategory } from './catalog';
 import { getPublicApiBase } from './store-env';
 
-type InitialCatalog = { products?: Product[]; categories?: StoreCategory[]; live?: boolean };
+type InitialCatalog = { products?: Product[]; categories?: StoreCategory[]; live?: boolean; total?: number; pages?: number };
 export function useCatalog(initial?: InitialCatalog, slice?: { page: number; size: number }) {
   const [products, setProducts] = useState<Product[]>(initial?.products || []);
   const [categories, setCategories] = useState<StoreCategory[]>(initial?.categories || []);
   const [live, setLive] = useState(!!initial?.live);
   const [loading, setLoading] = useState(!initial);
   const [error, setError] = useState('');
-  const [total, setTotal] = useState<number | null>(initial?.products?.length ?? null);
-  const [pages, setPages] = useState<number | null>(null);
+  // The server already knows the catalogue total for the page it rendered; keep it so the first paint shows it.
+  const [total, setTotal] = useState<number | null>(initial?.total ?? initial?.products?.length ?? null);
+  const [pages, setPages] = useState<number | null>(initial?.pages ?? null);
   const [attempt,setAttempt] = useState(0);
   const retry = () => setAttempt(n => n + 1);
   useEffect(() => {

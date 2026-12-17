@@ -502,3 +502,15 @@ html,body{overflow-x:hidden}
 .nav-more-toggle svg{width:12px;height:12px;opacity:.7}
 .store-nav .nav-optional{display:none}
 @media(min-width:1181px){.store-nav .nav-optional{display:inline-flex}}
+
+/* The grouped entry reads as a short, even list: one destination per line, real spacing, no wall of text. */
+.nav-more-panel{min-width:250px;padding:10px 0}
+.nav-more-panel a{display:flex;align-items:center;min-height:38px;padding:0 18px;font:500 13px/1.4 'Alexandria',sans-serif;color:#3c403a;white-space:nowrap}
+.nav-more-panel a + a{border-top:1px solid #efece5}
+/* The count is a chip of its own, spaced from the icon it belongs to and from the next one. */
+.store-count-link{display:inline-flex;align-items:center;gap:3px;position:relative}
+.store-count-link small{min-width:17px;height:17px;display:inline-grid;place-items:center;background:#20241f;color:#fff;font-size:10px;line-height:1;border-radius:999px;padding:0 4px;transform:translateY(-6px)}
+.store-tools{gap:14px}
+@media(max-width:760px){.store-tools{gap:10px}.store-count-link small{min-width:15px;height:15px;font-size:9px}}
+/* A destination that is already in the row is not repeated in the grouped list. */
+@media(min-width:1181px){.nav-more-panel .menu-optional{display:none}}

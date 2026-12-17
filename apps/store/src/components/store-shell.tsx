@@ -59,7 +59,9 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
   // الفروع stays visible at every width: it is a destination he wants in front of the customer. The home link
   // steps aside first because the logo already goes home, then the two seasonal ones.
   const optionalHrefs = new Set(['/new-arrivals', '/size-guide', '/']);
+  // One line per destination: a link that is already in the row is not repeated inside the menu.
   const menuLinks = [...moreLinks, ...primaryLinks.filter(item => optionalHrefs.has(item.href))]
+    .filter(item => item.href && item.label)
     .filter((item, index, all) => all.findIndex(other => other.href === item.href) === index);
   function search() { const value = query.trim(); if (value) window.location.href = `/search?q=${encodeURIComponent(value)}`; }
   return <>
@@ -72,7 +74,7 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
         <div className={`nav-more ${moreOpen ? 'open' : ''}`}>
           <button type="button" className="nav-more-toggle" aria-expanded={moreOpen} aria-haspopup="true" onClick={() => setMoreOpen(v => !v)}>خدمة العملاء<ChevronDown size={14}/></button>
           <div className="nav-more-panel" role="menu">
-            {menuLinks.map(item => <Link key={`${item.href}-${item.label}`} role="menuitem" href={safeHref(item.href)} onClick={() => { setMoreOpen(false); setMenuOpen(false); }}>{item.label}</Link>)}
+            {menuLinks.map(item => <Link key={`${item.href}-${item.label}`} className={optionalHrefs.has(item.href) ? 'menu-optional' : undefined} role="menuitem" href={safeHref(item.href)} onClick={() => { setMoreOpen(false); setMenuOpen(false); }}>{item.label}</Link>)}
           </div>
         </div>
       </nav>
