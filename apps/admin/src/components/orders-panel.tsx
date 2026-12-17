@@ -102,6 +102,8 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
   const [cancelReason, setCancelReason] = useState('');
+  // Choosing the empty option used to do nothing at all: the button was disabled and nothing said why.
+  const [payEmptyWarning, setPayEmptyWarning] = useState(false);
   const [returnReason, setReturnReason] = useState('');
   const [payTarget, setPayTarget] = useState('');
   const [payMethod, setPayMethod] = useState('instapay');
@@ -236,12 +238,13 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
             {canPay && nextPay.length > 0 && (
               <section className="drawer-section"><h3>الدفع</h3>
                 <div className="form-grid">
-                  <label className="form-field"><span>الحالة الجديدة</span><select value={payTarget} onChange={(e) => setPayTarget(e.target.value)}><option value="">اختر…</option>{nextPay.map((s) => <option key={s} value={s}>{PAYMENT_STATUS[s]}</option>)}</select></label>
+                  <label className="form-field"><span>الحالة الجديدة</span><select value={payTarget} onChange={(e) => { setPayTarget(e.target.value); setPayEmptyWarning(false); }}><option value="">اختر…</option>{nextPay.map((s) => <option key={s} value={s}>{PAYMENT_STATUS[s]}</option>)}</select></label>
                   <label className="form-field"><span>طريقة الدفع</span><select value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>{Object.entries(PAY_METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
                   <label className="form-field"><span>مرجع التحويل / رقم العملية</span><input value={payRef} onChange={(e) => setPayRef(e.target.value)} dir="ltr" /></label>
                   <label className="form-field"><span>ملاحظة التحقق</span><input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="تم مطابقة التحويل مع كشف الحساب" /></label>
                 </div>
-                <BusyButton type="button" className="primary-action compact" busy={busy} busyLabel="جارٍ حفظ الدفع…" disabled={!payTarget} onClick={() => run(`تم تحديث حالة الدفع: ${PAYMENT_STATUS[payTarget]}`, () => db.rpc('set_order_payment_status', { p_order: id, p_status: payTarget, p_method: payMethod, p_reference: payRef.trim() || null, p_note: payNote.trim() || null }), () => { setPayTarget(''); setPayRef(''); setPayNote(''); })}>حفظ حالة الدفع</BusyButton>
+                {payEmptyWarning && <div className="inline-error" role="alert">اختر الحالة الجديدة أولًا — لا يوجد ما يُحفظ بدون اختيار.</div>}
+                <BusyButton type="button" className="primary-action compact" busy={busy} busyLabel="جارٍ حفظ الدفع…" onClick={() => { if (!payTarget) { setPayEmptyWarning(true); return; } setPayEmptyWarning(false); void run(`تم تحديث حالة الدفع: ${PAYMENT_STATUS[payTarget]}`, () => db.rpc('set_order_payment_status', { p_order: id, p_status: payTarget, p_method: payMethod, p_reference: payRef.trim() || null, p_note: payNote.trim() || null }), () => { setPayTarget(''); setPayRef(''); setPayNote(''); }); }}>حفظ حالة الدفع</BusyButton>
                 {order.payment_verified_at && <p className="form-hint">آخر تحقق: {when(order.payment_verified_at)} · المرجع: {order.payment_reference || '—'}</p>}
               </section>
             )}
