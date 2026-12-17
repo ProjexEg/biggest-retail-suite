@@ -91,7 +91,7 @@ const nav:NavItem[] = [
   {key:'settings',label:'الإعدادات',icon:Settings,group:'الإدارة والتقارير',roles:['super_admin','admin']},
   {key:'approvals',label:'الموافقات والصلاحيات',icon:ShieldCheck,group:'الحوكمة',roles:['super_admin','admin']},
   {key:'team_admin',label:'الموظفون والحضور (إدارة)',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin']},
-  {key:'attendance_ops',label:'إجازات وعطلات واعتراضات',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin']},
+  {key:'attendance_ops',label:'إجازات وعطلات واعتراضات',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin','branch']},
   {key:'system_admin',label:'إعدادات النظام المتقدمة',icon:Settings,group:'الحوكمة',roles:['super_admin','admin']},
 ];
 
