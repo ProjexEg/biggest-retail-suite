@@ -814,7 +814,7 @@ export function AttendanceEventsTable({ db, profile, branches, refreshKey }: { d
     defaultSort={{ column: 'occurred_at', asc: false }} refreshKey={refreshKey} exportName="attendance-events" canExport emptyTitle="لا توجد أحداث حضور" />;
 }
 
-export function PermissionGrantsTable({ db, companyId, refreshKey, canDecide, onDecision }: { db: any; companyId: string; refreshKey: number; canDecide: boolean; onDecision: (id: string, approve: boolean) => void }) {
+export function PermissionGrantsTable({ db, companyId, refreshKey, canDecide, onDecision, onRevoke }: { db: any; companyId: string; refreshKey: number; canDecide: boolean; onDecision: (id: string, approve: boolean) => void; onRevoke?: (id: string) => void }) {
   // an approved grant past its expiry is expired, whatever the stored status still says
   const grantState = (r: any) => r.status === 'approved' && r.expires_at && new Date(r.expires_at).getTime() < Date.now() ? 'expired' : r.status;
   const columns: Col[] = [
@@ -822,7 +822,13 @@ export function PermissionGrantsTable({ db, companyId, refreshKey, canDecide, on
     { key: 'req', header: 'مقدم الطلب', render: (r) => <div className="permission-meaning"><b>{dash(r.requester?.full_name)}</b><span>{r.scope === 'branch' ? 'الفرع' : 'الشركة'}{r.approver?.full_name ? ' · اعتمدها ' + r.approver.full_name : ''}</span></div>, exportValue: (r) => r.requester?.full_name },
     { key: 'st', header: 'الحالة', sort: 'status', render: (r) => { const state = grantState(r); return <div className="permission-meaning"><span className={`state ${state === 'approved' ? 'green' : state === 'pending' ? 'amber' : state === 'rejected' ? 'red' : 'grey'}`}>{stateLabel[state] || state}</span><span>{grantState(r) === 'expired' ? 'انتهت' : (r.remaining_uses ?? 1) + ' استخدام'} · تنتهي {when(r.expires_at)}</span></div>; }, exportValue: (r) => stateLabel[grantState(r)] || grantState(r) },
     { key: 'why', header: 'السبب', render: (r) => dash(r.reason), exportValue: (r) => r.reason },
-    { key: 'act', header: 'إجراء', render: (r) => r.status === 'pending' && canDecide ? <span className="decision-actions"><button type="button" className="table-action" onClick={() => onDecision(r.id, true)}>موافقة</button><button type="button" className="table-action danger" onClick={() => onDecision(r.id, false)}>رفض</button></span> : '—' },
+    { key: 'act', header: 'إجراء', render: (r) => {
+        // A live grant can be ended before its clock: the super admin revokes, and the holder loses it on the next look.
+        const live = grantState(r) === 'approved';
+        if (canDecide && r.status === 'pending') return <span className="decision-actions"><button type="button" className="table-action" onClick={() => onDecision(r.id, true)}>موافقة</button><button type="button" className="table-action danger" onClick={() => onDecision(r.id, false)}>رفض</button></span>;
+        if (canDecide && live && onRevoke) return <button type="button" className="table-action danger" onClick={() => onRevoke(r.id)}>إلغاء الصلاحية</button>;
+        return '—';
+      } },
   ];
   const filters: FilterDef[] = [
     { key: 'st', label: 'الحالة', kind: 'select', column: 'status', options: Object.entries(stateLabel).map(([value, label]) => ({ value, label })) },

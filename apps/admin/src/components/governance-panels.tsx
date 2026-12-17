@@ -189,7 +189,7 @@ function Inbox({ db, profile, notify }: Props) {
       <ErrorLine text={err} />
     </Box>
     <Box title="سجل التصاريح">
-      <PermissionGrantsTable db={db} companyId={profile.company_id} refreshKey={tick} canDecide={false} onDecision={() => undefined} />
+      <PermissionGrantsTable db={db} companyId={profile.company_id} refreshKey={tick} canDecide={false} onDecision={() => undefined} onRevoke={(id) => void db.rpc('revoke_permission_grant', { p_grant: id }).then(() => setTick(n => n + 1))} />
     </Box>
   </>;
 }
