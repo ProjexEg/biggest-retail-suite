@@ -241,7 +241,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
             </section>
 
             {canShip && <div className="drawer-actions"><button type="button" disabled={busy} className="primary-action" onClick={() => move('shipped')}>تم صرف الطلب من المخزن <ArrowRight size={15}/></button></div>}
-            {(canMove || canShip) && (NEXT_STATUS[order.status] || []).length > 0 && (
+            {canMove && (NEXT_STATUS[order.status] || []).length > 0 && (
               <section className="drawer-section"><h3>حالة الطلب</h3>
                 {(NEXT_STATUS[order.status] || []).includes('cancelled') && <label className="form-field"><span>سبب الإلغاء (مطلوب عند الإلغاء)</span><input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="مثال: العميل ألغى عبر واتساب" /></label>}
                 <div className="drawer-actions">{(NEXT_STATUS[order.status] || []).filter((to) => canMove || to === 'shipped').filter((to) => !(isWarehouse && to !== 'shipped')).map((to) => <button key={to} type="button" disabled={busy} className={to === 'cancelled' ? 'table-action danger' : 'primary-action compact'} onClick={() => move(to)}>{ACTION_LABEL[to]}</button>)}</div>
