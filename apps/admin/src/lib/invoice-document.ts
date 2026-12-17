@@ -42,6 +42,18 @@ export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
   .totals div + div { border-top: 1px dashed #ddd; }
   .totals .grand { border-top: 2px solid #111; border-bottom: 2px solid #111; font-size: 14px; font-weight: 700; padding: 8px 0; }
   .foot { margin-top: 16px; font-size: 10px; color: #444; }
+  /* On a phone the preview has to fit the screen the owner is holding; the paper stays A4 through @page. */
+  @media screen and (max-width: 620px) {
+    body { padding: 0; font-size: 11px; }
+    .head { flex-direction: column; gap: 6px; }
+    .no { min-width: 0; text-align: right; } .no b { font-size: 17px; }
+    .parties { grid-template-columns: 1fr; gap: 6px; margin: 8px 0; }
+    .party { min-height: 0; padding: 8px 10px; }
+    table { table-layout: fixed; }
+    th, td { padding: 3px 3px; font-size: 9.5px; word-break: break-word; }
+    td.c, th.c { white-space: normal; }
+    .totals { width: 100%; }
+  }
   </style></head><body>
   <div class="head"><div><h1>${esc(companyName)}</h1><div class="sub">فاتورة مبيعات</div></div>
     <div class="no"><span class="sub">رقم الفاتورة</span><b>${esc(inv.invoiceNo)}</b><span class="sub">${esc(date(inv.at))}</span></div></div>
@@ -70,6 +82,12 @@ export function invoiceReceiptHtml(inv: Invoice, companyName = 'BIGGEST'): strin
   .c { text-align: center; white-space: nowrap; } .l { text-align: right; max-width: 42mm; overflow-wrap: anywhere; } .b { font-weight: 700; } .money { white-space: nowrap; unicode-bidi: isolate; } .mono { font-family: Consolas, monospace; direction: ltr; display: inline-block; } .sm { font-size: 9px; color: #333; }
   .totals { margin-top: 6px; font-size: 11px; } .totals div { display: flex; justify-content: space-between; } .grand { font-weight: 700; font-size: 13px; border-top: 1px solid #000; margin-top: 3px; padding-top: 3px; }
   .foot { margin-top: 8px; text-align: center; font-size: 9px; color: #333; }
+  /* The roll is 80mm wide on paper; on a phone the preview fills the screen instead of a fixed 420px frame. */
+  @media screen and (max-width: 620px) {
+    body { width: auto; max-width: 100%; padding: 0 2mm; font-size: 12px; }
+    .l { max-width: none; }
+    th, td { font-size: 11px; }
+  }
   </style></head><body>
   <h1>${esc(companyName)}</h1><div class="sub">${esc(inv.branch || '')}</div>
   ${inv.branchAddress ? `<div class="sub">${esc(inv.branchAddress)}</div>` : ''}${inv.branchPhone ? `<div class="sub" dir="ltr">${esc(inv.branchPhone)}</div>` : ''}
@@ -90,7 +108,11 @@ export function printHtml(html: string, format: DocumentFormat = 'a4') {
   const frame = document.createElement('iframe');
   frame.id = 'biggest-print-frame';
   frame.setAttribute('aria-hidden', 'true');
-  frame.style.cssText = `position:fixed;top:0;left:-10000px;border:0;${format === 'receipt' ? 'width:420px;height:900px;' : 'width:900px;height:1000px;'}`;
+  // The frame is the preview the phone shows, so it takes the screen width when the screen is the smaller one;
+  // the printed sheet is still A4 (or 80mm) because that is what @page in the document says.
+  const width = format === 'receipt' ? 'min(420px, 100vw)' : 'min(900px, 100vw)';
+  const height = format === 'receipt' ? '900px' : '1000px';
+  frame.style.cssText = `position:fixed;top:0;left:-10000px;border:0;width:${width};height:${height};`;
   document.body.appendChild(frame);
   const doc = frame.contentDocument;
   if (!doc) { frame.remove(); return false; }

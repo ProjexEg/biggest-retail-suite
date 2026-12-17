@@ -94,7 +94,7 @@ export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: an
           <div className="table-scroll srv-table"><table className="pro-table"><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th></tr></thead><tbody>
             {(open.sale_lines || []).map((l: any, i: number) => <tr key={i}><td data-label="الصنف">{l.variants?.models?.name} <span className="code-text">{l.variants?.sku}</span><br /><small>{l.variants?.color_name} · {l.variants?.size}</small></td><td data-label="الكمية">{l.quantity}</td><td data-label="السعر">{money(l.unit_price_minor)}</td></tr>)}
           </tbody></table></div>
-          <div className="model-row-actions" style={{ marginTop: 10 }}>
+          <div className="model-row-actions print-actions" style={{ marginTop: 10 }}>
             <button type="button" className="primary-action" onClick={() => void printWithCap('a4')}>{invoicePrints.invoice > 0 ? 'إعادة طباعة A4' : 'طباعة A4'}</button>
             <button type="button" className="secondary-action" onClick={() => void printWithCap('receipt')}>{invoicePrints.receipt > 0 ? 'إعادة طباعة إيصال' : 'طباعة إيصال'}</button>
             {(invoicePrints.invoice > 0 || invoicePrints.receipt > 0) && <span className="print-count">طُبعت {invoicePrints.invoice + invoicePrints.receipt} مرة</span>}

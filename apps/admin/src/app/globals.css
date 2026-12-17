@@ -734,6 +734,13 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
 
 /* A copy says so: the count sits next to the button that makes it. */
 .print-count{font-size:12px;color:#4b5c52;background:#eef5ef;border-radius:999px;padding:4px 10px;white-space:nowrap}
+/* The invoice print row keeps both papers reachable after one of them is printed: the counter
+   drops to its own line instead of squeezing the second button off a phone screen. */
+@media(max-width:760px){
+  .print-actions{flex-wrap:wrap}
+  .print-actions>button{flex:1 1 100%;min-height:44px}
+  .print-actions .print-count{flex:1 0 100%;text-align:center}
+}
 
 /* Touch targets on a phone: the notification switch is 26px tall, so its hit box grows to 44px while the control keeps
    its size and position; the same for the native selects that stand in for segmented controls. */
