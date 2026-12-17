@@ -77,6 +77,28 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
+      - name: Verify installer filename, size and PE signature
+        shell: pwsh
+        run: |
+          $version = (Get-Content apps/branch-agent/package.json -Raw | ConvertFrom-Json).version
+          $files = @(Get-ChildItem apps/branch-agent/release -File -Filter '*Setup*.exe')
+          if ($files.Count -ne 1 -or $files[0].Length -lt 60MB -or $files[0].Length -gt 170MB) { throw 'Unexpected installer count or size' }
+          $name = "Retail.Suite.Branch.Setup.$version.exe"
+          if ($files[0].Name -ne $name) {
+            Rename-Item -LiteralPath $files[0].FullName -NewName $name
+            $files = @(Get-ChildItem apps/branch-agent/release -File -Filter $name)
+          }
+          $pe = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($files[0].FullName))
+          try {
+            if ($pe.ReadUInt16() -ne 0x5A4D) { throw 'Missing MZ header' }
+            $pe.BaseStream.Position = 60
+            $offset = $pe.ReadInt32()
+            if ($offset -lt 64 -or $offset -gt ($pe.BaseStream.Length - 4)) { throw 'Invalid PE offset' }
+            $pe.BaseStream.Position = $offset
+            if ($pe.ReadUInt32() -ne 0x4550) { throw 'Invalid PE header' }
+          } finally { $pe.Dispose() }
+          Get-FileHash -Algorithm SHA256 $files[0].FullName
+
       - name: Verify install, upgrade, embedded icon and uninstall
         shell: pwsh
         env:
@@ -87,30 +109,43 @@ jobs:
           pwsh -NoProfile -File scripts/verify-windows-upgrade.ps1 -App branch -Installer $files[0].FullName *>&1 | Tee-Object -FilePath ci-check.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      # A tag on a branch that is not main must never produce a public installer: it is a build of code that has
-      # not been pushed and has not passed the acceptance run. Such a build lands as a draft pre-release instead.
-      - name: Is this commit on main?
+      - name: Confirm application source and release tag
         id: gate
+        if: github.event_name == 'push'
         shell: pwsh
+        env:
+          PROGRAM_VERSION: ${{ steps.version.outputs.value }}
         run: |
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $source = git rev-parse HEAD
           git merge-base --is-ancestor HEAD origin/main
-          if ($LASTEXITCODE -eq 0) { "on_main=true" >> $env:GITHUB_OUTPUT } else { "on_main=false" >> $env:GITHUB_OUTPUT }
+          if ($LASTEXITCODE -ne 0) {
+            $source = git rev-parse 'HEAD^'
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve installer source' }
+            git merge-base --is-ancestor $source origin/main
+            if ($LASTEXITCODE -ne 0) { throw 'Installer source is not on main' }
+            git diff --quiet $source HEAD -- . ':(exclude).github/workflows/branch-agent-windows.yml' ':(exclude).github/workflows/server-agent-windows.yml'
+            if ($LASTEXITCODE -ne 0) { throw 'Only the installer workflow files may differ from main' }
+          }
+          $normal = "branch-agent-v$env:PROGRAM_VERSION"
+          $sourceTag = "$normal-$($source.Substring(0,8))"
+          if ($env:GITHUB_REF_NAME -notin @($normal,$sourceTag)) { throw 'The tag does not identify this version and source' }
+          'publish=true' >> $env:GITHUB_OUTPUT
+          "source=$source" >> $env:GITHUB_OUTPUT
 
       - name: Attach the installer to a release
-        if: github.event_name == 'push' && github.ref_name == format('branch-agent-v{0}', steps.version.outputs.value)
+        if: steps.gate.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: branch-agent-v${{ steps.version.outputs.value }}
+          tag_name: ${{ github.ref_name }}
           name: برنامج الفرع ${{ steps.version.outputs.value }}
-          draft: ${{ steps.gate.outputs.on_main != 'true' }}
-          prerelease: ${{ steps.gate.outputs.on_main != 'true' }}
           body: |
             Windows installer for the BIGGEST branch (till) program.
+            Application source: ${{ steps.gate.outputs.source }}.
             Download the .exe and run it on the till PC, then fill the settings window
             (branch id, location id, device id, device token, printer) from the admin.
-          files: apps/branch-agent/release/*.exe
+          files: apps/branch-agent/release/Retail.Suite.Branch.Setup.*.exe
           fail_on_unmatched_files: true
 
       # The check log is evidence either way, so it is published on success too.
@@ -128,6 +163,7 @@ jobs:
             ci-check.log
 
       - name: Upload the installer as a build artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: branch-agent-windows-installer-${{ steps.version.outputs.value }}

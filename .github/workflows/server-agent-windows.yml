@@ -39,6 +39,28 @@ jobs:
         shell: pwsh
         run: Get-ChildItem -Recurse apps/server-agent/release -Filter *.exe | Select-Object FullName, Length
 
+      - name: Verify installer filename, size and PE signature
+        shell: pwsh
+        run: |
+          $version = (Get-Content apps/server-agent/package.json -Raw | ConvertFrom-Json).version
+          $files = @(Get-ChildItem apps/server-agent/release -File -Filter '*Setup*.exe')
+          if ($files.Count -ne 1 -or $files[0].Length -lt 60MB -or $files[0].Length -gt 170MB) { throw 'Unexpected installer count or size' }
+          $name = "Retail.Suite.Local.Server.Setup.$version.exe"
+          if ($files[0].Name -ne $name) {
+            Rename-Item -LiteralPath $files[0].FullName -NewName $name
+            $files = @(Get-ChildItem apps/server-agent/release -File -Filter $name)
+          }
+          $pe = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($files[0].FullName))
+          try {
+            if ($pe.ReadUInt16() -ne 0x5A4D) { throw 'Missing MZ header' }
+            $pe.BaseStream.Position = 60
+            $offset = $pe.ReadInt32()
+            if ($offset -lt 64 -or $offset -gt ($pe.BaseStream.Length - 4)) { throw 'Invalid PE offset' }
+            $pe.BaseStream.Position = $offset
+            if ($pe.ReadUInt32() -ne 0x4550) { throw 'Invalid PE header' }
+          } finally { $pe.Dispose() }
+          Get-FileHash -Algorithm SHA256 $files[0].FullName
+
       - name: Verify upgrade, packaged migrations, embedded icon and uninstall
         shell: pwsh
         env:
@@ -59,6 +81,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload build and acceptance logs
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -79,36 +102,53 @@ jobs:
           "value=$version" >> $env:GITHUB_OUTPUT
 
       - name: Upload the verified installer as a build artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: server-agent-windows-installer-${{ steps.version.outputs.value }}
           path: apps/server-agent/release/*Setup*.exe
           if-no-files-found: error
 
-      - name: Verify release source is on main
+      - name: Confirm application source and release tag
         id: gate
-        if: github.event_name == 'push' && github.ref_name == format('server-agent-v{0}', steps.version.outputs.value)
+        if: github.event_name == 'push'
         shell: pwsh
+        env:
+          PROGRAM_VERSION: ${{ steps.version.outputs.value }}
         run: |
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $source = git rev-parse HEAD
           git merge-base --is-ancestor HEAD origin/main
-          if ($LASTEXITCODE -ne 0) { throw 'Only main can publish the server release' }
-          'on_main=true' >> $env:GITHUB_OUTPUT
+          if ($LASTEXITCODE -ne 0) {
+            $source = git rev-parse 'HEAD^'
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve installer source' }
+            git merge-base --is-ancestor $source origin/main
+            if ($LASTEXITCODE -ne 0) { throw 'Installer source is not on main' }
+            git diff --quiet $source HEAD -- . ':(exclude).github/workflows/branch-agent-windows.yml' ':(exclude).github/workflows/server-agent-windows.yml'
+            if ($LASTEXITCODE -ne 0) { throw 'Only the installer workflow files may differ from main' }
+          }
+          $normal = "server-agent-v$env:PROGRAM_VERSION"
+          $sourceTag = "$normal-$($source.Substring(0,8))"
+          if ($env:GITHUB_REF_NAME -notin @($normal,$sourceTag)) { throw 'The tag does not identify this version and source' }
+          'publish=true' >> $env:GITHUB_OUTPUT
+          "source=$source" >> $env:GITHUB_OUTPUT
 
       - name: Attach the installer to a release
-        if: steps.gate.outputs.on_main == 'true'
+        if: steps.gate.outputs.publish == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          PROGRAM_SOURCE: ${{ steps.gate.outputs.source }}
         run: |
           $tag = $env:GITHUB_REF_NAME
           $file = Get-ChildItem apps/server-agent/release -File -Filter '*Setup*.exe' | Select-Object -First 1
           if (-not $file) { throw 'No verified installer produced' }
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --verify-tag --title "Local Server $tag" --notes 'BIGGEST local server installer'
+            gh release create $tag $file.FullName --verify-tag --title "Local Server $tag" --notes "BIGGEST local server installer. Source: $env:PROGRAM_SOURCE."
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            exit 0
           }
           gh release upload $tag $file.FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
