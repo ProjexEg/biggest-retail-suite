@@ -299,9 +299,9 @@ table.grid tr:last-child td{border-bottom:0}
     </section>
 
     <section id="salesView" class="hidden">
-      <div class="card"><div class="card-head"><h2>الفواتير والمبيعات</h2><small id="salesMeta">فواتير الفرع من نفس قاعدة بيانات الموقع</small><button class="btn small" id="salesReload">تحديث</button></div>
+      <div class="card"><div class="card-head"><h2 id="salesTitle">الفواتير والمبيعات</h2><small id="salesMeta">فواتير الفرع من نفس قاعدة بيانات الموقع</small><button class="btn small" id="salesReload">تحديث</button></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
-          <label class="search-box"><span>⌕</span><input id="salesSearch" placeholder="رقم الفاتورة…"/></label><select id="salesBranch" class="status-select"><option value="">كل الفروع</option></select><select id="salesStatus" class="status-select"><option value="">كل الحالات</option><option value="posted">مرحّلة</option><option value="voided">ملغاة</option></select>
+          <label class="search-box"><span>⌕</span><input id="salesSearch" placeholder="رقم الفاتورة…"/></label><select id="salesBranch" class="status-select hidden" disabled aria-label="الفرع"><option value="">كل الفروع</option></select><select id="salesStatus" class="status-select"><option value="">كل الحالات</option><option value="posted">مرحّلة</option><option value="voided">ملغاة</option></select>
           <label class="date-box">من <input type="date" lang="ar-EG" id="salesFrom"/></label>
           <label class="date-box">إلى <input type="date" lang="ar-EG" id="salesTo"/></label>
           <button class="btn" data-clear="sales">مسح</button>
@@ -466,8 +466,10 @@ async function refreshSummary(){try{const d=await request('/v1/summary');
     if(Array.isArray(d.syncIssues)&&d.syncIssues.length){const box=$('syncIssues');const label={['sale.posted']:'فاتورة',['return.posted']:'مرتجع',['shift.closed']:'وردية',['cash.moved']:'حركة نقدية',['stock.received']:'استلام',['stock.counted']:'جرد',['sale.voided']:'إلغاء فاتورة',['supplier_return.posted']:'مرتجع مورد'};box.style.display='block';box.innerHTML='<b>حركات لسه ما وصلتش للسيرفر — كل واحدة بسببها:</b><ul class="issue-list">'+d.syncIssues.map((x)=>`<li><span class="issue-chip">${esc(x.document||label[x.type]||x.type)}</span><span class="issue-type">${esc(label[x.type]||x.type)}${x.attempts?` · محاولة ${esc(x.attempts)}`:''}</span><p class="issue-reason">${esc(x.reason||'بدون سبب مسجل')}</p></li>`).join('')+'</ul>'}else if(!d.quotaWarning){$('syncIssues').style.display='none'}
     if(d.recovery&&!window.__recoveryShown){window.__recoveryShown=true;const bar=document.createElement('div');bar.id='recoveryBar';bar.innerHTML=`<span>${esc(d.recovery)}</span><button type="button" aria-label="إغلاق">×</button>`;document.body.appendChild(bar);bar.querySelector('button').onclick=()=>bar.remove()}$('todaySales').textContent=fmt(d.today.total_minor);$('todayCount').textContent=Number(d.today.invoices).toLocaleString('ar-EG');$('pendingCount').textContent=Number(d.pending).toLocaleString('ar-EG');$('productCount').textContent=Number(d.products||0).toLocaleString('ar-EG');currentShift=d.shift;$('shiftBtn').textContent=currentShift?'إغلاق الوردية':'فتح الوردية';$('shiftBtn').classList.toggle('primary',!!currentShift);$('connection').innerHTML='<i class="dot"></i> الخدمة المحلية متصلة';const blocked=Number(d.blocked||0);$('syncPill').innerHTML=blocked?`<i class="dot red"></i> ${blocked} فاتورة متوقفة عن المزامنة`:d.pending?`<i class="dot amber"></i> ${d.pending} في انتظار المزامنة`:'<i class="dot"></i> المزامنة محدثة';if(blocked)message('فيه '+blocked+' حركة مش متزامنة من فترة — متأكدش إنها وصلت للسيرفر. راجع النت أو كلم الإدارة.','error');}catch(e){$('connection').innerHTML='<i class="dot red"></i> تعذر الاتصال';$('syncPill').innerHTML='<i class="dot red"></i> غير متاح'}}
 async function search(autoAdd){const text=$('search').value.trim();if(!text)return;try{const rows=await request('/v1/catalog/search?q='+encodeURIComponent(text));renderProducts(rows);if(autoAdd===false)return;const exact=rows.filter(x=>String(x.barcode||'')===text||String(x.sku||'')===text);if(exact.length===1)add(exact[0]);else if(exact.length>1)message('الكود '+text+' مطبوع على أكثر من مقاس. اختر الصنف من القائمة.','error');}catch(e){message(e.message,'error')}}
-function renderProducts(rows){$('resultCount').textContent=rows.length+' نتيجة';if(!rows.length){$('products').innerHTML='<div class="empty"><b>لا توجد نتائج</b>راجع الباركود أو تأكد من تحميل كتالوج الفرع.</div>';return}$('products').innerHTML=rows.map((x,i)=>{const available=Math.max(0,Number(x.available??x.on_hand??0)-Number(x.reserved||0));const label=available===0?'غير متاح':available<=3?`متبقي ${available}`:`المتاح ${available}`;return `<button class="product" data-index="${i}"><span class="sku">${esc(x.model_code)} · ${esc(x.sku)}</span><strong>${esc(x.name)}</strong><div class="variant-meta">${esc(x.size)} · ${esc(x.color)}</div><div class="product-bottom"><span class="price">${fmt(x.price_minor)}</span><span class="available ${available===0?'none':available<=3?'low':''}">${label}</span></div></button>`}).join('');document.querySelectorAll('.product').forEach((b,i)=>b.onclick=()=>add(rows[i]));}
-function add(x){const available=Math.max(0,Number(x.available??x.on_hand??0)-Number(x.reserved||0));if(available<=0){message('لا توجد كمية متاحة من هذا المقاس واللون.','error');return}const found=cart.find(a=>a.variantId===x.variant_id);if(found){if(found.quantity+1>available){message('وصلت للكمية المتاحة من هذا المتغير.','error');return}found.quantity++}else cart.push({variantId:x.variant_id,sku:x.sku,name:x.name,size:x.size,color:x.color,priceMinor:Number(x.price_minor),quantity:1,available});drawCart();$('search').value='';$('search').focus()}
+// Catalog and inventory APIs already report net availability. Subtract reservations only for legacy raw balances.
+function availableUnits(row){const total=Number(row.available??row.available_quantity??(Number(row.on_hand??0)-Number(row.reserved??0)));return Number.isFinite(total)?Math.max(0,total):0}
+function renderProducts(rows){$('resultCount').textContent=rows.length+' نتيجة';if(!rows.length){$('products').innerHTML='<div class="empty"><b>لا توجد نتائج</b>راجع الباركود أو تأكد من تحميل كتالوج الفرع.</div>';return}$('products').innerHTML=rows.map((x,i)=>{const available=availableUnits(x);const label=available===0?'غير متاح':available<=3?`متبقي ${available}`:`المتاح ${available}`;return `<button class="product" data-index="${i}"><span class="sku">${esc(x.model_code)} · ${esc(x.sku)}</span><strong>${esc(x.name)}</strong><div class="variant-meta">${esc(x.size)} · ${esc(x.color)}</div><div class="product-bottom"><span class="price">${fmt(x.price_minor)}</span><span class="available ${available===0?'none':available<=3?'low':''}">${label}</span></div></button>`}).join('');document.querySelectorAll('.product').forEach((b,i)=>b.onclick=()=>add(rows[i]));}
+function add(x){const available=availableUnits(x);if(available<=0){message('لا توجد كمية متاحة من هذا المقاس واللون.','error');return}const found=cart.find(a=>a.variantId===x.variant_id);if(found){found.available=available;if(found.quantity+1>available){message('وصلت للكمية المتاحة من هذا المتغير.','error');return}found.quantity++}else cart.push({variantId:x.variant_id,sku:x.sku,name:x.name,size:x.size,color:x.color,priceMinor:Number(x.price_minor),quantity:1,available});drawCart();$('search').value='';$('search').focus()}
 function changeQty(id,delta){const item=cart.find(x=>x.variantId===id);if(!item)return;const next=item.quantity+delta;if(next<1){cart=cart.filter(x=>x.variantId!==id)}else if(next>item.available){message('لا يمكن تجاوز الرصيد المتاح.','error');return}else item.quantity=next;drawCart()}
 function drawCart(){const total=cart.reduce((n,x)=>n+x.quantity*x.priceMinor,0);$('cartTotal').textContent=fmt(total);if(!cart.length){$('cartItems').innerHTML='<div class="cart-empty"><span class="icon">▤</span>امسح صنفًا أو ابحث عنه لإضافته إلى الفاتورة</div>';return}$('cartItems').innerHTML=cart.map(x=>`<div class="cart-row"><div class="cart-row-top"><div><strong>${esc(x.name)}</strong><small>${esc(x.sku)} · ${esc(x.size)} · ${esc(x.color)}</small></div><span class="cart-row-price">${fmt(x.priceMinor*x.quantity)}</span></div><div class="cart-row-bottom"><div class="qty"><button data-action="minus" data-id="${x.variantId}">−</button><b>${x.quantity}</b><button data-action="plus" data-id="${x.variantId}">＋</button></div><button class="remove" data-action="remove" data-id="${x.variantId}">إزالة</button></div></div>`).join('');document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{const id=b.dataset.id;if(b.dataset.action==='remove'){cart=cart.filter(x=>x.variantId!==id);drawCart()}else changeQty(id,b.dataset.action==='plus'?1:-1)});}
 let exchangeRefund=0;
@@ -573,7 +575,7 @@ async function stockSearch(e){
   try{ const rows=await request('/v1/stock/shelf?q='+encodeURIComponent(q));
     const box=input.id==='rcvSearch'?$('rcvResults'):input.id==='retSearch'?$('retResults'):$('cntResults');
     if(!rows.length){box.innerHTML='<div class="notice error">مفيش صنف بالكود أو الاسم ده في كتالوج الفرع.</div>';return}
-    box.innerHTML=rows.slice(0,8).map((r,i)=>`<button class="product" data-pick="${i}"><span class="sku">${esc(r.model_code)} · ${esc(r.sku)}</span><strong>${esc(r.name)}</strong><div class="variant-meta">${esc(r.size)} · ${esc(r.color)}</div><div class="product-bottom"><span class="available">المتاح ${r.on_hand}</span><span class="price">${r.avg_cost_minor===null?'بدون تكلفة':egp(r.avg_cost_minor)}</span></div></button>`).join('');
+    box.innerHTML=rows.slice(0,8).map((r,i)=>`<button class="product" data-pick="${i}"><span class="sku">${esc(r.model_code)} · ${esc(r.sku)}</span><strong>${esc(r.name)}</strong><div class="variant-meta">${esc(r.size)} · ${esc(r.color)}</div><div class="product-bottom"><span class="available">الرصيد الفعلي ${r.on_hand}</span><span class="price">${r.avg_cost_minor===null?'بدون تكلفة':egp(r.avg_cost_minor)}</span></div></button>`).join('');
     box.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>pick(input.id,rows[Number(b.dataset.pick)]));
   }catch(err){message(err.message,'error')}
 }
@@ -718,7 +720,7 @@ $('voidSubmit').onclick=async()=>{
     if(window.POS&&window.POS.refreshSales)await window.POS.refreshSales();
   }catch(e){$('voidHint').style.display='block';$('voidHint').textContent=e.message}
 };
-window.POS={request,message,fmt,esc,openDialog,closeDialog,refreshSummary,getShift:()=>currentShift,setShift:(v)=>{currentShift=v},loadReturnOptions};
+window.POS={request,message,fmt,esc,availableUnits,openDialog,closeDialog,refreshSummary,getShift:()=>currentShift,setShift:(v)=>{currentShift=v},loadReturnOptions};
 
 // --- returns: suggestions, per-line remove, and the exchange kept inside returns -----------------------------
 (function enhanceReturns(){
@@ -759,7 +761,7 @@ window.POS={request,message,fmt,esc,openDialog,closeDialog,refreshSummary,getShi
     const total = replacement.reduce((n, x) => n + x.priceMinor * x.quantity, 0);
     $('replaceLines').innerHTML = replacement.length ? '<table class="grid"><thead><tr><th>الصنف</th><th>الكمية</th><th>الإجمالي</th><th></th></tr></thead><tbody>' + replacement.map((x, i) => '<tr><td>' + esc(x.name) + ' <span class="code">' + esc(x.sku) + '</span></td><td><input type="number" min="1" value="' + x.quantity + '" data-replace-qty="' + i + '" style="width:70px"/></td><td>' + fmt(x.priceMinor * x.quantity) + '</td><td><button class="btn small danger" data-replace-drop="' + i + '">×</button></td></tr>').join('') + '</tbody></table>' : '';
     $('replaceLines').querySelectorAll('[data-replace-drop]').forEach((b) => { b.onclick = () => { replacement = replacement.filter((_, i) => i !== Number(b.dataset.replaceDrop)); drawReplacement(); }; });
-    $('replaceLines').querySelectorAll('[data-replace-qty]').forEach((input) => { input.onchange = () => { const i = Number(input.dataset.replaceQty); replacement[i].quantity = Math.max(1, Number(input.value) || 1); drawReplacement(); }; });
+    $('replaceLines').querySelectorAll('[data-replace-qty]').forEach((input) => { input.onchange = () => { const i = Number(input.dataset.replaceQty); const item = replacement[i]; item.quantity = Math.min(item.available, Math.max(1, Math.trunc(Number(input.value) || 1))); drawReplacement(); }; });
     const refund = Number(exchangeRefund || 0);
     const diff = total - refund;
     $('replaceDiff').innerHTML = replacement.length ? 'قيمة المرتجع ' + fmt(refund) + ' · البديل ' + fmt(total) + ' · الفرق ' + (diff === 0 ? 'صفر' : (diff > 0 ? fmt(diff) + ' على العميل' : fmt(-diff) + ' للعميل')) : 'أضف أصناف البديل من المخزون، والفرق يظهر هنا قبل أي تسجيل.';
@@ -774,7 +776,14 @@ window.POS={request,message,fmt,esc,openDialog,closeDialog,refreshSummary,getShi
       $('replaceResults').querySelectorAll('[data-replace-add]').forEach((b) => {
         b.onclick = () => {
           const x = rows[Number(b.dataset.replaceAdd)];
-          replacement.push({ variantId: x.variant_id, name: x.name, sku: x.sku, quantity: 1, priceMinor: Number(x.price_minor || x.priceMinor || 0) });
+          const available = availableUnits(x);
+          if (!available) { message('الصنف غير متاح للاستبدال.', 'error'); return; }
+          const item = replacement.find((line) => line.variantId === x.variant_id);
+          if (item) {
+            item.available = available;
+            if (item.quantity >= available) { message('وصلت للكمية المتاحة من هذا المتغير.', 'error'); return; }
+            item.quantity += 1;
+          } else replacement.push({ variantId: x.variant_id, name: x.name, sku: x.sku, size: x.size, color: x.color, quantity: 1, priceMinor: Number(x.price_minor ?? x.priceMinor ?? 0), available });
           $('replaceSearch').value = ''; $('replaceResults').innerHTML = ''; drawReplacement();
         };
       });
@@ -815,7 +824,7 @@ window.POS={request,message,fmt,esc,openDialog,closeDialog,refreshSummary,getShi
     if (mode !== 'exchange' || !replacement.length) return originalSave(event);
     await originalSave(event);
     const refund = Number(exchangeRefund || 0);
-    cart = replacement.map((x) => ({ variantId: x.variantId, name: x.name, sku: x.sku, size: '', color: '', quantity: x.quantity, priceMinor: x.priceMinor, available: 999 }));
+    cart = replacement.map((x) => ({ variantId: x.variantId, name: x.name, sku: x.sku, size: x.size, color: x.color, quantity: x.quantity, priceMinor: x.priceMinor, available: x.available }));
     exchangeRefund = refund;
     const sell = document.querySelector('[data-view="sell"]');
     if (sell) sell.click();

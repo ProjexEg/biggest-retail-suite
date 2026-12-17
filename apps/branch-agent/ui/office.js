@@ -169,7 +169,7 @@ window.OFFICE = (function () {
   // The website sorts from the column header; the till only filtered. Same rows, same columns.
   const sortState = {};
   const SORT_ACCESSORS = {
-    stockList: [(r) => r.locations?.name || '', (r) => r.variants?.sku || '', (r) => r.variants?.models?.name || '', (r) => `${r.variants?.size || ''} ${r.variants?.color_name || ''}`, (r) => Number(r.on_hand || 0), (r) => Number(r.reserved || 0), (r) => Number(r.available_quantity ?? (Number(r.on_hand || 0) - Number(r.reserved || 0)))],
+    stockList: [(r) => r.locations?.name || '', (r) => r.variants?.sku || '', (r) => r.variants?.models?.name || '', (r) => `${r.variants?.size || ''} ${r.variants?.color_name || ''}`, (r) => Number(r.on_hand || 0), (r) => Number(r.reserved || 0), (r) => P.availableUnits(r)],
     salesList: [(r) => r.invoice_no || '', (r) => r.customers?.name || '', (r) => (r.sale_lines || []).reduce((n, l) => n + Number(l.quantity || 0), 0), (r) => Number(r.total_minor || 0), (r) => Number(r.paid_minor || 0), (r) => r.status || '', (r) => Date.parse(r.occurred_at) || 0],
     returnsList: [(r) => r.document_no || '', (r) => r.reason || '', (r) => Number(r.refund_minor || 0), (r) => Date.parse(r.created_at) || 0],
     attendanceList: [(r) => r.profiles?.full_name || '', (r) => r.branches?.name || '', (r) => r.event_type || '', (r) => Number(r.points || 0), (r) => r.clock_source || '', (r) => r.reason || '', (r) => Date.parse(r.occurred_at) || 0],
@@ -360,7 +360,7 @@ window.OFFICE = (function () {
     bindSort('stockList', () => loadStock().catch(() => {}));
     const slice = renderPaged('stockList', sortRows('stockList', filtered), (row) => {
       const variant = row.variants || {};
-      const available = Number(row.available_quantity ?? (Number(row.on_hand || 0) - Number(row.reserved || 0)));
+      const available = P.availableUnits(row);
       return `<tr class="${Number(row.on_hand || 0) <= 0 ? 'row-alert' : ''}">
         <td>${esc(row.locations?.name || locationName)}</td>
         <td><span class="code">${esc(variant.sku || '—')}</span></td>
@@ -634,6 +634,15 @@ window.OFFICE = (function () {
 
   // --- sales -----------------------------------------------------------------------------
   async function loadSales(force) {
+    const branchAccount = session?.staff?.role === 'branch';
+    const branchName = context?.branch?.name;
+    const title = branchAccount ? (branchName ? `الفواتير والمبيعات · ${branchName}` : 'فواتير الفرع ومبيعاته') : MODULES.sales.title;
+    $('salesTitle').textContent = title;
+    if (view === 'sales') $('pageTitle').textContent = title;
+    const branchSelector = $('salesBranch');
+    branchSelector.classList.toggle('hidden', branchAccount);
+    branchSelector.disabled = branchAccount;
+    if (branchAccount) branchSelector.replaceChildren();
     const meta = await fetchMirror('sales', { refresh: force });
     const rows = meta.rows || [];
     // The cloud flags some invoices when they reach it (an offline oversell, say). This till knows which of its
@@ -651,8 +660,8 @@ window.OFFICE = (function () {
     $('salesMeta').textContent = `${rows.length} فاتورة · آخر تحديث ${ago(meta.ageMs)}${meta.offline ? ' · بدون إنترنت' : ''}`;
     const text = ($('salesSearch').value || '').trim().toLowerCase();
     const status = $('salesStatus').value;
-    const branchPick = $('salesBranch')?.value || '';
-    if ($('salesBranch')) {
+    const branchPick = branchAccount ? '' : branchSelector.value;
+    if (!branchAccount) {
       const names = [...new Set(rows.map((row) => row.branches?.name).filter(Boolean))];
       const current = $('salesBranch').value;
       $('salesBranch').innerHTML = '<option value="">كل الفروع</option>' + names.map((name) => `<option value="${esc(name)}"${name === current ? ' selected' : ''}>${esc(name)}</option>`).join('');
