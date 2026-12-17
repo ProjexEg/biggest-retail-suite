@@ -121,7 +121,10 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   const isWarehouse = ['stock_keeper', 'branch'].includes(role);
   const canMove = ['super_admin', 'admin', 'online_manager'].includes(role);
   const canShip = isWarehouse && String(order?.status || '') === 'preparing';
-  const canPay = ['super_admin', 'admin'].includes(role);
+  // Payment is the permission's decision, not the role's: 0173 gives it to the social account as well, and the database
+  // refuses the call without it, so the screen asks the same question the database asks.
+  const [canPay, setCanPay] = useState(false);
+  useEffect(() => { let on = true; db.rpc('has_permission', { p_permission: 'orders.verify_payment' }).then((r: any) => { if (on) setCanPay(r?.data === true); }).catch(() => { if (on) setCanPay(false); }); return () => { on = false; }; }, [db]);
   const canNote = canMove || canPay || role === 'branch';
 
   const load = useCallback(async () => {
