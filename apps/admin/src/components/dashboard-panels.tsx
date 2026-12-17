@@ -120,7 +120,7 @@ export function Transfers({ tableFactory, rows, locations, variants, role, myLoc
   </>;
 }
 
-export type ReturnForm = { saleId: string; reason: string; variant: string; quantity: string; docNo: string };
+export type ReturnForm = { saleId: string; reason: string; variant: string; quantity: string; docNo: string; lines: Record<string, string> };
 export function Returns({ table, rows, form, setForm, showCreate, sales, variants, onClose, onSave, onOpen, db }: { table?: ReactNode; rows: any[]; form: ReturnForm; setForm: Setter<ReturnForm>; showCreate: boolean; sales: any[]; variants: VariantOption[]; db: any; onClose: () => void; onSave: () => void; onOpen: () => void }) {
   // A return cannot be posted before the branch's day is open. Instead of refusing at the end of the form,
   // the screen asks the question up front and opens the day for the person, then lets the return go ahead.
@@ -189,10 +189,14 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
   }, [showCreate, form.saleId]);
   const sale = invoices.find((row: any) => row.id === form.saleId);
   const ratio = sale && grossMinor > 0 ? Number(sale.paid_minor) / grossMinor : 1;
-  const picked = lines.find((line: any) => line.variantId === form.variant);
-  const maxQty = picked ? picked.remaining : 0;
-  const qty = Number(form.quantity || 0);
-  const blocked = !form.saleId || !form.variant || qty < 1 || qty > maxQty || form.reason.trim().length < 3;
+  // Every line of the invoice can be returned at once or one at a time: the person ticks quantities, and «الكل»
+  // fills each line with everything still outstanding. post_sale_return already takes a list of lines.
+  const pickedLines = lines.map((line: any) => ({ ...line, qty: Number((form as any).lines?.[line.variantId] || 0) })).filter((line: any) => line.qty > 0);
+  const over = pickedLines.some((line: any) => line.qty > line.remaining);
+  const expected = pickedLines.reduce((sum: number, line: any) => sum + Math.round(line.unit * ratio) * line.qty, 0);
+  const blocked = !form.saleId || pickedLines.length === 0 || over || form.reason.trim().length < 3;
+  const setLine = (variantId: string, value: string) => setForm((current: any) => ({ ...current, lines: { ...(current.lines || {}), [variantId]: value } }));
+  const allLines = () => setForm((current: any) => ({ ...current, lines: Object.fromEntries(lines.map((line: any) => [line.variantId, String(line.remaining)])) }));
   // A save that never comes back must not leave the screen silent and the button live: the button locks while it runs
   // and, if the server has not answered after fifteen seconds, the screen says so and warns that it may still land.
   const submit = async () => {
@@ -203,12 +207,20 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
   };
   return <><Panel title="المرتجعات والاستبدال" sub="كل مرتجع مرتبط بفاتورة أصلية مع حركة مخزون عكسية" tools={<button type="button" className="primary-action" onClick={onOpen}><div className="form-hint">لا يمكن تسجيل مرتجع قبل فتح وردية الفرع لهذا اليوم — افتح الوردية أولًا من «ورديات الكاشير». المرتجع يحتاج أيضًا صلاحية sales.return.</div>تسجيل مرتجع</button>}><Tbl headers={['رقم المستند','الفرع','الفاتورة الأصلية','السبب','القطع','التاريخ']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.branches?.name), text(row.original_sale_id), text(row.reason), (row.return_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
     {showCreate && <Modal title="تسجيل مرتجع على فاتورة أصلية" onClose={onClose}><div className="form-grid">
-      <Field label="رقم الفاتورة"><input value={(form as any).invoiceNo || ''} placeholder="WEB-… أو INV-…" onChange={(event) => setForm((current) => ({ ...current, invoiceNo: event.target.value, saleId: '', variant: '', quantity: '1' } as any))} onBlur={async () => { const want=String((form as any).invoiceNo||'').trim(); if(!want||!db) return; const { data } = await db.from('sales').select('id,invoice_no,total_minor,occurred_at,branches(name)').eq('invoice_no', want).maybeSingle(); if (data) setForm((current) => ({ ...current, saleId: data.id, invoiceNo: data.invoice_no, variant: '', quantity: '1' } as any)); }} />{(form as any).invoiceNo && !form.saleId && <small className="form-hint">لا توجد فاتورة بهذا الرقم.</small>}{form.saleId && <small className="form-hint">تم العثور على الفاتورة — اختر الصنف والكمية.</small>}</Field>
-      <Field label="الصنف المرتجع"><select value={form.variant} disabled={!form.saleId} onChange={(event) => setForm((current) => ({ ...current, variant: event.target.value, quantity: '1' }))}>
-        <option value="">{form.saleId ? (lines.length ? 'اختر الصنف' : 'لا يوجد متبقٍ للإرجاع في هذه الفاتورة') : 'اختر الفاتورة أولًا'}</option>
-        {lines.map((line: any) => <option key={line.variantId} value={line.variantId}>{line.sku + ' — متبقٍ ' + line.remaining + ' — حصة مدفوعة ' + (Math.round(line.unit * ratio) / 100).toFixed(2) + ' للقطعة'}</option>)}
-      </select></Field>
-      <Field label="الكمية"><input type="number" min="1" max={maxQty || undefined} value={form.quantity} onChange={(event) => setForm((current) => ({ ...current, quantity: event.target.value }))}/></Field>
+      <Field label="رقم الفاتورة"><input value={(form as any).invoiceNo || ''} placeholder="WEB-… أو INV-…" onChange={(event) => setForm((current) => ({ ...current, invoiceNo: event.target.value, saleId: '', variant: '', quantity: '1', lines: {} } as any))} onBlur={async () => { const want=String((form as any).invoiceNo||'').trim(); if(!want||!db) return; const { data } = await db.from('sales').select('id,invoice_no,total_minor,occurred_at,branches(name)').eq('invoice_no', want).maybeSingle(); if (data) setForm((current) => ({ ...current, saleId: data.id, invoiceNo: data.invoice_no, variant: '', quantity: '1' } as any)); }} />{(form as any).invoiceNo && !form.saleId && <small className="form-hint">لا توجد فاتورة بهذا الرقم.</small>}{form.saleId && <small className="form-hint">تم العثور على الفاتورة — اختر الصنف والكمية.</small>}</Field>
+      <div style={{gridColumn: '1 / -1'}}>
+        <table className="data-table">
+          <thead><tr><th>الصنف</th><th>الكود</th><th>متبقٍ</th><th>الحصة المدفوعة للقطعة</th><th>الكمية المرتجعة</th></tr></thead>
+          <tbody>{lines.map((line: any) => <tr key={line.variantId}>
+            <td>{line.name || '—'}</td>
+            <td className="code-text">{line.sku}</td>
+            <td>{line.remaining}</td>
+            <td>{(Math.round(line.unit * ratio) / 100).toFixed(2)}</td>
+            <td><input type="number" min="0" max={line.remaining} value={(form as any).lines?.[line.variantId] ?? ''} onChange={(event) => setLine(line.variantId, event.target.value)}/></td>
+          </tr>)}{!lines.length && <tr><td colSpan={5} className="muted">{form.saleId ? 'لا يوجد متبقٍ للإرجاع في هذه الفاتورة' : 'اختر الفاتورة أولًا'}</td></tr>}</tbody>
+        </table>
+        <div className="model-row-actions"><button type="button" className="secondary-action" disabled={!lines.length} onClick={allLines}>الكل <RefreshCw size={14}/></button></div>
+      </div>
       <Field label="سبب المرتجع"><textarea value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field>
     </div>
     {dayOpen === false && <div className="form-hint" role="status" style={{border: '1px solid #ddd', borderRadius: 10, padding: 12, marginBottom: 12}}>
@@ -218,7 +230,7 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
       </div>
       {openMsg && <small className="muted">{openMsg}</small>}
     </div>}
-    <p className="form-hint">{picked ? 'المتبقي من هذا الصنف ' + maxQty + ' قطعة، والاسترداد المتوقع ' + (Math.round(Math.round(picked.unit * ratio) * qty) / 100).toFixed(2) : 'اختر الفاتورة ثم الصنف لعرض الكمية المتبقية والحصة المدفوعة لكل قطعة.'}</p>
+    <p className="form-hint">{pickedLines.length ? 'القطع المرتجعة ' + pickedLines.reduce((sum: number, line: any) => sum + line.qty, 0) + '، والاسترداد المتوقع ' + (Math.round(expected) / 100).toFixed(2) : 'اختر الفاتورة ثم حدد كمية لكل صنف، أو اضغط «الكل» لإرجاع الفاتورة بالكامل.'}</p>
     {slow && <p className="inline-error" role="alert">{slow}</p>}
     <button type="button" className="primary-action" disabled={blocked || saving || dayOpen !== true} onClick={submit}>{saving ? 'جارٍ تسجيل المرتجع…' : 'تسجيل المرتجع'} <RefreshCw size={16}/></button></Modal>}
   </>;
