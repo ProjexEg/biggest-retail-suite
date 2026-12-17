@@ -7,6 +7,23 @@ window.PRINTS = (function () {
   const num = (value) => Number(value || 0).toLocaleString('en-US');
   const money = (minor) => (Number(minor || 0) / 100).toFixed(2);
 
+  // The source on an order is whatever the store's utm_source said, so it arrives in English. Paper is Arabic: map the
+  // ones the shop actually uses, and give anything else a plain Arabic name instead of letting the raw value print.
+  const SOURCE_AR = {
+    direct: 'مباشر', website: 'المتجر الإلكتروني', store: 'المتجر الإلكتروني', web: 'المتجر الإلكتروني',
+    whatsapp: 'واتساب', whatsapp_business: 'واتساب', instagram: 'إنستجرام', facebook: 'فيسبوك', messenger: 'ماسنجر',
+    tiktok: 'تيك توك', snapchat: 'سناب شات', google: 'جوجل', youtube: 'يوتيوب', telegram: 'تليجرام',
+    branch: 'الفرع', shop: 'الفرع', pos: 'الفرع', office: 'المكتب', console: 'المكتب', phone: 'تليفون', call: 'تليفون',
+  };
+  function sourceLabel(source) {
+    const value = String(source == null ? '' : source).trim();
+    if (!value) return 'مباشر';
+    const known = SOURCE_AR[value.toLowerCase()];
+    if (known) return known;
+    // A value already written in Arabic stays as it is; anything else gets a plain name rather than English on paper.
+    return /[\u0600-\u06FF]/.test(value) ? value : 'مصدر آخر';
+  }
+
   function docA4(options) {
     const title = options.title || 'مستند';
     const meta = options.meta || [];
@@ -139,7 +156,7 @@ window.PRINTS = (function () {
       rows,
       ltrColumns: [2],
       totals: ['الإجمالي', money(order && order.total_minor)],
-      footer: `المصدر: ${(order && order.source) || 'direct'} · توقيع من جهّز الطلب ............ · توقيع المندوب ............`,
+      footer: `المصدر: ${sourceLabel(order && order.source)} · توقيع من جهّز الطلب ............ · توقيع المندوب ............`,
     });
   }
 
