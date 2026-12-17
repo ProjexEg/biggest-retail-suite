@@ -330,6 +330,23 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
     const from = toMin(start); const to = toMin(end);
     return from <= to ? (minutes >= from && minutes <= to) : (minutes >= from || minutes <= to);
   };
+  // The day is open when the clock is inside the branch's window and a shift is open for that branch. The window
+  // decides first, so a closed window can never be opened by a button; the shift row stays because the database
+  // still requires one to post a return.
+  const [dayOpen, setDayOpen] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!db) return;
+    if (!withinWindow()) { setDayOpen(false); return; }
+    let alive = true;
+    (async () => {
+      let query = (db as any).from('cash_shifts').select('id').is('closed_at', null).limit(1);
+      if (saleBranch) query = query.eq('branch_id', saleBranch);
+      const { data } = await query;
+      if (alive) setDayOpen(((data || []) as any[]).length > 0);
+    })();
+    return () => { alive = false; };
+  }, [db, saleBranch, branchWindow.start, branchWindow.end]);
+
 
   // The invoice is typed, so it is suggested as it is typed: matching numbers appear under the box and the person
   // picks one. Typing a full number blind and hoping it exists was the wrong way round.
