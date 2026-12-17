@@ -7,6 +7,7 @@ import { PermissionGrantsTable, AttendanceEventsTable } from './server-panels';
 import StaffAccountsPanel from './staff-accounts';
 import DeviceSettingsPanel from './device-settings-panel';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { scopeAttendancePeople } from '@/lib/attendance-scope';
 import { PERMISSION_GROUPS, groupedPermissions, permissionInfo, permissionLabel } from '@/lib/permission-labels';
 
 /** Devices created by the demo seed (supabase/seed/demo.sql); they never check in from a real branch. */
@@ -332,7 +333,7 @@ export function TeamAdminPanel({ db, profile, notify }: Props) {
     <Tabs value={tab} onChange={setTab} tabs={[['staff', 'الموظفون والأدوار'], ['accounts', 'حسابات الدخول'], ['schedules', 'المواعيد والورديات'], ['rules', 'قواعد الألوان والنقاط'], ['absence', 'الغياب والتصحيح'], ['report', 'تقرير الحضور الشهري']]} />
     {tab === 'staff' && <Staff db={db} profile={profile} notify={notify} />}
     {tab === 'accounts' && <StaffAccountsPanel db={db} profile={profile} notify={notify} />}
-    {tab === 'schedules' && <Schedules db={db} notify={notify} />}
+    {tab === 'schedules' && <Schedules db={db} profile={profile} notify={notify} />}
     {tab === 'rules' && <Rules db={db} notify={notify} />}
     {tab === 'absence' && <Absence db={db} profile={profile} notify={notify} />}
     {tab === 'report' && <MonthReport db={db} profile={profile} notify={notify} />}
@@ -383,7 +384,10 @@ function Staff({ db, profile, notify }: Props) {
   </Box>;
 }
 
-function Schedules({ db, notify }: { db: Db; notify: (m: string) => void }) {
+function Schedules({ db, profile, notify }: { db: Db; profile: Profile; notify: (m: string) => void }) {
+  // Same one rule as attendance: a branch account works inside its own branch and never sees a company-wide
+  // «كل الفروع» option; admins keep the whole company. The branch list and the staff list are both scoped here.
+  const isAdmin = ['super_admin', 'admin'].includes(profile.role);
   const [shifts, setShifts] = useState<any[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
   const [staff, setStaff] = useState<any[]>([]);
@@ -394,10 +398,12 @@ function Schedules({ db, notify }: { db: Db; notify: (m: string) => void }) {
   const load = useCallback(async () => {
     const all = <T,>(table: string, cols: string, order: string, filter?: (q: any) => any) => fetchAllPages<T>((from, to) => { let q = db.from(table).select(cols); if (filter) q = filter(q); return q.order(order).order('id').range(from, to); });
     let s: any[]; let b: any[]; let p: any[];
-    try { [s, b, p] = await Promise.all([all<any>('attendance_schedules', 'id,branch_id,name,start_time,end_time,grace_minutes,early_leave_grace_minutes,active', 'name'), all<any>('branches', 'id,name', 'name'), all<any>('profiles', 'id,full_name', 'full_name', (q) => q.eq('active', true))]); }
+    try { [s, b, p] = await Promise.all([all<any>('attendance_schedules', 'id,branch_id,name,start_time,end_time,grace_minutes,early_leave_grace_minutes,active', 'name'), all<any>('branches', 'id,name', 'name'), all<any>('profiles', 'id,full_name,branch_id', 'full_name', (q) => { const active=q.eq('active',true).eq('company_id',profile.company_id);return isAdmin?active:profile.role==='branch'?active.eq('branch_id',profile.branch_id||'00000000-0000-0000-0000-000000000000'):active.eq('id',profile.id); })]); }
     catch (e: any) { notify(e.message || 'تعذر تحميل المواعيد'); return; }
-    setShifts(s); setBranches(b); setStaff(p);
-  }, [db]);
+    const visibleBranches = isAdmin ? b : b.filter((x: any) => x.id === profile.branch_id);
+    const visibleStaff = scopeAttendancePeople(p,profile);
+    setShifts(isAdmin ? s : s.filter((x: any) => x.branch_id === profile.branch_id)); setBranches(visibleBranches); setStaff(visibleStaff);
+  }, [db, profile.id, profile.company_id, profile.branch_id, profile.role, isAdmin, notify]);
   useEffect(() => { void load(); }, [load]);
   const saveShift = () => run(() => db.rpc('save_shift_template', { p_id: f.id || null, p_branch: f.branch || null, p_name: f.name.trim(), p_start: f.start, p_end: f.end, p_grace: Number(f.grace), p_early_grace: Number(f.early), p_active: f.active }), 'تم حفظ الوردية', async () => { setF({ ...f, id: '', name: '' }); await load(); });
   const saveSchedule = () => run(() => db.rpc('set_employee_schedule', { p_employee: emp, p_days: DAYS.map((_, i) => ({ weekday: i, off_day: days[i]?.off ?? false, schedule_id: days[i]?.off ? null : (days[i]?.schedule || null) })) }), 'تم حفظ جدول الموظف');
@@ -408,7 +414,7 @@ function Schedules({ db, notify }: { db: Db; notify: (m: string) => void }) {
         <button key={s.id} className="secondary-action" onClick={() => setF({ id: s.id, branch: s.branch_id || '', name: s.name, start: String(s.start_time).slice(0, 5), end: String(s.end_time).slice(0, 5), grace: String(s.grace_minutes), early: String(s.early_leave_grace_minutes), active: s.active })}>تعديل</button>])} />
       <div className="form-grid" style={{ marginTop: 16, display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))' }}>
         <label className="form-field"><span>الاسم</span><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
-        <label className="form-field"><span>الفرع</span><select value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value })}><option value="">كل الفروع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+        <label className="form-field"><span>الفرع</span><select value={isAdmin ? f.branch : (profile.branch_id || '')} disabled={!isAdmin} onChange={(e) => setF({ ...f, branch: e.target.value })}>{isAdmin && <option value="">كل الفروع</option>}{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
         <label className="form-field"><span>بداية</span><input type="time" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
         <label className="form-field"><span>نهاية</span><input type="time" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
         <label className="form-field"><span>سماح الحضور (د)</span><input type="number" min={0} max={180} value={f.grace} onChange={(e) => setF({ ...f, grace: e.target.value })} /></label>

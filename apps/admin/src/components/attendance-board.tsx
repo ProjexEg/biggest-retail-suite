@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { attendanceScope, scopeAttendancePeople } from '@/lib/attendance-scope';
 import { cairoStartOfDay } from '@/lib/table-utils';
 
 /**
@@ -48,22 +49,31 @@ export default function AttendanceBoard({ db, profile }: { db: any; profile: Pro
     const today = cairoDate();
     const start = cairoStartOfDay(today);
     const weekday = cairoWeekday();
-    const nowDate = new Date();
+    const scope=attendanceScope(profile);
     try {
-      const [report, events, schedule, people] = await Promise.all([
-        db.rpc('attendance_month_report', { p_year: nowDate.getFullYear(), p_month: nowDate.getMonth() + 1, p_branch: null, p_cumulative: false }),
-        db.from('attendance_events').select('employee_id,event_type,occurred_at').eq('company_id', profile.company_id).gte('occurred_at', start).order('occurred_at', { ascending: true }).limit(2000),
-        db.from('employee_weekly_schedule').select('employee_id,off_day,attendance_schedules(name,start_time,end_time)').eq('weekday', weekday),
-        db.from('profiles').select('id,full_name,branch_id').eq('company_id', profile.company_id).eq('active', true),
-      ]);
-      if (report.error) throw report.error;
-      if (events.error) throw events.error;
+      let peopleQuery=db.from('profiles').select('id,full_name,branch_id').eq('company_id',profile.company_id).eq('active',true);
+      if(scope.branchId)peopleQuery=peopleQuery.eq('branch_id',scope.branchId);
+      else if(!scope.admin)peopleQuery=peopleQuery.eq('id',profile.id);
+      const people=await peopleQuery;
+      if(people.error)throw people.error;
+      const visiblePeople=scopeAttendancePeople<{id:string;full_name:string;branch_id:string|null}>(people.data || [],profile);
+      if(!visiblePeople.length){setRows([]);return;}
+      let reportQuery=db.rpc('attendance_month_report',{p_year:Number(today.slice(0,4)),p_month:Number(today.slice(5,7)),p_branch:scope.branchId,p_cumulative:false});
+      let eventsQuery=db.from('attendance_events').select('employee_id,event_type,occurred_at').eq('company_id',profile.company_id).gte('occurred_at',start).order('occurred_at',{ascending:true}).limit(2000);
+      if(scope.branchId) eventsQuery=eventsQuery.eq('branch_id',scope.branchId);
+      else if(!scope.admin){eventsQuery=eventsQuery.eq('employee_id',profile.id);reportQuery=reportQuery.eq('employee_id',profile.id);}
+      let scheduleQuery=db.from('employee_weekly_schedule').select('employee_id,off_day,attendance_schedules(name,start_time,end_time)').eq('weekday',weekday);
+      if(!scope.admin)scheduleQuery=scheduleQuery.in('employee_id',visiblePeople.map(person=>person.id));
+      const [report,events,schedule]=await Promise.all([reportQuery,eventsQuery,scheduleQuery]);
+      if(report.error)throw report.error;
+      if(events.error)throw events.error;
+      if(schedule.error)throw schedule.error;
       const pts = new Map<string, any>((report.data || []).map((r: any) => [r.employee_id, r]));
       const last = new Map<string, any>();
       for (const e of events.data || []) last.set(e.employee_id, e);
       const shifts = new Map<string, any>();
       for (const s of schedule.data || []) if (!s.off_day && s.attendance_schedules) shifts.set(s.employee_id, s.attendance_schedules);
-      const list: Row[] = (people.data || []).map((p: any) => {
+      const list: Row[] = visiblePeople.map((p: any) => {
         const ev = last.get(p.id);
         const r = pts.get(p.id) || {};
         const shift = shifts.get(p.id) || null;
@@ -77,9 +87,9 @@ export default function AttendanceBoard({ db, profile }: { db: any; profile: Pro
       });
       setRows(list);
     } catch (e: any) {
-      setErr(e?.message || 'تعذر تحميل بيانات الحضور.');
+      console.error('[admin] attendance overview failed',e);setErr('تعذر تحميل بيانات الحضور. اضغط تحديث البيانات للمحاولة مرة أخرى.');setRows([]);
     } finally { setLoading(false); }
-  }, [db, profile.company_id]);
+  }, [db, profile.id, profile.role, profile.company_id, profile.branch_id]);
 
   useEffect(() => { void load(); }, [load, tick]);
 

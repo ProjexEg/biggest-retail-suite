@@ -1,5 +1,6 @@
 'use client';
 
+import { attendanceScope, scopeAttendancePeople, scopedAttendanceFilters } from '@/lib/attendance-scope';
 import { withoutOnlineBranch } from '@/lib/branches';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Plus, Trash2, X } from 'lucide-react';
@@ -111,13 +112,20 @@ export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: 
 
   useEffect(() => {
     (async () => {
-      const [e, b] = await Promise.all([
-        db.from('profiles').select('id,full_name,branch_id').eq('company_id', profile.company_id).eq('active', true).order('full_name'),
-        db.from('branches').select('id,name,code,kind').eq('company_id', profile.company_id).eq('active', true).order('name'),
-      ]);
-      setEmployees(e.data || []); setBranches(b.data || []);
+      const scope=attendanceScope(profile);
+      let people=db.from('profiles').select('id,full_name,branch_id').eq('company_id',profile.company_id).eq('active',true).order('full_name');
+      if(scope.branchId)people=people.eq('branch_id',scope.branchId);
+      else if(!scope.admin)people=people.eq('id',profile.id);
+      let branches=db.from('branches').select('id,name,code,kind').eq('company_id',profile.company_id).eq('active',true).order('name');
+      if(!scope.admin)branches=branches.eq('id',scope.branchId || profile.branch_id || '00000000-0000-0000-0000-000000000000');
+      try {
+        const [e,b]=await Promise.all([people,branches]);
+        if(e.error||b.error)throw e.error||b.error;
+        setEmployees(scopeAttendancePeople(e.data||[],profile));setBranches(b.data||[]);
+      } catch(reason) {console.error('[admin] attendance operations read failed',reason);setError('تعذر تحميل بيانات الحضور. أعد فتح الشاشة للمحاولة مرة أخرى.');}
+
     })();
-  }, [db, profile.company_id]);
+  }, [db, profile.id, profile.company_id, profile.role, profile.branch_id]);
 
   const call = useCallback(async (ok: string, fn: () => Promise<any>) => {
     setError(''); setFlash('');
@@ -155,8 +163,7 @@ function Leaves({ db, profile, employees, isManager, call, refresh }: { db: any;
   const [reason, setReason] = useState('');
   const [form, setForm] = useState({ employee: profile.id, kind: 'leave', from: todayIso(), to: todayIso(), start: '10:00', end: '12:00', reason: '' });
   const [bump, setBump] = useState(0);
-  const base: any[] = [['company_id', 'eq', profile.company_id]];
-  if (!isManager) base.push(['employee_id', 'eq', profile.id]);
+  const base = scopedAttendanceFilters(profile);
   const columns: Col[] = [
     { key: 'emp', header: 'الموظف', render: (r) => <b>{dash(r.employee?.full_name)}</b>, exportValue: (r) => r.employee?.full_name },
     { key: 'kind', header: 'النوع', sort: 'kind', render: (r) => r.kind === 'leave' ? 'إجازة' : 'إذن', exportValue: (r) => r.kind },
@@ -214,8 +221,7 @@ function Disputes({ db, profile, isManager, call, refresh }: { db: any; profile:
   const [decide, setDecide] = useState<any>(null);
   const [dform, setDform] = useState({ accept: true, delta: '', reason: '' });
   const [bump, setBump] = useState(0);
-  const base: any[] = [['company_id', 'eq', profile.company_id]];
-  if (!isManager) base.push(['employee_id', 'eq', profile.id]);
+  const base = scopedAttendanceFilters(profile);
 
   useEffect(() => {
     if (!show) return;

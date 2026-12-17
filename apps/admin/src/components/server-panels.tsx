@@ -1,5 +1,6 @@
 'use client';
 
+import { scopedAttendanceFilters, attendanceScope, type AttendanceProfile } from '@/lib/attendance-scope';
 import { permissionLabel, permissionInfo } from '@/lib/permission-labels';
 import { isOnlineBranch } from '@/lib/branches';
 import { useEffect, useState } from 'react';
@@ -782,7 +783,7 @@ export function QuotasTable({ db, branches, refreshKey }: { db: any; branches: {
     defaultSort={{ column: 'valid_until', asc: false }} refreshKey={refreshKey} exportName="offline-quotas" canExport emptyTitle="لا توجد حصص" />;
 }
 
-export function AttendanceEventsTable({ db, companyId, branches, refreshKey }: { db: any; companyId: string; branches: { id: string; name: string }[]; refreshKey: number }) {
+export function AttendanceEventsTable({ db, profile, branches, refreshKey }: { db: any; profile: AttendanceProfile; branches: { id: string; name: string }[]; refreshKey: number }) {
   const kind: Record<string, string> = { clock_in: 'حضور', clock_out: 'انصراف', correction: 'تصحيح' };
   const columns: Col[] = [
     { key: 'emp', header: 'الموظف', render: (r) => dash(r.profiles?.full_name || r.employee_id), exportValue: (r) => r.profiles?.full_name || r.employee_id },
@@ -794,14 +795,14 @@ export function AttendanceEventsTable({ db, companyId, branches, refreshKey }: {
     { key: 'at', header: 'التاريخ', sort: 'occurred_at', render: (r) => when(r.occurred_at), exportValue: (r) => r.occurred_at },
   ];
   const filters: FilterDef[] = [
-    { key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches.map((b) => ({ value: b.id, label: b.name })) },
+    ...(attendanceScope(profile).admin ? [{ key:'branch',label:'الفرع',kind:'select' as const,column:'branch_id',options:branches.map(b=>({value:b.id,label:b.name})) }] : []),
     { key: 'type', label: 'الحدث', kind: 'select', column: 'event_type', options: Object.entries(kind).map(([value, label]) => ({ value, label })) },
     { key: 'src', label: 'المصدر', kind: 'text', column: 'clock_source' },
     { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'occurred_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'occurred_at' },
   ];
   return <ServerTable db={db} table="attendance_events"
     select="id,employee_id,event_type,occurred_at,clock_source,points,reason,profiles:profiles!attendance_events_employee_id_fkey!inner(full_name),branches(name)"
-    base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchRelation={{ table: 'profiles', columns: ['full_name_normalized'] }} searchPlaceholder="اسم الموظف…"
+    base={scopedAttendanceFilters(profile)} columns={columns} filters={filters} searchRelation={{ table: 'profiles', columns: ['full_name_normalized'] }} searchPlaceholder="اسم الموظف…"
     defaultSort={{ column: 'occurred_at', asc: false }} refreshKey={refreshKey} exportName="attendance-events" canExport emptyTitle="لا توجد أحداث حضور" />;
 }
 
