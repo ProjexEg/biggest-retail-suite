@@ -16,6 +16,20 @@ const hoursSince = (v: unknown) => { const t = new Date(String(v || '')).getTime
 export const ORDER_STATUS: Record<string, string> = { pending: 'جديد — بانتظار التأكيد', confirmed: 'مؤكد', preparing: 'قيد التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم', cancelled: 'ملغي', returned: 'مرتجع' };
 export const PAYMENT_STATUS: Record<string, string> = { unpaid: 'غير مدفوع', awaiting_verification: 'بانتظار التحقق', paid: 'مدفوع (تم التحقق)', failed: 'فشل الدفع', refunded: 'تم الاسترداد' };
 export const SHIPPING_STATUS: Record<string, string> = { not_shipped: 'لم يُشحن', preparing: 'قيد التجهيز', shipped: 'في الطريق', delivered: 'تم التسليم', returned: 'مرتجع' };
+/** Where the order came from, in Arabic: printed paper carries no Latin source value. */
+const SOURCE_LABEL: Record<string, string> = {
+  website: 'المتجر الإلكتروني', store: 'المتجر الإلكتروني', web: 'المتجر الإلكتروني',
+  whatsapp: 'واتساب', whatsapp_business: 'واتساب', instagram: 'إنستجرام', facebook: 'فيسبوك',
+  messenger: 'ماسنجر', tiktok: 'تيك توك', snapchat: 'سناب شات', google: 'جوجل', youtube: 'يوتيوب',
+  telegram: 'تليجرام', branch: 'الفرع', shop: 'الفرع', pos: 'الفرع', office: 'المكتب', console: 'المكتب',
+  phone: 'تليفون', call: 'تليفون', direct: 'مباشر',
+};
+const sourceText = (value: unknown) => {
+  const text = String(value ?? '').trim();
+  if (!text) return 'مباشر';
+  if (/[\u0600-\u06FF]/.test(text)) return text;
+  return SOURCE_LABEL[text.toLowerCase()] || 'مصدر آخر';
+};
 const PAY_METHODS: Record<string, string> = { cash_on_delivery: 'الدفع عند الاستلام', instapay: 'إنستاباي', vodafone_cash: 'فودافون كاش', bank_transfer: 'تحويل بنكي', other: 'أخرى' };
 
 const NEXT_STATUS: Record<string, string[]> = { pending: ['confirmed', 'cancelled'], confirmed: ['preparing', 'cancelled'], preparing: ['shipped', 'cancelled'], shipped: ['fulfilled'], fulfilled: [], cancelled: [] };
@@ -238,7 +252,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
                     <td data-label="الحجز">{r.length ? <span className="state green">محجوز</span> : ['cancelled', 'fulfilled'].includes(order.status) ? '—' : <span className="state amber">غير محجوز</span>}</td></tr>;
                 })}
               </tbody></table></div>
-              <dl className="kv"><dt>الإجمالي</dt><dd><b>{money(order.total_minor)}</b></dd><dt>المصدر</dt><dd>{order.source || '—'}{order.source_campaign ? ` · ${order.source_campaign}` : ''}</dd><dt>أُنشئ</dt><dd>{when(order.created_at)}</dd>{['pending','confirmed','preparing','shipped'].includes(order.status) && activeHolds.length>0 && <><dt>الحجز</dt><dd>{activeHolds.every((x:any)=>!x.expires_at||String(x.expires_at)==='infinity')?'مستمر حتى التسليم أو الإلغاء':`حتى ${when(activeHolds.map((x:any)=>x.expires_at).sort().at(-1))}`} · منذ {hoursSince(order.created_at)} ساعة</dd></>}{holdEnded && <><dt>الحجز</dt><dd><span className="state amber">انتهى الحجز ورجع المخزون للمتاح — استخدم إعادة حجز المخزون أو ألغِ الطلب</span></dd></>}{order.status==='pending' && reservations.some(x=>x.status==='active') && hoursSince(order.created_at)>=48 && <><dt>ملاحظة</dt><dd><span className="state amber">طلب قديم لسه محجوز المخزون — راجعه وأكّده أو ألغيه</span></dd></>}</dl>
+              <dl className="kv"><dt>الإجمالي</dt><dd><b>{money(order.total_minor)}</b></dd><dt>المصدر</dt><dd>{sourceText(order.source)}{order.source_campaign ? ` · ${order.source_campaign}` : ''}</dd><dt>أُنشئ</dt><dd>{when(order.created_at)}</dd>{['pending','confirmed','preparing','shipped'].includes(order.status) && activeHolds.length>0 && <><dt>الحجز</dt><dd>{activeHolds.every((x:any)=>!x.expires_at||String(x.expires_at)==='infinity')?'مستمر حتى التسليم أو الإلغاء':`حتى ${when(activeHolds.map((x:any)=>x.expires_at).sort().at(-1))}`} · منذ {hoursSince(order.created_at)} ساعة</dd></>}{holdEnded && <><dt>الحجز</dt><dd><span className="state amber">انتهى الحجز ورجع المخزون للمتاح — استخدم إعادة حجز المخزون أو ألغِ الطلب</span></dd></>}{order.status==='pending' && reservations.some(x=>x.status==='active') && hoursSince(order.created_at)>=48 && <><dt>ملاحظة</dt><dd><span className="state amber">طلب قديم لسه محجوز المخزون — راجعه وأكّده أو ألغيه</span></dd></>}</dl>
             </section>
 
             {canShip && <div className="drawer-actions"><button type="button" disabled={busy} className="primary-action" onClick={() => move('shipped')}>تم صرف الطلب من المخزن <ArrowRight size={15}/></button></div>}
@@ -326,7 +340,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
             <tfoot><tr><td colSpan={6}>الإجمالي</td><td><b>{money(order.total_minor)}</b></td></tr></tfoot>
           </table>
           <footer className="ops-foot">
-            <div>المصدر: {order.source || 'direct'}</div>
+            <div>المصدر: {sourceText(order.source)}</div>
             <div>توقيع من جهّز الطلب: ............................</div>
             <div>توقيع المندوب: ............................</div>
           </footer>

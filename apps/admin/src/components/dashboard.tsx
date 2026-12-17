@@ -638,7 +638,10 @@ function Labels(_props:{variants?:any[]}) {
     }catch(e:any){ setSavedNote('تعذر إرسال الطلب: '+(e?.message||'')); }
     finally{ setRequesting(false); }
   }
-  const canDesign=isSuper||grant?.status==='approved';
+  // A grant has a clock: an approved grant whose time is up is no grant at all, and the screen must say so rather than
+  // offer a save the database will refuse.
+  const grantLive=!!grant && grant.status==='approved' && (!grant.expires_at || new Date(grant.expires_at).getTime()>Date.now());
+  const canDesign=isSuper||grantLive;
   const saveTemplate=async()=>{
     if(!ctx?.db||!companyId||!tpl) return;
     setSaving(true); setSavedNote('');
@@ -740,6 +743,8 @@ function Labels(_props:{variants?:any[]}) {
           ? <button type="button" className="primary-action compact" disabled={saving} onClick={()=>void saveTemplate()}>{saving?'جارٍ الحفظ…':'حفظ التصميم'}</button>
           : grant?.status==='pending'
             ? <p className="form-hint">طلبك بانتظار موافقة السوبر أدمن.</p>
+            : grant && grant.status==='approved' && !grantLive
+              ? <p className="form-hint">انتهت مدة الصلاحية الممنوحة. اطلبها من جديد.</p>
             : <><input className="perm-reason" value={reason} onChange={e=>setReason(e.target.value)} placeholder="سبب طلب صلاحية تصميم الملصق (٨ أحرف على الأقل)"/><button type="button" className="primary-action compact" disabled={requesting||reason.trim().length<8} onClick={()=>void requestDesign()}>{requesting?'جارٍ الإرسال…':'طلب صلاحية تصميم الملصق'}</button></>}
         {savedNote && <p className="form-hint">{savedNote}</p>}
       </div>
