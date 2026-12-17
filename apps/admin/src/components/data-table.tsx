@@ -322,7 +322,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
                 <option value="">الكل</option>{f.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             ) : (
-              <input type={f.kind === 'text' ? 'text' : 'date'} value={values[f.key] || ''} onChange={(e) => setValues((p) => ({ ...p, [f.key]: e.target.value }))} />
+              <input type={f.kind === 'text' ? 'text' : 'date'} lang={f.kind === 'text' ? undefined : 'ar-EG'} aria-label={f.label} value={values[f.key] || ''} onChange={(e) => setValues((p) => ({ ...p, [f.key]: e.target.value }))} />
             )}
           </label>
         ))}
