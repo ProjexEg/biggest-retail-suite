@@ -566,3 +566,7 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 .cell-state.saving{color:#8a6a2f}
 .cell-state.saved{color:#1f6b4a}
 .cell-state.failed{color:#a33d37}
+
+/* A typed date filter says the shape it wants instead of leaving the clerk to guess. */
+.date-hint{display:block;margin-top:4px;font-size:12px;line-height:1.5;color:#a33d37}
+input[aria-invalid="true"]{border-color:#a33d37}

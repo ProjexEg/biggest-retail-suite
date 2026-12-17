@@ -10,6 +10,29 @@ import { cairoNextDay, cairoStartOfDay, csvCell, pageWindow, safeSearch } from '
 import { buildXlsx, type Cell } from '../lib/xlsx';
 import { friendlyDbError } from '../lib/errors';
 import { fmt } from '@/lib/format';
+import { parseDay, toDisplay } from '@/lib/dates';
+
+
+function DateFilterInput({ label, value, onChange }: { label: string; value: string; onChange: (iso: string) => void }) {
+  const [text, setText] = useState(value ? toDisplay(value) : '');
+  const [bad, setBad] = useState(false);
+  useEffect(() => { setText(value ? toDisplay(value) : ''); setBad(false); }, [value]);
+  const commit = (raw: string) => {
+    const t = raw.trim();
+    if (!t) { setBad(false); onChange(''); return; }
+    const iso = parseDay(t);
+    if (!iso) { setBad(true); return; }
+    setBad(false); onChange(iso);
+  };
+  return <>
+    <input type="text" inputMode="numeric" dir="ltr" placeholder="dd/mm/yyyy" aria-label={label}
+      value={text} aria-invalid={bad || undefined}
+      onChange={(e) => { setText(e.target.value); if (bad) setBad(false); }}
+      onBlur={() => commit(text)}
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(text); } }} />
+    {bad && <small className="date-hint" role="alert">اكتب التاريخ يوم/شهر/سنة — مثال 09/12/2026</small>}
+  </>;
+}
 
 export type Col<T = any> = {
   key: string;
@@ -321,8 +344,10 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
               <select value={values[f.key] || ''} onChange={(e) => setValues((p) => ({ ...p, [f.key]: e.target.value }))}>
                 <option value="">الكل</option>{f.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
+            ) : f.kind === 'text' ? (
+              <input type="text" aria-label={f.label} value={values[f.key] || ''} onChange={(e) => setValues((p) => ({ ...p, [f.key]: e.target.value }))} />
             ) : (
-              <input type={f.kind === 'text' ? 'text' : 'date'} lang={f.kind === 'text' ? undefined : 'ar-EG'} aria-label={f.label} value={values[f.key] || ''} onChange={(e) => setValues((p) => ({ ...p, [f.key]: e.target.value }))} />
+              <DateFilterInput label={f.label} value={values[f.key] || ''} onChange={(iso) => setValues((p) => ({ ...p, [f.key]: iso }))} />
             )}
           </label>
         ))}
