@@ -61,7 +61,6 @@ begin
       raise exception 'SHIFT_REQUIRED';
     end if;
   end if;
-  end if;
   -- The same request sent twice (a retry, a reload mid-save, a double click) must not post a second return: the number
   -- the caller minted identifies the request, so a repeat hands back the return that already exists.
   if nullif(trim(coalesce(p_document_no,'')),'') is not null then
