@@ -30,7 +30,9 @@ const ABS_KIND: Record<string, string> = { unexcused: 'غياب بدون عذر'
 
 export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: Profile }) {
   const isAdmin = ['super_admin', 'admin'].includes(profile.role);
-  const isManager = isAdmin || profile.role === 'branch_manager';
+  // The branch account reads attendance and nothing else: it may not generate absences, decide a leave or a dispute,
+  // add a holiday or touch the point rules. Those stay with the office. (It still sees its own record.)
+  const isManager = isAdmin;
   const tabs = useMemo(() => ([
     ['leaves', 'الإجازات والأذونات'], ['disputes', 'الاعتراضات'],
     ...(isAdmin ? [['holidays', 'العطلات الرسمية']] : []),
