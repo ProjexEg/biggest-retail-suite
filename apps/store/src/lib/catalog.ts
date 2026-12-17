@@ -144,7 +144,7 @@ export function searchScore(query: string, product: { name: string; code: string
   return near >= 0.45 ? 40 * near : 0;
 }
 
-/** Egyptian numbers read best locally: +201061219234 shows as 0106 121 9234, while links keep the full number. */
+/** Egyptian numbers read best locally: +201000000000 shows as 0100 000 0000, while links keep the full number. */
 export function formatPhoneDisplay(raw?: string): string {
   const value = (raw || '').trim();
   const digits = value.replace(/\D/g, '');
