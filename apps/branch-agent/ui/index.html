@@ -719,6 +719,111 @@ $('voidSubmit').onclick=async()=>{
   }catch(e){$('voidHint').style.display='block';$('voidHint').textContent=e.message}
 };
 window.POS={request,message,fmt,esc,openDialog,closeDialog,refreshSummary,getShift:()=>currentShift,setShift:(v)=>{currentShift=v},loadReturnOptions};
+
+// --- returns: suggestions, per-line remove, and the exchange kept inside returns -----------------------------
+(function enhanceReturns(){
+  const card = $('returnSave') ? $('returnSave').closest('.card-body') : null;
+  if (!card) return;
+  let mode = 'return';
+  const modeBar = document.createElement('div');
+  modeBar.className = 'row-actions';
+  modeBar.style.margin = '4px 0 10px';
+  modeBar.innerHTML = '<button class="btn small primary" id="modeReturn">مرتجع فقط</button><button class="btn small" id="modeExchange">استبدال (مرتجع + بديل)</button>';
+  card.insertBefore(modeBar, card.firstChild);
+
+  const suggestionBox = document.createElement('div');
+  suggestionBox.className = 'row-actions';
+  suggestionBox.style.flexWrap = 'wrap';
+  suggestionBox.style.display = 'none';
+  $('returnInvoiceNo').parentElement.appendChild(suggestionBox);
+
+  const replaceBox = document.createElement('div');
+  replaceBox.style.display = 'none';
+  replaceBox.innerHTML = '<b>البديل</b><label class="field"><span>ابحث عن الصنف البديل</span><input id="replaceSearch" placeholder="كود أو اسم الموديل"/></label><div id="replaceResults" class="row-actions" style="flex-wrap:wrap"></div><div id="replaceLines"></div><div id="replaceDiff" class="notice"></div>';
+  card.insertBefore(replaceBox, $('returnSave'));
+
+  let replacement = [];
+  const setMode = (next) => {
+    mode = next;
+    $('modeReturn').className = 'btn small' + (next === 'return' ? ' primary' : '');
+    $('modeExchange').className = 'btn small' + (next === 'exchange' ? ' primary' : '');
+    replaceBox.style.display = next === 'exchange' ? 'block' : 'none';
+    drawReplacement();
+  };
+  $('modeReturn').onclick = () => setMode('return');
+  $('modeExchange').onclick = () => setMode('exchange');
+
+  const drawReplacement = () => {
+    const total = replacement.reduce((n, x) => n + x.priceMinor * x.quantity, 0);
+    $('replaceLines').innerHTML = replacement.length ? '<table class="grid"><thead><tr><th>الصنف</th><th>الكمية</th><th>الإجمالي</th><th></th></tr></thead><tbody>' + replacement.map((x, i) => '<tr><td>' + esc(x.name) + ' <span class="code">' + esc(x.sku) + '</span></td><td><input type="number" min="1" value="' + x.quantity + '" data-replace-qty="' + i + '" style="width:70px"/></td><td>' + fmt(x.priceMinor * x.quantity) + '</td><td><button class="btn small danger" data-replace-drop="' + i + '">×</button></td></tr>').join('') + '</tbody></table>' : '';
+    $('replaceLines').querySelectorAll('[data-replace-drop]').forEach((b) => { b.onclick = () => { replacement = replacement.filter((_, i) => i !== Number(b.dataset.replaceDrop)); drawReplacement(); }; });
+    $('replaceLines').querySelectorAll('[data-replace-qty]').forEach((input) => { input.onchange = () => { const i = Number(input.dataset.replaceQty); replacement[i].quantity = Math.max(1, Number(input.value) || 1); drawReplacement(); }; });
+    const refund = Number(exchangeRefund || 0);
+    const diff = total - refund;
+    $('replaceDiff').innerHTML = replacement.length ? 'قيمة المرتجع ' + fmt(refund) + ' · البديل ' + fmt(total) + ' · الفرق ' + (diff === 0 ? 'صفر' : (diff > 0 ? fmt(diff) + ' على العميل' : fmt(-diff) + ' للعميل')) : 'أضف أصناف البديل من المخزون، والفرق يظهر هنا قبل أي تسجيل.';
+  };
+
+  $('replaceSearch').addEventListener('input', async () => {
+    const text = $('replaceSearch').value.trim();
+    if (text.length < 2) { $('replaceResults').innerHTML = ''; return; }
+    try {
+      const rows = await request('/v1/catalog/search?q=' + encodeURIComponent(text));
+      $('replaceResults').innerHTML = rows.slice(0, 8).map((x, i) => '<button class="btn small" data-replace-add="' + i + '">' + esc(x.name) + ' · ' + esc(x.size || '') + ' · ' + fmt(Number(x.price_minor || x.priceMinor || 0)) + '</button>').join('');
+      $('replaceResults').querySelectorAll('[data-replace-add]').forEach((b) => {
+        b.onclick = () => {
+          const x = rows[Number(b.dataset.replaceAdd)];
+          replacement.push({ variantId: x.variant_id, name: x.name, sku: x.sku, quantity: 1, priceMinor: Number(x.price_minor || x.priceMinor || 0) });
+          $('replaceSearch').value = ''; $('replaceResults').innerHTML = ''; drawReplacement();
+        };
+      });
+    } catch (e) { message(e.message, 'error'); }
+  });
+
+  // Suggestions while typing the invoice number: matching invoices appear as buttons.
+  let suggestTimer = null;
+  $('returnInvoiceNo').addEventListener('input', () => {
+    const want = String($('returnInvoiceNo').value || '').trim().toUpperCase();
+    clearTimeout(suggestTimer);
+    if (want.length < 2) { suggestionBox.style.display = 'none'; return; }
+    suggestTimer = setTimeout(async () => {
+      try {
+        const list = await request('/v1/sales?limit=200');
+        const hits = (list || []).filter((x) => String(x.invoice_no || '').toUpperCase().includes(want)).slice(0, 6);
+        suggestionBox.innerHTML = hits.map((x, i) => '<button class="btn small" data-invoice-pick="' + i + '">' + esc(x.invoice_no) + ' · ' + fmt(Number(x.total_minor || 0)) + '</button>').join('');
+        suggestionBox.style.display = hits.length ? 'flex' : 'none';
+        suggestionBox.querySelectorAll('[data-invoice-pick]').forEach((b) => {
+          b.onclick = async () => {
+            const hit = hits[Number(b.dataset.invoicePick)];
+            $('returnSale').value = hit.id;
+            $('returnInvoiceNo').value = hit.invoice_no;
+            suggestionBox.style.display = 'none';
+            $('returnLookupMsg').style.display = 'block';
+            $('returnLookupMsg').className = 'notice';
+            $('returnLookupMsg').textContent = 'تم العثور على الفاتورة ' + hit.invoice_no;
+            await renderReturnLines();
+          };
+        });
+      } catch { suggestionBox.style.display = 'none'; }
+    }, 220);
+  });
+
+  // The exchange posts the return, then puts the replacement items into the till so the sale is rung up next.
+  const originalSave = $('returnSave').onclick;
+  $('returnSave').onclick = async (event) => {
+    if (mode !== 'exchange' || !replacement.length) return originalSave(event);
+    await originalSave(event);
+    const refund = Number(exchangeRefund || 0);
+    cart = replacement.map((x) => ({ variantId: x.variantId, name: x.name, sku: x.sku, size: '', color: '', quantity: x.quantity, priceMinor: x.priceMinor, available: 999 }));
+    exchangeRefund = refund;
+    const sell = document.querySelector('[data-view="sell"]');
+    if (sell) sell.click();
+    __baseDrawCart(); drawExchange();
+    message('المرتجع اتسجل. البديل جاهز في شاشة البيع — راجع الفرق وسجّل الفاتورة.');
+    replacement = []; drawReplacement();
+  };
+
+  setMode('return');
+})();
 $('settingsBtn').onclick=()=>window.branchConfig.openSettings();
 </script>
 <script src="invoice.js"></script>
