@@ -99,7 +99,7 @@ function seedDatabase(dataDir, sessionToken, adminToken) {
   const companyId = 'd1000000-0000-4000-8000-00000000000a';
   const now = new Date();
   const context = {
-    staff: { id: '9b315ae6-634b-4e1d-8930-5d3d1ae89adc', name: 'مدير الفرع (اختبار)', role: 'branch_manager' },
+    staff: { id: '9b315ae6-634b-4e1d-8930-5d3d1ae89adc', name: 'مدير الفرع (اختبار)', role: 'branch' },
     company: { id: companyId, name: 'شركة الاختبار' },
     branch: { id: branchId, code: 'SMOKE', name: 'فرع الاختبار', active: true },
     location: { id: locationId, name: 'مخزن الفرع', kind: 'branch', branch_id: branchId },
@@ -125,7 +125,7 @@ function seedDatabase(dataDir, sessionToken, adminToken) {
       crypto.randomUUID(), '9b315ae6-634b-4e1d-8930-5d3d1ae89adc', email, name, role, branchId, companyId, JSON.stringify(perms),
       crypto.createHash('sha256').update(token).digest('hex'),
       now.toISOString(), new Date(now.getTime() + 86_400_000).toISOString(), new Date(now.getTime() + 30 * 86_400_000).toISOString());
-    addSession(sessionToken, 'branch_manager', 'smoke.branch@example.invalid', 'مدير الفرع (اختبار)', permissions);
+    addSession(sessionToken, 'branch', 'smoke.branch@example.invalid', 'مدير الفرع (اختبار)', permissions);
     // The admin screens are checked too: the branch gate must not have broken them for an admin.
     addSession(adminToken, 'admin', 'smoke.admin@example.invalid', 'مدير نظام (اختبار)', ['stock.view', 'sales.view', 'attendance.view', 'shifts.view', 'reports.view', 'staff.view']);
     db.prepare('delete from cloud_rows').run();

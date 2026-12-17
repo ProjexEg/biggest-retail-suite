@@ -431,17 +431,26 @@ app.post('/v1/admin/branches', async c => {
 app.patch('/v1/admin/branches/:branchId', async c => {
   const auth = await authorizedStorefrontEditor(c, 'branches');
   if ('error' in auth) return authFailure(c, auth.error);
-  const schema = z.object({ name: z.string().trim().min(2).max(100), active: z.boolean() }).strict();
+  // The branch day's window: the admin sets when the shift starts and ends. Empty clears it, which reads as
+  // "no window yet" rather than as midnight.
+  const clock = z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional();
+  const schema = z.object({ name: z.string().trim().min(2).max(100), active: z.boolean(), shiftStart: clock, shiftEnd: clock }).strict();
   const parsed = schema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json(jsonError('INVALID_BRANCH_DETAILS', 400, 'راجع اسم الفرع وحالته.'), 400);
+  if (!parsed.success) return c.json(jsonError('INVALID_BRANCH_DETAILS', 400, 'راجع اسم الفرع وحالته ومواعيد الوردية.'), 400);
   const branchId = c.req.param('branchId');
   const { data: before, error: readError } = await auth.db.from('branches')
-    .select('id,code,name,active').eq('id', branchId).eq('company_id', auth.profile.company_id).maybeSingle();
+    .select('id,code,name,active,shift_start_time,shift_end_time').eq('id', branchId).eq('company_id', auth.profile.company_id).maybeSingle();
   if (readError) return c.json(jsonError('BRANCH_LOOKUP_FAILED', 503), 503);
   if (!before) return c.json(jsonError('BRANCH_NOT_FOUND', 404, 'الفرع غير موجود داخل الشركة.'), 404);
-  const { data, error } = await auth.db.from('branches').update(parsed.data)
+  const patch = {
+    name: parsed.data.name,
+    active: parsed.data.active,
+    ...(parsed.data.shiftStart !== undefined ? { shift_start_time: parsed.data.shiftStart } : {}),
+    ...(parsed.data.shiftEnd !== undefined ? { shift_end_time: parsed.data.shiftEnd } : {}),
+  };
+  const { data, error } = await auth.db.from('branches').update(patch)
     .eq('id', branchId).eq('company_id', auth.profile.company_id)
-    .select('id,code,name,active').single();
+    .select('id,code,name,active,shift_start_time,shift_end_time').single();
   if (error) return c.json(jsonError('BRANCH_UPDATE_FAILED', 422, 'تعذر حفظ بيانات الفرع.'), 422);
   await auth.db.from('audit_logs').insert({
     company_id: auth.profile.company_id, actor_id: auth.profile.id,

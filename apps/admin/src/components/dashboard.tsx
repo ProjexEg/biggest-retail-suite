@@ -23,6 +23,7 @@ function ScreenLoading(){return <div className="loading-line"><span/>جارٍ ت
 const screen=<P,>(loader:()=>Promise<ComponentType<P>>)=>dynamic(loader,{ssr:false,loading:()=> <ScreenLoading/>});
 const Attendance=screen(()=>import('./dashboard-panels').then(m=>m.Attendance));
 const Branches=screen(()=>import('./dashboard-panels').then(m=>m.Branches));
+const ShiftWindows=screen(()=>import('./dashboard-panels').then(m=>m.ShiftWindows));
 const Finance=screen(()=>import('./dashboard-panels').then(m=>m.Finance));
 const Intake=screen(()=>import('./dashboard-panels').then(m=>m.Intake));
 const Permissions=screen(()=>import('./dashboard-panels').then(m=>m.Permissions));
@@ -259,7 +260,7 @@ export default function Dashboard(){
         returns:()=>db.from('returns').select('id,document_no,reason,created_at,branches(name),original_sale_id,return_lines(quantity,refund_minor,variants(sku))').order('created_at',{ascending:false}).limit(200),
         orders:()=>db.from('online_orders').select('id,order_no,status,source,source_campaign,total_minor,created_at,customers(name,phone_last4,governorate),online_order_lines(quantity,unit_price_minor,variants(sku,size,color_name,models(name)))').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(250),
         customers:()=>db.from('customers').select('id,name,phone_normalized,phone_last4,governorate,source,tags,created_at').eq('company_id',profile.company_id).order('updated_at',{ascending:false}).limit(500),
-        branches:()=>db.from('branches').select('id,code,name,active,kind').eq('company_id',profile.company_id).order('name'),
+        branches:()=>db.from('branches').select('id,code,name,active,kind,shift_start_time,shift_end_time').eq('company_id',profile.company_id).order('name'),
         quotas:()=>db.from('branch_offline_quotas').select('id,branch_id,variant_id,allocated,consumed,valid_until,version,branches(name),variants(sku,size,color_name,models(name))').order('valid_until',{ascending:false}).limit(2000),
         attendance:()=>db.from('attendance_events').select('id,employee_id,event_type,occurred_at,clock_source,points,reason,profiles:profiles!attendance_events_employee_id_fkey(full_name),branches(name)').eq('company_id',profile.company_id).order('occurred_at',{ascending:false}).limit(300),
         shifts:()=>db.from('cash_shifts').select('id,cashier_id,opened_at,closed_at,opening_cash_minor,actual_cash_minor,variance_minor,profiles(full_name),branches(name)').order('opened_at',{ascending:false}).limit(200),
@@ -385,6 +386,17 @@ export default function Dashboard(){
       {currentModule==='orders'&&<OrdersPanel db={db} companyId={profile.company_id} role={profile.role}/>}
       {currentModule==='storefront'&&<section className="data-panel"><div className="panel-heading"><div><b>إدارة المتجر الإلكتروني</b><small>تعديل المنتجات والتصنيفات والصور والصفحة الرئيسية والسياسات وألوان المتجر. كل تعديل هنا يظهر على المتجر مباشرة.</small></div></div><a className="primary-action" href="/storefront">فتح إدارة المتجر <ArrowLeft size={15}/></a></section>}
       {currentModule==='branches'&&<Branches rows={filtered} employees={employees} branches={branches} currentRole={profile.role} busy={busy} showCreate={showCreate} form={branchForm} setForm={setBranchForm} staffForm={staffForm} setStaffForm={setStaffForm} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('create_company_branch',{p_code:branchForm.code,p_name:branchForm.name}),'تم إنشاء الفرع ومخزن الفرع الافتراضي.')} onInvite={()=>runMutation(async()=>{const {data}=await db.auth.getSession();const response=await fetch(`${process.env.NEXT_PUBLIC_API_URL||'http://localhost:8787'}/v1/admin/staff/create`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${data.session?.access_token||''}`},body:JSON.stringify({email:staffForm.email,fullName:staffForm.fullName,password:staffForm.password,role:staffForm.role,branchId:staffForm.branchId||null})});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.message||result.error||'تعذر إنشاء حساب الموظف.');setStaffForm({email:'',fullName:'',password:'',role:'cashier',branchId:''});return result},'تم إنشاء الحساب وتأكيد البريد دون إرسال أي رسالة.')} />}
+      {currentModule==='branches'&&<ShiftWindows branches={branches.filter((b:any)=>b.active)} busy={busy} onSave={async (branchId: string, start: string|null, end: string|null) => {
+        const branch=branches.find((b:any)=>b.id===branchId);
+        const base=process.env.NEXT_PUBLIC_API_URL||'';
+        const token=(await db.auth.getSession()).data.session?.access_token||'';
+        await runMutation(async () => {
+          const response=await fetch(`${base}/v1/admin/branches/${branchId}`, { method:'PATCH', headers:{ Authorization:`Bearer ${token}`, 'Content-Type':'application/json' },
+            body: JSON.stringify({ name: branch?.name, active: true, shiftStart: start, shiftEnd: end }) });
+          if (!response.ok) { const body=await response.json().catch(()=>({})); return { error: { message: body?.error?.message || body?.message || 'تعذر حفظ المواعيد.' } }; }
+          return { data: true };
+        }, 'تم حفظ مواعيد الوردية.');
+      }}/>}
       {currentModule==='quotas'&&<Quotas table={<QuotasTable db={db} branches={branches} refreshKey={version}/>} rows={filtered} branches={branches} variants={variants} form={quotaForm} setForm={setQuotaForm} showCreate={showCreate} busy={busy} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>{const days=Math.min(30,Math.max(1,Number(quotaForm.days)||7));return db.rpc('provision_branch_offline_quota',{p_branch:quotaForm.branch,p_lines:[{variantId:quotaForm.variant,quantity:Number(quotaForm.quantity)}],p_valid_until:new Date(Date.now()+days*86400000).toISOString()})},'تم تخصيص حصة البيع دون اتصال للفرع.')} />}
       {currentModule==='quotas'&&<SyncConflictsPanel db={db} role={profile.role}/>}
       {currentModule==='quotas'&&<QuarantinePanel db={db} role={profile.role}/>}
