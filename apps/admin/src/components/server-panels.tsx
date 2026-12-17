@@ -19,7 +19,7 @@ const dash = (v: unknown) => v == null || v === '' ? '—' : String(v);
 const ADMIN_ROLES = ['super_admin', 'admin'];
 
 /* ------------------------------------------------------------------ Sales */
-export function SalesPanel({ db, companyId, role, onVoided }: { db: any; companyId: string; role: string; onVoided?: () => void }) {
+export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: any; companyId: string; role: string; branchId?: string | null; onVoided?: () => void }) {
   const [branches, setBranches] = useState<{ value: string; label: string; online?: boolean }[]>([]);
 
   const [open, setOpen] = useState<any>(null);
@@ -46,8 +46,11 @@ export function SalesPanel({ db, companyId, role, onVoided }: { db: any; company
   const [branchInfo, setBranchInfo] = useState<Record<string, { address?: string; phone?: string }>>({});
   useEffect(() => { db.from('branches').select('id,name,code,kind').eq('company_id', companyId).eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name, online: isOnlineBranch(b) })))); }, [db, companyId]);
   useEffect(() => { db.from('storefront_settings').select('value').eq('company_id', companyId).eq('setting_key', 'branches').maybeSingle().then((r: any) => { const items: any[] = r.data?.value?.items || []; const map: Record<string, { address?: string; phone?: string }> = {}; for (const it of items) if (it?.code) map[String(it.code).toUpperCase()] = { address: it.address, phone: it.phone }; setBranchInfo(map); }); }, [db, companyId]);
+  // A branch account reads its own branch's invoices and nothing else: the query is narrowed to the account's
+  // branch, and the branch picker is not offered at all, so another branch is not even listed.
+  const scoped = role === 'branch' && !!branchId;
   const filters: FilterDef[] = [
-    { key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches },
+    ...(scoped ? [] : [{ key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches } as FilterDef]),
     { key: 'status', label: 'الحالة', kind: 'select', column: 'status', options: [{ value: 'posted', label: 'مرحّلة' }, { value: 'void', label: 'ملغاة' }] },
     { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'occurred_at' },
     { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'occurred_at' },
@@ -70,7 +73,7 @@ export function SalesPanel({ db, companyId, role, onVoided }: { db: any; company
     <>
       <Panel title="فواتير المبيعات" sub="الفواتير المرحّلة من نقاط البيع (دون فواتير التدريب). الفاتورة المرحّلة لا تُعدَّل؛ التصحيح يتم عبر المرتجعات.">
         <ServerTable db={db} table="sales" select="id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,device_id,branches(name,code),customers(name,phone_last4),sale_payments(method,amount_minor),sale_lines(quantity,unit_price_minor,discount_minor,product_name,color_name,size_label,variants(sku,size,color_name,models(name)))"
-          base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['invoice_no']} searchPlaceholder="رقم الفاتورة…"
+          base={scoped ? [['company_id', 'eq', companyId], ['branch_id', 'eq', String(branchId)]] : [['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['invoice_no']} searchPlaceholder="رقم الفاتورة…"
           defaultSort={{ column: 'occurred_at', asc: false }} onRowClick={setOpen} exportName="sales" canExport={ADMIN_ROLES.includes(role) || role === 'branch'} emptyTitle="لا توجد فواتير" emptyHint="ستظهر الفواتير هنا بعد مزامنة نقاط البيع." />
       </Panel>
       {open && (
