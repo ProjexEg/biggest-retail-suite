@@ -34,9 +34,9 @@ window.PRINTS = (function () {
     <div><h1>${esc(title)}</h1><div class="sub">${esc(options.company || 'BIGGEST')}${options.subtitle ? ' · ' + esc(options.subtitle) : ''}</div></div>
     <div class="sub">${esc(date(new Date().toISOString()))}</div>
   </div>
-  <div class="meta">${meta.map((pair) => `<div><span>${esc(pair[0])}</span><br><b>${esc(pair[1])}</b></div>`).join('')}</div>
+  <div class="meta">${meta.map((pair) => `<div><span>${esc(pair[0])}</span><br><b${pair[2] === 'ltr' ? ' dir="ltr"' : ''}>${esc(pair[1])}</b></div>`).join('')}</div>
   <table><thead><tr>${columns.map((column) => `<th>${esc(column)}</th>`).join('')}</tr></thead>
-  <tbody>${rows.length ? rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${columns.length || 1}">لا أسطر</td></tr>`}</tbody></table>
+  <tbody>${rows.length ? rows.map((row) => `<tr>${row.map((cell, index) => `<td${(options.ltrColumns || []).includes(index) ? ' class="mono"' : ''}>${esc(cell)}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${columns.length || 1}">لا أسطر</td></tr>`}</tbody></table>
   ${options.totals ? `<table class="totals"><tr><td>${esc(options.totals[0])}</td><td><b>${esc(options.totals[1])}</b></td></tr></table>` : ''}
   ${options.footer ? `<div class="foot"><span>${esc(options.footer)}</span><span>${esc(options.company || 'BIGGEST')}</span></div>` : ''}
 </body></html>`;
@@ -131,12 +131,13 @@ window.PRINTS = (function () {
         ['حالة الطلب', orderState[order && order.status] || (order && order.status) || '—'],
         ['حالة الدفع', payState[order && order.payment_status] || (order && order.payment_status) || '—'],
         ['الاسم', customer.name || '—'],
-        ['الهاتف', customer.phone_normalized || customer.phone_last4 || '—'],
+        ['الهاتف', customer.phone_normalized || customer.phone_last4 || '—', 'ltr'],
         ['المحافظة', customer.governorate || '—'],
         ['العنوان', customer.address || '—'],
       ],
       columns: ['تم', 'الصنف', 'الكود', 'المقاس / اللون', 'الكمية', 'السعر', 'الإجمالي'],
       rows,
+      ltrColumns: [2],
       totals: ['الإجمالي', money(order && order.total_minor)],
       footer: `المصدر: ${(order && order.source) || 'direct'} · توقيع من جهّز الطلب ............ · توقيع المندوب ............`,
     });

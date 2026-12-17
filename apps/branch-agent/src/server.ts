@@ -365,18 +365,23 @@ app.get('/v1/sales/reprint/:id', async (req, res) => {
   const session = requireStaff(req, res); if (!session) return;
   const id = String(req.params.id || '');
   if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'INVALID_SALE_ID' });
+  const ownBranch = session.staff.branchId || '';
+  const elsewhere = (row: any) => {
+    const rowBranch = row?.branch_id || row?.branches?.id || '';
+    return Boolean(ownBranch && rowBranch && String(rowBranch) !== String(ownBranch));
+  };
   const mirrored = readMirrorOne('sales', id);
-  if (mirrored) return res.json({ ...mirrored, source: 'mirror' });
+  if (mirrored) {
+    if (elsewhere(mirrored)) return res.status(403).json({ error: 'SALE_OUT_OF_BRANCH', message: 'الفاتورة دي مش تابعة لفرع الحساب.' });
+    return res.json({ ...mirrored, source: 'mirror' });
+  }
   if (!session.accessToken) return res.status(404).json({ error: 'SALE_NOT_FOUND', message: 'الفاتورة مش في نسخة الجهاز، والنت مش متاح دلوقتي.' });
   try {
     const select = 'id,invoice_no,branch_id,occurred_at,total_minor,paid_minor,discount_minor,status,customers(name,phone_last4),branches(id,name),sale_lines(quantity,unit_price_minor,discount_minor,variants(sku,size,color_name,models(name))),sale_payments(method,amount_minor)';
     const rows = await selectRows(`sales?select=${select}&id=eq.${q(id)}`, session.accessToken);
     const sale = Array.isArray(rows) ? rows[0] : null;
     if (!sale) return res.status(404).json({ error: 'SALE_NOT_FOUND', message: 'الفاتورة مش موجودة أو مش متاحة للحساب ده.' });
-    const ownBranch = session.staff.branchId || '';
-    if (ownBranch && String(sale.branch_id || '') !== String(ownBranch)) {
-      return res.status(403).json({ error: 'SALE_OUT_OF_BRANCH', message: 'الفاتورة دي مش تابعة لفرع الحساب.' });
-    }
+    if (elsewhere(sale)) return res.status(403).json({ error: 'SALE_OUT_OF_BRANCH', message: 'الفاتورة دي مش تابعة لفرع الحساب.' });
     res.json({ ...sale, source: 'cloud' });
   } catch (error) { cloudFailure(res, error); }
 });
