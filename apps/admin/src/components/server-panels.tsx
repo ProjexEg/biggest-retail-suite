@@ -962,7 +962,7 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
     {!err && !!rows.length && !term && <p className="form-hint">اكتب كود الصنف أو اسمه أو اسم الفرع لعرض المتاح.</p>}
     {!err && !!rows.length && !!term && !filtered.length && <p className="form-hint">مفيش رصيد للصنف اللي بتدور عليه في الفروع ولا في المخزن الرئيسي. جرّب كود تاني أو شوف المخزون عندك.</p>}
     {!err && !!filtered.length && <div className="availability-list">
-      {shown.map((r) => <div className="availability-row" key={`${r.branch_id}-${r.variant_id}`}>
+      {shown.map((r) => <div className="availability-row" key={`${r.location_id || r.branch_id}-${r.variant_id}`}>
         <div className="availability-main">
           <b dir="auto">{info[r.variant_id]?.name || 'صنف'}</b>
           <div className="availability-meta">

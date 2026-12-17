@@ -189,7 +189,11 @@ async function fetchContext(session: StaffSession) {
   ]);
   const branchId = profile?.branch_id || session.staff.branchId;
   const ownPlaces = branchId ? (locations || []).filter((l: any) => l.branch_id === branchId) : [];
-  const ownLocation = ownPlaces.find((l: any) => l.kind === 'branch') || ownPlaces.find((l: any) => isWarehouseLocation(l.kind)) || null;
+  const configuredLocation = getBranchLocationId();
+  // A branch record can host both a branch and a warehouse. Prefer the till's provisioned location
+  // only if it belongs to this account's branch; otherwise resolve the branch location first.
+  const ownLocation = ownPlaces.find((l: any) => l.id === configuredLocation && (l.kind === 'branch' || isWarehouseLocation(l.kind)))
+    || ownPlaces.find((l: any) => l.kind === 'branch') || ownPlaces.find((l: any) => isWarehouseLocation(l.kind)) || null;
   const context = {
     staff: { id: session.staff.userId, name: profile?.full_name || session.staff.displayName, role: profile?.role || session.staff.role },
     company: company?.[0] || null,

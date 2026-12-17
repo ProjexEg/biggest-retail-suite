@@ -290,7 +290,10 @@ window.OFFICE = (function () {
       button.classList.toggle('hidden', !allowed);
       button.disabled = !allowed;
     });
-    $('shiftBtn').classList.toggle('hidden', isWarehouseAccount());
+    const warehouse = isWarehouseAccount();
+    $('shiftBtn').classList.toggle('hidden', warehouse);
+    $('cashBtn').classList.toggle('hidden', warehouse);
+    $('returnSave').closest('.card')?.classList.toggle('hidden', warehouse);
   }
 
   // --- modules ---------------------------------------------------------------------------
@@ -674,7 +677,7 @@ window.OFFICE = (function () {
       <td>${money(row.paid_minor)}</td>
       <td>${stateHtml(row.status)}</td>
       <td>${date(row.occurred_at)}</td>
-      <td class="row-actions"><button class="btn small" data-sale="${index}">عرض وطباعة</button>${localByInvoice.get(row.invoice_no)?.status === 'posted' ? `<button class="btn small" data-void="${index}">إلغاء</button>` : ''}</td>
+      <td class="row-actions"><button class="btn small" data-sale="${index}">عرض وطباعة</button>${!isWarehouseAccount() && localByInvoice.get(row.invoice_no)?.status === 'posted' ? `<button class="btn small" data-void="${index}">إلغاء</button>` : ''}</td>
     </tr>`;
     }, '<tr><td colspan="9"><div class="empty"><b>لا توجد فواتير</b>ستظهر الفواتير هنا بعد مزامنة نقاط البيع.</div></td></tr>', () => loadSales(false).catch(() => {}));
     $('salesList').querySelectorAll('[data-sale]').forEach((button) => { button.onclick = () => showSale(slice[Number(button.dataset.sale)].id); });
@@ -708,7 +711,7 @@ window.OFFICE = (function () {
     $('salePrintReceipt').onclick = async () => { await printReceipt(sale, invoice); };
     // The same correction, reachable from the invoice itself.
     $('saleVoid').style.display = 'none';
-    try {
+    if (!isWarehouseAccount()) try {
       const mine = (await request('/v1/sales?limit=100')).find((row) => row.invoice_no === sale.invoice_no);
       if (mine && mine.status === 'posted') {
         $('saleVoid').style.display = '';

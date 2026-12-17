@@ -319,7 +319,7 @@ async function main() {
         const stock = await cdp.evaluate(`({ visible: !document.getElementById('stockView').classList.contains('hidden'), text: document.getElementById('stockList').textContent })`);
         if (!stock.visible || !stock.text.includes('SMOKE-001') || stock.text.includes('OTHER-STOCK')) fail('warehouse stock must render its own row and exclude the other branch');
         else note('warehouse stock displayed its own row only');
-        if (!await cdp.evaluate(`document.getElementById('shiftBtn').classList.contains('hidden')`)) fail('warehouse still offered shift actions');
+        if (!await cdp.evaluate(`['shiftBtn', 'cashBtn'].every(id => document.getElementById(id).classList.contains('hidden')) && document.getElementById('returnSave').closest('.card').classList.contains('hidden')`)) fail('warehouse still offered shift, cash or new return actions');
       }
     } else {
       await selectSession(sessionToken, 'branch');
