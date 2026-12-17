@@ -1,5 +1,6 @@
 'use client';
 
+import { withoutOnlineBranch } from '@/lib/branches';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Plus, Trash2, X } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
@@ -47,7 +48,7 @@ export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: 
     (async () => {
       const [e, b] = await Promise.all([
         db.from('profiles').select('id,full_name,branch_id').eq('company_id', profile.company_id).eq('active', true).order('full_name'),
-        db.from('branches').select('id,name').eq('company_id', profile.company_id).eq('active', true).order('name'),
+        db.from('branches').select('id,name,code,kind').eq('company_id', profile.company_id).eq('active', true).order('name'),
       ]);
       setEmployees(e.data || []); setBranches(b.data || []);
     })();
@@ -62,6 +63,8 @@ export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: 
 
   const empName = (id: string | null) => employees.find((e) => e.id === id)?.full_name || id || '—';
   const branchName = (id: string | null) => branches.find((b) => b.id === id)?.name || id || '—';
+  // Holidays, absence generation and point rules are operational, so they offer the branches that have staff.
+  const shopBranches = withoutOnlineBranch(branches as any[]);
 
   return (
     <>
@@ -70,9 +73,9 @@ export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: 
       {flash && <div className="notice success"><Check size={16} />{flash}</div>}
       {tab === 'leaves' && <Leaves db={db} profile={profile} employees={employees} isManager={isManager} call={call} refresh={refresh} />}
       {tab === 'disputes' && <Disputes db={db} profile={profile} isManager={isManager} call={call} refresh={refresh} />}
-      {tab === 'holidays' && isAdmin && <Holidays db={db} profile={profile} branches={branches} call={call} refresh={refresh} />}
-      {tab === 'absences' && isManager && <Absences db={db} profile={profile} branches={branches} isAdmin={isAdmin} call={call} refresh={refresh} />}
-      {tab === 'rules' && isAdmin && <ScopedRules db={db} profile={profile} employees={employees} branches={branches} empName={empName} branchName={branchName} call={call} refresh={refresh} />}
+      {tab === 'holidays' && isAdmin && <Holidays db={db} profile={profile} branches={shopBranches} call={call} refresh={refresh} />}
+      {tab === 'absences' && isManager && <Absences db={db} profile={profile} branches={shopBranches} isAdmin={isAdmin} call={call} refresh={refresh} />}
+      {tab === 'rules' && isAdmin && <ScopedRules db={db} profile={profile} employees={employees} branches={shopBranches} empName={empName} branchName={branchName} call={call} refresh={refresh} />}
     </>
   );
 }

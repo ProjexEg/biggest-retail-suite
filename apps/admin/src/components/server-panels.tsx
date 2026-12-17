@@ -1,5 +1,6 @@
 'use client';
 
+import { isOnlineBranch } from '@/lib/branches';
 import { useEffect, useState } from 'react';
 import {BusyButton} from './busy-button';
 import { Copy, Plus, Search, Users } from 'lucide-react';
@@ -19,7 +20,8 @@ const ADMIN_ROLES = ['super_admin', 'admin'];
 
 /* ------------------------------------------------------------------ Sales */
 export function SalesPanel({ db, companyId, role, onVoided }: { db: any; companyId: string; role: string; onVoided?: () => void }) {
-  const [branches, setBranches] = useState<{ value: string; label: string }[]>([]);
+  const [branches, setBranches] = useState<{ value: string; label: string; online?: boolean }[]>([]);
+
   const [open, setOpen] = useState<any>(null);
   // A void is a manager's correction: the server checks the same roles and sales.return, this only decides what is offered.
   const canVoid = ['super_admin', 'admin', 'branch_manager'].includes(role);
@@ -42,7 +44,7 @@ export function SalesPanel({ db, companyId, role, onVoided }: { db: any; company
   // The branches table holds only the name, so the address and phone printed on the invoice come from the
   // storefront branch list, matched by branch code. Missing entries simply leave those lines off the paper.
   const [branchInfo, setBranchInfo] = useState<Record<string, { address?: string; phone?: string }>>({});
-  useEffect(() => { db.from('branches').select('id,name').eq('company_id', companyId).eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name })))); }, [db, companyId]);
+  useEffect(() => { db.from('branches').select('id,name,code,kind').eq('company_id', companyId).eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name, online: isOnlineBranch(b) })))); }, [db, companyId]);
   useEffect(() => { db.from('storefront_settings').select('value').eq('company_id', companyId).eq('setting_key', 'branches').maybeSingle().then((r: any) => { const items: any[] = r.data?.value?.items || []; const map: Record<string, { address?: string; phone?: string }> = {}; for (const it of items) if (it?.code) map[String(it.code).toUpperCase()] = { address: it.address, phone: it.phone }; setBranchInfo(map); }); }, [db, companyId]);
   const filters: FilterDef[] = [
     { key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches },
@@ -499,7 +501,10 @@ const SHIFT_ERR: [string, string][] = [
 const shiftMsg = (m: string) => SHIFT_ERR.find(([k]) => m.includes(k))?.[1] || m;
 
 export function ShiftsPanel({ db, role }: { db: any; role: string }) {
-  const [branches, setBranches] = useState<{ value: string; label: string }[]>([]);
+  const [branches, setBranches] = useState<{ value: string; label: string; online?: boolean }[]>([]);
+  // A shift opens on a counter with a drawer; the online channel has no drawer, so it is not offered and it
+  // cannot be the default branch a clerk lands on.
+  const shopBranches = branches.filter((b) => !b.online);
   const [refresh, setRefresh] = useState(0);
   const [review, setReview] = useState<any>(null);
   const [force, setForce] = useState<any>(null);
@@ -512,7 +517,7 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
   const canAct = ['super_admin', 'admin', 'branch_manager'].includes(role);
-  useEffect(() => { db.from('branches').select('id,name').eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name })))); }, [db]);
+  useEffect(() => { db.from('branches').select('id,name,code,kind').eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name, online: isOnlineBranch(b) })))); }, [db]);
 
   async function run(label: string, fn: () => Promise<any>) {
     setBusy(true); setError(''); setOk('');
@@ -542,7 +547,7 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
         {ok && <div className="notice success">{ok}</div>}
         {canAct && (
           <div style={{ marginBottom: 10 }}>
-            <button type="button" className="primary-action" onClick={() => { setOpening(true); setOBranch(branches[0]?.value || ''); setOFloat(''); setError(''); }}>فتح وردية</button>
+            <button type="button" className="primary-action" onClick={() => { setOpening(true); setOBranch(shopBranches[0]?.value || ''); setOFloat(''); setError(''); }}>فتح وردية</button>
           </div>
         )}
         <ServerTable db={db} table="cash_shifts" select="id,cashier_id,opened_at,closed_at,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor,reviewed_at,review_note,force_closed,profiles!cash_shifts_cashier_id_fkey(full_name),branches(name)" columns={columns}
@@ -565,7 +570,7 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
           <p className="form-hint">تُفتح الوردية بالعُهدة اللي في الدرج. المرتجع الكاش بيتسجل على الوردية المفتوحة، فلو مفيش وردية مفتوحة على الفرع مش هينفع تسجّل مرتجع كاش.</p>
           {error && <div className="inline-error" role="alert">{error}</div>}
           <div className="form-grid">
-            <Field label="الفرع"><select value={oBranch} onChange={(e) => setOBranch(e.target.value)}>{branches.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}</select></Field>
+            <Field label="الفرع"><select value={oBranch} onChange={(e) => setOBranch(e.target.value)}>{shopBranches.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}</select></Field>
             <Field label="رصيد البداية (جنيه)"><input type="number" min="0" step="0.01" dir="ltr" value={oFloat} onChange={(e) => setOFloat(e.target.value)} /></Field>
           </div>
           <BusyButton type="button" className="primary-action" busy={busy} busyLabel="جارٍ فتح الوردية…" disabled={!oBranch || oFloat === '' || Number(oFloat) < 0} onClick={async () => {
