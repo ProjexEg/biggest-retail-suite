@@ -41,9 +41,9 @@ insert into demo_staff values
   (2, 'demo.admin@biggest.test', 'مدير عام', 'admin', null),
   (3, 'demo.accountant@biggest.test', 'محاسب', 'accountant', null),
   (4, 'demo.stock@biggest.test', 'أمين مخزن', 'stock_keeper', 'd2000000-0000-4000-8000-000000000001'),
-  (5, 'demo.manager.cairo@biggest.test', 'مدير فرع القاهرة', 'branch_manager', 'd2000000-0000-4000-8000-000000000001'),
-  (6, 'demo.manager.alex@biggest.test', 'مدير فرع الإسكندرية', 'branch_manager', 'd2000000-0000-4000-8000-000000000002'),
-  (7, 'demo.manager.tanta@biggest.test', 'مدير فرع طنطا', 'branch_manager', 'd2000000-0000-4000-8000-000000000003'),
+  (5, 'demo.manager.cairo@biggest.test', 'موظف فرع القاهرة', 'branch', 'd2000000-0000-4000-8000-000000000001'),
+  (6, 'demo.manager.alex@biggest.test', 'موظف فرع الإسكندرية', 'branch', 'd2000000-0000-4000-8000-000000000002'),
+  (7, 'demo.manager.tanta@biggest.test', 'موظف فرع طنطا', 'branch', 'd2000000-0000-4000-8000-000000000003'),
   (8, 'demo.cashier.cairo1@biggest.test', 'كاشير القاهرة 1', 'cashier', 'd2000000-0000-4000-8000-000000000001'),
   (9, 'demo.cashier.cairo2@biggest.test', 'كاشير القاهرة 2', 'cashier', 'd2000000-0000-4000-8000-000000000001'),
   (10, 'demo.cashier.alex1@biggest.test', 'كاشير الإسكندرية 1', 'cashier', 'd2000000-0000-4000-8000-000000000002'),
@@ -279,8 +279,8 @@ begin
         continue when total = 0;
         disc := case when random() < 0.2 then (round(total * 0.1 / 100) * 100)::bigint else 0 end;
         inv := inv + 1; sid := gen_random_uuid();
-        insert into public.sales(id, company_id, branch_id, device_id, invoice_no, customer_id, subtotal_minor, discount_minor, tax_minor, total_minor, paid_minor, training, status, occurred_at)
-          values (sid, '10000000-0000-4000-8000-000000000001', b.id, 'POS-' || b.code, 'INV-' || b.code || '-' || lpad(inv::text, 5, '0'), cust, total, disc, 0, total - disc, total - disc, false, 'posted', sale_time);
+        insert into public.sales(id, company_id, branch_id, device_id, invoice_no, customer_id, subtotal_minor, discount_minor, tax_minor, total_minor, paid_minor, status, occurred_at)
+          values (sid, '10000000-0000-4000-8000-000000000001', b.id, 'POS-' || b.code, 'INV-' || b.code || '-' || lpad(inv::text, 5, '0'), cust, total, disc, 0, total - disc, total - disc, 'posted', sale_time);
         insert into public.sale_lines(sale_id, variant_id, quantity, unit_price_minor)
           select sid, (x->>'v')::uuid, 1, (x->>'p')::bigint from jsonb_array_elements(picked) x;
         update public.stock_movements set reference_id = sid where reference_id is null and device_id = 'POS-' || b.code and created_at = sale_time and kind = 'sale';
@@ -304,7 +304,7 @@ begin
       where m.company_id = '10000000-0000-4000-8000-000000000001' and bal.available_quantity > 2 order by random() limit 1;
     exit when v is null;
     select id into ord_id from public.create_store_order('10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000003', 'عميل ' || i, '01000010' || lpad(i::text, 3, '0'), 'شارع ' || i || '، حي ' || (1 + i % 9), 'القاهرة',
-      jsonb_build_array(jsonb_build_object('variantId', v, 'quantity', 1)), 'demo-order-idempotency-' || lpad(i::text, 4, '0'), 'demo', null);
+      jsonb_build_array(jsonb_build_object('variantId', v, 'quantity', 1)), 'demo-order-idempotency-' || lpad(i::text, 4, '0'), 'direct', null::text, null::jsonb);
     if i % 6 = 2 then perform public.transition_online_order(ord_id, 'confirmed');
     elsif i % 6 = 3 then perform public.transition_online_order(ord_id, 'confirmed'); perform public.transition_online_order(ord_id, 'preparing');
     elsif i % 6 = 4 then perform public.transition_online_order(ord_id, 'confirmed'); perform public.transition_online_order(ord_id, 'preparing'); perform public.transition_online_order(ord_id, 'shipped');
@@ -318,10 +318,10 @@ end $$;
 do $$ declare s_morning uuid; s_evening uuid; e record; d int; t_in time; t_out time; day_ts date; wd int; roll float; begin
   s_morning := public.save_shift_template(null, null, 'وردية صباحية', '10:00', '18:00', 10, 10, true);
   s_evening := public.save_shift_template(null, null, 'وردية مسائية', '14:00', '22:00', 10, 10, true);
-  for e in select id, role, branch_id, (row_number() over (order by id))::int as rn from public.profiles where company_id = '10000000-0000-4000-8000-000000000001' and role in ('cashier','branch_manager','stock_keeper') loop
+  for e in select id, role, branch_id, (row_number() over (order by id))::int as rn from public.profiles where company_id = '10000000-0000-4000-8000-000000000001' and role in ('cashier','branch','stock_keeper') loop
     perform public.set_employee_schedule(e.id, (select jsonb_agg(jsonb_build_object('weekday', w, 'schedule_id', case when w = 5 then null else (case when e.rn % 2 = 0 then s_evening else s_morning end) end, 'off_day', w = 5)) from generate_series(0, 6) w));
   end loop;
-  for e in select id, branch_id, (row_number() over (order by id))::int as rn from public.profiles where company_id = '10000000-0000-4000-8000-000000000001' and role in ('cashier','branch_manager','stock_keeper') loop
+  for e in select id, branch_id, (row_number() over (order by id))::int as rn from public.profiles where company_id = '10000000-0000-4000-8000-000000000001' and role in ('cashier','branch','stock_keeper') loop
     for d in 1..60 loop
       day_ts := ((now() at time zone 'Africa/Cairo')::date - d);
       wd := extract(dow from day_ts)::int;
@@ -497,7 +497,7 @@ begin
   for s in select sa2.id, sa2.branch_id, sa2.occurred_at from (
              select s2.id, s2.branch_id, s2.occurred_at, row_number() over (partition by s2.branch_id order by s2.occurred_at desc) as rn
              from public.sales s2
-             where s2.company_id = c and not s2.training and s2.status = 'posted' and s2.occurred_at < now() - interval '1 day'
+             where s2.company_id = c and s2.status = 'posted' and s2.occurred_at < now() - interval '1 day'
                and exists (select 1 from public.sale_lines sl where sl.sale_id = s2.id)) sa2
            where sa2.rn % 6 = 3 and sa2.rn <= 90 order by sa2.occurred_at loop
     select variant_id into v from public.sale_lines where sale_id = s.id order by id limit 1;
@@ -532,7 +532,7 @@ begin
     exit when items is null;
     select o.id into ord_id from public.create_store_order(c, online, names[1 + i % 12] || ' ' || lasts[1 + i % 8] || '',
       '010111' || lpad((i % 30 + 1)::text, 5, '0'), 'شارع ' || i || '، ' || govs[1 + i % 12], govs[1 + i % 12],
-      items, 'demo-order-extra-' || lpad(i::text, 4, '0'), srcs[1 + i % 6], camps[1 + (i / 2) % 6]) o;
+      items, 'demo-order-extra-' || lpad(i::text, 4, '0'), srcs[1 + i % 6], camps[1 + (i / 2) % 6], null::jsonb) o;
     if i % 6 = 2 then perform public.transition_online_order(ord_id, 'confirmed');
     elsif i % 6 = 3 then perform public.transition_online_order(ord_id, 'confirmed'); perform public.transition_online_order(ord_id, 'preparing');
     elsif i % 6 = 4 then perform public.transition_online_order(ord_id, 'confirmed'); perform public.transition_online_order(ord_id, 'preparing'); perform public.transition_online_order(ord_id, 'shipped');
@@ -596,7 +596,7 @@ do $$ declare c constant uuid := '10000000-0000-4000-8000-000000000001'; sa cons
 begin
   update public.expenses set document_key = coalesce(document_key, 'expenses/demo/legacy-' || substr(id::text, 1, 8) || '.pdf'), created_by = coalesce(created_by, sa) where company_id = c;
   for b in select br.id, br.code, (select cb.id from public.cashboxes cb where cb.branch_id = br.id and cb.company_id = c order by cb.name limit 1) as cb,
-                  (select p.id from public.profiles p where p.branch_id = br.id and p.role = 'branch_manager' order by p.id limit 1) as mgr
+                  (select p.id from public.profiles p where p.branch_id = br.id and p.role = 'branch' order by p.id limit 1) as mgr
            from public.branches br where br.company_id = c and br.code in ('DCAI','DALX','DTNT') loop
     for d in 1..20 loop
       amt := (300 + ((d * 137 + length(b.code) * 91) % 2200)) * 100;
@@ -640,7 +640,7 @@ end $$;
 do $$ declare c constant uuid := '10000000-0000-4000-8000-000000000001'; e record; d int; n int := 0; kind text;
   prev date := (date_trunc('month', ((now() at time zone 'Africa/Cairo')::date - interval '1 month')))::date;
 begin
-  for e in select id from public.profiles where company_id = c and role in ('cashier','branch_manager','stock_keeper') and active order by id loop
+  for e in select id from public.profiles where company_id = c and role in ('cashier','branch','stock_keeper') and active order by id loop
     n := n + 1;
     for d in 1..3 loop
       kind := case when (n + d) % 2 = 0 then 'excused_leave' else 'holiday' end;
@@ -664,7 +664,7 @@ do $$ declare c constant uuid := '10000000-0000-4000-8000-000000000001'; sa cons
   reasons text[] := array['تعديل سعر موديل قبل العرض','تسوية جرد بعد مراجعة المخزن','تغيير بيانات موظف','تعديل إعدادات المتجر الإلكتروني','تسجيل جهاز نقطة بيع جديد','تغيير سياسة مخزون المتجر'];
 begin
   select array_agg(action_key order by action_key) into keys from public.sensitive_actions where company_id = c;
-  select array_agg(id order by id) into reqs from public.profiles where company_id = c and role in ('admin','branch_manager','accountant','stock_keeper') and active;
+  select array_agg(id order by id) into reqs from public.profiles where company_id = c and role in ('admin','branch','accountant','stock_keeper') and active;
   if keys is null or reqs is null then return; end if;
   for i in 1..30 loop
     s := st[1 + i % 5];
@@ -697,7 +697,7 @@ do $$ declare c constant uuid := '10000000-0000-4000-8000-000000000001'; sa cons
   select c, p.id, (array['brand','homepage','contact','policies','seo','size_guide','navigation','branches'])[1 + (p.rn + g) % 8], sa,
          case when (p.rn + g) % 4 = 0 then now() - interval '2 days' else now() + interval '20 hours' end,
          case when (p.rn + g) % 4 = 3 then now() - interval '1 hour' else null end, now() - interval '3 hours'
-  from (select id, row_number() over (order by id) as rn from public.profiles where company_id = c and role in ('admin','branch_manager','accountant')) p
+  from (select id, row_number() over (order by id) as rn from public.profiles where company_id = c and role in ('admin','branch','accountant')) p
   cross join generate_series(1, 2) g
   on conflict do nothing;
 exception when others then raise notice 'SEED_COMPLETE step settings/grants skipped: %', sqlerrm;
@@ -746,7 +746,7 @@ begin
   insert into public.invoice_print_logs(sale_id, template_id, device_id, copy_number, printed_at, status)
   select s.id, tpl, s.device_id, 1 + ((abs(hashtext(s.id::text)) % 10 = 0))::int, s.occurred_at + interval '40 seconds',
          case when abs(hashtext(s.id::text)) % 25 = 0 then 'failed' else 'printed' end
-  from (select id, device_id, occurred_at from public.sales where company_id = c and not training order by occurred_at desc limit 200) s;
+  from (select id, device_id, occurred_at from public.sales where company_id = c order by occurred_at desc limit 200) s;
   insert into public.eta_receipts(sale_id, eta_uuid, submission_status, qr_payload, submitted_at, response, created_at)
   select s.id, encode(sha256(convert_to(s.id::text, 'UTF8')), 'hex'),
          case when abs(hashtext(s.id::text)) % 20 = 0 then 'rejected' else 'submitted' end,
@@ -754,7 +754,7 @@ begin
          s.occurred_at + interval '2 minutes',
          case when abs(hashtext(s.id::text)) % 20 = 0 then '{"status":"Invalid","errors":["رقم تسجيل ضريبي غير صالح"]}'::jsonb else '{"status":"Valid","message":"تم قبول الإيصال "}'::jsonb end,
          s.occurred_at + interval '90 seconds'
-  from (select id, occurred_at from public.sales where company_id = c and not training order by occurred_at desc limit 150) s;
+  from (select id, occurred_at from public.sales where company_id = c order by occurred_at desc limit 150) s;
 exception when others then raise notice 'SEED_COMPLETE step invoices/eta skipped: %', sqlerrm;
 end $$;
 
@@ -784,3 +784,19 @@ end $$;
 
 
 select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false);
+
+
+update public.variants v set price_minor = m.base_price_minor from public.models m
+ where m.id = v.model_id and v.active and v.price_minor is null and m.base_price_minor is not null and m.base_price_minor > 0;
+update public.variants v set price_minor = s.cheapest
+  from (select model_id, min(price_minor) cheapest from public.variants where active and price_minor is not null group by model_id) s
+ where s.model_id = v.model_id and v.active and v.price_minor is null;
+update public.variants v set price_minor = (select round(avg(v2.price_minor))::bigint
+     from public.models m join public.variants v2 on v2.model_id = m.id
+    where m.category_id = (select category_id from public.models where id = v.model_id) and v2.active and v2.price_minor is not null)
+ where v.active and v.price_minor is null
+   and exists (select 1 from public.models m2 join public.variants v3 on v3.model_id = m2.id
+                where m2.category_id = (select category_id from public.models where id = v.model_id) and v3.active and v3.price_minor is not null);
+update public.models m set base_price_minor = s.cheapest
+  from (select model_id, min(price_minor) cheapest from public.variants where active and price_minor is not null group by model_id) s
+ where s.model_id = m.id and m.base_price_minor < s.cheapest;

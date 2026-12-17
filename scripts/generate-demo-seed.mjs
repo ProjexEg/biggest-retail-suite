@@ -155,9 +155,9 @@ insert into demo_staff values
   (2, 'demo.admin@biggest.test', 'مدير عام', 'admin', null),
   (3, 'demo.accountant@biggest.test', 'محاسب', 'accountant', null),
   (4, 'demo.stock@biggest.test', 'أمين مخزن', 'stock_keeper', ${q(id('d2', 1))}),
-  (5, 'demo.manager.cairo@biggest.test', 'مدير فرع القاهرة', 'branch_manager', ${q(id('d2', 1))}),
-  (6, 'demo.manager.alex@biggest.test', 'مدير فرع الإسكندرية', 'branch_manager', ${q(id('d2', 2))}),
-  (7, 'demo.manager.tanta@biggest.test', 'مدير فرع طنطا', 'branch_manager', ${q(id('d2', 3))}),
+  (5, 'demo.manager.cairo@biggest.test', 'موظف فرع القاهرة', 'branch', ${q(id('d2', 1))}),
+  (6, 'demo.manager.alex@biggest.test', 'موظف فرع الإسكندرية', 'branch', ${q(id('d2', 2))}),
+  (7, 'demo.manager.tanta@biggest.test', 'موظف فرع طنطا', 'branch', ${q(id('d2', 3))}),
   (8, 'demo.cashier.cairo1@biggest.test', 'كاشير القاهرة 1', 'cashier', ${q(id('d2', 1))}),
   (9, 'demo.cashier.cairo2@biggest.test', 'كاشير القاهرة 2', 'cashier', ${q(id('d2', 1))}),
   (10, 'demo.cashier.alex1@biggest.test', 'كاشير الإسكندرية 1', 'cashier', ${q(id('d2', 2))}),
@@ -273,8 +273,8 @@ begin
         continue when total = 0;
         disc := case when random() < 0.2 then (round(total * 0.1 / 100) * 100)::bigint else 0 end;
         inv := inv + 1; sid := gen_random_uuid();
-        insert into public.sales(id, company_id, branch_id, device_id, invoice_no, customer_id, subtotal_minor, discount_minor, tax_minor, total_minor, paid_minor, training, status, occurred_at)
-          values (sid, ${q(C)}, b.id, 'POS-' || b.code, 'INV-' || b.code || '-' || lpad(inv::text, 5, '0'), cust, total, disc, 0, total - disc, total - disc, false, 'posted', sale_time);
+        insert into public.sales(id, company_id, branch_id, device_id, invoice_no, customer_id, subtotal_minor, discount_minor, tax_minor, total_minor, paid_minor, status, occurred_at)
+          values (sid, ${q(C)}, b.id, 'POS-' || b.code, 'INV-' || b.code || '-' || lpad(inv::text, 5, '0'), cust, total, disc, 0, total - disc, total - disc, 'posted', sale_time);
         insert into public.sale_lines(sale_id, variant_id, quantity, unit_price_minor)
           select sid, (x->>'v')::uuid, 1, (x->>'p')::bigint from jsonb_array_elements(picked) x;
         update public.stock_movements set reference_id = sid where reference_id is null and device_id = 'POS-' || b.code and created_at = sale_time and kind = 'sale';
@@ -298,7 +298,7 @@ begin
       where m.company_id = ${q(C)} and bal.available_quantity > 2 order by random() limit 1;
     exit when v is null;
     select id into ord_id from public.create_store_order(${q(C)}, ${q(id('d3', 5))}, 'عميل ' || i, '01000010' || lpad(i::text, 3, '0'), 'شارع ' || i || '، حي ' || (1 + i % 9), 'القاهرة',
-      jsonb_build_array(jsonb_build_object('variantId', v, 'quantity', 1)), 'demo-order-idempotency-' || lpad(i::text, 4, '0'), 'demo', null);
+      jsonb_build_array(jsonb_build_object('variantId', v, 'quantity', 1)), 'demo-order-idempotency-' || lpad(i::text, 4, '0'), 'direct', null::text, null::jsonb);
     if i % 6 = 2 then perform public.transition_online_order(ord_id, 'confirmed');
     elsif i % 6 = 3 then perform public.transition_online_order(ord_id, 'confirmed'); perform public.transition_online_order(ord_id, 'preparing');
     elsif i % 6 = 4 then perform public.transition_online_order(ord_id, 'confirmed'); perform public.transition_online_order(ord_id, 'preparing'); perform public.transition_online_order(ord_id, 'shipped');
@@ -312,10 +312,10 @@ end $$;
 do $$ declare s_morning uuid; s_evening uuid; e record; d int; t_in time; t_out time; day_ts date; wd int; roll float; begin
   s_morning := public.save_shift_template(null, null, 'وردية صباحية', '10:00', '18:00', 10, 10, true);
   s_evening := public.save_shift_template(null, null, 'وردية مسائية', '14:00', '22:00', 10, 10, true);
-  for e in select id, role, branch_id, (row_number() over (order by id))::int as rn from public.profiles where company_id = ${q(C)} and role in ('cashier','branch_manager','stock_keeper') loop
+  for e in select id, role, branch_id, (row_number() over (order by id))::int as rn from public.profiles where company_id = ${q(C)} and role in ('cashier','branch','stock_keeper') loop
     perform public.set_employee_schedule(e.id, (select jsonb_agg(jsonb_build_object('weekday', w, 'schedule_id', case when w = 5 then null else (case when e.rn % 2 = 0 then s_evening else s_morning end) end, 'off_day', w = 5)) from generate_series(0, 6) w));
   end loop;
-  for e in select id, branch_id, (row_number() over (order by id))::int as rn from public.profiles where company_id = ${q(C)} and role in ('cashier','branch_manager','stock_keeper') loop
+  for e in select id, branch_id, (row_number() over (order by id))::int as rn from public.profiles where company_id = ${q(C)} and role in ('cashier','branch','stock_keeper') loop
     for d in 1..60 loop
       day_ts := ((now() at time zone 'Africa/Cairo')::date - d);
       wd := extract(dow from day_ts)::int;
