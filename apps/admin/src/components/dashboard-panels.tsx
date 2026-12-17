@@ -122,6 +122,32 @@ export function Transfers({ tableFactory, rows, locations, variants, role, myLoc
 
 export type ReturnForm = { saleId: string; reason: string; variant: string; quantity: string; docNo: string };
 export function Returns({ table, rows, form, setForm, showCreate, sales, variants, onClose, onSave, onOpen, db }: { table?: ReactNode; rows: any[]; form: ReturnForm; setForm: Setter<ReturnForm>; showCreate: boolean; sales: any[]; variants: VariantOption[]; db: any; onClose: () => void; onSave: () => void; onOpen: () => void }) {
+  // A return cannot be posted before the branch's day is open. Instead of refusing at the end of the form,
+  // the screen asks the question up front and opens the day for the person, then lets the return go ahead.
+  const [dayOpen, setDayOpen] = useState<boolean | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [openMsg, setOpenMsg] = useState('');
+  const saleBranch = ((sales || []) as any[]).find((row) => row.id === form.saleId)?.branch_id || null;
+  useEffect(() => {
+    if (!showCreate || !db) return;
+    (async () => {
+      let query = (db as any).from('cash_shifts').select('id').is('closed_at', null).limit(1);
+      if (saleBranch) query = query.eq('branch_id', saleBranch);
+      const { data } = await query;
+      setDayOpen(((data || []) as any[]).length > 0);
+    })();
+  }, [showCreate, db, saleBranch]);
+  const openTheDay = async () => {
+    if (!db || !saleBranch) { setOpenMsg('اختر الفاتورة أولًا لمعرفة فرعها.'); return; }
+    setOpening(true); setOpenMsg('');
+    try {
+      const { error } = await (db as any).rpc('console_open_cash_shift', { p_branch: saleBranch, p_opening_cash_minor: 0, p_cashier: null, p_device_id: 'admin-web' });
+      if (error) setOpenMsg('لم تُفتح الوردية: ' + error.message);
+      else setDayOpen(true);
+    } finally { setOpening(false); }
+  };
+
+
   const Tbl = (props: any) => (table ?? <Tbl {...props} />);
   const [invoices, setInvoices] = useState<any[]>([]);
   const [lines, setLines] = useState<any[]>([]);
@@ -185,9 +211,16 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
       <Field label="الكمية"><input type="number" min="1" max={maxQty || undefined} value={form.quantity} onChange={(event) => setForm((current) => ({ ...current, quantity: event.target.value }))}/></Field>
       <Field label="سبب المرتجع"><textarea value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field>
     </div>
+    {dayOpen === false && <div className="form-hint" role="status" style={{border: '1px solid #ddd', borderRadius: 10, padding: 12, marginBottom: 12}}>
+      <b>الوردية غير مفتوحة لهذا اليوم.</b> لا يمكن تسجيل مرتجع قبل فتح وردية الفرع. تحب تفتح الوردية؟
+      <div className="model-row-actions">
+        <BusyButton type="button" className="secondary-action" busy={opening} busyLabel="جارٍ فتح الوردية…" onClick={openTheDay}>تحب تفتح الوردية؟ <Clock3 size={15}/></BusyButton>
+      </div>
+      {openMsg && <small className="muted">{openMsg}</small>}
+    </div>}
     <p className="form-hint">{picked ? 'المتبقي من هذا الصنف ' + maxQty + ' قطعة، والاسترداد المتوقع ' + (Math.round(Math.round(picked.unit * ratio) * qty) / 100).toFixed(2) : 'اختر الفاتورة ثم الصنف لعرض الكمية المتبقية والحصة المدفوعة لكل قطعة.'}</p>
     {slow && <p className="inline-error" role="alert">{slow}</p>}
-    <button type="button" className="primary-action" disabled={blocked || saving} onClick={submit}>{saving ? 'جارٍ تسجيل المرتجع…' : 'تسجيل المرتجع'} <RefreshCw size={16}/></button></Modal>}
+    <button type="button" className="primary-action" disabled={blocked || saving || dayOpen !== true} onClick={submit}>{saving ? 'جارٍ تسجيل المرتجع…' : 'تسجيل المرتجع'} <RefreshCw size={16}/></button></Modal>}
   </>;
 }
 
