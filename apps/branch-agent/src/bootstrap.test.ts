@@ -16,22 +16,29 @@ function wipe() {
 }
 
 /** In-memory fake of the cloud API: same keyset-paging contract as apps/api. */
-function fakeServer(counts: Counts, opts: { failAtPage?: number; mismatch?: boolean; stall?: boolean } = {}) {
+function fakeServer(counts: Counts, opts: { failAtPage?: number; mismatch?: boolean; stall?: boolean; noSettings?: boolean } = {}) {
   const calls = { start: 0, pages: 0, complete: 0 };
+  // The snapshot carries six entities now: the office's settings and cashboxes joined the four the till used to
+  // download, so a fixture that knows only four throws instead of exercising what the code does with the other two.
+  const all: Counts = { settings: 0, cashboxes: 0, ...counts };
   const rows = {
     models: Array.from({ length: counts.models }, (_, i) => ({ id: id(i + 1), code: `M${i}`, name: `Model ${i}`, base_price_minor: 1000 + i, active: true, created_at: '2026-01-01T00:00:00Z' })),
     variants: Array.from({ length: counts.variants }, (_, i) => ({ id: id(i + 1), model_id: id((i % counts.models) + 1), sku: `SKU-${i}`, size: 'XL', color_name: 'Black', barcode: `BC${i}`, active: true })),
     customers: Array.from({ length: counts.customers }, (_, i) => ({ id: id(i + 1), name: `C${i}`, phone_normalized: `+2010${String(i).padStart(8, '0')}`, phone_last4: String(i % 10000).padStart(4, '0'), updated_at: '2026-01-01T00:00:00Z' })),
     quotas: Array.from({ length: counts.quotas }, (_, i) => ({ variantId: id(i + 1), quantity: 5, validUntil: '2027-01-01T00:00:00Z', version: 1 })),
+    settings: Array.from({ length: all.settings }, (_, i) => ({ key: `setting.${i}`, value: String(i), version: 1, value_type: 'number', default_value: '0', updated_at: '2026-01-01T00:00:00Z' })),
+    cashboxes: Array.from({ length: all.cashboxes }, (_, i) => ({ id: id(i + 1), name: `Box ${i}`, branch_id: 'b-1', active: true })),
   } as const;
-  const keyOf = (entity: string, r: any) => (entity === 'quotas' ? r.variantId : r.id);
+  const keyOf = (entity: string, r: any) => (entity === 'quotas' ? r.variantId : entity === 'settings' ? r.key : r.id);
   const request = async (p: string, init?: { method?: string; body?: any }) => {
     const url = new URL(p, 'https://x.test');
-    if (url.pathname.endsWith('/start')) { calls.start++; return { snapshotCursor: 777, asOf: '2026-12-08T00:00:00Z', location: { id: 'loc-1' }, counts }; }
+    if (url.pathname.endsWith('/start')) { calls.start++; return { snapshotCursor: 777, asOf: '2026-12-08T00:00:00Z', location: { id: 'loc-1' }, counts: all }; }
     if (url.pathname.endsWith('/page')) {
       calls.pages++;
       if (opts.failAtPage && calls.pages === opts.failAtPage) throw Object.assign(new Error('network down'), { status: 0 });
       const entity = url.searchParams.get('entity') as keyof typeof rows; const after = url.searchParams.get('after') || ''; const limit = Number(url.searchParams.get('limit'));
+      // A server older than the two new entities answers 400/404 for them, and the till is meant to carry on.
+      if (opts.noSettings && (entity === 'settings' || entity === 'cashboxes')) throw Object.assign(new Error('unknown entity'), { status: 404 });
       const sorted = (rows[entity] as any[]).filter((r) => opts.stall || !after || keyOf(entity, r) > after);
       const slice = sorted.slice(0, limit); const more = sorted.length > limit;
       return { items: slice, nextAfter: opts.stall ? id(1) : more ? keyOf(entity, slice.at(-1)) : null, done: !more };
@@ -48,7 +55,7 @@ const count = (t: string) => (db.prepare(`select count(*) n from ${t}`).get() as
 
 test('loads far past the old 2000/3000/10000/20000 caps, verified and complete', async () => {
   wipe();
-  const sizes = { models: 2300, variants: 21000, customers: 3400, quotas: 10500 };
+  const sizes = { models: 2300, variants: 21000, customers: 3400, quotas: 10500, settings: 4, cashboxes: 2 };
   const server = fakeServer(sizes);
   await runBootstrap({ db, request: server.request, deviceId: 'dev-1', branchId: 'b-1', pageSize: 500 });
   assert.equal(count('products'), sizes.models);
@@ -64,7 +71,7 @@ test('loads far past the old 2000/3000/10000/20000 caps, verified and complete',
 
 test('resumes after a network failure without restarting or duplicating rows', async () => {
   wipe();
-  const sizes = { models: 1200, variants: 5000, customers: 900, quotas: 700 };
+  const sizes = { models: 1200, variants: 5000, customers: 900, quotas: 700, settings: 4, cashboxes: 2 };
   const first = fakeServer(sizes, { failAtPage: 6 });
   await assert.rejects(() => runBootstrap({ db, request: first.request, deviceId: 'dev-1', branchId: 'b-1', pageSize: 500 }), /network down/);
   assert.equal(getState(db, 'bootstrapped'), undefined, 'must not be marked ready after a failure');
@@ -80,7 +87,7 @@ test('resumes after a network failure without restarting or duplicating rows', a
 
 test('a server-side count mismatch discards progress and leaves the device not ready', async () => {
   wipe();
-  const server = fakeServer({ models: 10, variants: 30, customers: 5, quotas: 4 }, { mismatch: true });
+  const server = fakeServer({ models: 10, variants: 30, customers: 5, quotas: 4, settings: 2, cashboxes: 1 }, { mismatch: true });
   await assert.rejects(() => runBootstrap({ db, request: server.request, deviceId: 'd', branchId: 'b' }), /mismatch/);
   assert.equal(getState(db, 'bootstrapped'), undefined);
   assert.equal(getState(db, 'bootstrap_session'), undefined);
@@ -88,17 +95,18 @@ test('a server-side count mismatch discards progress and leaves the device not r
 
 test('a server that never advances its cursor fails instead of looping forever', async () => {
   wipe(); resetBootstrapProgress(db);
-  const server = fakeServer({ models: 50, variants: 1, customers: 1, quotas: 1 }, { stall: true });
+  const server = fakeServer({ models: 50, variants: 1, customers: 1, quotas: 1, settings: 0, cashboxes: 0 }, { stall: true });
   await assert.rejects(() => runBootstrap({ db, request: server.request, deviceId: 'd', branchId: 'b', pageSize: 10 }), /BOOTSTRAP_CURSOR_STALLED/);
   assert.equal(getState(db, 'bootstrapped'), undefined);
 });
 
 test('quota pages subtract sales that are still unsynced so the branch cannot oversell', async () => {
   wipe();
-  const server = fakeServer({ models: 1, variants: 1, customers: 1, quotas: 3 });
+  const server = fakeServer({ models: 1, variants: 1, customers: 1, quotas: 3, settings: 2, cashboxes: 1 });
   await runBootstrap({ db, request: server.request, deviceId: 'd', branchId: 'b', unsynced: () => new Map([[id(1), 2], [id(2), 99]]) });
   const q = (v: string) => (db.prepare('select offline_quota n from stock_balances where variant_id=?').get(v) as any).n;
   assert.equal(q(id(1)), 3);
   assert.equal(q(id(2)), 0);
   assert.equal(q(id(3)), 5);
 });
+
