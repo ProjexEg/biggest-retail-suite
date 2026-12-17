@@ -298,13 +298,15 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
 }
 
 export type ReturnForm = { saleId: string; reason: string; variant: string; quantity: string; docNo: string; lines: Record<string, string> };
-export function Returns({ table, rows, form, setForm, showCreate, sales, variants, onClose, onSave, onOpen, db }: { table?: ReactNode; rows: any[]; form: ReturnForm; setForm: Setter<ReturnForm>; showCreate: boolean; sales: any[]; variants: VariantOption[]; db: any; onClose: () => void; onSave: () => void; onOpen: () => void }) {
+export function Returns({ table, rows, form, setForm, showCreate, sales, variants, onClose, onSave, onOpen, db, branchId }: { table?: ReactNode; rows: any[]; form: ReturnForm; setForm: Setter<ReturnForm>; showCreate: boolean; sales: any[]; variants: VariantOption[]; db: any; onClose: () => void; onSave: () => void; onOpen: () => void; branchId?: string | null }) {
   // A return cannot be posted before the branch's day is open. Instead of refusing at the end of the form,
   // the screen asks the question up front and opens the day for the person, then lets the return go ahead.
   const [dayOpen, setDayOpen] = useState<boolean | null>(null);
   const [opening, setOpening] = useState(false);
   const [openMsg, setOpenMsg] = useState('');
-  const saleBranch = ((sales || []) as any[]).find((row) => row.id === form.saleId)?.branch_id || null;
+  // The branch is the invoice's when one is picked, otherwise the account's own - a branch person opening the day
+  // should not have to choose an invoice first to be allowed to.
+  const saleBranch = ((sales || []) as any[]).find((row) => row.id === form.saleId)?.branch_id || branchId || null;
   useEffect(() => {
     if (!showCreate || !db) return;
     (async () => {
@@ -315,7 +317,7 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
     })();
   }, [showCreate, db, saleBranch]);
   const openTheDay = async () => {
-    if (!db || !saleBranch) { setOpenMsg('اختر الفاتورة أولًا لمعرفة فرعها.'); return; }
+    if (!db || !saleBranch) { setOpenMsg('مش قادر أحدد فرع الحساب — كلّم مدير النظام.'); return; }
     setOpening(true); setOpenMsg('');
     try {
       const { error } = await (db as any).rpc('console_open_cash_shift', { p_branch: saleBranch, p_opening_cash_minor: 0, p_cashier: null, p_device_id: 'admin-web' });
