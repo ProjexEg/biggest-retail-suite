@@ -570,3 +570,9 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 /* A typed date filter says the shape it wants instead of leaving the clerk to guess. */
 .date-hint{display:block;margin-top:4px;font-size:12px;line-height:1.5;color:#a33d37}
 input[aria-invalid="true"]{border-color:#a33d37}
+
+/* Tabs for the entries that hold more than one screen: the sidebar stays fourteen lines. */
+.admin-nav-tabs{display:grid;gap:2px;margin:1px 0 7px;padding:0 10px 0 0;border-right:2px solid #ffffff1a}
+.admin-nav-tab{border:0;background:transparent;color:#a9bcb0;text-align:right;padding:7px 10px;border-radius:8px;font-size:12px}
+.admin-nav-tab:hover{background:#ffffff0d;color:#fff}
+.admin-nav-tab.act{background:#ffffff14;color:#fff;font-weight:600}

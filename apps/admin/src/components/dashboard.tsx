@@ -66,34 +66,47 @@ type Profile = { id:string; company_id:string; branch_id:string|null; full_name:
 type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications';
 type NavItem = { key:ModuleKey; label:string; icon:any; group:string; roles:string[] };
 const ALL_ROLES=['super_admin','admin','branch','stock_keeper','online_manager'];
-const nav:NavItem[] = [
-  {key:'overview',label:'نظرة عامة',icon:LayoutDashboard,group:'الرئيسية',roles:['super_admin','admin','stock_keeper','online_manager']},
-  {key:'models',label:'الموديلات والمنتجات',icon:Package,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','online_manager']},
-  {key:'labels',label:'طباعة QR والباركود',icon:Command,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
-  {key:'intake',label:'إدخال البضاعة',icon:ArrowDownToLine,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
-  {key:'stock',label:'المخازن والأرصدة',icon:Boxes,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','branch']},
-  {key:'transfers',label:'التحويلات',icon:Truck,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','branch']},
-  {key:'purchasing',label:'المشتريات والتوريدات',icon:Truck,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
-  {key:'sales',label:'الفواتير والمبيعات',icon:ShoppingCart,group:'المبيعات والعملاء',roles:['super_admin','admin','branch']},
-  {key:'returns',label:'المرتجعات والاستبدال',icon:RefreshCw,group:'المبيعات والعملاء',roles:['super_admin','admin','branch']},
-  {key:'orders',label:'الطلبات الإلكترونية',icon:ShoppingBag,group:'المبيعات والعملاء',roles:['super_admin','admin','online_manager']},
-  {key:'storefront',label:'إدارة المتجر الإلكتروني',icon:Store,group:'المبيعات والعملاء',roles:['super_admin','admin','online_manager']},
-  {key:'customers',label:'العملاء',icon:Users,group:'المبيعات والعملاء',roles:['super_admin','admin']},
-  {key:'branches',label:'الفروع والموظفون',icon:Store,group:'الفريق والمالية',roles:['super_admin','admin']},
-  {key:'quotas',label:'تجهيز أجهزة الفروع',icon:Boxes,group:'الفريق والمالية',roles:['super_admin','admin']},
-  {key:'attendance',label:'سجل الحضور',icon:CalendarClock,group:'الفريق والمالية',roles:['super_admin','admin','branch','stock_keeper']},
-  {key:'shifts',label:'ورديات الكاشير',icon:Clock3,group:'الفريق والمالية',roles:['super_admin','admin']},
-  {key:'finance',label:'الخزائن والمصروفات',icon:Wallet,group:'الفريق والمالية',roles:['super_admin','admin']},
-  {key:'reports',label:'التقارير',icon:FileBarChart,group:'الإدارة والتقارير',roles:['super_admin','admin']},
-  {key:'permissions',label:'الصلاحيات والتصاريح',icon:ShieldCheck,group:'الإدارة والتقارير',roles:['super_admin','admin']},
-  {key:'audit',label:'سجل النشاط',icon:ClipboardCheck,group:'الإدارة والتقارير',roles:['super_admin','admin']},
-  {key:'notifications',label:'إعدادات الإشعارات',icon:Bell,group:'الإدارة والتقارير',roles:['super_admin','admin']},
-  {key:'settings',label:'الإعدادات',icon:Settings,group:'الإدارة والتقارير',roles:['super_admin','admin']},
-  {key:'approvals',label:'الموافقات والصلاحيات',icon:ShieldCheck,group:'الحوكمة',roles:['super_admin','admin']},
-  {key:'team_admin',label:'الموظفون والحضور (إدارة)',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin']},
-  {key:'attendance_ops',label:'الحضور والإجازات',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin','branch']},
-  {key:'system_admin',label:'إعدادات النظام المتقدمة',icon:Settings,group:'الحوكمة',roles:['super_admin','admin']},
+// Five groups, fourteen entries. Screens that belong together sit under one entry and open as tabs, so the
+// sidebar stops being twenty-six lines while every screen stays one click away.
+type NavChild = { key: ModuleKey; label: string; roles: string[] };
+type NavItem2 = NavItem & { children?: NavChild[] };
+const nav: NavItem2[] = [
+  { key: 'overview', label: 'نظرة عامة', icon: LayoutDashboard, group: 'الرئيسية', roles: ['super_admin', 'admin', 'stock_keeper', 'online_manager'] },
+  { key: 'models', label: 'المنتجات والصور', icon: Package, group: 'المتجر والمخزون', roles: ['super_admin', 'admin', 'stock_keeper', 'online_manager'],
+    children: [
+      { key: 'labels', label: 'طباعة QR والباركود', roles: ['super_admin', 'admin', 'stock_keeper'] },
+      { key: 'intake', label: 'إدخال البضاعة', roles: ['super_admin', 'admin', 'stock_keeper'] },
+    ] },
+  { key: 'stock', label: 'المخزون', icon: Boxes, group: 'المتجر والمخزون', roles: ['super_admin', 'admin', 'stock_keeper', 'branch'],
+    children: [{ key: 'purchasing', label: 'المشتريات والتوريدات', roles: ['super_admin', 'admin', 'stock_keeper'] }] },
+  { key: 'transfers', label: 'التحويلات', icon: Truck, group: 'المتجر والمخزون', roles: ['super_admin', 'admin', 'stock_keeper', 'branch'] },
+  { key: 'sales', label: 'الفواتير', icon: ShoppingCart, group: 'البيع', roles: ['super_admin', 'admin', 'branch'] },
+  { key: 'returns', label: 'المرتجعات', icon: RefreshCw, group: 'البيع', roles: ['super_admin', 'admin', 'branch'] },
+  { key: 'orders', label: 'الطلبات الإلكترونية', icon: ShoppingBag, group: 'البيع', roles: ['super_admin', 'admin', 'online_manager'],
+    children: [{ key: 'storefront', label: 'المتجر الإلكتروني', roles: ['super_admin', 'admin', 'online_manager'] }] },
+  { key: 'customers', label: 'العملاء', icon: Users, group: 'البيع', roles: ['super_admin', 'admin'] },
+  { key: 'branches', label: 'الفروع والموظفون', icon: Store, group: 'الفريق', roles: ['super_admin', 'admin'],
+    children: [
+      { key: 'team_admin', label: 'الموظفون والحضور (إدارة)', roles: ['super_admin', 'admin'] },
+      { key: 'quotas', label: 'حصص البيع دون اتصال', roles: ['super_admin', 'admin'] },
+    ] },
+  { key: 'attendance', label: 'الحضور والوردية', icon: CalendarClock, group: 'الفريق', roles: ['super_admin', 'admin', 'branch', 'stock_keeper'],
+    children: [
+      { key: 'shifts', label: 'ورديات الكاشير', roles: ['super_admin', 'admin'] },
+      { key: 'attendance_ops', label: 'الحضور والإجازات', roles: ['super_admin', 'admin', 'branch'] },
+    ] },
+  { key: 'finance', label: 'الخزائن والمصروفات', icon: Wallet, group: 'الفريق', roles: ['super_admin', 'admin'] },
+  { key: 'reports', label: 'التقارير', icon: FileBarChart, group: 'الإدارة', roles: ['super_admin', 'admin'],
+    children: [{ key: 'audit', label: 'سجل النشاط', roles: ['super_admin', 'admin'] }] },
+  { key: 'permissions', label: 'الصلاحيات والموافقات', icon: ShieldCheck, group: 'الإدارة', roles: ['super_admin', 'admin'],
+    children: [{ key: 'approvals', label: 'الموافقات', roles: ['super_admin', 'admin'] }] },
+  { key: 'settings', label: 'الإعدادات', icon: Settings, group: 'الإدارة', roles: ['super_admin', 'admin'],
+    children: [
+      { key: 'notifications', label: 'إعدادات الإشعارات', roles: ['super_admin', 'admin'] },
+      { key: 'system_admin', label: 'إعدادات النظام المتقدمة', roles: ['super_admin', 'admin'] },
+    ] },
 ];
+
 
 // Postgres/RPC failures arrive as short codes. A person should not have to read "FORBIDDEN_DESTINATION".
 function friendlyDbError(message: string): string {
@@ -324,7 +337,11 @@ export default function Dashboard(){
         const text=typeof raw==='string'?raw:(raw?.message||raw?.error_description||raw?.details||raw?.hint||String(raw||''));
         setError(friendlyDbError(String(text)));return false}finally{setBusy(false)}}
   const filtered=useMemo(()=>rows.filter((row:any)=>JSON.stringify(row).toLowerCase().includes(search.toLowerCase())),[rows,search]);
-  const allowed=nav.filter(item=>item.roles.includes(profile?.role||''));
+  const sessionRole=profile?.role||'';
+  const childrenOf=(item:NavItem2)=>(item.children||[]).filter(child=>child.roles.includes(sessionRole));
+  const allowed=nav.filter(item=>item.roles.includes(sessionRole)||childrenOf(item).length>0)
+    .map(item=>({ ...item, children: childrenOf(item) }));
+  const flatKeys:ModuleKey[]=allowed.flatMap(item=>[item.key,...(item.children||[]).map(child=>child.key)]);
   // المخازن والأرصدة lists branches. The main warehouse is a stock location, not a branch, so it is not offered there.
   // A branch account works with branch stock only: the main warehouse and the online-store location are
   // company stock, so they are neither offered in its location pickers nor listed as balances for it.
@@ -336,7 +353,8 @@ export default function Dashboard(){
   const visibleLocations=branchScoped?locations.filter((item:any)=>item.kind==='branch'):locations;
   const branchLocations=branchScoped?locations.filter((item:any)=>item.id===myBranchLocationId):visibleLocations.filter((item:any)=>item.kind!=='main_warehouse');
   const branchLocationIds=branchScoped?[myBranchLocationId||'00000000-0000-0000-0000-000000000000']:undefined;
-  const currentModule:ModuleKey=allowed.some(item=>item.key===active)?active:(allowed[0]?.key||'overview');
+  const currentModule:ModuleKey=flatKeys.includes(active)?active:(allowed[0]?.key||'overview');
+  const activeParent=allowed.find(item=>item.key===currentModule||(item.children||[]).some(child=>child.key===currentModule));
   // A route the role may not open falls back to the first screen it may open; the address bar has to say so too,
   // otherwise a bookmark or a shared link sits on a URL that names a screen the person is not looking at.
   useEffect(()=>{
@@ -364,7 +382,7 @@ export default function Dashboard(){
   return <DbContext.Provider value={{db,companyId:profile.company_id}}><BusyContext.Provider value={busy}><div className="admin-shell" dir="rtl">
     <aside className={`admin-sidebar ${mobileOpen?'expanded':''}`}><div className="admin-brand"><img src="/brand/brand-mark.png" alt="BIGGEST"/><div><b>BIGGEST</b><small>RETAIL CONTROL CENTER</small></div><button className="sidebar-close" onClick={()=>setMobileOpen(false)}><X size={17}/></button></div>
       <div className="sidebar-company"><span>مساحة العمل</span><b>{profile.full_name}</b>{showRole&&<small>{roleLabel}</small>}</div>
-      <nav className="admin-nav">{groups.map(group=><section key={group}><small className="nav-group-title">{group}</small>{allowed.filter(item=>item.group===group).map(item=><button key={item.key} className={`admin-nav-item ${currentModule===item.key?'active':''}`} onClick={()=>go(item.key)}><item.icon size={17}/><span>{item.label}</span>{currentModule===item.key&&<i/>}</button>)}</section>)}</nav>
+      <nav className="admin-nav">{groups.map(group=><section key={group}><small className="nav-group-title">{group}</small>{allowed.filter(item=>item.group===group).map(item=><div key={item.key}><button className={`admin-nav-item ${activeParent?.key===item.key?'active':''}`} onClick={()=>go(item.key)}><item.icon size={17}/><span>{item.label}</span>{activeParent?.key===item.key&&<i/>}</button>{(item.children||[]).length>0&&activeParent?.key===item.key&&<div className="admin-nav-tabs">{(item.children||[]).map(child=><button key={child.key} className={`admin-nav-tab ${currentModule===child.key?'active':''}`} onClick={()=>go(child.key)}>{child.label}</button>)}</div>}</div>)}</section>)}</nav>
       <div className="sidebar-bottom"><div className="local-status"><span className="status-dot"/><div><b>اتصال قاعدة البيانات</b><small>جلسة مصادقة نشطة</small><small title="نسخة البناء الحالية">إصدار {process.env.NEXT_PUBLIC_BUILD_ID || '—'}</small></div></div><button className="signout-button" onClick={signOut}><LogOut size={16}/> تسجيل الخروج</button></div>
     </aside>
     {mobileOpen&&<button className="mobile-scrim" onClick={()=>setMobileOpen(false)} aria-label="إغلاق القائمة"/>}
