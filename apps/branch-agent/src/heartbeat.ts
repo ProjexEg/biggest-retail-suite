@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { lanUrl, syncBaseUrl, syncTarget, userAgent } from './config.js';
-import { loadDeviceIdentity } from './device.js';
+import { loadDeviceIdentity, workingBranchId } from './device.js';
 
 /** What this till knows about the office's settings, in the shape the office reads.
  *
@@ -66,7 +66,10 @@ export function settingsBlock(): SettingsBlock {
 /** The whole body the till sends up. Every field is named here so the console screen and the till cannot drift. */
 export function heartbeatBody() {
   const { id: deviceId } = loadDeviceIdentity() as any;
-  const branchId = process.env.BRANCH_ID || ((db.prepare("select value from meta where key='branch_id'").get() as any)?.value ?? null);
+  // A company-wide account has no branch of its own, and the API refuses a heartbeat with no branch at all. The
+  // branch of the place this till works from is the honest answer, and the context already resolved it.
+  const branchId = process.env.BRANCH_ID || ((db.prepare("select value from meta where key='branch_id'").get() as any)?.value ?? null)
+    || workingBranchId(null);
   return {
     deviceId,
     branchId,

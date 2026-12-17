@@ -25,6 +25,20 @@ export function loadDeviceIdentity() {
   return { id: id || null, token: token || null };
 }
 
+/**
+ * The branch this till works from. A branch account is its own branch. A company-wide account (the super admin)
+ * has none of its own: it works from the branch of the place its context resolved. That branch is what the
+ * device registers under and what every heartbeat carries — the API refuses a device with no branch outright
+ * (400 BOOTSTRAP_PARAMETERS_REQUIRED), and the console then shows a row with an empty branch that never reports.
+ */
+export function workingBranchId(session?: StaffSession | null): string | null {
+  const own = session?.staff.branchId || null;
+  if (own) return own;
+  let fromContext: string | null = null;
+  try { fromContext = String(JSON.parse(meta('branch_context') || 'null')?.branch?.id || '') || null; } catch { fromContext = null; }
+  return fromContext || meta('branch_id') || process.env.BRANCH_ID || null;
+}
+
 function readableName() {
   const host = os.hostname().replace(/[^A-Za-z0-9-]/g, '-').slice(0, 30) || 'pc';
   return `برنامج الفرع — ${host}`;
@@ -62,9 +76,11 @@ function dropForeignIdentity() {
 export async function ensureDeviceRegistered(session: StaffSession): Promise<{ registered: boolean; id: string | null; error?: string; reidentified?: boolean }> {
   const reidentified = dropForeignIdentity();
   const existing = loadDeviceIdentity();
-  if (session.staff.branchId) {
-    setMeta('branch_id', session.staff.branchId);
-    if (!process.env.BRANCH_ID) process.env.BRANCH_ID = session.staff.branchId;
+  // The branch the device belongs to: its own for a branch account, the place it works from for a company-wide one.
+  const deviceBranch = workingBranchId(session);
+  if (deviceBranch) {
+    setMeta('branch_id', deviceBranch);
+    if (!process.env.BRANCH_ID) process.env.BRANCH_ID = deviceBranch;
   }
   if (existing.id && existing.token) { signalSync(); return { registered: true, id: existing.id }; }
   if (!session.accessToken) return { registered: false, id: null, error: 'CLOUD_OFFLINE' };
@@ -76,7 +92,7 @@ export async function ensureDeviceRegistered(session: StaffSession): Promise<{ r
       // The shop server registers the PC itself: no cloud account needed, no redeploy when a branch is added.
       const response = await fetch(`${lanUrl()}/v1/lan/devices/register`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ deviceId, token, branchId: session.staff.branchId, deviceName: readableName() }),
+        body: JSON.stringify({ deviceId, token, branchId: deviceBranch, deviceName: readableName() }),
         signal: AbortSignal.timeout(8000),
       });
       if (!response.ok) throw new Error(`LAN_REGISTER_${response.status}`);
@@ -91,7 +107,7 @@ export async function ensureDeviceRegistered(session: StaffSession): Promise<{ r
     setMeta('device_enrolment', 'enrolled');
     process.env.BRANCH_DEVICE_ID = deviceId;
     process.env.BRANCH_DEVICE_TOKEN = token;
-    if (!process.env.BRANCH_ID && session.staff.branchId) process.env.BRANCH_ID = session.staff.branchId;
+    if (!process.env.BRANCH_ID && deviceBranch) process.env.BRANCH_ID = deviceBranch;
     // Start downloading the catalogue now instead of waiting for the next idle tick.
     signalSync();
     return { registered: true, id: deviceId, reidentified };

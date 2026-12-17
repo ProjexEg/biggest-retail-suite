@@ -151,6 +151,10 @@ window.OFFICE = (function () {
   const ownLocation = () => context?.location || null;
   const isWarehouseAccount = () => ['main_warehouse', 'warehouse'].includes(ownLocation()?.kind);
   const warehouseViews = new Set(['stock', 'transfers', 'sales', 'returns', 'attendance']);
+  // A company-wide account has no branch of its own, so there is no branch to narrow it to: the context says so
+  // (companyWide) and that is the fact, not the role name. Filtering it by name was the same defect as the empty
+  // mirror — it showed one branch and called it everything.
+  const isCompanyWide = () => context?.companyWide === true;
 
   // Lists page instead of rendering every row: a branch with a year of invoices must not hang.
   const PAGE_SIZE = 25;
@@ -272,21 +276,24 @@ window.OFFICE = (function () {
     return false;
   }
   const can = (prefix) => allowedWith(permissionCache || permissionSet(), prefix);
+  // Which permission each screen hangs on. There is no role list here: the company's own matrix decides, the same
+  // way it decides on the website. A screen nobody's role holds stays hidden; a screen the role does hold opens.
+  const VIEW_PERMISSIONS = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', reports: 'reports', branches: 'branches' };
+  /** A warehouse account is not a cashier with things hidden: it works in the warehouse. The counter screens
+   *  (sell, shifts) are not its job, and its stock screen is already its own location's stock, so it lands on
+   *  stock instead of on a selling screen it cannot use. */
+  function viewAllowed(name, keys) {
+    if (!name) return true;
+    if (isWarehouseAccount() && !warehouseViews.has(name)) return false;
+    return allowedWith(keys, VIEW_PERMISSIONS[name]);
+  }
   let permissionRun = 0;
   async function applyPermissions() {
-    // The site's own screen set for a branch account: stock, transfers, sales, returns, attendance, shifts.
-    // «الفروع» is an admin screen on the site, so the till shows it only to an account that manages staff.
-    const map = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', reports: 'reports', branches: 'staff' };
-    // Reports, the branches list and the shifts report are the admin's, not the branch's. The permission
-    // matrix still grants reports.view and shifts.read to a branch account, so these screens are gated
-    // on the role itself and never appear for a branch.
-    const adminOnly = new Set(['reports', 'branches', 'shifts']);
     const run = ++permissionRun;
     const keys = await permissionKeys();
     if (run !== permissionRun) return; // a newer call already painted; never let an older one win
     document.querySelectorAll('[data-view]').forEach((button) => {
-      const need = map[button.dataset.view];
-      const allowed = isWarehouseAccount() && !warehouseViews.has(button.dataset.view) ? false : adminOnly.has(button.dataset.view) ? ['super_admin', 'admin'].includes(session?.staff?.role || '') : allowedWith(keys, need);
+      const allowed = viewAllowed(button.dataset.view, keys);
       button.classList.toggle('hidden', !allowed);
       button.disabled = !allowed;
     });
@@ -326,7 +333,12 @@ window.OFFICE = (function () {
       else if (name === 'sales') await loadSales();
       else if (name === 'returns') await loadReturns();
       else if (name === 'attendance') await loadAttendance();
-      else if (name === 'reports' || name === 'branches' || name === 'shifts') { if (!['super_admin', 'admin'].includes(session?.staff?.role || '')) { P.message('الشاشة دي للإدارة فقط.', 'error'); setView('sell'); return; } if (name === 'reports') await loadReports(); else if (name === 'branches') await loadBranches(); else await loadShifts(); }
+      else if (name === 'reports' || name === 'branches') {
+        // The same rule the buttons use: the account's own permission set, not a role name.
+        if (!viewAllowed(name, await permissionKeys())) { P.message('الحساب مش مسموح له بالشاشة دي — كلّم الإدارة.', 'error'); setView('sell'); return; }
+        if (name === 'reports') await loadReports(); else await loadBranches();
+      }
+      else if (name === 'shifts') await loadShifts();
     } catch (error) {
       renderError(name, error);
     }
@@ -820,7 +832,7 @@ window.OFFICE = (function () {
     for (const row of rows) {
       // This screen is the branch's own staff: a row that names another branch is not ours, whatever
       // the signed-in account is allowed to read.
-      if (ownBranch && row.branches?.name && row.branches.name !== ownBranch) continue;
+      if (!isCompanyWide() && ownBranch && row.branches?.name && row.branches.name !== ownBranch) continue;
       const id = row.employee_id || row.profiles?.full_name || 'unknown';
       const person = people.get(id) || { id, name: row.profiles?.full_name || 'موظف', clockedIn: null, clockedOut: null, points: 0, counts: {}, last: '' };
       const day = String(row.occurred_at || '').slice(0, 10);
