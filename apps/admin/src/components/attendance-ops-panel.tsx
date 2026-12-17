@@ -56,6 +56,26 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
     setBusy(false);
   };
   const time = (iso?: string) => iso ? new Date(iso).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '—';
+  // The day itself. A branch has one shift with a start and an end the admin sets, and a return cannot be rung until
+  // that day is open — so the control lives here, beside the punch, now that the shifts page is the office's alone.
+  const [day, setDay] = useState<{ id: string; opened_at: string } | null>(null);
+  useEffect(() => {
+    if (!profile.branch_id) return;
+    (async () => {
+      const { data } = await db.from('cash_shifts').select('id,opened_at').eq('branch_id', profile.branch_id).is('closed_at', null).limit(1);
+      setDay(((data || [])[0] as any) || null);
+    })();
+  }, [db, profile.branch_id, refresh]);
+  const openDay = async () => {
+    setBusy(true);
+    await call('تم فتح يوم الفرع.', () => db.rpc('console_open_cash_shift', { p_branch: profile.branch_id, p_opening_cash_minor: 0, p_cashier: null, p_device_id: 'admin-web' }));
+    setBusy(false);
+  };
+  const closeDay = async () => {
+    setBusy(true);
+    await call('تم إغلاق يوم الفرع.', () => db.rpc('close_cash_shift', { p_actual_cash_minor: 0, p_device_id: 'admin-web' }));
+    setBusy(false);
+  };
   return <section className="data-panel" style={{ marginBottom: 16 }}>
     <div className="panel-heading"><div><b>حضورك اليوم</b><small>تسجيل حضورك وانصرافك أنت فقط. تسجيل حضور بقية الموظفين من المكتب.</small></div></div>
     <div style={{ padding: 16, display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -63,6 +83,10 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
       <span>انصراف: <b>{time(mine.out)}</b></span>
       <button type="button" className="primary-action" disabled={busy || !!mine.in} onClick={() => void punch('clock_in')}>تسجيل الحضور</button>
       <button type="button" className="primary-action" disabled={busy || !mine.in || !!mine.out} onClick={() => void punch('clock_out')}>تسجيل الانصراف</button>
+      <span style={{ marginInlineStart: 'auto' }} />
+      {day
+        ? <><span>يوم الفرع مفتوح منذ <b>{time(day.opened_at)}</b></span><button type="button" className="primary-action" disabled={busy} onClick={() => void closeDay()}>إغلاق اليوم</button></>
+        : <><span>يوم الفرع مغلق</span><button type="button" className="primary-action" disabled={busy} onClick={() => void openDay()}>فتح اليوم</button></>}
     </div>
   </section>;
 }
