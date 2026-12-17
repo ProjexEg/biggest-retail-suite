@@ -667,11 +667,12 @@ input[aria-invalid="true"]{border-color:#a33d37}
 @media print{
   /* The drawer sits inside a .data-panel, and the label rules above hide those on paper. The sheet needs its ancestors
      back, but not the drawer itself: the console disappears, the order sheet stays. */
-  .data-panel{display:block!important;box-shadow:none!important;border:0!important;background:#fff!important}
-  .drawer-backdrop{position:static!important;display:block!important;background:none!important;backdrop-filter:none!important}
-  .drawer{display:none!important}
-  body *{visibility:hidden!important}
-  .order-print-sheet,.order-print-sheet *{visibility:visible!important}
+  body:has(.order-print-sheet) .data-panel{display:block!important;box-shadow:none!important;border:0!important;background:#fff!important}
+  body:has(.order-print-sheet) .drawer-backdrop{position:static!important;display:block!important;background:none!important;backdrop-filter:none!important}
+  body:has(.order-print-sheet) .drawer{display:none!important}
+  /* Only when an order sheet is on the page: the labels page prints its own area and must not be hidden by this. */
+  body:has(.order-print-sheet) *{visibility:hidden!important}
+  body:has(.order-print-sheet) .order-print-sheet,body:has(.order-print-sheet) .order-print-sheet *{visibility:visible!important}
   .order-print-sheet{display:block!important;position:absolute;inset:0;width:100%;padding:14mm 12mm;background:#fff;color:#111;direction:rtl;font-family:Arial,Helvetica,sans-serif}
   .ops-head{display:flex;justify-content:space-between;gap:18px;border-bottom:2px solid #14251d;padding-bottom:8px;margin-bottom:12px}
   .ops-brand b{display:block;font-size:20pt;letter-spacing:2px}
