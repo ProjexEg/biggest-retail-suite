@@ -3,6 +3,7 @@ import dynamic from 'next/dynamic';
 
 import { attendanceScope, scopeAttendancePeople } from '@/lib/attendance-scope';
 import { CatalogActionMessage, catalogRequest, validateCatalogImage } from "@/lib/catalog-requests";
+import { printDocument } from "@/lib/print-document";
 import { ComponentType, FormEvent, Fragment, ReactNode, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { withoutOnlineBranch } from '@/lib/branches';
 import {
@@ -607,9 +608,8 @@ function Labels(_props:{variants?:any[]}) {
   async function printLabels(setTo?:any){
     const target = setTo || { product, sizes: chosen, amount };
     if(!target?.sizes?.length||!ctx?.db) { window.print(); return; }
-    await ctx.db.rpc('log_print',{p_kind:'label',p_reference:(target.product?.id||'unknown'),p_meta:{product:target.product?.name,code:target.product?.code,skus:target.sizes.map((v:any)=>v.sku),copies:target.amount,count:target.sizes.length*target.amount}});
     setLastPrint(target);
-    window.print();
+    await printDocument(ctx.db,'label',(target.product?.id||'unknown'),{product:target.product?.name,code:target.product?.code,skus:target.sizes.map((v:any)=>v.sku),copies:target.amount,count:target.sizes.length*target.amount});
   }
   const clear=()=>{setProduct(null);setTerm('');setResults([]);setSizes([]);setPicked([]);setCount('1');setNotFound(false);};
   const toggle=(id:string)=>setPicked(list=>list.includes(id)?list.filter(x=>x!==id):[...list,id]);
