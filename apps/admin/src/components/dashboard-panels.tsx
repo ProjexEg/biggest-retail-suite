@@ -356,10 +356,10 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
   const pickedLines = lines.map((line: any) => ({ ...line, qty: Number((form as any).lines?.[line.variantId] || 0) })).filter((line: any) => line.qty > 0);
   const over = pickedLines.some((line: any) => line.qty > line.remaining);
   const refundMinor = pickedLines.reduce((sum: number, line: any) => sum + Math.round(line.unit * ratio) * line.qty, 0);
-  const replacementLines = replacement.map((row) => {
+  const replacementLines = replacement.map((row: any) => {
     const variant = (variants || []).find((v: any) => v.id === row.variantId);
-    return { ...row, variant, qty: Number(row.quantity || 0), unit: Number((variant as any)?.price_minor || (variant as any)?.base_price_minor || 0) };
-  }).filter((row) => row.qty > 0);
+    return { ...row, variant, qty: Number(row.quantity || 0), unit: Number(row.unit || (variant as any)?.price_minor || 0) };
+  }).filter((row: any) => row.qty > 0);
   const replacementMinor = replacementLines.reduce((sum: number, row: any) => sum + Math.round(row.unit) * row.qty, 0);
   const differenceMinor = replacementMinor - refundMinor;
   const setLine = (variantId: string, value: string) => setForm((current: any) => ({ ...current, lines: { ...(current.lines || {}), [variantId]: value } }));
@@ -425,7 +425,13 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
           <Field label="الكمية"><input type="number" min="1" value={pickQty} onChange={(event) => setPickQty(event.target.value)}/></Field>
         </div>
         <div className="model-row-actions">
-          <button type="button" className="secondary-action" disabled={!pickVariant || Number(pickQty) < 1} onClick={() => { setReplacement((current) => [...current, { variantId: pickVariant, quantity: pickQty }]); setPickVariant(''); setPickQty('1'); }}>أضف صنفًا للبديل</button>
+          <button type="button" className="secondary-action" disabled={!pickVariant || Number(pickQty) < 1} onClick={async () => {
+            // The price of the replacement comes from the variant itself, so the difference is money and not a guess.
+            const { data } = await db.from('variants').select('id,price_minor,models(base_price_minor)').eq('id', pickVariant).maybeSingle();
+            const unit = Number((data as any)?.price_minor ?? (data as any)?.models?.base_price_minor ?? 0);
+            setReplacement((current) => [...current, { variantId: pickVariant, quantity: pickQty, unit }]);
+            setPickVariant(''); setPickQty('1');
+          }}>أضف صنفًا للبديل</button>
         </div>
         {replacementLines.length > 0 && <table className="data-table" style={{marginTop: 10}}>
           <thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th><th></th></tr></thead>
