@@ -71,6 +71,8 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/backup\/summary$/,
     /^\/v1\/cloud\/sales(?:\?[^#]*)?$/,
     /^\/v1\/cloud\/sales\/[0-9a-f-]{36}$/i,
+    // Reprint reads: the branch the account belongs to is checked by the row rules, and again on the way out.
+    /^\/v1\/sales\/reprint\/[0-9a-f-]{36}$/i,
     /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/timeline$/i,
     // The website's newer screens, read with the same token: online orders, purchasing, permission requests.
     /^\/v1\/cloud\/(?:orders|purchases|supplier-returns|stock-counts|permission-actions|permission-requests)(?:\?[^#]*)?$/,

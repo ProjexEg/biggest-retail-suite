@@ -1302,9 +1302,22 @@ window.OFFICE = (function () {
       const [payLabel, payTone] = PAY_STATE[row.payment_status] || [row.payment_status || '—', 'grey'];
       const units = (row.online_order_lines || []).reduce((sum, line) => sum + Number(line.quantity || 0), 0);
       const next = (ORDER_NEXT[row.status] || []).map((status2) => `<button class="btn small ${status2 === 'cancelled' ? '' : 'primary'}" data-order="${row.id}" data-status="${status2}">${ORDER_LABEL[status2]}</button>`).join(' ');
+      const print = `<button class="btn small" data-order-print="${row.id}">طباعة الورقة</button>`;
       return `<tr><td><span class="code">${esc(row.order_no || '—')}</span></td><td>${esc(row.customers?.name || 'عميل')}</td><td>${units}</td><td>${money(row.total_minor)}</td>
-        <td><span class="state ${tone}">${esc(label)}</span></td><td><span class="state ${payTone}">${esc(payLabel)}</span></td><td>${date(row.created_at)}</td><td>${next || '—'}</td></tr>`;
+        <td><span class="state ${tone}">${esc(label)}</span></td><td><span class="state ${payTone}">${esc(payLabel)}</span></td><td>${date(row.created_at)}</td><td>${[print, next].filter(Boolean).join(' ')}</td></tr>`;
     }, '<tr><td colspan="8"><div class="empty"><b>لا طلبات إلكترونية</b>مفيش طلبات من المتجر لحد دلوقتي.</div></td></tr>', () => loadOrders().catch(() => {}));
+  }
+
+  /** The A4 order sheet: printed from the order the API returned, so a reprint later prints the same paper. */
+  async function printOrderSheet(order) {
+    if (!order) return;
+    try {
+      const result = await window.branchConfig.printDocument(window.PRINTS.orderSheet(order, context?.company?.name), 'a4');
+      if (!result?.ok) throw new Error('تعذر إرسال ورقة الطلب للطابعة.');
+      await recordPrint('order', order.order_no, 'ورقة تجهيز وشحن الطلب', { orderId: order.id }, 'a4');
+      P.message(`طُبعت ورقة الطلب ${order.order_no}.`);
+      await loadPrints();
+    } catch (error) { P.message(error.message || 'تعذر طباعة ورقة الطلب.', 'error'); }
   }
 
   async function changeOrderStatus(id, status) {
@@ -1423,13 +1436,13 @@ window.OFFICE = (function () {
     const params = entry.params || {};
     try {
       if (entry.kind === 'invoice') {
-        const sale = await api(`/v1/cloud/sales/${params.saleId}`);
+        const sale = await api(`/v1/sales/reprint/${params.saleId}`);
         const result = await window.branchConfig.printDocument(window.INVOICE.html(toInvoice(sale), context?.company?.name), 'a4');
         if (!result?.ok) throw new Error('تعذر إرسال الفاتورة للطابعة.');
         await recordPrint('invoice', sale.invoice_no, 'فاتورة', { saleId: sale.id }, 'a4', true);
         P.message(`أُعيدت طباعة الفاتورة ${sale.invoice_no}.`);
       } else if (entry.kind === 'receipt') {
-        const sale = await api(`/v1/cloud/sales/${params.saleId}`);
+        const sale = await api(`/v1/sales/reprint/${params.saleId}`);
         if (await printReceipt(sale, toInvoice(sale))) P.message(`أُعيد طباعة إيصال ${sale.invoice_no}.`);
       } else if (entry.kind === 'permit') {
         const rows = (await fetchMirror('transfers')).rows || [];
@@ -1455,6 +1468,14 @@ window.OFFICE = (function () {
         if (!result?.ok) throw new Error('تعذر إرسال أمر التوريد للطابعة.');
         await recordPrint('purchase', row.document_no, 'أمر توريد', { receiptId: row.id }, 'a4', true);
         P.message(`أُعيد طباعة أمر التوريد ${row.document_no}.`);
+      } else if (entry.kind === 'order') {
+        const rows = await api('/v1/cloud/orders');
+        const row = (rows || []).find((item) => item.id === params.orderId);
+        if (!row) throw new Error('الطلب مش موجود أو مش متاح للحساب ده.');
+        const result = await window.branchConfig.printDocument(window.PRINTS.orderSheet(row, context?.company?.name), 'a4');
+        if (!result?.ok) throw new Error('تعذر إرسال ورقة الطلب للطابعة.');
+        await recordPrint('order', row.order_no, 'ورقة تجهيز وشحن الطلب', { orderId: row.id }, 'a4', true);
+        P.message(`أُعيدت طباعة ورقة الطلب ${row.order_no}.`);
       } else if (entry.kind === 'label') {
         await reprintLabels();
       } else if (entry.kind === 'report') {
@@ -1641,6 +1662,8 @@ window.OFFICE = (function () {
 
   $('ordersReload').onclick = () => loadOrders().catch(() => {});
   $('ordersList').addEventListener('click', (event) => {
+    const sheet = event.target.closest('[data-order-print]');
+    if (sheet) { void printOrderSheet((cache.orders || []).find((row) => row.id === sheet.dataset.orderPrint)); return; }
     const button = event.target.closest('[data-order]');
     if (button) changeOrderStatus(button.dataset.order, button.dataset.status);
   });

@@ -354,6 +354,33 @@ app.get('/v1/cloud/sales/:id', async (req, res) => {
   res.json(sale);
 });
 
+/**
+ * The sale a reprint may print, and nothing else. Two gates, both of them the database's own answer:
+ *   1. the mirror this till synced, which only ever received the rows the account's row rules allowed;
+ *   2. for an invoice older than the mirror, a read with the account's own token, which the same rules scope.
+ * The branch comparison after the cloud read is not a second rule: it compares against profiles.branch_id, the very
+ * column current_branch_id() reads inside those policies, so it cannot drift from what the database decided.
+ */
+app.get('/v1/sales/reprint/:id', async (req, res) => {
+  const session = requireStaff(req, res); if (!session) return;
+  const id = String(req.params.id || '');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'INVALID_SALE_ID' });
+  const mirrored = readMirrorOne('sales', id);
+  if (mirrored) return res.json({ ...mirrored, source: 'mirror' });
+  if (!session.accessToken) return res.status(404).json({ error: 'SALE_NOT_FOUND', message: 'الفاتورة مش في نسخة الجهاز، والنت مش متاح دلوقتي.' });
+  try {
+    const select = 'id,invoice_no,branch_id,occurred_at,total_minor,paid_minor,discount_minor,status,customers(name,phone_last4),branches(id,name),sale_lines(quantity,unit_price_minor,discount_minor,variants(sku,size,color_name,models(name))),sale_payments(method,amount_minor)';
+    const rows = await selectRows(`sales?select=${select}&id=eq.${q(id)}`, session.accessToken);
+    const sale = Array.isArray(rows) ? rows[0] : null;
+    if (!sale) return res.status(404).json({ error: 'SALE_NOT_FOUND', message: 'الفاتورة مش موجودة أو مش متاحة للحساب ده.' });
+    const ownBranch = session.staff.branchId || '';
+    if (ownBranch && String(sale.branch_id || '') !== String(ownBranch)) {
+      return res.status(403).json({ error: 'SALE_OUT_OF_BRANCH', message: 'الفاتورة دي مش تابعة لفرع الحساب.' });
+    }
+    res.json({ ...sale, source: 'cloud' });
+  } catch (error) { cloudFailure(res, error); }
+});
+
 app.get('/v1/cloud/availability', async (req, res) => {
   const session = requireCloud(req, res); if (!session) return;
   try {
@@ -600,7 +627,15 @@ const ORDER_REFUSALS: Record<string, string> = {
 app.get('/v1/cloud/orders', async (req, res) => {
   const session = requireCloud(req, res); if (!session) return;
   try {
-    const rows = await selectRows('online_orders?select=id,order_no,status,payment_status,shipping_status,subtotal_minor,total_minor,created_at,reserved_until,customers(name,phone_last4),online_order_lines(quantity,unit_price_minor,variants(sku,size,color_name,models(name)))&order=created_at.desc&limit=100', session.accessToken);
+    // The order sheet needs the customer's phone, governorate and address, the same fields the admin prints. If this
+    // account may not read them, the lean select keeps the screen working and the sheet shows what it has.
+    const base = 'online_orders?select=id,order_no,status,payment_status,shipping_status,subtotal_minor,total_minor,source,created_at,reserved_until,online_order_lines(quantity,unit_price_minor,variants(sku,size,color_name,models(name)))';
+    let rows: any;
+    try {
+      rows = await selectRows(`${base},customers(name,phone_last4,phone_normalized,governorate,address)&order=created_at.desc&limit=100`, session.accessToken);
+    } catch {
+      rows = await selectRows(`${base},customers(name,phone_last4)&order=created_at.desc&limit=100`, session.accessToken);
+    }
     res.json(Array.isArray(rows) ? rows : []);
   } catch (error) { cloudFailure(res, error); }
 });
@@ -1401,7 +1436,7 @@ app.post('/v1/labels/printer', (req, res) => {
 // Anything that comes out of a printer is recorded here with enough to print it again: the kind, the document's
 // own number, and the parameters that find the record again. A copy is a row with reprint = 1, so it can never be
 // mistaken for the first print, and printed_name says whose hand sent it.
-const PRINT_KINDS = new Set(['invoice', 'receipt', 'label', 'permit', 'return', 'purchase', 'report']);
+const PRINT_KINDS = new Set(['invoice', 'receipt', 'label', 'permit', 'return', 'purchase', 'report', 'order']);
 
 app.post('/v1/prints/record', (req, res) => {
   const parsed = z.object({

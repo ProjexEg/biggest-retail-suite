@@ -26,6 +26,8 @@ window.PRINTS = (function () {
   th, td { border: 1px solid #999; padding: 6px; font-size: 11px }
   th { background: #f0f0f0 }
   .mono { font-family: Consolas, monospace; direction: ltr; text-align: left }
+  .totals { width: 42%; margin: 6px 0 0 auto; }
+  .totals td { border: 1px solid #999; padding: 6px; font-size: 12px; text-align: center }
   .foot { margin-top: 16px; display: flex; justify-content: space-between; font-size: 11px; color: #333 }
 </style></head><body>
   <div class="head">
@@ -35,6 +37,7 @@ window.PRINTS = (function () {
   <div class="meta">${meta.map((pair) => `<div><span>${esc(pair[0])}</span><br><b>${esc(pair[1])}</b></div>`).join('')}</div>
   <table><thead><tr>${columns.map((column) => `<th>${esc(column)}</th>`).join('')}</tr></thead>
   <tbody>${rows.length ? rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${columns.length || 1}">لا أسطر</td></tr>`}</tbody></table>
+  ${options.totals ? `<table class="totals"><tr><td>${esc(options.totals[0])}</td><td><b>${esc(options.totals[1])}</b></td></tr></table>` : ''}
   ${options.footer ? `<div class="foot"><span>${esc(options.footer)}</span><span>${esc(options.company || 'BIGGEST')}</span></div>` : ''}
 </body></html>`;
   }
@@ -96,5 +99,48 @@ window.PRINTS = (function () {
     });
   }
 
-  return { docA4, returnSlip, purchaseOrder, report };
+  /**
+   * The A4 order sheet the warehouse works from. Same fields, same columns and same order as the sheet the web admin
+   * prints, so both ends of the shop hand out one paper: brand, order meta, customer block, lines with a tick box,
+   * total, then the signatures.
+   */
+  function orderSheet(order, company) {
+    const customer = (order && order.customers) || {};
+    const lines = (order && order.online_order_lines) || [];
+    const orderState = { pending: 'في انتظار التأكيد', confirmed: 'مؤكد', preparing: 'قيد التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم', cancelled: 'ملغي' };
+    const payState = { unpaid: 'غير مدفوع', awaiting_verification: 'في انتظار التحقق', paid: 'مدفوع', failed: 'فشل', refunded: 'مسترد' };
+    const rows = lines.map((line) => {
+      const variant = (line && line.variants) || {};
+      return [
+        '☐',
+        (variant.models && variant.models.name) || '—',
+        variant.sku || '—',
+        [variant.size, variant.color_name].filter(Boolean).join(' · ') || '—',
+        num(line.quantity),
+        money(line.unit_price_minor),
+        money(Number(line.unit_price_minor || 0) * Number(line.quantity || 0)),
+      ];
+    });
+    return docA4({
+      title: 'ورقة تجهيز وشحن الطلب',
+      company: company || 'BIGGEST',
+      subtitle: 'ملابس رجالي — مقاسات كبيرة',
+      meta: [
+        ['رقم الطلب', (order && order.order_no) || '—'],
+        ['تاريخ الطلب', date(order && order.created_at)],
+        ['حالة الطلب', orderState[order && order.status] || (order && order.status) || '—'],
+        ['حالة الدفع', payState[order && order.payment_status] || (order && order.payment_status) || '—'],
+        ['الاسم', customer.name || '—'],
+        ['الهاتف', customer.phone_normalized || customer.phone_last4 || '—'],
+        ['المحافظة', customer.governorate || '—'],
+        ['العنوان', customer.address || '—'],
+      ],
+      columns: ['تم', 'الصنف', 'الكود', 'المقاس / اللون', 'الكمية', 'السعر', 'الإجمالي'],
+      rows,
+      totals: ['الإجمالي', money(order && order.total_minor)],
+      footer: `المصدر: ${(order && order.source) || 'direct'} · توقيع من جهّز الطلب ............ · توقيع المندوب ............`,
+    });
+  }
+
+  return { docA4, returnSlip, purchaseOrder, report, orderSheet };
 })();
