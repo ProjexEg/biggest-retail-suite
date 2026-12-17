@@ -5,8 +5,8 @@ import { useCallback, useEffect, useState } from 'react';
 // a default, or one that never received a key at all, looks wrong from across the room: silent keys and a missing report
 // are red, a key that fell back to the office default is amber, and only "the office's value, arrived" is green.
 
-type KeyReport = { value?: unknown; source?: 'office' | 'default' | 'never'; version?: number | null; arrivedAt?: string | null };
-type Row = { device_id: string; branch_id: string; reported_at: string; last_sync_at: string | null; last_bootstrap_at: string | null; silent_keys: string[] | null; settings: Record<string, KeyReport> | null };
+type KeyReport = { key: string; valueType?: 'boolean' | 'number' | 'text' | null; effective?: string | null; source: 'office_value' | 'office_default' | 'never_received'; version?: number | null; receivedAt?: string | null };
+type Row = { device_id: string; branch_id: string | null; received_at: string; sent_at: string | null; app_version: string | null; last_sync_at: string | null; last_bootstrap_at: string | null; from_bootstrap: boolean; silent_keys: string[] | null; keys: KeyReport[] | null };
 
 const when = (v?: string | null) => {
   if (!v) return '—';
@@ -15,9 +15,9 @@ const when = (v?: string | null) => {
   return d.toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' });
 };
 const SOURCE: Record<string, { label: string; cls: string }> = {
-  office: { label: 'قيمة المكتب', cls: 'state green' },
-  default: { label: 'الافتراضي', cls: 'state amber' },
-  never: { label: 'لم يصل', cls: 'state red' },
+  office_value: { label: 'قيمة المكتب', cls: 'state green' },
+  office_default: { label: 'الافتراضي', cls: 'state amber' },
+  never_received: { label: 'لم يصل', cls: 'state red' },
 };
 
 export default function DeviceSettingsPanel({ db }: { db: any }) {
@@ -30,7 +30,7 @@ export default function DeviceSettingsPanel({ db }: { db: any }) {
   const load = useCallback(async () => {
     setLoading(true); setError('');
     const [reports, brs] = await Promise.all([
-      db.from('device_settings_reports').select('device_id,branch_id,reported_at,last_sync_at,last_bootstrap_at,silent_keys,settings').order('reported_at', { ascending: false }),
+      db.from('device_heartbeats').select('device_id,branch_id,received_at,sent_at,app_version,last_sync_at,last_bootstrap_at,from_bootstrap,silent_keys,keys').order('received_at', { ascending: false }),
       db.from('branches').select('id,name').eq('active', true),
     ]);
     if (reports.error) setError(reports.error.message);
@@ -42,7 +42,7 @@ export default function DeviceSettingsPanel({ db }: { db: any }) {
 
   const silent = rows.filter((r) => (r.silent_keys || []).length > 0).length;
   const clean = rows.length - silent;
-  const keyCount = (r: Row) => Object.keys(r.settings || {}).length;
+  const keyCount = (r: Row) => (r.keys || []).length;
 
   return (
     <section className="panel" style={{ marginTop: 16 }}>
@@ -71,17 +71,17 @@ export default function DeviceSettingsPanel({ db }: { db: any }) {
         <tbody>
           {rows.map((r) => {
             const silentKeys = r.silent_keys || [];
-            const defaults = Object.entries(r.settings || {}).filter(([, v]) => v?.source === 'default').length;
+            const defaults = (r.keys || []).filter((k) => k?.source === 'office_default').length;
             const state = silentKeys.length ? { label: `صامت (${silentKeys.length})`, cls: 'state red' }
               : defaults ? { label: `على الافتراضي (${defaults})`, cls: 'state amber' } : { label: 'سليم', cls: 'state green' };
             return (
               <tr key={r.device_id} className={silentKeys.length ? 'row-alert' : undefined}>
                 <td dir="ltr"><b>{r.device_id}</b></td>
-                <td>{branches[r.branch_id] || '—'}</td>
+                <td>{(r.branch_id && branches[r.branch_id]) || '—'}</td>
                 <td>{when(r.last_sync_at)}</td>
-                <td>{when(r.last_bootstrap_at)}</td>
+                <td>{when(r.last_bootstrap_at)}{r.from_bootstrap ? ' (من التحميل الكامل)' : ''}</td>
                 <td>{keyCount(r)}</td>
-                <td><span className={state.cls}>{state.label}</span><div style={{ fontSize: 11, opacity: 0.7 }}>بلّغ {when(r.reported_at)}</div></td>
+                <td><span className={state.cls}>{state.label}</span><div style={{ fontSize: 11, opacity: 0.7 }}>بلّغ {when(r.received_at)}{r.app_version ? ` · ${r.app_version}` : ''}</div></td>
                 <td><button type="button" className="table-action" onClick={() => setOpen(open === r.device_id ? null : r.device_id)}>{open === r.device_id ? 'إغلاق' : 'التفاصيل'}</button></td>
               </tr>
             );
@@ -101,15 +101,15 @@ export default function DeviceSettingsPanel({ db }: { db: any }) {
             <table className="data-table">
               <thead><tr><th>المفتاح</th><th>القيمة الفعلية</th><th>المصدر</th><th>الإصدار</th><th>وصل امتى</th></tr></thead>
               <tbody>
-                {Object.entries(r.settings || {}).sort(([a], [b]) => a.localeCompare(b)).map(([key, v]) => {
-                  const src = SOURCE[v?.source || 'never'] || SOURCE.never;
+                {(r.keys || []).slice().sort((a, b) => a.key.localeCompare(b.key)).map((v) => {
+                  const src = SOURCE[v?.source || 'never_received'] || SOURCE.never_received;
                   return (
-                    <tr key={key} className={src.cls === 'state red' ? 'row-alert' : undefined}>
-                      <td dir="ltr">{key}</td>
-                      <td dir="ltr">{v?.value === undefined || v?.value === null ? '—' : String(typeof v.value === 'object' ? JSON.stringify(v.value) : v.value)}</td>
+                    <tr key={v.key} className={src.cls === 'state red' ? 'row-alert' : undefined}>
+                      <td dir="ltr">{v.key}</td>
+                      <td dir="ltr">{v.effective === null || v.effective === undefined ? '—' : v.effective}</td>
                       <td><span className={src.cls}>{src.label}</span></td>
-                      <td>{v?.version ?? '—'}</td>
-                      <td>{when(v?.arrivedAt)}</td>
+                      <td>{v.version ?? '—'}</td>
+                      <td>{when(v.receivedAt)}</td>
                     </tr>
                   );
                 })}
