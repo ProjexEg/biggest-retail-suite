@@ -145,7 +145,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
         const n = await db.rpc('add_order_note', { p_order: id, p_note: `سبب الإلغاء: ${cancelReason.trim()}` });
         if (n.error) return n;
         return db.rpc('transition_online_order', { p_order: id, p_status: 'cancelled' });
-      }, () => { setCancelReason(''); setOrder((o: any) => (o ? { ...o, status: 'cancelled' } : o)); });
+      }, () => { setCancelReason(''); setOrder((o: any) => (o ? { ...o, status: 'cancelled', shipping_status: 'not_shipped' } : o)); });
     }
     if (to === 'fulfilled' && order.payment_status !== 'paid' && !window.confirm('الدفع غير مؤكد بعد (قد يكون دفعًا عند الاستلام). هل تريد تسجيل التسليم وخصم المخزون؟')) return;
     return run(`تم تحديث الحالة: ${ORDER_STATUS[to]}`, () => db.rpc('transition_online_order', { p_order: id, p_status: to }),
