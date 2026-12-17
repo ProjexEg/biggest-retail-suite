@@ -661,7 +661,7 @@ export function IntakeTable({ db, companyId, locations, refreshKey, role }: { db
 }
 
 /** Search + numbered pager for the model gallery (the gallery itself keeps its card layout). */
-export function ModelsPager({ page, setPage, search, setSearch, count, size, busy }: { page: number; setPage: (n: number) => void; search: string; setSearch: (s: string) => void; count: number; size: number; busy: boolean }) {
+export function ModelsPager({ page, setPage, search, setSearch, count, size, busy, loading = false }: { page: number; setPage: (n: number) => void; search: string; setSearch: (s: string) => void; count: number; size: number; busy: boolean; loading?: boolean }) {
   const [text, setText] = useState(search);
   useEffect(() => { const t = window.setTimeout(() => { if (text !== search) { setSearch(text.replace(/[%,()*\\]/g, ' ').trim()); setPage(1); } }, 400); return () => window.clearTimeout(t); }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
   const pages = Math.max(1, Math.ceil(count / size));
@@ -671,7 +671,7 @@ export function ModelsPager({ page, setPage, search, setSearch, count, size, bus
     <div className="srv-toolbar models-pager">
       <label className="table-search"><input value={text} onChange={(e) => setText(e.target.value)} placeholder="بحث باسم الموديل أو كوده…" aria-label="بحث في الموديلات" /></label>
       <span className="srv-spacer" />
-      <small>{count === 0 ? 'لا توجد موديلات' : `عرض ${fmt(from)}–${fmt(to)} من ${fmt(count)}`}</small>
+      <small>{count === 0 ? (loading ? 'جارٍ تحميل الموديلات…' : 'لا توجد موديلات') : `عرض ${fmt(from)}–${fmt(to)} من ${fmt(count)}`}</small>
       <div className="srv-pages">
         <button type="button" className="table-action" disabled={page <= 1 || busy} onClick={() => setPage(page - 1)}>السابق</button>
         {win.map((p, i) => p === '…' ? <span key={`g${i}`} className="srv-gap">…</span> : <button key={p} type="button" className={`table-action ${p === page ? 'active' : ''}`} disabled={busy} onClick={() => setPage(p)}>{fmt(p)}</button>)}
