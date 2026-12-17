@@ -97,6 +97,9 @@ export function Transfers({ tableFactory, rows, locations, variants, role, myLoc
   tableFactory?: (h: { onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse: (id: string, reason: string) => void }) => ReactNode; rows: any[]; locations: LocationOption[]; variants: VariantOption[]; role?: string; myLocationId?: string | null; form: TransferForm; setForm: Setter<TransferForm>; showCreate: boolean; onClose: () => void; onApprove: (id: string) => void; onSave: () => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse: (id: string, reason: string) => void;
 }) {
   const Tbl = (props: any) => (tableFactory ? tableFactory({ onApprove, onDispatch, onReceive, onRefuse }) : <Tbl {...props} />);
+  // A transfer that left a branch and was never received leaves the sender short and the receiver waiting. Nothing
+  // chases it today, so the screen says it out loud once it is more than three days old.
+  const staleTransfers = (rows || []).filter((r: any) => ['dispatched', 'in_transit', 'preparing'].includes(String(r.status)) && r.created_at && Date.now() - new Date(r.created_at).getTime() > 3 * 86400000);
   // A branch moves stock between itself and the warehouse or another branch. It can never post to
   // another location, and the online store is not a source of stock, so those options are not offered.
   const isBranch = role === 'branch';
@@ -107,7 +110,7 @@ export function Transfers({ tableFactory, rows, locations, variants, role, myLoc
     if (!showCreate || !isBranch || !myLocationId) return;
     if (form.to !== myLocationId) setForm((current) => ({ ...current, to: myLocationId }));
   }, [showCreate, isBranch, myLocationId]);
-  return <><Panel title="التحويلات بين المخازن والفروع" sub="مسار التحويل: مسودة ثم اعتماد ثم إرسال ثم استلام"><Tbl headers={['المستند','من','إلى','الحالة','الأصناف','الإجراءات']} rows={rows.map((row) => {
+  return <>{staleTransfers.length > 0 && <div className="notice error" role="status">يوجد {staleTransfers.length} تحويل لم يُستلم منذ أكثر من ثلاثة أيام — راجع التحويلات المعلّقة.</div>}<Panel title="التحويلات بين المخازن والفروع" sub="مسار التحويل: مسودة ثم اعتماد ثم إرسال ثم استلام"><Tbl headers={['المستند','من','إلى','الحالة','الأصناف','الإجراءات']} rows={rows.map((row) => {
     const status = String(row.status || '').toLowerCase();
     const receiveLines = (row.transfer_lines || []).map((line: any) => ({ variantId: line.variant_id, quantity: Math.max(0, Number(line.quantity_sent || 0) - Number(line.quantity_received || 0)) })).filter((line: any) => line.quantity > 0);
     return [<b className="code-text">{text(row.document_no)}</b>, text(row.from?.name), text(row.to?.name), <Status value={row.status}/>, (row.transfer_lines || []).length,
@@ -172,7 +175,7 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
     const timer = setTimeout(() => setSlow('لم يصل رد من الخادم بعد. قد يكون المرتجع قد سُجل فعلًا: أعد تحميل الصفحة وتحقق من الجدول قبل المحاولة مرة أخرى.'), 15000);
     try { await Promise.resolve(onSave()); } finally { clearTimeout(timer); setSaving(false); }
   };
-  return <><Panel title="المرتجعات والاستبدال" sub="كل مرتجع مرتبط بفاتورة أصلية مع حركة مخزون عكسية" tools={<button type="button" className="primary-action" onClick={onOpen}>تسجيل مرتجع</button>}><Tbl headers={['رقم المستند','الفرع','الفاتورة الأصلية','السبب','القطع','التاريخ']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.branches?.name), text(row.original_sale_id), text(row.reason), (row.return_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
+  return <><Panel title="المرتجعات والاستبدال" sub="كل مرتجع مرتبط بفاتورة أصلية مع حركة مخزون عكسية" tools={<button type="button" className="primary-action" onClick={onOpen}><div className="form-hint">لا يمكن تسجيل مرتجع قبل فتح وردية الفرع لهذا اليوم — افتح الوردية أولًا من «ورديات الكاشير». المرتجع يحتاج أيضًا صلاحية sales.return.</div>تسجيل مرتجع</button>}><Tbl headers={['رقم المستند','الفرع','الفاتورة الأصلية','السبب','القطع','التاريخ']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.branches?.name), text(row.original_sale_id), text(row.reason), (row.return_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
     {showCreate && <Modal title="تسجيل مرتجع على فاتورة أصلية" onClose={onClose}><div className="form-grid">
       <Field label="الفاتورة الأصلية"><select value={form.saleId} onChange={(event) => setForm((current) => ({ ...current, saleId: event.target.value, variant: '', quantity: '1' }))}>
         <option value="">{loading ? 'جارٍ تحميل الفواتير…' : 'اختر الفاتورة'}</option>
@@ -219,7 +222,7 @@ export function ShiftWindows({ branches, busy, onSave }: { branches: any[]; busy
         <td><b>{b.name}</b><small> {b.code}</small></td>
         <td><input type="time" value={r.start} aria-label={`بداية يوم ${b.name}`} onChange={(e) => set(b.id, 'start', e.target.value)} /></td>
         <td><input type="time" value={r.end} aria-label={`نهاية يوم ${b.name}`} onChange={(e) => set(b.id, 'end', e.target.value)} /></td>
-        <td><button type="button" className="table-action" disabled={busy} onClick={() => void onSave(b.id, r.start || null, r.end || null)}>حفظ</button></td>
+        <td><button type="button" className="table-action" disabled={busy} onClick={() => void onSave(b.id, r.start || null, r.end || null)}>حفظ</button>{" "}<button type="button" className="table-action" disabled={busy || (!r.start && !r.end)} onClick={() => { setDraft((d) => ({ ...d, [b.id]: { branch: b.id, start: "", end: "" } })); void onSave(b.id, null, null); }}>مسح</button></td>
       </tr>; })}
     </tbody></table></div>
   </Panel>;

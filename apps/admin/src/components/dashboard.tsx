@@ -68,7 +68,7 @@ type NavItem = { key:ModuleKey; label:string; icon:any; group:string; roles:stri
 const ALL_ROLES=['super_admin','admin','branch','stock_keeper','online_manager'];
 const nav:NavItem[] = [
   {key:'overview',label:'نظرة عامة',icon:LayoutDashboard,group:'الرئيسية',roles:['super_admin','admin','stock_keeper','online_manager']},
-  {key:'models',label:'الموديلات والمنتجات',icon:Package,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
+  {key:'models',label:'الموديلات والمنتجات',icon:Package,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','online_manager']},
   {key:'labels',label:'طباعة QR والباركود',icon:Command,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
   {key:'intake',label:'إدخال البضاعة',icon:ArrowDownToLine,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
   {key:'stock',label:'المخازن والأرصدة',icon:Boxes,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','branch']},
@@ -81,7 +81,7 @@ const nav:NavItem[] = [
   {key:'customers',label:'العملاء',icon:Users,group:'المبيعات والعملاء',roles:['super_admin','admin']},
   {key:'branches',label:'الفروع والموظفون',icon:Store,group:'الفريق والمالية',roles:['super_admin','admin']},
   {key:'quotas',label:'تجهيز أجهزة الفروع',icon:Boxes,group:'الفريق والمالية',roles:['super_admin','admin']},
-  {key:'attendance',label:'الحضور والنقاط',icon:CalendarClock,group:'الفريق والمالية',roles:['super_admin','admin','branch','stock_keeper']},
+  {key:'attendance',label:'سجل الحضور',icon:CalendarClock,group:'الفريق والمالية',roles:['super_admin','admin','branch','stock_keeper']},
   {key:'shifts',label:'ورديات الكاشير',icon:Clock3,group:'الفريق والمالية',roles:['super_admin','admin','branch']},
   {key:'finance',label:'الخزائن والمصروفات',icon:Wallet,group:'الفريق والمالية',roles:['super_admin','admin']},
   {key:'reports',label:'التقارير',icon:FileBarChart,group:'الإدارة والتقارير',roles:['super_admin','admin','branch']},
@@ -91,7 +91,7 @@ const nav:NavItem[] = [
   {key:'settings',label:'الإعدادات',icon:Settings,group:'الإدارة والتقارير',roles:['super_admin','admin']},
   {key:'approvals',label:'الموافقات والصلاحيات',icon:ShieldCheck,group:'الحوكمة',roles:['super_admin','admin']},
   {key:'team_admin',label:'الموظفون والحضور (إدارة)',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin']},
-  {key:'attendance_ops',label:'إجازات وعطلات واعتراضات',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin','branch']},
+  {key:'attendance_ops',label:'الحضور والإجازات',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin','branch']},
   {key:'system_admin',label:'إعدادات النظام المتقدمة',icon:Settings,group:'الحوكمة',roles:['super_admin','admin']},
 ];
 
