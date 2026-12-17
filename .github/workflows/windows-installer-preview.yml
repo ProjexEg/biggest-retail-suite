@@ -9,29 +9,108 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
+      - name: Mark runner started
+        id: status_start
+        env:
+          STATUS_TOKEN: ${{ github.token }}
+        run: |
+          @'
+          param([Parameter(Mandatory)][string] $Phase)
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REF_NAME -notmatch '^windows-installer-preview-[a-z0-9-]{1,90}$') { throw 'Unexpected diagnostic tag' }
+          $statusRef = 'ci-diag-' + $env:GITHUB_REF_NAME
+          $dir = Join-Path $env:RUNNER_TEMP 'biggest-status-repo'
+          $statusPath = Join-Path $dir 'status.json'
+          $logPath = Join-Path $dir 'failure-tail.txt'
+          $remote = 'https://github.com/' + $env:GITHUB_REPOSITORY + '.git'
+          $auth = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('x-access-token:' + $env:STATUS_TOKEN))
+          function GitRemote {
+            & git -C $dir -c "http.extraheader=Authorization: Basic $auth" @args
+            if ($LASTEXITCODE) { throw 'Could not read or write the diagnostic branch' }
+          }
+          if (!(Test-Path (Join-Path $dir '.git'))) {
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            & git -C $dir init -b $statusRef
+            if ($LASTEXITCODE) { throw 'Could not initialize diagnostic repository' }
+            $existing = GitRemote ls-remote $remote "refs/heads/$statusRef"
+            if ($existing) {
+              GitRemote fetch $remote "refs/heads/$statusRef"
+              & git -C $dir reset --hard FETCH_HEAD
+              if ($LASTEXITCODE) { throw 'Could not restore previous diagnostics' }
+            }
+          }
+          $names = [ordered]@{ status_start='Mark runner started'; checkout='Checkout'; pnpm='Set up pnpm'; node='Set up Node'; deps='Install locked dependencies'; build='Build app code'; native='Rebuild SQLite for locked Electron'; nsis='Package NSIS installers'; smoke='Install and smoke-test Windows executables'; publish='Publish provisional installers' }
+          $results = [ordered]@{}
+          $firstFailure = $null
+          $logId = $null
+          Remove-Item $logPath -ErrorAction SilentlyContinue
+          if ($Phase -eq 'terminal') {
+            $all = ConvertFrom-Json $env:STATUS_STEPS -AsHashtable
+            foreach ($key in $names.Keys) {
+              $outcome = if ($all.Contains($key)) { $all[$key]['outcome'] } else { 'not-run' }
+              $results[$names[$key]] = $outcome
+              if (!$firstFailure -and $outcome -in ('failure','cancelled')) { $firstFailure = $names[$key]; $logId = $key }
+            }
+            $raw = Join-Path $env:RUNNER_TEMP ('build-' + $logId + '.log')
+            if ($logId -and (Test-Path $raw)) {
+              $lines = Get-Content -LiteralPath $raw -Tail 100 | Where-Object { $_ -match '(?i)error|exception|failed|cannot|not found|not recognized|exit code|unsupported|denied|warning|gyp|makensis|sqlite|postgresql' }
+              $tail = ($lines | Select-Object -Last 24) -join "`n"
+              $tail = $tail -replace '(?i)github_pat_[a-z0-9_]+|gh[pousr]_[a-z0-9]+|Bearer\s+\S+|Basic\s+[a-z0-9+/=]+','[redacted]'
+              $tail = $tail -replace '(?i)(https?|postgres(?:ql)?):\/\/[^\s@]+@','$1://[redacted]@'
+              $tail = $tail -replace '(?im)^.*(?:password|secret|token|credential|authorization|api[_-]?key).*$', '[sensitive line omitted]'
+              $tail = $tail -replace '\b[A-Za-z0-9_=-]{48,}\b','[redacted]'
+              if ($tail.Length -gt 6000) { $tail = $tail.Substring($tail.Length-6000) }
+              if ($tail.Trim()) { Set-Content -LiteralPath $logPath -Encoding utf8 -Value $tail }
+            }
+          }
+          $status = [ordered]@{ tag=$env:GITHUB_REF_NAME; commit=$env:GITHUB_SHA; run_id=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; recorded_at=[DateTimeOffset]::UtcNow.ToString('o'); stage=$Phase; outcome=$(if ($Phase -eq 'terminal') { $env:STATUS_JOB } else { 'running' }); failing_step=$firstFailure; steps=$results; failure_tail_available=(Test-Path $logPath) }
+          $status | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $statusPath -Encoding utf8
+          & git -C $dir add -A
+          if ($LASTEXITCODE) { throw 'Could not stage diagnostic files' }
+          & git -C $dir -c user.name='BIGGEST installer CI' -c user.email='github-actions[bot]@users.noreply.github.com' commit -m "Windows installer check: $Phase"
+          if ($LASTEXITCODE) { throw 'Could not commit diagnostics' }
+          GitRemote push $remote "HEAD:refs/heads/$statusRef"
+          '@ | Set-Content (Join-Path $env:RUNNER_TEMP 'write-biggest-status.ps1')
+          & (Join-Path $env:RUNNER_TEMP 'write-biggest-status.ps1') -Phase started
       - uses: actions/checkout@v4
+        id: checkout
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@v4
+        id: pnpm
         with:
           version: 10.20.0
       - uses: actions/setup-node@v4
+        id: node
         with:
           node-version: 22
           cache: pnpm
       - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile --filter '@suite/branch-agent...' --filter '@suite/server-agent...'
-      - name: Build app code
+        id: deps
         run: |
+          Start-Transcript -Path (Join-Path $env:RUNNER_TEMP 'build-deps.log') | Out-Null
+          try {
+          pnpm install --frozen-lockfile --filter '@suite/branch-agent...' --filter '@suite/server-agent...'
+          if ($LASTEXITCODE) { throw 'Locked dependency install failed' }
+          } finally { Stop-Transcript | Out-Null }
+      - name: Build app code
+        id: build
+        run: |
+          Start-Transcript -Path (Join-Path $env:RUNNER_TEMP 'build-build.log') | Out-Null
+          try {
           pnpm --filter @suite/branch-agent build
           if ($LASTEXITCODE) { throw 'Branch build failed' }
           pnpm --filter @suite/branch-agent test
           if ($LASTEXITCODE) { throw 'Branch unit tests failed' }
           pnpm --filter @suite/server-agent build
           if ($LASTEXITCODE) { throw 'Server build failed' }
+          } finally { Stop-Transcript | Out-Null }
       - name: Rebuild SQLite for the exact locked Electron
+        id: native
         working-directory: apps/branch-agent
         run: |
+          Start-Transcript -Path (Join-Path $env:RUNNER_TEMP 'build-native.log') | Out-Null
+          try {
           @'
           const fs = require('node:fs');
           const path = require('node:path');
@@ -50,8 +129,12 @@ jobs:
           node rebuild-ci.cjs
           if ($LASTEXITCODE) { throw 'Native rebuild failed' }
           Remove-Item rebuild-ci.cjs
+          } finally { Stop-Transcript | Out-Null }
       - name: Package NSIS installers
+        id: nsis
         run: |
+          Start-Transcript -Path (Join-Path $env:RUNNER_TEMP 'build-nsis.log') | Out-Null
+          try {
           pnpm --filter @suite/branch-agent exec electron-builder --win nsis --x64 --publish never '-c.npmRebuild=false' '-c.artifactName=BIGGEST.Branch.Setup.${version}.exe'
           if ($LASTEXITCODE) { throw 'Branch NSIS package failed' }
           Push-Location apps/server-agent
@@ -70,8 +153,12 @@ jobs:
             Remove-Item electron-builder.preview.yml -ErrorAction SilentlyContinue
             Pop-Location
           }
+          } finally { Stop-Transcript | Out-Null }
       - name: Install and smoke-test the Windows executables
+        id: smoke
         run: |
+          Start-Transcript -Path (Join-Path $env:RUNNER_TEMP 'build-smoke.log') | Out-Null
+          try {
           $ErrorActionPreference = 'Stop'
           $branch = @(Get-ChildItem apps/branch-agent/release -File -Filter '*Setup*.exe')
           $server = @(Get-ChildItem apps/server-agent/release -File -Filter '*Setup*.exe')
@@ -233,13 +320,24 @@ jobs:
             if ($p.ExitCode -ne 0) { throw "Uninstall failed: $dir" }
           }
           if (Get-ScheduledTask -TaskName 'BIGGEST Local Server','BIGGEST Local Server Watchdog' -ErrorAction SilentlyContinue) { throw 'Server scheduled tasks remained after uninstall' }
+          } finally { Stop-Transcript | Out-Null }
       - name: Publish provisional installers to this repository
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_TAG: ${{ github.ref_name }}
         run: |
           $branch = (Get-ChildItem apps/branch-agent/release -File -Filter '*Setup*.exe').FullName
           $server = (Get-ChildItem apps/server-agent/release -File -Filter '*Setup*.exe').FullName
+          if ($env:BUILD_TAG.EndsWith('-diagnostic')) { Write-Host 'Status-only diagnostic: release publishing skipped'; exit 0 }
           $notes = 'Provisional Windows x64 installer pipeline test. Application source commit: 56dec849. Not the final batch. Windows install, branch Electron/SQLite load, server boot/watchdog registration, first-run UI, installed server schema bootstrap on an empty PostgreSQL database, and uninstall task cleanup are checked in CI. Cloud replication, backup and restore are not checked here. Branch and warehouse role workflows were not verified; do not use this build as the final rollout.'
           gh release create $env:BUILD_TAG $branch $server --verify-tag --prerelease --latest=false --title 'BIGGEST Windows installer preview' --notes $notes
           if ($LASTEXITCODE) { throw 'Publishing the private prerelease failed' }
+      - name: Publish the terminal diagnostic
+        if: ${{ always() }}
+        env:
+          STATUS_TOKEN: ${{ github.token }}
+          STATUS_STEPS: ${{ toJSON(steps) }}
+          STATUS_JOB: ${{ job.status }}
+        run: |
+          & (Join-Path $env:RUNNER_TEMP 'write-biggest-status.ps1') -Phase terminal
