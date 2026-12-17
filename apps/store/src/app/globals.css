@@ -494,3 +494,11 @@ html,body{overflow-x:hidden}
 
 /* The icon group needs its own column width, or it spills into the links on tablet widths. */
 @media(min-width:761px) and (max-width:980px){.store-header{grid-template-columns:150px 1fr 175px}.store-logo img{max-width:140px}.store-tools{padding-inline-start:10px}.store-nav{gap:8px}}
+
+/* One hierarchy in the row: every item the same size and rhythm, the grouped entry reading as one of them. */
+.store-nav{align-items:center;gap:clamp(14px,1.9vw,30px)}
+.store-nav a,.nav-more-toggle{font:500 14px/1 'Alexandria',sans-serif;letter-spacing:.1px;color:#4c5049;padding:10px 0;display:inline-flex;align-items:center}
+.store-nav a:hover,.nav-more-toggle:hover{color:#20241f}
+.nav-more-toggle svg{width:12px;height:12px;opacity:.7}
+.store-nav .nav-optional{display:none}
+@media(min-width:1181px){.store-nav .nav-optional{display:inline-flex}}

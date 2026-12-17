@@ -15,11 +15,11 @@ const primaryNav: NavLink[] = [
   { label: 'الرئيسية', href: '/' },
   { label: 'كل المنتجات', href: '/shop' },
   { label: 'المجموعات', href: '/collections' },
+  { label: 'الفروع', href: '/branches' },
   { label: 'وصل حديثًا', href: '/new-arrivals' },
   { label: 'دليل المقاسات', href: '/size-guide' },
 ];
 const secondaryNav: NavLink[] = [
-  { label: 'الفروع', href: '/branches' },
   { label: 'متابعة الطلب', href: '/account' },
   { label: 'خدمة العملاء والشحن والاسترجاع', href: '/shipping-returns' },
   { label: 'تواصل معنا', href: '/contact' },
@@ -44,7 +44,11 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
   // A configured navigation may only shrink the primary row: anything it adds that does not fit there joins the
   // grouped entry instead of stretching the row.
   const configured = (config.navigation?.links || []).filter(item => item && item.href && item.label && item.href.startsWith('/'));
-  const primaryLinks = configured.length ? configured.slice(0, 5) : primaryNav;
+  // الفروع is never the link that gives way: whatever the configured order is, it holds one of the visible slots.
+  const configuredPrimary = configured.length ? configured.slice(0, 5) : primaryNav;
+  const primaryLinks = configuredPrimary.some(item => item.href === '/branches')
+    ? configuredPrimary
+    : [...configuredPrimary.slice(0, 4), { label: 'الفروع', href: '/branches' }];
   const knownHrefs = new Set(primaryLinks.map(item => item.href));
   const moreLinks = [...configured.slice(5), ...secondaryNav, ...primaryNav.filter(base => !knownHrefs.has(base.href) && !configured.some(item => item.href === base.href))]
     .filter(item => item.href && item.label && !knownHrefs.has(item.href))
@@ -52,7 +56,9 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
   const navLinks = primaryLinks;
   // Below the wide desktop the two least used destinations step into the grouped entry, so the row keeps a real
   // gap from the icon group instead of squeezing against it.
-  const optionalHrefs = new Set(['/new-arrivals', '/size-guide']);
+  // الفروع stays visible at every width: it is a destination he wants in front of the customer. The home link
+  // steps aside first because the logo already goes home, then the two seasonal ones.
+  const optionalHrefs = new Set(['/new-arrivals', '/size-guide', '/']);
   const menuLinks = [...moreLinks, ...primaryLinks.filter(item => optionalHrefs.has(item.href))]
     .filter((item, index, all) => all.findIndex(other => other.href === item.href) === index);
   function search() { const value = query.trim(); if (value) window.location.href = `/search?q=${encodeURIComponent(value)}`; }
