@@ -118,16 +118,12 @@ jobs:
         run: |
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $source = git rev-parse HEAD
-          git merge-base --is-ancestor HEAD origin/main
-          if ($LASTEXITCODE -ne 0) {
-            $source = git rev-parse 'HEAD^'
-            if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve installer source' }
-            git merge-base --is-ancestor $source origin/main
-            if ($LASTEXITCODE -ne 0) { throw 'Installer source is not on main' }
-            git diff --quiet $source HEAD -- . ':(exclude).github/workflows/branch-agent-windows.yml' ':(exclude).github/workflows/server-agent-windows.yml'
-            if ($LASTEXITCODE -ne 0) { throw 'Only the installer workflow files may differ from main' }
-          }
+          # The release commit may sit on top of main with only these workflows changed, however many such
+          # commits deep. The deepest common ancestor with main is the application source.
+          $source = (git merge-base HEAD origin/main | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $source) { throw 'The release commit shares no history with main' }
+          git diff --quiet $source HEAD -- . ':(exclude).github/workflows/branch-agent-windows.yml' ':(exclude).github/workflows/server-agent-windows.yml'
+          if ($LASTEXITCODE -ne 0) { throw 'Only the installer workflow files may differ from main' }
           $normal = "server-agent-v$env:PROGRAM_VERSION"
           $sourceTag = "$normal-$($source.Substring(0,8))"
           if ($env:GITHUB_REF_NAME -notin @($normal,$sourceTag)) { throw 'The tag does not identify this version and source' }
