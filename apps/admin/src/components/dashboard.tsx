@@ -9,6 +9,7 @@ import {
   ShoppingCart, Star, Store, Trash2, Truck, Users, Wallet, Wifi, WifiOff, X
 } from 'lucide-react';
 import { getSupabase, getSupabaseConfigStatus } from '@/lib/supabase';
+import { revalidateStore } from '@/lib/revalidate-store';
 import NotificationBell from './notification-bell';
 import VariantPicker, { DbContext, BusyContext } from './variant-picker';
 import { fetchAllPages } from '../lib/table-utils';
@@ -321,7 +322,11 @@ export default function Dashboard(){
           const raw:any=result.error;
           const text=typeof raw==='string'?raw:(raw?.message||raw?.details||raw?.hint||JSON.stringify(raw));
           throw new Error(String(text));
-        }notify(message);setShowCreate(false);await loadData();return true}catch(e){
+        }notify(message);setShowCreate(false);await loadData();
+        // A price or a product just changed: clear the store's copy now, and say so if the shop did not take it.
+        const live=await revalidateStore(db,profile?.company_id||'');
+        if(!live)notify('تم الحفظ، لكن المتجر لم يؤكد التحديث — التغيير يظهر خلال ثوانٍ على أي حال.');
+        return true}catch(e){
         // A refused RPC arrives as a plain object ({message, code, details}), not an Error: read its message
         // instead of stringifying the object to "[object Object]", which hid the real reason.
         const raw:any=e;

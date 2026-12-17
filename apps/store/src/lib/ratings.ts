@@ -14,11 +14,11 @@ export async function getCollectionRatings(slug: string): Promise<RatingsData> {
   if (!SUPABASE_URL || !SUPABASE_SECRET || !slug) return empty;
   const headers = { apikey: SUPABASE_SECRET, Authorization: `Bearer ${SUPABASE_SECRET}` };
   try {
-    const categoryResponse = await fetch(`${SUPABASE_URL}/rest/v1/categories?select=id&slug=eq.${encodeURIComponent(slug)}&active=eq.true&storefront_visible=eq.true&limit=1`, { headers, cache: 'no-store' });
+    const categoryResponse = await fetch(`${SUPABASE_URL}/rest/v1/categories?select=id&slug=eq.${encodeURIComponent(slug)}&active=eq.true&storefront_visible=eq.true&limit=1`, { headers, next: { revalidate: 60, tags: ['ratings'] } });
     if (!categoryResponse.ok) return empty;
     const [category] = (await categoryResponse.json()) as Array<{ id: string }>;
     if (!category) return empty;
-    const listResponse = await fetch(`${SUPABASE_URL}/rest/v1/collection_ratings?select=rating,comment,display_name,created_at&category_id=eq.${category.id}&hidden=eq.false&order=created_at.desc&limit=30`, { headers, cache: 'no-store' });
+    const listResponse = await fetch(`${SUPABASE_URL}/rest/v1/collection_ratings?select=rating,comment,display_name,created_at&category_id=eq.${category.id}&hidden=eq.false&order=created_at.desc&limit=30`, { headers, next: { revalidate: 60, tags: ['ratings'] } });
     if (!listResponse.ok) return empty;
     const items = (await listResponse.json()) as RatingItem[];
     const count = items.length;

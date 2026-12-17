@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 
 /**
  * Collection ratings for the storefront.
@@ -88,6 +89,8 @@ export async function POST(request: Request) {
     if (text.includes('RATING_RATE_LIMITED')) return NextResponse.json({ error: 'RATE_LIMITED', message: 'محاولات كثيرة. جرّب بعد شوية.' }, { status: 429 });
     return NextResponse.json({ error: 'RATING_FAILED', message: 'التقييم مترحش. جرّب تاني.' }, { status: 502 });
   }
+  // The collection page now keeps its ratings for a minute; a new rating is the moment that copy is wrong.
+  revalidateTag('ratings');
   const response = NextResponse.json({ ok: true }, { status: 201 });
   if (visitor.setCookie) response.headers.append('Set-Cookie', visitor.setCookie);
   return response;

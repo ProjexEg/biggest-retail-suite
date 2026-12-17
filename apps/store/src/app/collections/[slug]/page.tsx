@@ -5,6 +5,14 @@ import { ShareButton } from '@/components/share-button';
 import { CollectionRatings, SaveCollection } from '@/components/collection-ratings';
 import { getCollectionRatings } from '@/lib/ratings';
 import { getServerStoreData, getServerStorefront } from '@/lib/store-api';
+// Rendered once and served from the cache until a product or category edit clears it (see /api/revalidate);
+// the window is only the backstop for an edit whose call never arrived.
+export const revalidate = 60;
+// Same reason as the product page: a parameterised route is only prerendered when the build knows the values.
+export async function generateStaticParams() {
+  const { categories } = await getServerStoreData();
+  return categories.map((category) => ({ slug: encodeURIComponent(category.slug) }));
+}
 // A shared link can arrive percent-encoded (WhatsApp and most share sheets do it) or with stray
 // spaces or different case. Match the way the product page already does, so sharing never 404s.
 function normalizeSlug(raw: string): string {

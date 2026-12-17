@@ -1,6 +1,6 @@
 'use client';
 import type { ReactNode } from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Search, SlidersHorizontal } from 'lucide-react';
 import { useCatalog } from '@/lib/use-catalog';
 import { ProductCard } from './product-card';
@@ -11,6 +11,13 @@ import type { Product, StoreCategory } from '@/lib/catalog';
 export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق ملابس رجالي بمقاسات كبيرة من BIGGEST.', initialCategory = '', initialQuery = '', mode = 'all', initial, headingExtra }: { title?: string; subtitle?: string; initialCategory?: string; initialQuery?: string; mode?: 'all'|'new'; initial?: { products: Product[]; categories: StoreCategory[]; live: boolean }; headingExtra?: ReactNode }) {
   const { products, categories, live, loading, error } = useCatalog(initial);
   const [query, setQuery] = useState(initialQuery);
+  // The page is prerendered now, so the search term comes from the address bar on the client instead of from
+  // the server: /shop?q=hoodie and /search?q=hoodie still open with that term filled in and filtered.
+  useEffect(() => {
+    if (initialQuery) return;
+    const fromUrl = new URLSearchParams(window.location.search).get('q');
+    if (fromUrl) setQuery(fromUrl);
+  }, [initialQuery]);
   const [category, setCategory] = useState(initialCategory);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedSize, setSelectedSize] = useState('');

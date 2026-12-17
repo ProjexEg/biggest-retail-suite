@@ -2,6 +2,16 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { ProductDetail } from '@/components/pages/product-detail';
 import { getServerProduct, getServerStoreData, getStoreBaseUrl } from '@/lib/store-api';
+// Rendered once and served from the cache until a product or category edit clears it (see /api/revalidate);
+// the window is only the backstop for an edit whose call never arrived.
+export const revalidate = 60;
+// Listing the products at build time is what lets Next prerender a product page at all: without it a route
+// with a parameter is rendered on every visit. dynamicParams stays on, so a product created after the build
+// is rendered the first time someone asks for it and cached from then on.
+export async function generateStaticParams() {
+  const { products } = await getServerStoreData();
+  return products.map((product) => ({ slug: encodeURIComponent(product.slug) }));
+}
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
