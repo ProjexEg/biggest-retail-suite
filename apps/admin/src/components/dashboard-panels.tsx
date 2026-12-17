@@ -65,7 +65,7 @@ export function Intake({ table, rows, locations, variants, form, setForm, showCr
     <Panel title="مستندات إدخال البضاعة" sub="سجل استلام البضاعة إلى مخازن الشركة مع الاحتفاظ برقم المستند والحركة"><Tbl headers={['رقم المستند','الموقع','الحالة','الأصناف','تاريخ الإنشاء']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.locations?.name), <Status value={row.status}/>, (row.stock_intake_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
     {showCreate && <Modal title="إنشاء مستند إدخال بضاعة" onClose={onClose}><div className="form-grid">
       <Field label="المخزن المستلم"><SelectOptions options={locations.map((item) => ({ id: item.id, label: item.name }))} value={form.location} onChange={(location) => setForm((current) => ({ ...current, location }))} placeholder="اختر المخزن"/></Field>
-      <Field label="الصنف / المقاس / اللون"><VariantPicker value={form.variant} onChange={(variant) => setForm((current) => ({ ...current, variant }))} placeholder="ابحث بالـ SKU أو الباركود أو اسم الموديل"/></Field>
+      <Field label="الصنف / المقاس / اللون"><VariantPicker value={form.variant} onChange={(variant) => setForm((current) => ({ ...current, variant }))} placeholder="ابحث بالـ SKU أو الباركود أو اسم الموديل" autoFocus/></Field>
       <Field label="الكمية"><input type="number" min="1" step="1" value={form.quantity} onChange={(event) => setForm((current) => ({ ...current, quantity: event.target.value }))}/></Field>
       <p className="form-hint">رقم المستند بيتولّد تلقائيًا عند الحفظ.</p>
       <Field label="ملاحظات"><textarea value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field>
