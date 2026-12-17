@@ -120,15 +120,20 @@ function seedDatabase(dataDir, sessionToken, adminToken, stockToken) {
     meta.run('branch_context', JSON.stringify(context));
     // No access token: every screen then serves the saved copy and the run never touches the network.
     db.prepare('delete from staff_sessions').run();
-    const addSession = (token, role, email, name, perms) => db.prepare(`insert into staff_sessions(id,user_id,email,display_name,role,branch_id,company_id,permissions,token_hash,access_token,refresh_token,access_expires_at,created_at,expires_at,offline_until,revoked_at)
+    // Each seeded account gets its own user id: a shared id made the sessions collide, and the app then fell back to
+    // whichever row it found first - which is how a "stock account" pass silently ran as the branch account.
+    const addSession = (token, role, email, name, perms, userId) => db.prepare(`insert into staff_sessions(id,user_id,email,display_name,role,branch_id,company_id,permissions,token_hash,access_token,refresh_token,access_expires_at,created_at,expires_at,offline_until,revoked_at)
       values(?,?,?,?,?,?,?,?,?,null,null,null,?,?,?,null)`).run(
-      crypto.randomUUID(), '9b315ae6-634b-4e1d-8930-5d3d1ae89adc', email, name, role, branchId, companyId, JSON.stringify(perms),
+      crypto.randomUUID(), userId || '9b315ae6-634b-4e1d-8930-5d3d1ae89adc', email, name, role, branchId, companyId, JSON.stringify(perms),
       crypto.createHash('sha256').update(token).digest('hex'),
       now.toISOString(), new Date(now.getTime() + 86_400_000).toISOString(), new Date(now.getTime() + 30 * 86_400_000).toISOString());
-    addSession(sessionToken, 'branch', 'smoke.branch@example.invalid', 'مدير الفرع (اختبار)', permissions);
+    // SMOKE_ACCOUNT=stock seeds only the stock account, so the app has nothing to fall back to and the run really
+    // tests what a stock account sees.
+    const onlyStock = String(process.env.SMOKE_ACCOUNT || '') === 'stock';
+    if (!onlyStock) addSession(sessionToken, 'branch', 'smoke.branch@example.invalid', 'مدير الفرع (اختبار)', permissions);
     // The admin screens are checked too: the branch gate must not have broken them for an admin.
-    addSession(adminToken, 'admin', 'smoke.admin@example.invalid', 'مدير نظام (اختبار)', ['stock.view', 'sales.view', 'attendance.view', 'shifts.view', 'reports.view', 'staff.view']);
-    addSession(stockToken, 'stock_keeper', 'smoke.stock@example.invalid', 'مسؤول مخزون (اختبار)', ['stock.view', 'stock.transfer', 'catalog.manage', 'attendance.view']);
+    if (!onlyStock) addSession(adminToken, 'admin', 'smoke.admin@example.invalid', 'مدير نظام (اختبار)', ['stock.view', 'sales.view', 'attendance.view', 'shifts.view', 'reports.view', 'staff.view'], '11111111-1111-4111-8111-111111111111');
+    addSession(stockToken, 'stock_keeper', 'smoke.stock@example.invalid', 'مسؤول مخزون (اختبار)', ['stock.view', 'stock.transfer', 'catalog.manage', 'attendance.view'], '22222222-2222-4222-8222-222222222222');
     db.prepare('delete from cloud_rows').run();
     const insert = db.prepare('insert into cloud_rows(table_name,id,payload) values(?,?,?)');
     for (const [table, rows] of Object.entries(seedRows(locationId, otherLocationId))) {
@@ -278,7 +283,7 @@ async function main() {
     await cdp.send('Runtime.enable');
     await cdp.send('Page.enable');
 
-    await cdp.evaluate(`localStorage.setItem('biggest.branch.session', ${JSON.stringify(sessionToken)}); 'ok'`);
+    await cdp.evaluate(`localStorage.setItem('biggest.branch.session', ${JSON.stringify(String(process.env.SMOKE_ACCOUNT || '') === 'stock' ? stockToken : sessionToken)}); 'ok'`);
     await cdp.send('Page.reload');
     let signedIn = false;
     for (let attempt = 0; attempt < 60; attempt++) {

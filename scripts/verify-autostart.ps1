@@ -1,0 +1,131 @@
+<#
+  Proves the promise on a Windows runner: the server starts by itself with nobody signed in, shows no
+  window, answers on its port, comes back when killed, and leaves nothing behind on uninstall.
+  Installer-agnostic: pass the installer, the task name and the exe name.
+
+    pwsh -File scripts/verify-autostart.ps1 -Installer <setup.exe> -Task "BIGGEST Local Server" `
+      -Exe "BIGGEST Local Server.exe" -Dir "$env:ProgramFiles\BIGGEST Local Server"
+#>
+param(
+  [Parameter(Mandatory = $true)][string]$Installer,
+  [Parameter(Mandatory = $true)][string]$Task,
+  [Parameter(Mandatory = $true)][string]$Exe,
+  [string]$Dir = "$env:ProgramFiles\BIGGEST Local Server",
+  [int]$Port = 0,
+  [int]$WatchdogWaitSeconds = 170
+)
+$ErrorActionPreference = 'Stop'
+$script:failed = @()
+function Check($name, $condition, $detail) {
+  if ($condition) { Write-Host "ok    $name$(if ($detail) { ": $detail" })" }
+  else { Write-Host "FAIL  $name$(if ($detail) { ": $detail" })"; $script:failed += $name }
+}
+function TaskExists($name) { schtasks /Query /TN $name 2>$null | Out-Null; return $LASTEXITCODE -eq 0 }
+function ServerProcess { Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($Exe)) -ErrorAction SilentlyContinue }
+# The program keeps its port in its own config file, so the check asks the program where it listens
+# instead of assuming the default; a machine that was set up once keeps that setting across upgrades.
+function ServerPort {
+  if ($Port -gt 0) { return $Port }
+  $configFile = Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\server-config.json'
+  try { $config = Get-Content $configFile -Raw | ConvertFrom-Json; if ($config.port) { return [int]$config.port } } catch { }
+  return 4399
+}
+$healthUrl = "http://127.0.0.1:$(ServerPort)/health"
+function HealthOk { try { return (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 $healthUrl).StatusCode -eq 200 } catch { return $false } }
+# A service that is still starting is not a service that failed. Poll instead of asking once, and say how
+# long it took: "did not answer within 60 s" is a different story from "answered 503".
+function WaitHealth([int]$seconds = 60) {
+  $deadline = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $deadline) { if (HealthOk) { return $true }; Start-Sleep -Seconds 3 }
+  return $false
+}
+function ShowDiagnostics {
+  Write-Host '--- diagnostics ---'
+  Write-Host "health url: $healthUrl"
+  foreach ($file in @(
+      (Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\bootstrap.log'),
+      (Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\server-agent.log'),
+      (Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\service-output.log'),
+      (Join-Path $env:TEMP 'biggest-server-agent-bootstrap.log'))) {
+    if (Test-Path $file) { Write-Host "== $file"; Get-Content $file -Tail 40 | ForEach-Object { Write-Host "   $_" } }
+    else { Write-Host "== $file (missing)" }
+  }
+  Write-Host "== listening sockets on $(ServerPort):"
+  Get-NetTCPConnection -LocalPort (ServerPort) -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort, State, OwningProcess | Format-Table | Out-String | Write-Host
+  Write-Host "== processes:"
+  Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($Exe)) -ErrorAction SilentlyContinue | Select-Object Id, SessionId, MainWindowHandle, StartTime | Format-Table | Out-String | Write-Host
+  if (Test-Path $Dir) { Write-Host "== $Dir"; Get-ChildItem $Dir | Select-Object Name, Length | Format-Table | Out-String | Write-Host }
+}
+
+# 0. nothing left over from an earlier run
+Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($Exe)) -ErrorAction SilentlyContinue | Stop-Process -Force
+
+# 1. install silently, the way a shop PC gets it
+Write-Host "installing $Installer"
+Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+Start-Sleep -Seconds 15
+Check 'boot task registered' (TaskExists $Task)
+Check 'watchdog task registered' (TaskExists "$Task Watchdog")
+$bootTask = schtasks /Query /TN $Task /V /FO LIST 2>$null | Out-String
+Check 'boot task runs as SYSTEM' ($bootTask -match 'SYSTEM') (($bootTask -split "`n" | Where-Object { $_ -match 'Run As User|User Name' }) -join ' ')
+
+# 2. the task starts it, with no window
+schtasks /Run /TN $Task | Out-Null
+Start-Sleep -Seconds 30
+$proc = @(ServerProcess)
+Check 'process running after the task started it' ($proc.Count -ge 1) $(if ($proc.Count) { "pid $($proc[0].Id)" } else { 'not running' })
+if ($proc.Count) {
+  $visible = @($proc | Where-Object { $_.MainWindowHandle -ne 0 })
+  Check 'no visible window' ($visible.Count -eq 0) "$($visible.Count) window(s) with a handle"
+}
+Check '/health answers within 60 s' (WaitHealth 60) $healthUrl
+$log = Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\server-agent.log'
+Check 'the program wrote its log file' (Test-Path $log) $log
+if (-not (HealthOk) -and (Test-Path $log)) { Write-Host '--- the program log, because /health did not answer ---'; Get-Content $log -Tail 40 | ForEach-Object { Write-Host "   $_" } }
+
+# 3. kill it; the watchdog brings it back
+$before = @($proc | ForEach-Object { $_.Id })
+$proc | Stop-Process -Force
+# Wait until it is really gone, otherwise "it came back" could just be the process that never died.
+$gone = (Get-Date).AddSeconds(30)
+while ((Get-Date) -lt $gone -and (ServerProcess)) { Start-Sleep -Seconds 2 }
+Check 'process really stopped when killed' (-not (ServerProcess)) ($before -join ',')
+Write-Host "waiting up to $WatchdogWaitSeconds s for the watchdog"
+$deadline = (Get-Date).AddSeconds($WatchdogWaitSeconds)
+while ((Get-Date) -lt $deadline -and -not (ServerProcess)) { Start-Sleep -Seconds 5 }
+$back = @(ServerProcess)
+Check 'watchdog restarted it after a kill' ($back.Count -ge 1) $(if ($back.Count) { "pid $($back[0].Id)" } else { 'did not come back' })
+Check 'the restarted process is a new one' ($back.Count -ge 1 -and -not ($before -contains $back[0].Id)) "before=$($before -join ',') after=$($back | ForEach-Object { $_.Id } | Select-Object -First 1)"
+Check '/health answers after the restart within 60 s' (WaitHealth 60) $healthUrl
+
+# 4. uninstall leaves nothing behind
+$uninstaller = Get-ChildItem $Dir -Filter 'Uninstall*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($uninstaller) {
+  # Bounded: an uninstaller that waits for a window nobody can click must not hold the job open forever.
+  $process = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -PassThru
+  if (-not $process.WaitForExit(120000)) {
+    Write-Host 'uninstaller did not exit within 120 s; stopping it'
+    try { $process.Kill() } catch { }
+  }
+  # The folder can outlive the uninstaller by a few seconds while Windows releases the files; wait for it
+  # rather than sampling once, and say how long it took.
+  $gone = (Get-Date).AddSeconds(75)
+  while ((Get-Date) -lt $gone -and (Test-Path $Dir)) { Start-Sleep -Seconds 3 }
+  Write-Host "program folder gone: $(-not (Test-Path $Dir))"
+
+} else { Check 'uninstaller present' $false $Dir }
+Check 'boot task removed' (-not (TaskExists $Task))
+Check 'watchdog task removed' (-not (TaskExists "$Task Watchdog"))
+Check 'process stopped' (@(ServerProcess).Count -eq 0)
+Check 'program folder removed' (-not (Test-Path $Dir)) $Dir
+if (Test-Path $Dir) {
+  # What is left tells the difference between "a file was still open" and "the uninstaller never had this
+  # file in its list", and those need different fixes.
+  Write-Host '--- what is left in the install folder ---'
+  Get-ChildItem $Dir -Recurse -Force -ErrorAction SilentlyContinue | Select-Object -First 25 |
+    ForEach-Object { Write-Host "   $($_.FullName)" }
+}
+Check 'watchdog script removed' (-not (Test-Path (Join-Path $Dir 'server-watchdog.cmd')))
+
+if ($script:failed.Count) { ShowDiagnostics; Write-Host "AUTOSTART CHECK FAILED: $($script:failed -join ', ')"; exit 1 }
+Write-Host 'AUTOSTART CHECK PASSED'
