@@ -573,7 +573,16 @@ export function PermissionRequest({ db, profile }: { db: any; profile: any }) {
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [mine, setMine] = useState<any[] | null>(null);
-  const groups = groupedPermissions(Object.keys(PERMISSION_LABELS));
+  // The request must name an action the company's own governance table knows; that table is the catalogue.
+  const [actions, setActions] = useState<{ key: string; description: string; level: string }[] | null>(null);
+  useEffect(() => {
+    if (!db) return;
+    db.from('sensitive_actions').select('action_key,description,level').order('action_key')
+      .then((r: any) => setActions((r.data || []).map((row: any) => ({ key: row.action_key, description: row.description || '', level: row.level }))));
+  }, [db]);
+  const groups = actions
+    ? [{ group: 'الصلاحيات المتاحة للطلب', keys: actions.filter((a) => a.level !== 'super_admin').map((a) => a.key) }]
+    : [];
   const load = () => {
     if (!db || !profile?.id) return;
     db.from('permission_grants').select('id,permission,scope,status,reason,created_at,expires_at,remaining_uses').eq('requested_by', profile.id).order('created_at', { ascending: false }).limit(30)
@@ -602,7 +611,7 @@ export function PermissionRequest({ db, profile }: { db: any; profile: any }) {
           <select value={permission} onChange={(e) => setPermission(e.target.value)}>
             <option value="">اختر الصلاحية</option>
             {groups.map((group) => <optgroup key={group.group} label={group.group}>
-              {group.keys.map((key) => <option key={key} value={key}>{permissionLabel(key)}</option>)}
+              {group.keys.map((key) => { const info = actions?.find((a) => a.key === key); return <option key={key} value={key}>{info?.description || permissionLabel(key)}</option>; })}
             </optgroup>)}
           </select>
         </Field>
