@@ -134,14 +134,15 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
       <div className="panel-heading"><div><b>إدارة دخول: {selected.fullName}</b><small>{ROLE_LABEL[selected.role] || selected.role} · {selected.email || 'بلا بريد'} {isSelf ? '· هذا حسابك، ويلزم إدخال كلمة المرور الحالية' : ''}</small></div>
         <button className="secondary-action" onClick={() => setSelected(null)}>إغلاق</button></div>
       {err && <div className="notice error" role="alert">{err}</div>}
-      <div className="form-grid" style={{ display: 'grid', gap: 12 }}>
-        <label className="form-field"><span>البريد الإلكتروني الجديد</span><input dir="ltr" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={selected.email || 'name@company.com'} /></label>
-        {isSelf && <label className="form-field"><span>اكتب البريد الجديد مرة أخرى</span><input dir="ltr" type="email" value={form.confirmEmail} onChange={(e) => setForm({ ...form, confirmEmail: e.target.value })} /></label>}
-        <div><button className="primary-action" disabled={busy || !form.email} onClick={() => void post({ userId: selected.id, email: form.email.trim(), confirmEmail: form.confirmEmail.trim() || undefined, currentPassword: form.currentPassword || undefined }, 'تم تحديث البريد')}>حفظ البريد</button></div>
+      <form className="form-grid" style={{ display: 'grid', gap: 12 }} onSubmit={(event) => event.preventDefault()}>
+        <input type="text" name="username" autoComplete="username" value={selected.email || ''} readOnly hidden />
+        <label className="form-field"><span>البريد الإلكتروني الجديد</span><input dir="ltr" type="email" autoComplete="username" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={selected.email || 'name@company.com'} /></label>
+        {isSelf && <label className="form-field"><span>اكتب البريد الجديد مرة أخرى</span><input dir="ltr" type="email" autoComplete="username" value={form.confirmEmail} onChange={(e) => setForm({ ...form, confirmEmail: e.target.value })} /></label>}
+        <div><button type="button" className="primary-action" disabled={busy || !form.email} onClick={() => void post({ userId: selected.id, email: form.email.trim(), confirmEmail: form.confirmEmail.trim() || undefined, currentPassword: form.currentPassword || undefined }, 'تم تحديث البريد')}>حفظ البريد</button></div>
 
-        <label className="form-field"><span>كلمة مرور جديدة (١٠ أحرف على الأقل)</span><input dir="ltr" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
-        {isSelf && <label className="form-field"><span>كلمة المرور الحالية</span><input dir="ltr" type="password" autoComplete="current-password" value={form.currentPassword} onChange={(e) => setForm({ ...form, currentPassword: e.target.value })} /></label>}
-        <div><button className="primary-action" disabled={busy || form.password.length < 10} onClick={() => void post({ userId: selected.id, password: form.password, currentPassword: form.currentPassword || undefined }, 'تم تحديث كلمة المرور')}>حفظ كلمة المرور</button></div>
+        <label className="form-field"><span>كلمة مرور جديدة (١٠ أحرف على الأقل)</span><input dir="ltr" type="password" name="new-password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
+        {isSelf && <label className="form-field"><span>كلمة المرور الحالية</span><input dir="ltr" type="password" name="current-password" autoComplete="current-password" value={form.currentPassword} onChange={(e) => setForm({ ...form, currentPassword: e.target.value })} /></label>}
+        <div><button type="button" className="primary-action" disabled={busy || form.password.length < 10} onClick={() => void post({ userId: selected.id, password: form.password, currentPassword: form.currentPassword || undefined }, 'تم تحديث كلمة المرور')}>حفظ كلمة المرور</button></div>
 
         <label className="form-field"><span>دور مخصص (يضيف صلاحيات فوق الدور الأساسي)</span>
           <select value={customRole} onChange={(e) => setCustomRole(e.target.value)} disabled={isSelf}>
@@ -149,9 +150,9 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
             {roles.map((r) => <option key={r.id} value={r.id}>{r.name_ar}</option>)}
           </select>
         </label>
-        <div><button className="secondary-action" disabled={busy || isSelf} onClick={() => void saveCustomRole()}>حفظ الدور المخصص</button>
+        <div><button type="button" className="secondary-action" disabled={busy || isSelf} onClick={() => void saveCustomRole()}>حفظ الدور المخصص</button>
           {isSelf && <small className="form-hint" style={{ marginInlineStart: 8 }}>لا يمكنك تعديل دورك المخصص بنفسك.</small>}</div>
-      </div>
+      </form>
     </section>}
   </>;
 }
