@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { Facebook, Heart, Instagram, Menu, Music2, Search, ShoppingBag, X, UserRound, Youtube } from 'lucide-react';
+import { ChevronDown, Facebook, Heart, Instagram, Menu, Music2, Search, ShoppingBag, X, UserRound, Youtube } from 'lucide-react';
 import { useStore } from './store-provider';
 import { formatPhoneDisplay } from '@/lib/catalog';
 import { useStorefront } from '@/lib/use-storefront';
@@ -9,19 +9,24 @@ import { branchHoursRows } from './branch-card';
 
 type NavLink = { label: string; href: string };
 
-// every page of the store lives in the nav bar; the footer repeats them for convenience only
-const defaultNav: NavLink[] = [
+// The top row carries the shopping destinations. Everything else stays one tap away inside the single grouped
+// entry, so the row never wraps and no page loses its way in.
+const primaryNav: NavLink[] = [
   { label: 'الرئيسية', href: '/' },
   { label: 'كل المنتجات', href: '/shop' },
   { label: 'المجموعات', href: '/collections' },
   { label: 'وصل حديثًا', href: '/new-arrivals' },
   { label: 'دليل المقاسات', href: '/size-guide' },
+];
+const secondaryNav: NavLink[] = [
   { label: 'الفروع', href: '/branches' },
+  { label: 'متابعة الطلب', href: '/account' },
+  { label: 'خدمة العملاء والشحن والاسترجاع', href: '/shipping-returns' },
   { label: 'تواصل معنا', href: '/contact' },
   { label: 'عن البراند', href: '/about' },
-  { label: 'خدمة العملاء', href: '/shipping-returns' },
-  { label: 'متابعة الطلب', href: '/account' },
 ];
+// Every page stays in the footer, so nothing becomes unreachable when the top row is slimmed.
+const defaultNav: NavLink[] = [...primaryNav, ...secondaryNav];
 const safeHref = (href: string) => href.startsWith('/') && !href.startsWith('//') ? href : '#';
 const safeHttps = (value?: string) => { try { const url = new URL(value || ''); return url.protocol === 'https:' ? url.toString() : ''; } catch { return ''; } };
 const safeImage = (value?: string, fallback = '') => value && (safeHttps(value) || (value.startsWith('/') && !value.startsWith('//') ? value : '')) || fallback;
@@ -32,13 +37,19 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
   const { cartCount, wishlist } = useStore();
   const { config } = useStorefront(initial);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const brandName = config.brand?.name || 'BIGGEST';
+  // A configured navigation may only shrink the primary row: anything it adds that does not fit there joins the
+  // grouped entry instead of stretching the row.
   const configured = (config.navigation?.links || []).filter(item => item && item.href && item.label && item.href.startsWith('/'));
-  const links = configured.length >= 6 ? configured : defaultNav;
-  const withDefaults = defaultNav.filter(base => !links.some(item => item.href === base.href));
-  const navLinks = [...links, ...withDefaults];
+  const primaryLinks = configured.length ? configured.slice(0, 5) : primaryNav;
+  const knownHrefs = new Set(primaryLinks.map(item => item.href));
+  const moreLinks = [...configured.slice(5), ...secondaryNav, ...primaryNav.filter(base => !knownHrefs.has(base.href) && !configured.some(item => item.href === base.href))]
+    .filter(item => item.href && item.label && !knownHrefs.has(item.href))
+    .filter((item, index, all) => all.findIndex(other => other.href === item.href) === index);
+  const navLinks = primaryLinks;
   function search() { const value = query.trim(); if (value) window.location.href = `/search?q=${encodeURIComponent(value)}`; }
   return <>
     <div className="store-announcement"><span>{config.homepage?.announcement || 'ملابس رجالي بمقاسات كبيرة — BIG & TALL'}</span><i/><span>اعرف مقاسك قبل الطلب من دليل المقاسات</span></div>
@@ -47,6 +58,12 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
       <Link href="/" className="store-logo" aria-label={brandName}><img src={logoSource(config.brand?.logoUrl, '/brand/logo-black.png')} alt={brandName}/></Link>
       <nav className={`store-nav ${menuOpen ? 'is-open' : ''}`} aria-label="القائمة الرئيسية">
         {navLinks.map(item => <Link key={`${item.href}-${item.label}`} href={safeHref(item.href)} onClick={() => setMenuOpen(false)}>{item.label}</Link>)}
+        <div className={`nav-more ${moreOpen ? 'open' : ''}`}>
+          <button type="button" className="nav-more-toggle" aria-expanded={moreOpen} aria-haspopup="true" onClick={() => setMoreOpen(v => !v)}>خدمة العملاء<ChevronDown size={14}/></button>
+          <div className="nav-more-panel" role="menu">
+            {moreLinks.map(item => <Link key={`${item.href}-${item.label}`} role="menuitem" href={safeHref(item.href)} onClick={() => { setMoreOpen(false); setMenuOpen(false); }}>{item.label}</Link>)}
+          </div>
+        </div>
       </nav>
       <div className="store-tools">
         <button aria-label="بحث" onClick={() => setSearchOpen(v => !v)}><Search size={19}/></button>
