@@ -589,3 +589,10 @@ input[aria-invalid="true"]{border-color:#a33d37}
 .permission-choice input{flex:none;margin-block-start:4px}
 .permission-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:560px;gap:12px;padding:12px}
 .permission-filters .form-field{min-width:0}
+
+/* The four faces of the stock page: always visible, one click, no reload. */
+.module-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;border-bottom:1px solid var(--line,#e5e2db);padding-bottom:10px}
+.module-tab{appearance:none;border:1px solid var(--line,#e5e2db);background:transparent;color:#4a4f47;font:inherit;font-size:13px;padding:8px 14px;cursor:pointer;border-radius:2px}
+.module-tab.active{background:#20241f;border-color:#20241f;color:#fff}
+.module-tab:hover:not(.active){background:#f2efe8}
+@media(max-width:760px){.module-tabs{overflow-x:auto;flex-wrap:nowrap;gap:5px;padding-bottom:8px}.module-tab{white-space:nowrap;font-size:12px;padding:7px 11px}}
