@@ -254,6 +254,9 @@ table.grid tr:last-child td{border-bottom:0}
   <button class="mod" data-view="shifts"><i></i> ورديات الكاشير</button>
   <button class="mod" data-view="reports"><i></i> التقارير</button>
   <button class="mod" data-view="branches"><i></i> الفروع</button>
+  <button class="mod" data-view="orders"><i></i> الطلبات الإلكترونية</button>
+  <button class="mod" data-view="purchasing"><i></i> المشتريات والتوريدات</button>
+  <button class="mod" data-view="requests"><i></i> طلب صلاحية</button>
 </nav>
 <div class="workspace" id="workspace">
   <main class="main">
@@ -384,6 +387,53 @@ table.grid tr:last-child td{border-bottom:0}
     <section id="branchesView" class="hidden">
       <div class="card"><div class="card-head"><h2>الفروع</h2><small>فروع الشركة ومخازنها</small></div>
         <div class="table-wrap"><table class="grid"><thead><tr><th>الكود</th><th>الفرع</th><th>الحالة</th><th>المخازن</th></tr></thead><tbody id="branchesList"></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="ordersView" class="hidden">
+      <div class="card"><div class="card-head"><h2>الطلبات الإلكترونية</h2><small id="ordersMeta">طلبات المتجر الإلكتروني وحالة كل طلب</small><button class="btn small" id="ordersReload">تحديث</button></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
+          <label class="search-box"><span>⌕</span><input id="ordersSearch" placeholder="رقم الطلب أو اسم العميل…"/></label>
+          <select id="ordersStatus" class="status-select"><option value="">كل الحالات</option><option value="pending">في انتظار التأكيد</option><option value="confirmed">مؤكد</option><option value="preparing">قيد التجهيز</option><option value="shipped">تم الشحن</option><option value="fulfilled">تم التسليم</option><option value="cancelled">ملغي</option></select>
+        </div></div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>الطلب</th><th>العميل</th><th>القطع</th><th>الإجمالي</th><th>الحالة</th><th>الدفع</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody id="ordersList"></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="purchasingView" class="hidden">
+      <div class="card">
+        <div class="card-head"><h2>المشتريات والتوريدات</h2><small id="purchasingMeta">توريدات الموردين، مرتجعات الموردين، والجرد</small>
+          <div class="row-actions"><button class="btn small" data-pur-tab="deliveries">التوريدات</button><button class="btn small" data-pur-tab="returns">مرتجعات الموردين</button><button class="btn small" data-pur-tab="counts">الجرد</button></div></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
+          <label class="search-box"><span>⌕</span><input id="purchasingSearch" placeholder="رقم المستند أو المورد…"/></label>
+          <button class="btn small" id="purchasingReload">تحديث</button>
+        </div></div>
+        <div id="purchasesPanel">
+          <div class="card-body"><div class="row-actions"><button class="btn primary small" id="newDelivery">توريد جديد</button></div></div>
+          <div class="table-wrap"><table class="grid"><thead><tr><th>المستند</th><th>المورد</th><th>القطع</th><th>التكلفة</th><th>المستلم</th><th>التاريخ</th></tr></thead><tbody id="purchasesList"></tbody></table></div>
+        </div>
+        <div id="supplierReturnsPanel" class="hidden">
+          <div class="card-body"><div class="row-actions"><button class="btn primary small" id="newSupplierReturn">مرتجع مورد جديد</button></div></div>
+          <div class="table-wrap"><table class="grid"><thead><tr><th>المستند</th><th>المورد</th><th>القطعة</th><th>الكمية</th><th>التكلفة</th><th>السبب</th><th>التاريخ</th></tr></thead><tbody id="supplierReturnsList"></tbody></table></div>
+        </div>
+        <div id="countsPanel" class="hidden">
+          <div class="card-body"><div class="row-actions"><button class="btn primary small" id="newCount">جرد جديد</button></div></div>
+          <div class="table-wrap"><table class="grid"><thead><tr><th>المستند</th><th>السبب</th><th>الفرق</th><th>الجرد بواسطة</th><th>التاريخ</th></tr></thead><tbody id="countsList"></tbody></table></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="requestsView" class="hidden">
+      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>طلب صلاحية</h2><small>اطلب صلاحية بسببها، والإدارة هي اللي توافق</small></div>
+        <div class="card-body"><div class="form">
+          <label class="field"><span>الصلاحية المطلوبة</span><select id="requestPermission"></select></label>
+          <label class="field"><span>نطاق الصلاحية</span><select id="requestScope"><option value="company">الشركة</option><option value="branch">الفرع</option></select></label>
+          <label class="field"><span>السبب (مطلوب — ٨ حروف على الأقل)</span><input id="requestReason" placeholder="مثال: محتاج أراجع ورديات الكاشير الأسبوع ده"/></label>
+          <button class="btn primary" id="requestSubmit">إرسال الطلب</button>
+        </div></div>
+      </div>
+      <div class="card"><div class="card-head"><h2>طلباتي</h2><small id="requestsMeta">حالة كل طلب ورد الإدارة عليه</small><button class="btn small" id="requestsReload">تحديث</button></div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>الصلاحية</th><th>النطاق</th><th>السبب</th><th>الحالة</th><th>تاريخ الطلب</th><th>ينتهي</th></tr></thead><tbody id="requestsList"></tbody></table></div>
       </div>
     </section>
   </main>

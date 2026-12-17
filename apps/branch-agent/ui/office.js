@@ -16,6 +16,9 @@ window.OFFICE = (function () {
     reports: { eyebrow: 'REPORTING', title: 'التقارير', hint: 'تقارير الفرع: المبيعات والأرباح، الحضور والنقاط، والمصروفات.' },
     shifts: { eyebrow: 'SHIFTS', title: 'ورديات الكاشير', hint: 'ورديات الفرع ونقدية كل وردية.' },
     branches: { eyebrow: 'BRANCHES', title: 'الفروع', hint: 'فروع الشركة ومخازنها.' },
+    orders: { eyebrow: 'ONLINE ORDERS', title: 'الطلبات الإلكترونية', hint: 'طلبات المتجر وحالة كل طلب — والتأكيد والتجهيز والشحن من هنا.' },
+    purchasing: { eyebrow: 'PURCHASING', title: 'المشتريات والتوريدات', hint: 'توريدات الموردين وتكلفتها، مرتجعات الموردين، والجرد.' },
+    requests: { eyebrow: 'PERMISSIONS', title: 'طلب صلاحية', hint: 'اطلب الصلاحية اللي محتاجها بسببها، وتابع رد الإدارة.' },
   };
   const STATUS = {
     draft: ['مسودة', 'amber'], approved: ['معتمد', 'blue'], preparing: ['قيد التجهيز', 'blue'],
@@ -278,7 +281,9 @@ window.OFFICE = (function () {
   const can = (prefix) => allowedWith(permissionCache || permissionSet(), prefix);
   // Which permission each screen hangs on. There is no role list here: the company's own matrix decides, the same
   // way it decides on the website. A screen nobody's role holds stays hidden; a screen the role does hold opens.
-  const VIEW_PERMISSIONS = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', reports: 'reports', branches: 'branches' };
+  // purchasing hangs on the stock keys (a delivery and a count are stock work) and requests on nothing: every account
+  // may ask for a permission, that is what the screen is for.
+  const VIEW_PERMISSIONS = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', reports: 'reports', branches: 'branches', orders: 'orders', purchasing: 'stock' };
   /** A warehouse account is not a cashier with things hidden: it works in the warehouse. The counter screens
    *  (sell, shifts) are not its job, and its stock screen is already its own location's stock, so it lands on
    *  stock instead of on a selling screen it cannot use. */
@@ -313,7 +318,7 @@ window.OFFICE = (function () {
     view = next;
     void applyPermissions();
     document.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === next));
-    const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'shiftsView', 'reportsView', 'branchesView'];
+    const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'shiftsView', 'reportsView', 'branchesView', 'ordersView', 'purchasingView', 'requestsView'];
     sections.forEach((id) => $(id).classList.toggle('hidden', id !== `${next}View`));
     $('cartAside').classList.toggle('hidden', next !== 'sell');
     $('workspace').classList.toggle('wide', next !== 'sell');
@@ -339,6 +344,9 @@ window.OFFICE = (function () {
         if (name === 'reports') await loadReports(); else await loadBranches();
       }
       else if (name === 'shifts') await loadShifts();
+      else if (name === 'orders') await loadOrders();
+      else if (name === 'purchasing') await loadPurchasing();
+      else if (name === 'requests') await loadRequests();
     } catch (error) {
       renderError(name, error);
     }
@@ -831,7 +839,7 @@ window.OFFICE = (function () {
     const ownBranch = context?.branch?.name || '';
     for (const row of rows) {
       // This screen is the branch's own staff: a row that names another branch is not ours, whatever
-      // the signed-in account is allowed to read.
+      // the signed-in account is allowed to read. A company-wide account has no "own" branch to keep out.
       if (!isCompanyWide() && ownBranch && row.branches?.name && row.branches.name !== ownBranch) continue;
       const id = row.employee_id || row.profiles?.full_name || 'unknown';
       const person = people.get(id) || { id, name: row.profiles?.full_name || 'موظف', clockedIn: null, clockedOut: null, points: 0, counts: {}, last: '' };
@@ -1239,6 +1247,128 @@ window.OFFICE = (function () {
   $('reportsCsv').onclick = reportCsv;
   bindFilters('reports', () => loadReports().catch(() => {}));
 
+  // --- online orders ---------------------------------------------------------------------
+  // The list is the company's orders; the transitions are the API's own function, and it answers with the reason
+  // when this account may not make one. The buttons are offered to whoever holds the orders key — the office decides
+  // in the matrix who that is, and the API's refusal is shown as the sentence it returns.
+  const ORDER_NEXT = { pending: ['confirmed', 'cancelled'], confirmed: ['preparing', 'cancelled'], preparing: ['shipped', 'cancelled'], shipped: ['fulfilled'] };
+  const ORDER_LABEL = { confirmed: 'تأكيد', preparing: 'تجهيز', shipped: 'شحن', fulfilled: 'تسليم', cancelled: 'إلغاء' };
+  const ORDER_STATE = { pending: ['في انتظار التأكيد', 'amber'], confirmed: ['مؤكد', 'blue'], preparing: ['قيد التجهيز', 'blue'], shipped: ['تم الشحن', 'amber'], fulfilled: ['تم التسليم', 'green'], cancelled: ['ملغي', 'red'] };
+  const PAY_STATE = { unpaid: ['غير مدفوع', 'red'], awaiting_verification: ['في انتظار التحقق', 'amber'], paid: ['مدفوع', 'green'], failed: ['فشل', 'red'], refunded: ['مسترد', 'grey'] };
+
+  async function loadOrders() {
+    const rows = await api('/v1/cloud/orders');
+    cache.orders = rows;
+    const text = ($('ordersSearch').value || '').trim().toLowerCase();
+    const status = $('ordersStatus').value;
+    const filtered = (rows || []).filter((row) => {
+      if (status && row.status !== status) return false;
+      return matches(text, `${row.order_no || ''} ${row.customers?.name || ''}`);
+    });
+    $('ordersMeta').textContent = `${(rows || []).length} طلب · ${filtered.length} معروض`;
+    renderPaged('ordersList', filtered, (row) => {
+      const [label, tone] = ORDER_STATE[row.status] || [row.status || '—', 'grey'];
+      const [payLabel, payTone] = PAY_STATE[row.payment_status] || [row.payment_status || '—', 'grey'];
+      const units = (row.online_order_lines || []).reduce((sum, line) => sum + Number(line.quantity || 0), 0);
+      const next = (ORDER_NEXT[row.status] || []).map((status2) => `<button class="btn small ${status2 === 'cancelled' ? '' : 'primary'}" data-order="${row.id}" data-status="${status2}">${ORDER_LABEL[status2]}</button>`).join(' ');
+      return `<tr><td><span class="code">${esc(row.order_no || '—')}</span></td><td>${esc(row.customers?.name || 'عميل')}</td><td>${units}</td><td>${money(row.total_minor)}</td>
+        <td><span class="state ${tone}">${esc(label)}</span></td><td><span class="state ${payTone}">${esc(payLabel)}</span></td><td>${date(row.created_at)}</td><td>${next || '—'}</td></tr>`;
+    }, '<tr><td colspan="8"><div class="empty"><b>لا طلبات إلكترونية</b>مفيش طلبات من المتجر لحد دلوقتي.</div></td></tr>', () => loadOrders().catch(() => {}));
+  }
+
+  async function changeOrderStatus(id, status) {
+    try {
+      await api(`/v1/cloud/orders/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
+      P.message('تم تحديث حالة الطلب.');
+      await loadOrders();
+    } catch (error) { P.message(error.message, 'error'); }
+  }
+
+  // --- purchasing: deliveries, supplier returns, counts ------------------------------------
+  let purchaseTab = 'deliveries';
+  function showPurchaseTab() {
+    const panels = { deliveries: 'purchasesPanel', returns: 'supplierReturnsPanel', counts: 'countsPanel' };
+    Object.entries(panels).forEach(([key, id]) => $(id).classList.toggle('hidden', key !== purchaseTab));
+    document.querySelectorAll('[data-pur-tab]').forEach((button) => button.classList.toggle('primary', button.dataset.purTab === purchaseTab));
+  }
+
+  async function loadPurchasing() {
+    const [deliveries, returns, counts] = await Promise.all([
+      api('/v1/cloud/purchases'), api('/v1/cloud/supplier-returns'), api('/v1/cloud/stock-counts'),
+    ]);
+    cache.purchases = deliveries; cache.supplierReturns = returns; cache.stockCounts = counts;
+    renderPurchasing();
+  }
+
+  /** Only the tab in front is painted: three lists on one card would stack three pagers under each other. */
+  function renderPurchasing() {
+    showPurchaseTab();
+    const deliveries = cache.purchases || [], returns = cache.supplierReturns || [], counts = cache.stockCounts || [];
+    const text = ($('purchasingSearch').value || '').trim().toLowerCase();
+    const hit = (...values) => !text || values.some((value) => String(value || '').toLowerCase().includes(text));
+    const shownDeliveries = (deliveries || []).filter((row) => hit(row.document_no, row.supplier_name));
+    const shownReturns = (returns || []).filter((row) => hit(row.document_no, row.supplier_name));
+    const shownCounts = (counts || []).filter((row) => hit(row.count_id, row.reason));
+    $('purchasingMeta').textContent = `${deliveries.length} توريد · ${returns.length} مرتجع · ${counts.length} جرد`;
+    if (purchaseTab === 'deliveries') renderPaged('purchasesList', shownDeliveries, (row) => {
+      const units = (row.purchase_receipt_lines || []).reduce((sum, line) => sum + Number(line.quantity || 0), 0);
+      return `<tr><td><span class="code">${esc(row.document_no || '—')}</span></td><td>${esc(row.supplier_name || '—')}</td><td>${units}</td><td>${money(row.total_cost_minor)}</td><td>${esc(row.cashier_name || '—')}</td><td>${date(row.occurred_at)}</td></tr>`;
+    }, '<tr><td colspan="6"><div class="empty"><b>لا توريدات</b>سجّل توريد من زر «توريد جديد».</div></td></tr>', () => loadPurchasing().catch(() => {}));
+    if (purchaseTab === 'returns') renderPaged('supplierReturnsList', shownReturns, (row) => `<tr><td><span class="code">${esc(row.document_no || '—')}</span></td><td>${esc(row.supplier_name || '—')}</td><td>${esc(row.sku || '—')}</td><td>${Number(row.quantity || 0)}</td><td>${money(row.cost_minor)}</td><td>${esc(row.reason || '—')}</td><td>${date(row.occurred_at)}</td></tr>`,
+      '<tr><td colspan="7"><div class="empty"><b>لا مرتجعات موردين</b></div></td></tr>', () => loadPurchasing().catch(() => {}));
+    if (purchaseTab === 'counts') renderPaged('countsList', shownCounts, (row) => {
+      const delta = (row.stock_count_lines || []).reduce((sum, line) => sum + Number(line.delta || 0), 0);
+      return `<tr><td><span class="code">${esc(row.count_id || '—')}</span></td><td>${esc(row.reason || '—')}</td><td>${delta > 0 ? '+' : ''}${delta}</td><td>${esc(row.cashier_name || '—')}</td><td>${date(row.occurred_at)}</td></tr>`;
+    }, '<tr><td colspan="5"><div class="empty"><b>لا جرد مسجل</b></div></td></tr>', () => loadPurchasing().catch(() => {}));
+  }
+
+  // --- asking for a permission ---------------------------------------------------------------
+  const REQUEST_STATE = { pending: ['في انتظار الإدارة', 'amber'], approved: ['موافق عليه', 'green'], denied: ['مرفوض', 'red'], rejected: ['مرفوض', 'red'], expired: ['انتهى', 'grey'], revoked: ['مسحوب', 'grey'] };
+
+  async function loadRequests() {
+    const [actions, mine] = await Promise.all([api('/v1/cloud/permission-actions'), api('/v1/cloud/permission-requests')]);
+    const select = $('requestPermission');
+    const current = select.value;
+    select.innerHTML = (actions || []).map((row) => `<option value="${esc(row.action_key)}">${esc(row.description || row.action_key)} — ${esc(row.action_key)}</option>`).join('') || '<option value="">لا صلاحيات معرّفة</option>';
+    if (current) select.value = current;
+    $('requestsMeta').textContent = `${(mine || []).length} طلب`;
+    renderPaged('requestsList', mine || [], (row) => {
+      const [label, tone] = REQUEST_STATE[row.status] || [row.status || '—', 'grey'];
+      return `<tr><td><span class="code">${esc(row.permission)}</span></td><td>${esc(row.scope || '—')}</td><td>${esc(row.reason || '—')}</td><td><span class="state ${tone}">${esc(label)}</span></td><td>${date(row.created_at)}</td><td>${row.expires_at ? date(row.expires_at) : '—'}</td></tr>`;
+    }, '<tr><td colspan="6"><div class="empty"><b>لا طلبات</b>اطلب صلاحية من الفورم فوق.</div></td></tr>', () => loadRequests().catch(() => {}));
+  }
+
+  async function sendPermissionRequest() {
+    const permission = $('requestPermission').value;
+    const reason = ($('requestReason').value || '').trim();
+    if (!permission) return P.message('اختر الصلاحية المطلوبة.', 'error');
+    if (reason.length < 8) return P.message('اكتب سبب الطلب (٨ حروف على الأقل).', 'error');
+    try {
+      await api('/v1/cloud/permission-requests', { method: 'POST', body: JSON.stringify({ permission, scope: $('requestScope').value, reason }) });
+      $('requestReason').value = '';
+      P.message('تم إرسال الطلب للإدارة.');
+      await loadRequests();
+    } catch (error) { P.message(error.message, 'error'); }
+  }
+
+  $('ordersReload').onclick = () => loadOrders().catch(() => {});
+  $('ordersList').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-order]');
+    if (button) changeOrderStatus(button.dataset.order, button.dataset.status);
+  });
+  $('ordersSearch').addEventListener('input', () => { if (cache.orders) loadOrders().catch(() => {}); });
+  $('ordersStatus').addEventListener('change', () => { if (cache.orders) loadOrders().catch(() => {}); });
+  document.querySelectorAll('[data-pur-tab]').forEach((button) => {
+    button.onclick = () => { purchaseTab = button.dataset.purTab; renderPurchasing(); };
+  });
+  $('purchasingReload').onclick = () => loadPurchasing().catch(() => {});
+  $('purchasingSearch').addEventListener('input', () => { if (cache.purchases) loadPurchasing().catch(() => {}); });
+  // The flows already exist in the stock dialog: the purchasing screen opens the same ones instead of a second copy.
+  $('newDelivery').onclick = () => window.openStock && window.openStock('receive');
+  $('newSupplierReturn').onclick = () => window.openStock && window.openStock('return');
+  $('newCount').onclick = () => window.openStock && window.openStock('count');
+  $('requestsReload').onclick = () => loadRequests().catch(() => {});
+  $('requestSubmit').onclick = sendPermissionRequest;
   $('salesReload').onclick = () => loadSales(true).catch((error) => renderError('sales', error));
   $('returnsReload').onclick = () => loadReturns(true).catch((error) => renderError('returns', error));
   $('shiftsReload').onclick = () => loadShifts(true).catch((error) => renderError('shifts', error));

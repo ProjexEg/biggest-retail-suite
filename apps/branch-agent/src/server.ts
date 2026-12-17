@@ -587,6 +587,107 @@ app.get('/v1/cloud/branches', async (req, res) => {
   }
 });
 
+// --- The website's newer screens, read with the same token and the same row rules -----------------------
+// Online orders. The till shows the list and offers the transitions; the API's own function decides whether this
+// account may make them, and its refusal is translated here so the counter reads a sentence, not a code.
+const ORDER_REFUSALS: Record<string, string> = {
+  FORBIDDEN: 'الحساب ده مش مسموح له يغيّر حالة طلب — دي شغل الأونلاين أو الإدارة.',
+  INVALID_ORDER_TRANSITION: 'الخطوة دي مش متاحة من حالة الطلب الحالية.',
+  ORDER_RESERVATION_EXPIRED: 'الحجز على الكمية انتهى — لازم إعادة حجز أو إلغاء الطلب.',
+  ORDER_NOT_FOUND: 'الطلب مش موجود.',
+};
+
+app.get('/v1/cloud/orders', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  try {
+    const rows = await selectRows('online_orders?select=id,order_no,status,payment_status,shipping_status,subtotal_minor,total_minor,created_at,reserved_until,customers(name,phone_last4),online_order_lines(quantity,unit_price_minor,variants(sku,size,color_name,models(name)))&order=created_at.desc&limit=100', session.accessToken);
+    res.json(Array.isArray(rows) ? rows : []);
+  } catch (error) { cloudFailure(res, error); }
+});
+
+app.post('/v1/cloud/orders/:id/status', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  const status = String(req.body?.status || '');
+  if (!['confirmed', 'preparing', 'shipped', 'fulfilled', 'cancelled'].includes(status)) {
+    return res.status(400).json({ error: 'INVALID_ORDER_STATUS', message: 'حالة الطلب غير معروفة.' });
+  }
+  try {
+    await rpc('transition_online_order', { p_order: req.params.id, p_status: status }, session.accessToken);
+    res.json({ ok: true, status });
+  } catch (error) {
+    const code = (error as any)?.code || '';
+    const known = ORDER_REFUSALS[String(code).replace(/^.*?"?(FORBIDDEN|INVALID_ORDER_TRANSITION|ORDER_RESERVATION_EXPIRED|ORDER_NOT_FOUND)"?.*$/, '$1')];
+    if (known) return res.status(409).json({ error: code || 'ORDER_REFUSED', message: known });
+    cloudFailure(res, error);
+  }
+});
+
+// المشتريات والتوريدات: the supplier deliveries, the supplier returns and the stock counts, in one screen.
+app.get('/v1/cloud/purchases', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  try {
+    const rows = await selectRows('purchase_receipts?select=id,document_no,supplier_name,occurred_at,total_cost_minor,cashier_name,source,purchase_receipt_lines(sku,quantity,unit_cost_minor)&order=occurred_at.desc&limit=100', session.accessToken);
+    res.json(Array.isArray(rows) ? rows : []);
+  } catch (error) { cloudFailure(res, error); }
+});
+
+app.get('/v1/cloud/supplier-returns', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  try {
+    const rows = await selectRows('supplier_returns?select=id,document_no,supplier_name,quantity,cost_minor,reason,occurred_at,receipt_document_no&order=occurred_at.desc&limit=100', session.accessToken);
+    res.json(Array.isArray(rows) ? rows : []);
+  } catch (error) { cloudFailure(res, error); }
+});
+
+app.get('/v1/cloud/stock-counts', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  try {
+    const rows = await selectRows('stock_counts?select=id,count_id,reason,occurred_at,cashier_name,stock_count_lines(expected,counted,delta)&order=occurred_at.desc&limit=50', session.accessToken);
+    res.json(Array.isArray(rows) ? rows : []);
+  } catch (error) { cloudFailure(res, error); }
+});
+
+// طلب صلاحية: the branch asks for a permission with a reason, the office approves it, the grant takes effect.
+app.get('/v1/cloud/permission-actions', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  try {
+    const rows = await selectRows('sensitive_actions?select=action_key,level,description&order=action_key.asc&limit=200', session.accessToken);
+    res.json(Array.isArray(rows) ? rows : []);
+  } catch (error) { cloudFailure(res, error); }
+});
+
+app.get('/v1/cloud/permission-requests', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  try {
+    const rows = await selectRows('permission_grants?select=id,permission,scope,status,reason,created_at,expires_at,remaining_uses&order=created_at.desc&limit=100', session.accessToken);
+    res.json(Array.isArray(rows) ? rows : []);
+  } catch (error) { cloudFailure(res, error); }
+});
+
+app.post('/v1/cloud/permission-requests', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  const permission = String(req.body?.permission || '').trim().slice(0, 120);
+  const scope = String(req.body?.scope || 'company').trim().slice(0, 40);
+  const reason = String(req.body?.reason || '').trim().slice(0, 300);
+  if (!permission) return res.status(400).json({ error: 'PERMISSION_REQUIRED', message: 'اختر الصلاحية المطلوبة.' });
+  if (reason.length < 8) return res.status(400).json({ error: 'REASON_REQUIRED', message: 'اكتب سبب الطلب (٨ حروف على الأقل) — الإدارة بتقرر على السبب.' });
+  try {
+    const id = await rpc('request_permission', { p_permission: permission, p_scope: scope, p_reason: reason }, session.accessToken);
+    res.status(201).json({ ok: true, id });
+  } catch (error) {
+    const code = String((error as any)?.code || '');
+    const known: Record<string, string> = {
+      REQUEST_ALREADY_OPEN: 'فيه طلب مفتوح لنفس الصلاحية — استنى رد الإدارة.',
+      UNKNOWN_SENSITIVE_ACTION: 'الصلاحية دي مش معروفة للإدارة.',
+      INVALID_PERMISSION_REQUEST: 'السبب قصير أو ناقص.',
+      FORBIDDEN: 'الحساب ده مش مسموح له يطلب صلاحية.',
+    };
+    const key = Object.keys(known).find((k) => code.includes(k));
+    if (key) return res.status(409).json({ error: key, message: known[key] });
+    cloudFailure(res, error);
+  }
+});
+
 /** The branch's own stock location, resolved from the signed-in profile when the device has none. */
 async function ownLocationId(session: StaffSession): Promise<string | null> {
   const configured = getBranchLocationId();
