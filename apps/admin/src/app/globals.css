@@ -723,3 +723,11 @@ input[aria-invalid="true"]{border-color:#a33d37}
   .label-qr-wrap canvas{width:13mm!important;height:13mm!important}
   .label-barcode{height:6mm}
 }
+
+/* A locked design panel still shows what the design is; it just cannot be saved. */
+fieldset.locked{opacity:.65}
+fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-events:none}
+.label-logo-row{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.label-logo-preview{max-height:26px;max-width:90px;object-fit:contain;border:1px solid #e7eee7;border-radius:6px;background:#fff;padding:2px}
+.label-upload{cursor:pointer}
+.perm-reason{flex:1;min-width:220px;border:1px solid #dfe7df;border-radius:9px;padding:10px 12px}

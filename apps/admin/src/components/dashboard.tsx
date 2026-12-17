@@ -538,8 +538,13 @@ function Labels(_props:{variants?:any[]}) {
   const [loadingSizes,setLoadingSizes]=useState(false);
   const [count,setCount]=useState('1');
   const [notFound,setNotFound]=useState(false);
-  const [tpl,setTpl]=useState<any>(null);
+  const [tpl,setTpl]=useState<any>({width_mm:50,height_mm:30,font_size:8,logo_url:'',show:{name:true,code:true,size:true,color:true,price:false,qr:true,barcode:true}});
+  const [uploadingLogo,setUploadingLogo]=useState(false);
   const [isSuper,setIsSuper]=useState(false);
+  const [myRole,setMyRole]=useState('');
+  const [grant,setGrant]=useState<any>(null);
+  const [reason,setReason]=useState('');
+  const [requesting,setRequesting]=useState(false);
   const [saving,setSaving]=useState(false);
   const [savedNote,setSavedNote]=useState('');
   const companyId=ctx?.companyId||'';
@@ -556,7 +561,13 @@ function Labels(_props:{variants?:any[]}) {
     ctx.db.auth.getUser().then(async ({data}:any)=>{
       const uid=data?.user?.id; if(!uid) return;
       const {data:row}=await ctx.db.from('profiles').select('role').eq('id',uid).maybeSingle();
-      if(live) setIsSuper(row?.role==='super_admin');
+      if(live){ setIsSuper(row?.role==='super_admin'); setMyRole(row?.role||''); }
+      if(row?.role!=='super_admin'){
+        const {data:g}=await ctx.db.from('permission_grants').select('id,status,expires_at')
+          .eq('permission','labels.design').eq('requested_by',uid).in('status',['pending','approved'])
+          .order('created_at',{ascending:false}).limit(1).maybeSingle();
+        if(live) setGrant(g||null);
+      }
     }).catch(()=>{});
     return ()=>{live=false;};
   },[ctx,companyId]);
@@ -594,6 +605,29 @@ function Labels(_props:{variants?:any[]}) {
   }
   const clear=()=>{setProduct(null);setTerm('');setResults([]);setSizes([]);setPicked([]);setCount('1');setNotFound(false);};
   const toggle=(id:string)=>setPicked(list=>list.includes(id)?list.filter(x=>x!==id):[...list,id]);
+  async function uploadLogo(file:File){
+    if(!ctx?.db) return;
+    setUploadingLogo(true); setSavedNote('');
+    try{
+      await validateCatalogImage(ctx.db,file,'brand');
+      const body=new FormData(); body.append('file',file); body.append('settingKey','brand');
+      const res=await catalogRequest(ctx.db,'/v1/admin/storefront/media',{method:'POST',body},'تعذر رفع الشعار. أعد المحاولة.');
+      if(res?.url) setTpl((t:any)=>({...t,logo_url:res.url}));
+      setSavedNote('تم رفع الشعار. احفظ التصميم ليعتمد في كل طباعة.');
+    }catch(e:any){ setSavedNote(e?.message||'تعذر رفع الشعار.'); }
+    finally{ setUploadingLogo(false); }
+  }
+  async function requestDesign(){
+    if(!ctx?.db) return;
+    setRequesting(true); setSavedNote('');
+    try{
+      await ctx.db.rpc('request_permission',{p_permission:'labels.design',p_scope:'company',p_reason:reason.trim()});
+      setSavedNote('تم إرسال الطلب. يفتحه السوبر أدمن من شاشة الموافقات.');
+      setGrant({status:'pending'});
+    }catch(e:any){ setSavedNote('تعذر إرسال الطلب: '+(e?.message||'')); }
+    finally{ setRequesting(false); }
+  }
+  const canDesign=isSuper||grant?.status==='approved';
   const saveTemplate=async()=>{
     if(!ctx?.db||!companyId||!tpl) return;
     setSaving(true); setSavedNote('');
@@ -665,9 +699,19 @@ function Labels(_props:{variants?:any[]}) {
       </div>
     </Panel>}
 
-    {isSuper && tpl && <Panel title="تصميم الملصق (سوبر أدمن)" sub="يُحفظ مرة واحدة، وكل طباعة بعده تتبعه — الشعار، الحقول الظاهرة، حجم الخط، ومقاس الملصق.">
+    {(isSuper||myRole==='admin'||grant) && tpl && <Panel title="تصميم الملصق" sub={canDesign?'يُحفظ مرة واحدة، وكل طباعة بعده تتبعه — الشعار، الحقول الظاهرة، حجم الخط، ومقاس الملصق.':'هذا التصميم يخص السوبر أدمن. اطلب الصلاحية ويفتحها لك، وبعدها تُعدّل وتحفظ كأي إعداد.'}>
+      <fieldset className={canDesign?'':'locked'} disabled={!canDesign} style={{border:0,padding:0,margin:0}}>
       <div className="label-design">
-        <label className="form-field"><span>رابط الشعار</span><input dir="ltr" value={tpl.logo_url||''} placeholder="https://…" onChange={e=>setTpl({...tpl,logo_url:e.target.value})}/></label>
+        <div className="form-field"><span>الشعار</span>
+          <div className="label-logo-row">
+            {tpl.logo_url? <img className="label-logo-preview" src={tpl.logo_url} alt=""/> : <small className="muted">لا شعار بعد</small>}
+            <label className="secondary-action label-upload">{uploadingLogo?'جارٍ الرفع…':'رفع شعار'}
+              <input type="file" accept="image/jpeg,image/png,image/webp" hidden disabled={uploadingLogo} onChange={e=>{const f=e.target.files?.[0]; if(f) void uploadLogo(f); e.currentTarget.value='';}}/>
+            </label>
+            {tpl.logo_url && <button type="button" className="table-action" onClick={()=>setTpl({...tpl,logo_url:''})}>إزالة</button>}
+          </div>
+          <input dir="ltr" value={tpl.logo_url||''} placeholder="أو الصق رابط الشعار https://…" onChange={e=>setTpl({...tpl,logo_url:e.target.value})}/>
+        </div>
         <label className="form-field"><span>العرض (مم)</span><input type="number" min="20" max="120" value={wmm} onChange={e=>setTpl({...tpl,width_mm:e.target.value})}/></label>
         <label className="form-field"><span>الارتفاع (مم)</span><input type="number" min="15" max="120" value={hmm} onChange={e=>setTpl({...tpl,height_mm:e.target.value})}/></label>
         <label className="form-field"><span>حجم الخط (pt)</span><input type="number" min="5" max="16" value={tpl.font_size||8} onChange={e=>setTpl({...tpl,font_size:e.target.value})}/></label>
@@ -676,8 +720,13 @@ function Labels(_props:{variants?:any[]}) {
         {([['name','اسم المنتج'],['code','كود SKU'],['size','المقاس'],['color','اللون'],['price','السعر'],['qr','QR'],['barcode','الباركود']] as [string,string][]).map(([key,label])=>
           <label key={key} className="label-size on"><input type="checkbox" checked={(tpl.show||{})[key]!==false} onChange={()=>setTpl({...tpl,show:{...(tpl.show||{}),[key]:(tpl.show||{})[key]===false}})}/><b>{label}</b></label>)}
       </div>
+      </fieldset>
       <div className="drawer-actions">
-        <button type="button" className="primary-action compact" disabled={saving} onClick={()=>void saveTemplate()}>{saving?'جارٍ الحفظ…':'حفظ التصميم'}</button>
+        {canDesign
+          ? <button type="button" className="primary-action compact" disabled={saving} onClick={()=>void saveTemplate()}>{saving?'جارٍ الحفظ…':'حفظ التصميم'}</button>
+          : grant?.status==='pending'
+            ? <p className="form-hint">طلبك بانتظار موافقة السوبر أدمن.</p>
+            : <><input className="perm-reason" value={reason} onChange={e=>setReason(e.target.value)} placeholder="سبب طلب صلاحية تصميم الملصق (٨ أحرف على الأقل)"/><button type="button" className="primary-action compact" disabled={requesting||reason.trim().length<8} onClick={()=>void requestDesign()}>{requesting?'جارٍ الإرسال…':'طلب صلاحية تصميم الملصق'}</button></>}
         {savedNote && <p className="form-hint">{savedNote}</p>}
       </div>
     </Panel>}
