@@ -690,3 +690,19 @@ input[aria-invalid="true"]{border-color:#a33d37}
   .ops-box{display:inline-block;width:12px;height:12px;border:1.5px solid #333;border-radius:2px}
   .ops-foot{display:flex;justify-content:space-between;gap:12px;font-size:9pt;color:#333;margin-top:14px}
 }
+
+/* Product-level label picker: search by name or code, see the product, choose the sizes, then the copies. */
+.label-search{padding:18px}
+.label-search-box{display:flex;align-items:center;gap:8px;border:1px solid #dfe7df;border-radius:10px;padding:10px 12px;background:#fff}
+.label-search-box input{border:0;outline:0;flex:1;min-width:0;font-size:14px;background:transparent}
+.label-search-box small{color:#6c7b70;font-size:12px;white-space:nowrap}
+.label-results{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px;max-height:280px;overflow:auto}
+.label-results button{display:flex;align-items:center;gap:10px;width:100%;text-align:right;border:1px solid #e7eee7;border-radius:10px;padding:10px 12px;background:#fff;cursor:pointer}
+.label-results button:hover{border-color:#14251d;background:#f6faf7}
+.label-results b{font-size:14px;color:#14251d}
+.label-results em{margin-inline-start:auto;font-size:11px;color:#a35b2f;font-style:normal}
+.label-sizes{display:flex;flex-wrap:wrap;gap:8px;padding:0 18px 6px}
+.label-size{display:flex;align-items:center;gap:7px;border:1px solid #dfe7df;border-radius:999px;padding:7px 12px;background:#fff;font-size:12.5px;cursor:pointer}
+.label-size.on{border-color:#14251d;background:#eef5ef}
+.label-size code{font:700 11px monospace;direction:ltr;color:#42524a}
+.label-size small{color:#6c7b70}

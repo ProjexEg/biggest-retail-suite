@@ -528,44 +528,115 @@ function Modal({children,onClose,title}:{children:any;onClose:()=>void;title:str
   return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><div className="form-modal" role="dialog" aria-modal="true" aria-label={title}><button className="modal-close" onClick={onClose} aria-label="إغلاق"><X size={18}/></button><h2>{title}</h2>{children}</div></div>;
 }
 function Labels(_props:{variants?:any[]}) {
-  const [variantId,setVariantId]=useState('');
-  const [selected,setSelected]=useState<any|null>(null);
-  const [allSizes,setAllSizes]=useState<any[]|null>(null);
-  const [loadingAll,setLoadingAll]=useState(false);
   const ctx=useContext(DbContext);
+  const [term,setTerm]=useState('');
+  const [results,setResults]=useState<any[]>([]);
+  const [searching,setSearching]=useState(false);
+  const [product,setProduct]=useState<any|null>(null);
+  const [sizes,setSizes]=useState<any[]>([]);
+  const [picked,setPicked]=useState<string[]>([]);
+  const [loadingSizes,setLoadingSizes]=useState(false);
   const [count,setCount]=useState('1');
   const [paper,setPaper]=useState('50x30');
+  const [notFound,setNotFound]=useState(false);
+  const companyId=ctx?.companyId||'';
   const amount=Math.min(100,Math.max(1,Number(count)||1));
-  const pieces=(allSizes&&allSizes.length)||1;
-  const totalLabels=pieces*amount;
+  const chosen=sizes.filter(v=>picked.includes(v.id));
+  const totalLabels=chosen.length*amount;
+
+  // A product that already exists is printable: the search runs over the catalogue in the database, so it reaches every
+  // product, not only the ones created today and not only the first page of a list loaded into the browser.
+  useEffect(()=>{
+    const q=term.trim();
+    if(!ctx?.db||!companyId||q.length<2){setResults([]);setSearching(false);setNotFound(false);return;}
+    let live=true; setSearching(true); setNotFound(false);
+    const timer=setTimeout(async()=>{
+      try{
+        const {data,error}=await ctx.db.from('models')
+          .select('id,name,code,published,active')
+          .eq('company_id',companyId).eq('active',true)
+          .or(`name.ilike.%${q}%,code.ilike.%${q}%,name_normalized.ilike.%${q}%`)
+          .order('name').limit(12);
+        if(!live) return;
+        if(error) throw error;
+        setResults(data||[]); setNotFound((data||[]).length===0);
+      }catch{ if(live){setResults([]);setNotFound(true);} }
+      finally{ if(live) setSearching(false); }
+    },300);
+    return ()=>{live=false;clearTimeout(timer);};
+  },[term,ctx,companyId]);
+
+  async function pickProduct(row:any){
+    setProduct(row); setTerm(row.name||row.code||''); setResults([]); setNotFound(false);
+    setLoadingSizes(true); setSizes([]); setPicked([]);
+    try{
+      const {data,error}=await ctx!.db.from('variants').select('id,sku,size,color_name,model_id').eq('model_id',row.id).eq('active',true).order('size').order('sku');
+      if(error) throw error;
+      const rows=data||[];
+      setSizes(rows); setPicked(rows.map((v:any)=>v.id));
+    }catch{ setSizes([]); }
+    finally{ setLoadingSizes(false); }
+  }
+  const clear=()=>{setProduct(null);setTerm('');setResults([]);setSizes([]);setPicked([]);setCount('1');setNotFound(false);};
+  const toggle=(id:string)=>setPicked(list=>list.includes(id)?list.filter(x=>x!==id):[...list,id]);
+
   return <>
-    <Panel title="استوديو ملصقات SKU" sub="الملصق يحمل كود القطعة نفسه في QR وCode 128، ويظل قابلًا للقراءة دون اتصال.">
-      <div className="label-toolbar">
-        <div className="form-field"><span>الصنف / المقاس / اللون</span><VariantPicker value={variantId} onChange={(id,row)=>{setVariantId(id);setSelected(id?row||null:null);setAllSizes(null);}}/></div>
-        <label>عدد الملصقات<input type="number" min="1" max="100" value={count} onChange={e=>setCount(e.target.value)}/></label>
-        <label>مقاس الملصق<select value={paper} onChange={e=>setPaper(e.target.value)}><option value="50x30">50 × 30 مم</option><option value="40x25">40 × 25 مم</option></select></label>
-        <button className="primary-action" disabled={!selected} onClick={()=>window.print()}>طباعة الملصقات <ArrowLeft size={16}/></button><button className="secondary-action" disabled={!selected||loadingAll} onClick={async()=>{const modelId=(selected as any)?.model_id; if(!ctx?.db||!modelId)return; setLoadingAll(true); try{const {data}=await ctx.db.from('variants').select('id,sku,size,color_name,barcode,model_id').eq('model_id',modelId).eq('active',true).order('size').order('sku'); setAllSizes(data||[]);}finally{setLoadingAll(false);}}}>{loadingAll?'جارٍ التحميل…':'كل مقاسات المنتج'}</button>
+    <Panel title="ملصقات المنتجات" sub="ابحث باسم المنتج أو بكوده، اختر المقاسات، وحدّد عدد الملصقات. كل ملصق يحمل الكود نفسه في QR وCode 128 ويُقرأ دون اتصال.">
+      <div className="label-search">
+        <label className="form-field"><span>ابحث عن منتج</span>
+          <div className="label-search-box">
+            <Search size={16}/>
+            <input value={term} placeholder="اسم المنتج أو كوده، مثال: تيشيرت قطن أو M-0001" onChange={e=>{setTerm(e.target.value); if(product) setProduct(null);}} />
+            {searching && <small>جارٍ البحث…</small>}
+          </div>
+        </label>
+        {results.length>0 && <ul className="label-results" role="listbox">
+          {results.map(r=><li key={r.id}><button type="button" onClick={()=>void pickProduct(r)}>
+            <b>{r.name}</b><span className="code-text">{r.code}</span>
+            {!r.published && <em>غير منشور</em>}
+          </button></li>)}
+        </ul>}
+        {notFound && !searching && <p className="form-hint">لا يوجد منتج بهذا الاسم أو الكود. جرّب جزءًا من الاسم.</p>}
       </div>
-      <p className="form-hint">استخدمي سكانر 2D لقراءة QR أو سكانر خطي لقراءة Code 128. اختبري أول ورقة على الطابعة الفعلية واضبطي الهوامش على «بدون» قبل طباعة كمية كبيرة.</p>
-      {selected && <dl className="kv label-selection">
-        <dt>الصنف</dt><dd><b>{selected.models?.name || selected.models?.code || '—'}</b></dd>
-        <dt>المقاس / اللون</dt><dd>{[selected.size, selected.color_name].filter(Boolean).join(' · ') || '—'}</dd>
-        <dt>الكود</dt><dd><span className="code-text">{selected.sku || '—'}</span></dd>
-      </dl>}
     </Panel>
-    {selected&&<section className={`label-print-area paper-${paper}`} aria-label="معاينة الملصقات">{(allSizes&&allSizes.length?allSizes:[selected]).flatMap((v:any)=>Array.from({length:amount},(_,index)=><ProductLabel key={`${v.id}-${index}`} sku={v.sku} name={selected.models?.name||selected.models?.code||'BIGGEST'} size={v.size} color={v.color_name}/>))}</section>}
-    {allSizes&&allSizes.length>0&&<p className="form-hint">المعاينة فيها {allSizes.length} قطعة (مقاس ولون) من {selected?.models?.name||selected?.models?.code} — {allSizes.reduce((n:number)=>n+amount,0)} ملصق. زر الطباعة يطبعهم كلهم.</p>}
-    {selected && <Panel title="ملخص ما سيُطبع" sub="راجع الأرقام قبل أن تدفع ورقة إلى الطابعة.">
+
+    {product && <Panel title="المقاسات والعدد" sub="اختر المقاسات التي تريد ملصقاتها. المنتج القديم والجديد سواء هنا.">
+      <dl className="kv label-selection">
+        <dt>المنتج</dt><dd><b>{product.name}</b></dd>
+        <dt>الكود</dt><dd><span className="code-text">{product.code}</span></dd>
+        <dt>المقاسات المتاحة</dt><dd>{loadingSizes?'جارٍ التحميل…':`${sizes.length} مقاس/لون`}</dd>
+      </dl>
+      <div className="label-sizes">
+        {sizes.map(v=><label key={v.id} className={picked.includes(v.id)?'label-size on':'label-size'}>
+          <input type="checkbox" checked={picked.includes(v.id)} onChange={()=>toggle(v.id)} />
+          <b>{v.size||'—'}</b><small>{v.color_name||''}</small><code>{v.sku}</code>
+        </label>)}
+        {!loadingSizes && sizes.length===0 && <p className="form-hint">هذا المنتج بلا مقاسات مسجّلة بعد.</p>}
+      </div>
+      <div className="label-toolbar">
+        <label>عدد الملصقات لكل مقاس<input type="number" min="1" max="100" value={count} onChange={e=>setCount(e.target.value)}/></label>
+        <label>مقاس الملصق<select value={paper} onChange={e=>setPaper(e.target.value)}><option value="50x30">50 × 30 مم</option><option value="40x25">40 × 25 مم</option></select></label>
+        <button type="button" className="secondary-action" onClick={()=>setPicked(picked.length===sizes.length?[]:sizes.map(v=>v.id))}>{picked.length===sizes.length?'إلغاء تحديد الكل':'تحديد كل المقاسات'}</button>
+        <button type="button" className="primary-action" disabled={!chosen.length} onClick={()=>window.print()}>طباعة {totalLabels} ملصق <ArrowLeft size={16}/></button>
+      </div>
+      <p className="form-hint">استخدم سكانر 2D لقراءة QR أو سكانر خطي لقراءة Code 128. اطبع ورقة واحدة أولًا واضبط الهوامش على «بدون» قبل طباعة كمية كبيرة.</p>
+    </Panel>}
+
+    {chosen.length>0 && <section className={`label-print-area paper-${paper}`} aria-label="معاينة الملصقات">
+      {chosen.flatMap((v:any)=>Array.from({length:amount},(_,i)=><ProductLabel key={`${v.id}-${i}`} sku={v.sku} name={product?.name||product?.code||'BIGGEST'} size={v.size} color={v.color_name}/>))}
+    </section>}
+
+    {product && <Panel title="ملخص ما سيُطبع" sub="راجع الأرقام قبل أن تدفع ورقة إلى الطابعة.">
       <dl className="kv">
-        <dt>القطع</dt><dd>{(allSizes&&allSizes.length)||1}</dd>
-        <dt>ملصقات لكل قطعة</dt><dd>{amount}</dd>
+        <dt>المنتج</dt><dd>{product.name} <span className="code-text">{product.code}</span></dd>
+        <dt>المقاسات المختارة</dt><dd>{chosen.length} من {sizes.length}</dd>
+        <dt>ملصقات لكل مقاس</dt><dd>{amount}</dd>
         <dt>إجمالي الملصقات</dt><dd><b>{totalLabels}</b></dd>
         <dt>مقاس الملصق</dt><dd>{paper==='50x30'?'50 × 30 مم':'40 × 25 مم'}</dd>
-        <dt>الكود المطبوع</dt><dd><span className="code-text">SKU</span> في QR وCode 128</dd>
       </dl>
       <div className="drawer-actions">
-        <button type="button" className="primary-action compact" onClick={()=>window.print()}>طباعة {totalLabels} ملصق <ArrowLeft size={15}/></button>
-        <button type="button" className="secondary-action" onClick={()=>{setVariantId('');setSelected(null);setAllSizes(null);setCount('1');}}>إغلاق وإفراغ الاختيار</button>
+        <button type="button" className="primary-action compact" disabled={!chosen.length} onClick={()=>window.print()}>طباعة {totalLabels} ملصق <ArrowLeft size={15}/></button>
+        <button type="button" className="secondary-action" onClick={clear}>إغلاق وإفراغ الاختيار</button>
       </div>
     </Panel>}
   </>;
