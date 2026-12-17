@@ -40,7 +40,6 @@ const PurchasingPanel=screen(()=>import('./server-panels').then(m=>m.PurchasingP
 const AuditPanel=screen(()=>import('./server-panels').then(m=>m.AuditPanel));
 const BranchAvailability=screen(()=>import('./server-panels').then(m=>m.BranchAvailability));
 const CashboxLedger=screen(()=>import('./server-panels').then(m=>m.CashboxLedger));
-const MfaPanel=screen(()=>import('./server-panels').then(m=>m.MfaPanel));
 const BackupRunsPanel=screen(()=>import('./server-panels').then(m=>m.BackupRunsPanel));
 const CustomersPanel=screen(()=>import('./server-panels').then(m=>m.CustomersPanel));
 const ExpensesTable=screen(()=>import('./server-panels').then(m=>m.ExpensesTable));
@@ -62,7 +61,7 @@ const AttendanceBoard=screen(()=>import('./attendance-board').then(m=>m.default)
 const ReportsPanel=screen(()=>import('./reports-panel').then(m=>m.default));
 
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
-type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications'|'security';
+type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications';
 type NavItem = { key:ModuleKey; label:string; icon:any; group:string; roles:string[] };
 const ALL_ROLES=['super_admin','admin','branch_manager','stock_keeper','online_manager'];
 const nav:NavItem[] = [
@@ -87,7 +86,7 @@ const nav:NavItem[] = [
   {key:'permissions',label:'الصلاحيات والتصاريح',icon:ShieldCheck,group:'الإدارة والتقارير',roles:['super_admin','admin']},
   {key:'audit',label:'سجل النشاط',icon:ClipboardCheck,group:'الإدارة والتقارير',roles:['super_admin','admin','accountant']},
   {key:'notifications',label:'إعدادات الإشعارات',icon:Bell,group:'الإدارة والتقارير',roles:['super_admin','admin']},
-  {key:'settings',label:'الإعدادات',icon:Settings,group:'الإدارة والتقارير',roles:['super_admin','admin']},{key:'security',label:'الأمان والتحقق بخطوتين',icon:ShieldCheck,group:'الإعدادات',roles:['super_admin','admin','branch_manager','stock_keeper','online_manager']},
+  {key:'settings',label:'الإعدادات',icon:Settings,group:'الإدارة والتقارير',roles:['super_admin','admin']},
   {key:'approvals',label:'الموافقات والصلاحيات',icon:ShieldCheck,group:'الحوكمة',roles:['super_admin','admin']},
   {key:'team_admin',label:'الموظفون والحضور (إدارة)',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin']},
   {key:'attendance_ops',label:'إجازات وعطلات واعتراضات',icon:CalendarClock,group:'الحوكمة',roles:['super_admin','admin']},
@@ -156,7 +155,6 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
  attendance_ops:{title:'الإجازات والعطلات والاعتراضات',description:'طلبات الإجازة والإذن، اعتراضات الحضور، العطلات الرسمية، الغياب التلقائي وقواعد النقاط حسب النطاق.',code:'ATTENDANCE OPERATIONS'},
  system_admin:{title:'إعدادات النظام المتقدمة',description:'سجل الإعدادات وسياسة المخزون ومفاتيح التشغيل وأجهزة الفروع.',code:'SYSTEM ADMIN'},
  settings:{title:'إعدادات النظام',description:'إعدادات الشركة والسياسات وقوالب الأكواد والفواتير.',code:'SYSTEM SETTINGS'},
- security:{title:'الأمان والتحقق بخطوتين',description:'تفعيل اختياري لكود من تطبيق المصادقة عند الدخول.',code:'SECURITY'},
 };
 // Money on this screen goes through the shared formatter, so a figure reads the same here as on the printed invoice.
 const fmt=(minor:number)=>fmtMoney(minor);
@@ -174,7 +172,7 @@ const friendlySupabaseAuthError=(message:string,status?:number)=>{
 
 export default function Dashboard(){
   const [db,setDb]=useState<any>(null);const [profile,setProfile]=useState<Profile|null>(null);const [authReady,setAuthReady]=useState(false);const readyRef=useRef(false);useEffect(()=>{if(authReady)readyRef.current=true;},[authReady]);const [login,setLogin]=useState({email:'',password:''})
-  const [mfa,setMfa]=useState<{factorId:string;code:string;error:string}|null>(null);const [loginBusy,setLoginBusy]=useState(false);const [loginError,setLoginError]=useState('');const [profileSetupRequired,setProfileSetupRequired]=useState(false);const [profileSetupError,setProfileSetupError]=useState('');
+  const [loginBusy,setLoginBusy]=useState(false);const [loginError,setLoginError]=useState('');const [profileSetupRequired,setProfileSetupRequired]=useState(false);const [profileSetupError,setProfileSetupError]=useState('');
   const [version,setVersion]=useState(0);const [modelPage,setModelPage]=useState(1);const [modelSearch,setModelSearch]=useState('');const [modelCount,setModelCount]=useState(0);const refsLoaded=useRef(false);const modelQ=useRef({page:1,search:''});modelQ.current={page:modelPage,search:modelSearch};const [active,setActive]=useState<ModuleKey>('overview');const [mobileOpen,setMobileOpen]=useState(false);const [search,setSearch]=useState('');const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [success,setSuccess]=useState('');const [rows,setRows]=useState<any[]>([]);const [locations,setLocations]=useState<any[]>([]);const [variants,setVariants]=useState<any[]>([]);const [categories,setCategories]=useState<any[]>([]);const [branches,setBranches]=useState<any[]>([]);const [employees,setEmployees]=useState<any[]>([]);const [cashboxes,setCashboxes]=useState<any[]>([]);const [overview,setOverview]=useState({sales:0,invoices:0,models:0,customers:0,orders:0,stockUnits:0,pendingSync:0});
   const [modelForm,setModelForm]=useState({code:'',name:'',price:'',category:'',description:'',sizes:'2XL,3XL,4XL,5XL,6XL,7XL,8XL',colors:'أسود,كحلي,أبيض,رمادي'});
   const [intakeForm,setIntakeForm]=useState({location:'',variant:'',quantity:'1',reason:''});
@@ -247,7 +245,6 @@ export default function Dashboard(){
         overview:async()=>{const [sales,models,customers,orders,stock]=await Promise.all([db.from('sales').select('id,total_minor,status').eq('company_id',profile.company_id).eq('training',false).order('occurred_at',{ascending:false}).limit(200),db.from('models').select('id').eq('company_id',profile.company_id).eq('active',true),db.from('customers').select('id').eq('company_id',profile.company_id),db.from('online_orders').select('id').eq('company_id',profile.company_id),db.from('inventory_balances').select('on_hand').eq('company_id',profile.company_id)]);const sum=(sales.data||[]).reduce((n:number,x:any)=>n+Number(x.total_minor||0),0);setOverview({sales:sum,invoices:sales.data?.length||0,models:models.data?.length||0,customers:customers.data?.length||0,orders:orders.data?.length||0,stockUnits:(stock.data||[]).reduce((n:number,x:any)=>n+Number(x.on_hand||0),0),pendingSync:0});return {data:sales.data||[],error:sales.error||models.error||customers.error||orders.error||stock.error};},
         purchasing:()=>Promise.resolve({data:[],error:null}),
         notifications:()=>Promise.resolve({data:[],error:null}),
-    security:()=>Promise.resolve({data:[],error:null}),
         storefront:()=>Promise.resolve({data:[],error:null}),
         // The label studio searches for its product with the shared picker and reads a model's sizes on demand, so this
         // thousand-row list was fetched on every open and passed to a component that never read it.
@@ -301,15 +298,7 @@ export default function Dashboard(){
     // Say it in Arabic: the browser's own bubble speaks the browser's language, not the shop's.
     if(!email){setLoginBusy(false);setLoginError('اكتب البريد الإلكتروني.');return;}
     if(!password){setLoginBusy(false);setLoginError('اكتب كلمة المرور.');return;}
-    try{const {error}=await db.auth.signInWithPassword({email,password});if(!error){
-        // A verified authenticator turns the session into aal1 with aal2 next: ask for the code before the console.
-        const { data: aal } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
-        if (aal?.currentLevel === 'aal1' && aal?.nextLevel === 'aal2') {
-          const { data: list } = await db.auth.mfa.listFactors();
-          const factor = (list?.totp || []).find((f:any) => f.status === 'verified');
-          if (factor) { setMfa({ factorId: factor.id, code: '', error: '' }); setLoginBusy(false); return; }
-        }
-      }
+    try{const {error}=await db.auth.signInWithPassword({email,password});
       if(error){const message=error.message||'';setLoginError(message.toLowerCase().includes('invalid login')?'البريد الإلكتروني أو كلمة المرور غير صحيحة.':`تعذر تسجيل الدخول: ${friendlySupabaseAuthError(message,(error as any).status)}`);}}
     catch(error){setLoginError(error instanceof Error?error.message:'تعذر الاتصال بخدمة Supabase. راجع الرابط ومفتاح النشر واتصال الإنترنت.');}
     finally{setLoginBusy(false);}
@@ -363,15 +352,6 @@ export default function Dashboard(){
   if(!authReady)return loginCard(true);
   if(!db){const config=getSupabaseConfigStatus();return <div className="auth-stage"><div className="auth-card config-card"><img src="/brand/logo-black-2.webp" alt="BIGGEST"/><span className="eyebrow">ADMIN CONSOLE · CONNECTION SETUP</span><h1>إعداد اتصال لوحة الإدارة</h1><p>لم يتمكن التطبيق من قراءة إعدادات Supabase. أنشئ الملف <b>apps/admin/.env.local</b> بجوار package.json داخل مجلد تطبيق الإدارة، ثم أعد تشغيل خادم التطوير.</p><div className="env-snippet"><div><b>Project URL</b><code>NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co</code></div><div><b>Publishable key</b><code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...</code></div><small>يمكن استخدام NEXT_PUBLIC_SUPABASE_ANON_KEY بدل PUBLISHABLE_KEY للمشاريع القديمة.</small></div><div className="inline-error">{config.reason==='missing-url'?'رابط المشروع غير موجود. انسخه من Supabase → Project Settings → API.':config.reason==='missing-key'?'مفتاح النشر غير موجود. استخدم Publishable key أو anon public key.':config.reason==='invalid-key'?'تم إدخال مفتاح سري (Secret / Service Role). استخدم Publishable أو anon public فقط.':'رابط Supabase غير صحيح؛ تأكد أنه يبدأ بـ https:// وينتهي بـ supabase.co.'}</div><small>لا تضع SUPABASE_SERVICE_ROLE_KEY أو أي Secret Key في هذا الملف أو داخل المتصفح.</small></div></div>}
   if(profileSetupRequired&&!profile){return <div className="auth-stage"><div className="auth-card auth-card-wide auth-in"><img src="/brand/logo-black-2.webp" alt="BIGGEST"/><span className="eyebrow">ACCOUNT SETUP REQUIRED</span><h1>الحساب غير مرتبط بملف موظف</h1><p>تم تسجيل الدخول إلى Supabase Auth، لكن لا يوجد سجل مطابق في public.profiles.</p><div className="inline-error">{profileSetupError||'اطلب من السوبر أدمن إنشاء حسابك من لوحة الإدارة.'}</div><p>إذا كان هذا أول سوبر أدمن، نفّذ ملف <b>docs/CREATE-FIRST-SUPER-ADMIN.sql</b> من Supabase SQL Editor بعد إنشاء مستخدم Auth يدويًا دون إرسال بريد.</p><button className="auth-switch" type="button" onClick={async()=>{await db?.auth.signOut();setProfileSetupRequired(false);setProfileSetupError('');setProfile(null);setLoginError('');setAuthReady(true)}}>تسجيل الخروج والعودة للدخول</button></div></div>}
-  if(mfa)return <div className="auth-stage"><div className="auth-card auth-card-wide"><img src="/brand/logo-black-2.webp" alt="BIGGEST"/><span className="eyebrow">TWO-STEP VERIFICATION</span><h1>كود التحقق</h1><p>افتح تطبيق المصادقة واكتب الكود المكوّن من ٦ أرقام.</p>
-    <form className="auth-form" onSubmit={async (e) => { e.preventDefault(); const code = mfa.code.trim(); if (code.length < 6) { setMfa({ ...mfa, error: 'اكتب الكود كامل.' }); return; }
-      const { error } = await db!.auth.mfa.challengeAndVerify({ factorId: mfa.factorId, code });
-      if (error) { setMfa({ ...mfa, error: 'الكود غير صحيح أو انتهت صلاحيته.' }); return; } setMfa(null); }}>
-      <label>كود التحقق<input value={mfa.code} onChange={(e) => setMfa({ ...mfa, code: e.target.value })} inputMode="numeric" autoComplete="one-time-code" autoFocus/></label>
-      {mfa.error && <div className="inline-error">{mfa.error}</div>}
-      <button className="primary-action">تأكيد الدخول <ArrowLeft size={16}/></button>
-      <button type="button" className="auth-switch" onClick={async () => { await db?.auth.signOut(); setMfa(null); }}>رجوع</button>
-    </form></div></div>;
   if(!profile)return loginCard(false);
 
   // With no screens for the role there is no module to title the page after, and saying «نظرة عامة على النشاط» above a
@@ -422,7 +402,6 @@ export default function Dashboard(){
       {currentModule==='attendance_ops'&&<AttendanceOpsPanel db={db} profile={profile}/>}
       {currentModule==='notifications'&&<NotificationSettings db={db}/>}
       {currentModule==='system_admin'&&<SystemAdminPanel db={db} profile={profile} notify={notify}/>}
-      {currentModule==='security'&&<MfaPanel db={db}/>}
       {currentModule==='settings'&&<SettingsPanel table={<SettingsVersionsTable db={db} companyId={profile.company_id} refreshKey={version}/>} rows={filtered} template={codeTemplate} aliases={codeAliases} form={templateForm} setForm={setTemplateForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('create_code_template_version',{p_separator:templateForm.separator,p_parts:[{key:'model',label:'الموديل',kind:templateForm.modelKind,length:Number(templateForm.modelLength)},{key:'color',label:'اللون',kind:templateForm.colorKind,length:Number(templateForm.colorLength)},{key:'size',label:'المقاس',kind:templateForm.sizeKind,length:Number(templateForm.sizeLength)}],p_check_digit:templateForm.checkDigit,p_grant:templateForm.grant||null}),'تم إنشاء إصدار جديد من قالب الأكواد. راجعي طلب التصريح إذا تم تغيير بنية مستخدمة سابقًا.')} />}
       {busy&&<div className="loading-line"><span/> جارٍ تحميل البيانات أو تنفيذ العملية…</div>}
       <div className="page-footer"><span>BIGGEST RETAIL CONTROL CENTER</span><span>جميع المبالغ مخزنة بالقروش</span></div>
