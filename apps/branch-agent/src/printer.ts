@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
  * arrives already rasterised by the POS screen (576 dots for 80mm, 203dpi) because Arabic shaping and
  * RTL layout are only reliable as an image. */
 export type PrinterTransport = 'windows' | 'network' | 'file';
-export type PrinterConfig = { transport: PrinterTransport; queue: string; host: string; port: number; width: number; cut: boolean; drawer: boolean; file: string };
+export type PrinterConfig = { transport: PrinterTransport; queue: string; host: string; port: number; width: number; cut: boolean; drawer: boolean; file: string; labelQueue: string };
 export type Bitmap = { width: number; height: number; data: string };
 
 function configPath(): string {
@@ -33,10 +33,24 @@ export function savePrinterConfig(input: { transport?: string; queue?: string; h
   if (width !== 384 && width !== 576) throw new Error('PRINTER_WIDTH_INVALID');
   const port = Number(input.port || 9100);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PRINTER_PORT_INVALID');
-  const next = { transport, queue, host, port, width, cut: input.cut !== false, drawer: input.drawer === true };
+  // The label printer is a separate queue: labels go to a label printer, receipts to the till's printer, and saving
+  // one of them must never wipe the other.
+  const saved = (savedPrinterConfig() || {}) as Record<string, unknown>;
+  const labelQueue = String(saved.labelQueue || '').slice(0, 200);
+  const next = { transport, queue, host, port, width, cut: input.cut !== false, drawer: input.drawer === true, labelQueue };
   fs.mkdirSync(path.dirname(configPath()), { recursive: true });
   fs.writeFileSync(configPath(), JSON.stringify(next, null, 2));
   return next;
+}
+
+/** The printer labels are sent to, by its Windows queue name. Silent label printing refuses to guess. */
+export function saveLabelPrinter(name: string) {
+  const labelQueue = String(name || '').trim().slice(0, 200);
+  const saved = (savedPrinterConfig() || {}) as Record<string, unknown>;
+  const next = { ...saved, labelQueue };
+  fs.mkdirSync(path.dirname(configPath()), { recursive: true });
+  fs.writeFileSync(configPath(), JSON.stringify(next, null, 2));
+  return { labelQueue };
 }
 
 export function printerConfig(): PrinterConfig | null {
@@ -65,6 +79,7 @@ export function printerConfig(): PrinterConfig | null {
     cut: String(pick('cut', 'BRANCH_PRINTER_CUT') || '1') !== '0',
     drawer: String(pick('drawer', 'BRANCH_PRINTER_DRAWER') || '0') === '1',
     file,
+    labelQueue: pick('labelQueue', 'BRANCH_LABEL_PRINTER').trim(),
   };
 }
 

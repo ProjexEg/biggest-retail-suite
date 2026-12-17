@@ -226,6 +226,20 @@ table.grid tr:last-child td{border-bottom:0}
 .status-select{border:1px solid #e3e9e3;border-radius:10px;padding:9px 10px;background:#fff;font:inherit;font-size:12.5px;color:#3d5246}
 .grid tbody tr.row-alert td{background:#fdf4f2}
 .tag{display:inline-block;font-size:10px;line-height:16px;padding:0 6px;border-radius:999px;background:#fff4e0;color:#8a5a00;border:1px solid #f0d9ae;margin-inline-start:4px;font-weight:600}
+
+.label-results{display:grid;gap:6px;margin-top:10px}
+.label-results button{text-align:right;border:1px solid #e2e8e2;background:#fff;border-radius:9px;padding:9px 11px;font:inherit;cursor:pointer;color:#24352b}
+.label-results button.active{border-color:#14251d;background:#eef5ef}
+.label-results small{color:#6c7b70}
+.label-sizes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.label-size{display:flex;align-items:center;gap:7px;border:1px solid #e2e8e2;border-radius:9px;padding:7px 10px;font-size:12px;cursor:pointer;background:#fff}
+.label-size.on{border-color:#14251d;background:#eef5ef}
+.label-size code{font:700 11px monospace;direction:ltr;color:#42524a}
+.label-toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:6px 0 10px}
+.label-toolbar label{display:grid;gap:5px;font-size:11px;color:#5d6b62}
+.label-toolbar input,.label-toolbar select{border:1px solid #dfe7df;border-radius:9px;padding:8px 9px;background:#fff;color:#29382f;min-width:120px}
+.label-count-line{margin:0;padding:10px 12px;border-radius:10px;background:#eef5ef;color:#14251d;font-size:12px}
+.label-count-line b{font-size:14px}
 </style>
 </head>
 <body>
@@ -257,6 +271,7 @@ table.grid tr:last-child td{border-bottom:0}
   <button class="mod" data-view="orders"><i></i> الطلبات الإلكترونية</button>
   <button class="mod" data-view="purchasing"><i></i> المشتريات والتوريدات</button>
   <button class="mod" data-view="requests"><i></i> طلب صلاحية</button>
+  <button class="mod" data-view="labels"><i></i> الملصقات</button>
 </nav>
 <div class="workspace" id="workspace">
   <main class="main">
@@ -434,6 +449,29 @@ table.grid tr:last-child td{border-bottom:0}
       </div>
       <div class="card"><div class="card-head"><h2>طلباتي</h2><small id="requestsMeta">حالة كل طلب ورد الإدارة عليه</small><button class="btn small" id="requestsReload">تحديث</button></div>
         <div class="table-wrap"><table class="grid"><thead><tr><th>الصلاحية</th><th>النطاق</th><th>السبب</th><th>الحالة</th><th>تاريخ الطلب</th><th>ينتهي</th></tr></thead><tbody id="requestsList"></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="labelsView" class="hidden">
+      <div class="card">
+        <div class="card-head"><h2>ملصقات المنتجات</h2><small id="labelsMeta">ابحث باسم المنتج أو بكوده، اختر المقاسات، وحدّد عدد النسخ</small><button class="btn small" id="labelsReload">تحديث</button></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed">
+          <div class="search-row">
+            <label class="search-box"><span>⌕</span><input id="labelsSearch" placeholder="اسم المنتج أو الكود أو الباركود…"/></label>
+          </div>
+          <div id="labelsResults" class="label-results"></div>
+        </div>
+        <div class="card-body">
+          <div id="labelsSizes" class="label-sizes"></div>
+          <div class="label-toolbar">
+            <label>عدد النسخ لكل مقاس<input id="labelsCount" type="number" min="1" max="100" value="1"/></label>
+            <button class="btn small" id="labelsAll">تحديد كل المقاسات</button>
+            <label>طابعة الملصقات<select id="labelsPrinter"></select></label>
+            <button class="btn small" id="labelsSavePrinter">حفظ الطابعة</button>
+            <button class="btn primary" id="labelsPrint">طباعة الملصقات</button>
+          </div>
+          <p id="labelsCountLine" class="label-count-line" aria-live="polite">اختَر منتجًا أولًا.</p>
+        </div>
       </div>
     </section>
   </main>
@@ -889,6 +927,9 @@ $('settingsBtn').onclick=()=>window.branchConfig.openSettings();
 </script>
 <script src="invoice.js"></script>
 <script src="permit.js"></script>
+<script src="vendor/qrcode-generator.js"></script>
+<script src="vendor/jsbarcode.all.min.js"></script>
+<script src="labels.js"></script>
 <script src="office.js"></script>
 </body>
 </html>

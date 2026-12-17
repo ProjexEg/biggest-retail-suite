@@ -72,6 +72,10 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/cloud\/sales(?:\?[^#]*)?$/,
     /^\/v1\/cloud\/sales\/[0-9a-f-]{36}$/i,
     /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/timeline$/i,
+    // The website's newer screens, read with the same token: online orders, purchasing, permission requests.
+    /^\/v1\/cloud\/(?:orders|purchases|supplier-returns|stock-counts|permission-actions|permission-requests)(?:\?[^#]*)?$/,
+    // Labels: the design row, and the catalogue the till prints from.
+    /^\/v1\/labels\/(?:template|products|sizes)(?:\?[^#]*)?$/,
   ].some((rule) => rule.test(pathname));
   if (method === 'POST') return [
     /^\/v1\/sales$/,
@@ -86,6 +90,9 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/backup\/snapshot$/,
     /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/(?:receive|refuse|approve|dispatch)$/i,
     /^\/v1\/cloud\/shifts\/[0-9a-f-]{36}\/(?:review|force-close)$/i,
+    /^\/v1\/cloud\/orders\/[0-9a-f-]{36}\/status$/i,
+    /^\/v1\/cloud\/permission-requests$/,
+    /^\/v1\/labels\/printer$/,
   ].some((rule) => rule.test(pathname));
   return false;
 }
@@ -161,6 +168,47 @@ ipcMain.handle('print:document', async (event, payload) => {
     return { ok: done.success !== false, reason: done.reason || null, printer };
   } catch (error) {
     return { ok: false, error: error?.message || 'PRINT_FAILED' };
+  } finally {
+    setTimeout(() => { if (!printWindow.isDestroyed()) printWindow.destroy(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }, 1500);
+  }
+});
+
+/**
+ * Product labels: one label per page, printed with no dialog to the label printer the shop saved, at the size the
+ * office designed. The 80mm receipt keeps its ESC/POS path; this is the paper printer's own driver, silent.
+ */
+ipcMain.handle('print:labels', async (event, payload) => {
+  if (!win || event.sender.id !== win.webContents.id || event.senderFrame !== win.webContents.mainFrame || !String(event.senderFrame.url).startsWith('file://')) {
+    return { ok: false, error: 'UNTRUSTED_RENDERER' };
+  }
+  const html = typeof payload?.html === 'string' ? payload.html : '';
+  const widthMm = Number(payload?.widthMm), heightMm = Number(payload?.heightMm);
+  const printer = String(payload?.printer || '').trim().slice(0, 200);
+  if (!html || html.length > 4_000_000) return { ok: false, error: 'INVALID_DOCUMENT' };
+  if (!(widthMm >= 20 && widthMm <= 120) || !(heightMm >= 15 && heightMm <= 120)) return { ok: false, error: 'INVALID_LABEL_SIZE' };
+  // Silent means silent: with no saved printer there is nothing honest to print to, so the screen asks for one
+  // instead of opening a dialog the cashier would have to answer at the counter.
+  if (!printer) return { ok: false, error: 'LABEL_PRINTER_REQUIRED' };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'biggest-labels-'));
+  const file = path.join(dir, 'labels.html');
+  fs.writeFileSync(file, html, 'utf8');
+  const printWindow = new BrowserWindow({
+    show: false, width: 600, height: 400, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  try {
+    await printWindow.loadFile(file);
+    const done = await new Promise((resolve) => {
+      printWindow.webContents.print({
+        silent: true,
+        deviceName: printer,
+        printBackground: true,
+        margins: { marginType: 'none' },
+        pageSize: { width: Math.round(widthMm * 1000), height: Math.round(heightMm * 1000) },
+      }, (success, reason) => resolve({ success, reason }));
+    });
+    return { ok: done.success !== false, reason: done.reason || null, printer, widthMm, heightMm };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'LABEL_PRINT_FAILED' };
   } finally {
     setTimeout(() => { if (!printWindow.isDestroyed()) printWindow.destroy(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }, 1500);
   }

@@ -11,7 +11,7 @@ import { db, addOutbox, getBranchLocationId, setting } from './db.js';
 import { createSale, createReturn } from './sales.js';
 import { startSync } from './sync.js';
 import { startLocalBackup } from './backup.js';
-import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueues, savePrinterConfig } from './printer.js';
+import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueues, savePrinterConfig, saveLabelPrinter } from './printer.js';
 import { STAFF_SIGNIN_ENABLED, closeSession, hasCachedCredential, openSession, rememberCredential, resolveStaff, verifyCachedCredential, verifyOnline, type StaffSession } from './staff-auth.js';
 import { CloudError, q, rpc, selectRows } from './cloud.js';
 import { buildBundle, importBundle } from './provision.js';
@@ -1335,10 +1335,72 @@ app.get('/v1/settings/state', (_req, res) => {
 app.get('/v1/device/heartbeat', (_req, res) => { res.json(heartbeatBody()); });
 app.post('/v1/device/heartbeat', async (_req, res) => { await sendHeartbeat(true); res.json({ sent: true, body: heartbeatBody() }); });
 
+// --- Labels -----------------------------------------------------------------------------
+// A label is designed once by the office (label_templates) and printed here: the till reads the same row, so the
+// admin's width, height, font, logo and field toggles decide what comes out of the label printer.
+const LABEL_TEMPLATE_DEFAULTS = {
+  width_mm: 50, height_mm: 30, font_size: 8, logo_url: null,
+  show: { name: true, code: true, size: true, color: true, price: false, qr: true, barcode: true },
+};
+function cachedLabelTemplate(): any {
+  const row = db.prepare("select value from meta where key='label_template'").get() as any;
+  try { return row ? JSON.parse(row.value) : null; } catch { return null; }
+}
+
+app.get('/v1/labels/template', async (req, res) => {
+  const session = staffOf(req);
+  // A counter with no internet still prints: the last design it read is the design it uses, and a till that never
+  // read one prints the same defaults the database ships with.
+  if (!session?.accessToken) return res.json(cachedLabelTemplate() || LABEL_TEMPLATE_DEFAULTS);
+  try {
+    const rows = await selectRows('label_templates?select=width_mm,height_mm,font_size,logo_url,show', session.accessToken);
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (row) db.prepare("insert into meta(key,value) values('label_template',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(row));
+    res.json(row || cachedLabelTemplate() || LABEL_TEMPLATE_DEFAULTS);
+  } catch (error) {
+    // A counter with no internet still prints: the last design it read is the design it uses.
+    const cached = cachedLabelTemplate();
+    if (cached) return res.json(cached);
+    cloudFailure(res, error);
+  }
+});
+
+/** The catalogue in this till: name, code, SKU or barcode finds a product, so a label never needs the internet. */
+app.get('/v1/labels/products', (req, res) => {
+  const text = String(req.query.q || '').trim().slice(0, 60);
+  if (text.length < 2) return res.json([]);
+  const like = `%${text}%`;
+  const rows = db.prepare(`select p.id, p.model_code as code, p.name, p.price_minor,
+      (select count(*) from variants v where v.product_id = p.id and v.active = 1) as sizes
+    from products p
+    where p.active = 1 and (p.name like ? or p.model_code like ?
+      or exists (select 1 from variants v2 where v2.product_id = p.id and (v2.sku like ? or v2.barcode like ?)))
+    order by p.name limit 20`).all(like, like, like, like);
+  res.json(rows);
+});
+
+app.get('/v1/labels/sizes', (req, res) => {
+  const product = String(req.query.product || '').trim();
+  if (!product) return res.json([]);
+  const rows = db.prepare(`select v.id, v.sku, v.size, v.color, v.barcode, p.price_minor
+    from variants v join products p on p.id = v.product_id
+    where v.product_id = ? and v.active = 1 order by v.size, v.sku`).all(product);
+  res.json(rows);
+});
+
+app.post('/v1/labels/printer', (req, res) => {
+  try {
+    const saved = saveLabelPrinter(String((req.body || {}).name || ''));
+    res.json({ ok: true, ...saved });
+  } catch (error) {
+    res.status(400).json({ error: 'LABEL_PRINTER_NOT_SAVED', message: (error as Error).message });
+  }
+});
+
 app.get('/v1/print/status', (_req, res) => {
   const cfg = printerConfig();
   if (!cfg) return res.json({ configured: false });
-  res.json({ configured: true, transport: cfg.transport, queue: cfg.queue, host: cfg.host, port: cfg.port, width: cfg.width, cut: cfg.cut, drawer: cfg.drawer, fileTarget: Boolean(cfg.file) });
+  res.json({ configured: true, transport: cfg.transport, queue: cfg.queue, host: cfg.host, port: cfg.port, width: cfg.width, cut: cfg.cut, drawer: cfg.drawer, fileTarget: Boolean(cfg.file), labelPrinter: cfg.labelQueue });
 });
 
 /** How many times this invoice has been printed at this counter, from the till's own record of its own prints. */

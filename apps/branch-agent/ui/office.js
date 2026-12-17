@@ -19,6 +19,7 @@ window.OFFICE = (function () {
     orders: { eyebrow: 'ONLINE ORDERS', title: 'الطلبات الإلكترونية', hint: 'طلبات المتجر وحالة كل طلب — والتأكيد والتجهيز والشحن من هنا.' },
     purchasing: { eyebrow: 'PURCHASING', title: 'المشتريات والتوريدات', hint: 'توريدات الموردين وتكلفتها، مرتجعات الموردين، والجرد.' },
     requests: { eyebrow: 'PERMISSIONS', title: 'طلب صلاحية', hint: 'اطلب الصلاحية اللي محتاجها بسببها، وتابع رد الإدارة.' },
+    labels: { eyebrow: 'LABELS', title: 'ملصقات المنتجات', hint: 'اطبع ملصقات المنتج بالمقاسات اللي تختارها على طابعة الملصقات، بتصميم الإدارة.' },
   };
   const STATUS = {
     draft: ['مسودة', 'amber'], approved: ['معتمد', 'blue'], preparing: ['قيد التجهيز', 'blue'],
@@ -285,7 +286,7 @@ window.OFFICE = (function () {
   // way it decides on the website. A screen nobody's role holds stays hidden; a screen the role does hold opens.
   // purchasing hangs on the stock keys (a delivery and a count are stock work) and requests on nothing: every account
   // may ask for a permission, that is what the screen is for.
-  const VIEW_PERMISSIONS = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', reports: 'reports', branches: 'branches', orders: 'orders', purchasing: 'stock' };
+  const VIEW_PERMISSIONS = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', reports: 'reports', branches: 'branches', orders: 'orders', purchasing: 'stock', labels: 'catalog' };
   /** A warehouse account is not a cashier with things hidden: it works in the warehouse. The counter screens
    *  (sell, shifts) are not its job, and its stock screen is already its own location's stock, so it lands on
    *  stock instead of on a selling screen it cannot use. */
@@ -320,7 +321,7 @@ window.OFFICE = (function () {
     view = next;
     void applyPermissions();
     document.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === next));
-    const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'shiftsView', 'reportsView', 'branchesView', 'ordersView', 'purchasingView', 'requestsView'];
+    const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'shiftsView', 'reportsView', 'branchesView', 'ordersView', 'purchasingView', 'requestsView', 'labelsView'];
     sections.forEach((id) => $(id).classList.toggle('hidden', id !== `${next}View`));
     $('cartAside').classList.toggle('hidden', next !== 'sell');
     $('workspace').classList.toggle('wide', next !== 'sell');
@@ -349,6 +350,7 @@ window.OFFICE = (function () {
       else if (name === 'orders') await loadOrders();
       else if (name === 'purchasing') await loadPurchasing();
       else if (name === 'requests') await loadRequests();
+      else if (name === 'labels') await loadLabels();
     } catch (error) {
       renderError(name, error);
     }
@@ -1353,6 +1355,128 @@ window.OFFICE = (function () {
     } catch (error) { P.message(error.message, 'error'); }
   }
 
+  // --- product labels ----------------------------------------------------------------------
+  // The design is the office's row in label_templates; this screen only picks what to print. The print itself is
+  // silent and goes to the saved label printer at the template's millimetres — the one thing a browser cannot do.
+  const labelState = { product: null, sizes: [], picked: new Set(), template: null };
+  let labelPrintersLoaded = false;
+  let labelSearchTimer = null;
+
+  async function loadLabels(force) {
+    if (force || !labelState.template) {
+      try { labelState.template = await api('/v1/labels/template'); } catch { labelState.template = labelState.template || null; }
+    }
+    await fillLabelPrinters();
+    renderLabelCount();
+  }
+
+  async function fillLabelPrinters() {
+    const select = $('labelsPrinter');
+    if (!labelPrintersLoaded) {
+      try {
+        const result = await api('/v1/print/printers');
+        const printers = (result && result.printers) || [];
+        select.innerHTML = printers.map((printer) => `<option value="${esc(printer.name)}">${esc(printer.name)}</option>`).join('') || '<option value="">لا طابعات ظاهرة على الجهاز</option>';
+      } catch { select.innerHTML = '<option value="">تعذر قراءة طابعات الجهاز</option>'; }
+      labelPrintersLoaded = true;
+    }
+    let saved = '';
+    try { const status = await api('/v1/print/status'); saved = (status && status.labelPrinter) || ''; } catch { saved = ''; }
+    if (saved) {
+      if (![...select.options].some((option) => option.value === saved)) select.insertAdjacentHTML('afterbegin', `<option value="${esc(saved)}">${esc(saved)}</option>`);
+      select.value = saved;
+    }
+  }
+
+  async function searchLabels() {
+    const text = ($('labelsSearch').value || '').trim();
+    const box = $('labelsResults');
+    if (text.length < 2) { box.innerHTML = ''; return; }
+    let rows = [];
+    try { rows = await api(`/v1/labels/products?q=${encodeURIComponent(text)}`); }
+    catch (error) { box.innerHTML = `<div class="empty">${esc(error.message || 'تعذر البحث في الكتالوج')}</div>`; return; }
+    box.innerHTML = (rows || []).map((row) => `<button data-label-product="${esc(row.id)}" class="${labelState.product && labelState.product.id === row.id ? 'active' : ''}"><b>${esc(row.name)}</b> <small>${esc(row.code || '')} · ${Number(row.sizes || 0)} مقاس</small></button>`).join('')
+      || '<div class="empty">مفيش منتج بالاسم أو الكود ده.</div>';
+    box.querySelectorAll('[data-label-product]').forEach((button) => {
+      button.onclick = () => { void pickLabelProduct((rows || []).find((row) => row.id === button.dataset.labelProduct)); };
+    });
+  }
+
+  async function pickLabelProduct(product) {
+    if (!product) return;
+    labelState.product = product;
+    $('labelsSearch').value = product.name || product.code || '';
+    $('labelsResults').innerHTML = '';
+    let sizes = [];
+    try { sizes = await api(`/v1/labels/sizes?product=${encodeURIComponent(product.id)}`); } catch { sizes = []; }
+    labelState.sizes = Array.isArray(sizes) ? sizes : [];
+    labelState.picked = new Set(labelState.sizes.map((variant) => variant.id));
+    renderLabelSizes();
+    renderLabelCount();
+  }
+
+  function renderLabelSizes() {
+    const box = $('labelsSizes');
+    if (!labelState.sizes.length) { box.innerHTML = '<small>المنتج ده ملوش مقاسات مسجلة.</small>'; return; }
+    box.innerHTML = labelState.sizes.map((variant) => `<label class="label-size ${labelState.picked.has(variant.id) ? 'on' : ''}"><input type="checkbox" ${labelState.picked.has(variant.id) ? 'checked' : ''} data-label-size="${esc(variant.id)}"/><b>${esc(variant.size || '—')}</b><small>${esc(variant.color || '')}</small><code>${esc(variant.sku || '')}</code></label>`).join('');
+    box.querySelectorAll('[data-label-size]').forEach((input) => {
+      input.onchange = () => {
+        if (input.checked) labelState.picked.add(input.dataset.labelSize); else labelState.picked.delete(input.dataset.labelSize);
+        input.closest('.label-size').classList.toggle('on', input.checked);
+        renderLabelCount();
+      };
+    });
+  }
+
+  const labelCopies = () => Math.min(100, Math.max(1, Number($('labelsCount').value) || 1));
+
+  function renderLabelCount() {
+    const chosen = labelState.sizes.filter((variant) => labelState.picked.has(variant.id));
+    const copies = labelCopies();
+    const total = chosen.length * copies;
+    const template = labelState.template || {};
+    const width = Number(template.width_mm || 50), height = Number(template.height_mm || 30);
+    $('labelsCountLine').innerHTML = labelState.product
+      ? `سيتم طباعة <b>${total}</b> ملصق: <b>${chosen.length}</b> مقاس/لون × <b>${copies}</b> نسخة لكل مقاس — على ورق ${width} × ${height} مم، ملصق واحد في كل صفحة.`
+      : 'اختَر منتجًا أولًا.';
+    $('labelsPrint').disabled = !total;
+  }
+
+  async function printLabels() {
+    const chosen = labelState.sizes.filter((variant) => labelState.picked.has(variant.id));
+    const copies = labelCopies();
+    if (!chosen.length) return P.message('اختَر مقاسًا واحدًا على الأقل.', 'error');
+    const printer = $('labelsPrinter').value || '';
+    if (!printer) return P.message(window.LABELS.errorText('LABEL_PRINTER_REQUIRED'), 'error');
+    const template = labelState.template || {};
+    const items = [];
+    for (const variant of chosen) {
+      for (let copy = 0; copy < copies; copy += 1) {
+        items.push({ sku: variant.sku, size: variant.size, color: variant.color, price_minor: variant.price_minor, name: labelState.product?.name });
+      }
+    }
+    const html = window.LABELS.document({ items, template, company: context?.company?.name || 'BIGGEST' });
+    $('labelsPrint').disabled = true;
+    try {
+      const result = await window.branchConfig.printLabels({ html, widthMm: Number(template.width_mm || 50), heightMm: Number(template.height_mm || 30), printer });
+      if (result && result.ok) P.message(`تم إرسال ${items.length} ملصق إلى ${printer}.`);
+      else P.message(window.LABELS.errorText(result && result.error), 'error');
+    } catch (error) {
+      P.message(error.message || 'تعذر إرسال الملصقات للطابعة.', 'error');
+    } finally {
+      renderLabelCount();
+    }
+  }
+
+  async function saveLabelPrinter() {
+    const name = $('labelsPrinter').value || '';
+    if (!name) return P.message('اختَر طابعة الملصقات الأول.', 'error');
+    try {
+      await api('/v1/labels/printer', { method: 'POST', body: JSON.stringify({ name }) });
+      P.message(`اتحفظت طابعة الملصقات: ${name}`);
+    } catch (error) { P.message(error.message || 'تعذر حفظ الطابعة.', 'error'); }
+  }
+
   $('ordersReload').onclick = () => loadOrders().catch(() => {});
   $('ordersList').addEventListener('click', (event) => {
     const button = event.target.closest('[data-order]');
@@ -1370,6 +1494,16 @@ window.OFFICE = (function () {
   $('newSupplierReturn').onclick = () => window.openStock && window.openStock('return');
   $('newCount').onclick = () => window.openStock && window.openStock('count');
   $('requestsReload').onclick = () => loadRequests().catch(() => {});
+  $('labelsReload').onclick = () => loadLabels(true).catch(() => {});
+  $('labelsSearch').addEventListener('input', () => { clearTimeout(labelSearchTimer); labelSearchTimer = setTimeout(() => { searchLabels().catch(() => {}); }, 250); });
+  $('labelsCount').addEventListener('input', renderLabelCount);
+  $('labelsAll').onclick = () => {
+    const all = labelState.picked.size === labelState.sizes.length && labelState.sizes.length > 0;
+    labelState.picked = new Set(all ? [] : labelState.sizes.map((variant) => variant.id));
+    renderLabelSizes(); renderLabelCount();
+  };
+  $('labelsSavePrinter').onclick = saveLabelPrinter;
+  $('labelsPrint').onclick = printLabels;
   $('requestSubmit').onclick = sendPermissionRequest;
   $('salesReload').onclick = () => loadSales(true).catch((error) => renderError('sales', error));
   $('returnsReload').onclick = () => loadReturns(true).catch((error) => renderError('returns', error));

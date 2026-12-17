@@ -9,4 +9,5 @@ contextBridge.exposeInMainWorld('branchConfig', Object.freeze({
   setSession: (token) => ipcRenderer.invoke('branch:session', token),
   openSettings: () => ipcRenderer.invoke('settings:open'),
   printDocument: (html, format) => ipcRenderer.invoke('print:document', { html, format }),
+  printLabels: (payload) => ipcRenderer.invoke('print:labels', payload),
 }));
