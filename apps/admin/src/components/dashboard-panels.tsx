@@ -299,49 +299,34 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
 
 export type ReturnForm = { saleId: string; reason: string; variant: string; quantity: string; docNo: string; lines: Record<string, string> };
 export function Returns({ table, rows, form, setForm, showCreate, sales, variants, onClose, onSave, onOpen, db, branchId }: { table?: ReactNode; rows: any[]; form: ReturnForm; setForm: Setter<ReturnForm>; showCreate: boolean; sales: any[]; variants: VariantOption[]; db: any; onClose: () => void; onSave: () => void; onOpen: () => void; branchId?: string | null }) {
-  // A return cannot be posted before the branch's day is open. Instead of refusing at the end of the form,
-  // the screen asks the question up front and opens the day for the person, then lets the return go ahead.
-  const [dayOpen, setDayOpen] = useState<boolean | null>(null);
-  const [opening, setOpening] = useState(false);
-  const [openMsg, setOpenMsg] = useState('');
-  // The branch is the invoice's when one is picked, otherwise the account's own - a branch person opening the day
-  // should not have to choose an invoice first to be allowed to.
-  const saleBranch = ((sales || []) as any[]).find((row) => row.id === form.saleId)?.branch_id || branchId || null;
-  useEffect(() => {
-    if (!showCreate || !db) return;
-    (async () => {
-      let query = (db as any).from('cash_shifts').select('id').is('closed_at', null).limit(1);
-      if (saleBranch) query = query.eq('branch_id', saleBranch);
-      const { data } = await query;
-      setDayOpen(((data || []) as any[]).length > 0);
-    })();
-  }, [showCreate, db, saleBranch]);
-  const openTheDay = async () => {
-    if (!db || !saleBranch) { setOpenMsg('مش قادر أحدد فرع الحساب — كلّم مدير النظام.'); return; }
-    setOpening(true); setOpenMsg('');
-    try {
-      const { error } = await (db as any).rpc('console_open_cash_shift', { p_branch: saleBranch, p_opening_cash_minor: 0, p_cashier: null, p_device_id: 'admin-web' });
-      if (error) setOpenMsg('لم تُفتح الوردية: ' + error.message);
-      else setDayOpen(true);
-    } finally { setOpening(false); }
-  };
-
-
   const Tbl = (props: any) => (table ?? <Tbl {...props} />);
-  const [invoices, setInvoices] = useState<any[]>([]);
   const [lines, setLines] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [grossMinor, setGrossMinor] = useState(0);
   const [saving, setSaving] = useState(false);
   const [slow, setSlow] = useState('');
+  const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [found, setFound] = useState('');
+  const [mode, setMode] = useState<'return' | 'exchange'>('return');
+  const [replacement, setReplacement] = useState<{ variantId: string; quantity: string }[]>([]);
+  const [pickVariant, setPickVariant] = useState('');
+  const [pickQty, setPickQty] = useState('1');
+  const [grossMinor, setGrossMinor] = useState(0);
+  const sale = (sales || []).find((row: any) => row.id === form.saleId) || null;
+  const saleBranch = sale?.branch_id || branchId || null;
+
+  // The invoice is typed, so it is suggested as it is typed: matching numbers appear under the box and the person
+  // picks one. Typing a full number blind and hoping it exists was the wrong way round.
   useEffect(() => {
-    if (!showCreate) return;
+    if (!showCreate || !db) return;
+    const want = String((form as any).invoiceNo || '').trim();
+    if (want.length < 2) { setSuggestions([]); return; }
     let alive = true;
-    setLoading(true);
-    db.from('sales').select('id,invoice_no,total_minor,paid_minor,occurred_at').order('occurred_at', { ascending: false }).limit(60)
-      .then(({ data }: any) => { if (alive) { setInvoices(data || []); setLoading(false); } });
-    return () => { alive = false; };
-  }, [showCreate]);
+    const timer = setTimeout(async () => {
+      const { data } = await db.from('sales').select('id,invoice_no,total_minor,paid_minor,occurred_at,customers(name)').ilike('invoice_no', `%${want}%`).order('occurred_at', { ascending: false }).limit(6);
+      if (alive) setSuggestions(data || []);
+    }, 220);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [showCreate, db, (form as any).invoiceNo]);
+
   useEffect(() => {
     if (!showCreate || !form.saleId) { setLines([]); return; }
     let alive = true;
@@ -366,62 +351,116 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
     })();
     return () => { alive = false; };
   }, [showCreate, form.saleId]);
-  const sale = invoices.find((row: any) => row.id === form.saleId);
+
   const ratio = sale && grossMinor > 0 ? Number(sale.paid_minor) / grossMinor : 1;
-  // Every line of the invoice can be returned at once or one at a time: the person ticks quantities, and «الكل»
-  // fills each line with everything still outstanding. post_sale_return already takes a list of lines.
   const pickedLines = lines.map((line: any) => ({ ...line, qty: Number((form as any).lines?.[line.variantId] || 0) })).filter((line: any) => line.qty > 0);
   const over = pickedLines.some((line: any) => line.qty > line.remaining);
-  const expected = pickedLines.reduce((sum: number, line: any) => sum + Math.round(line.unit * ratio) * line.qty, 0);
-  const blocked = !form.saleId || pickedLines.length === 0 || over || form.reason.trim().length < 3;
+  const refundMinor = pickedLines.reduce((sum: number, line: any) => sum + Math.round(line.unit * ratio) * line.qty, 0);
+  const replacementLines = replacement.map((row) => {
+    const variant = (variants || []).find((v: any) => v.id === row.variantId);
+    return { ...row, variant, qty: Number(row.quantity || 0), unit: Number((variant as any)?.price_minor || (variant as any)?.base_price_minor || 0) };
+  }).filter((row) => row.qty > 0);
+  const replacementMinor = replacementLines.reduce((sum: number, row: any) => sum + Math.round(row.unit) * row.qty, 0);
+  const differenceMinor = replacementMinor - refundMinor;
   const setLine = (variantId: string, value: string) => setForm((current: any) => ({ ...current, lines: { ...(current.lines || {}), [variantId]: value } }));
+  const dropLine = (variantId: string) => setForm((current: any) => { const next = { ...(current.lines || {}) }; delete next[variantId]; return { ...current, lines: next }; });
   const allLines = () => setForm((current: any) => ({ ...current, lines: Object.fromEntries(lines.map((line: any) => [line.variantId, String(line.remaining)])) }));
-  // A save that never comes back must not leave the screen silent and the button live: the button locks while it runs
-  // and, if the server has not answered after fifteen seconds, the screen says so and warns that it may still land.
+  const blocked = !form.saleId || pickedLines.length === 0 || over || form.reason.trim().length < 3;
+
+  const printReplacement = () => {
+    if (!sale || !replacementLines.length) return;
+    const rowsHtml = replacementLines.map((row: any) => '<tr><td>' + (row.variant?.models?.name || '') + ' <small>' + (row.variant?.sku || '') + '</small></td><td>' + row.qty + '</td><td>' + (row.unit / 100).toFixed(2) + '</td><td>' + ((row.unit * row.qty) / 100).toFixed(2) + '</td></tr>').join('');
+    const win = window.open('', '_blank', 'width=820,height=900');
+    if (!win) return;
+    win.document.write('<html dir="rtl"><head><meta charset="utf-8"><title>فاتورة بديلة مُعدّة</title><style>body{font-family:Alexandria,Arial;padding:28px}h1{font-size:20px}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border-bottom:1px solid #ddd;padding:8px;text-align:right;font-size:13px}.label{background:#fdf3e2;border:1px solid #ecd9b6;color:#8a6a2f;padding:10px 14px;border-radius:8px;margin:12px 0;font-weight:600}</style></head><body>'
+      + '<h1>فاتورة بديلة مُعدّة — على الفاتورة ' + sale.invoice_no + '</h1>'
+      + '<div class="label">مستند مُعدّ وليس فاتورة مرحّلة. لا يوجد بيع مسجل بهذا المستند — يُسجَّل البيع من جهاز الفرع.</div>'
+      + '<table><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>' + rowsHtml + '</tbody></table>'
+      + '<p>قيمة المرتجع: ' + (refundMinor / 100).toFixed(2) + ' ج.م · البديل: ' + (replacementMinor / 100).toFixed(2) + ' ج.م · الفرق: ' + (Math.abs(differenceMinor) / 100).toFixed(2) + ' ج.م ' + (differenceMinor === 0 ? '(لا فرق)' : differenceMinor > 0 ? '(على العميل)' : '(للعميل)') + '</p></body></html>');
+    win.document.close();
+    win.print();
+  };
+
   const submit = async () => {
     if (saving) return;
     setSaving(true); setSlow('');
     const timer = setTimeout(() => setSlow('لم يصل رد من الخادم بعد. قد يكون المرتجع قد سُجل فعلًا: أعد تحميل الصفحة وتحقق من الجدول قبل المحاولة مرة أخرى.'), 15000);
-    try { await Promise.resolve(onSave()); } finally { clearTimeout(timer); setSaving(false); }
+    try { await Promise.resolve(onSave()); if (mode === 'exchange') setTimeout(printReplacement, 600); } finally { clearTimeout(timer); setSaving(false); }
   };
-  return <><Panel title="المرتجعات والاستبدال" sub="كل مرتجع مرتبط بفاتورة أصلية مع حركة مخزون عكسية" tools={<button type="button" className="primary-action" onClick={onOpen}><div className="form-hint">لا يمكن تسجيل مرتجع قبل فتح وردية الفرع لهذا اليوم — افتح الوردية أولًا من «ورديات الكاشير». المرتجع يحتاج أيضًا صلاحية sales.return.</div>تسجيل مرتجع</button>}><Tbl headers={['رقم المستند','الفرع','الفاتورة الأصلية','السبب','القطع','التاريخ']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.branches?.name), text(row.original_sale_id), text(row.reason), (row.return_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
-    {showCreate && <Modal title="تسجيل مرتجع على فاتورة أصلية" onClose={onClose}><div className="form-grid">
-      <Field label="رقم الفاتورة"><input value={(form as any).invoiceNo || ''} placeholder="WEB-… أو INV-…" onChange={(event) => setForm((current) => ({ ...current, invoiceNo: event.target.value, saleId: '', variant: '', quantity: '1', lines: {} } as any))} onBlur={async () => { const want=String((form as any).invoiceNo||'').trim(); if(!want||!db) return; const { data } = await db.from('sales').select('id,invoice_no,total_minor,occurred_at,branches(name)').eq('invoice_no', want).maybeSingle(); if (data) setForm((current) => ({ ...current, saleId: data.id, invoiceNo: data.invoice_no, variant: '', quantity: '1' } as any)); }} />{(form as any).invoiceNo && !form.saleId && <small className="form-hint">لا توجد فاتورة بهذا الرقم.</small>}{form.saleId && <small className="form-hint">تم العثور على الفاتورة — اختر الصنف والكمية.</small>}</Field>
-      <div style={{gridColumn: '1 / -1'}}>
+
+  return <><Panel title="المرتجعات والاستبدال" sub="مرتجع على فاتورة أصلية، أو استبدال: مرتجع وبديل في نفس الشاشة" tools={<button type="button" className="primary-action" onClick={onOpen}>تسجيل مرتجع أو استبدال</button>}><Tbl headers={['رقم المستند','الفرع','الفاتورة الأصلية','السبب','القطع','التاريخ']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.branches?.name), text(row.original_sale_id), text(row.reason), (row.return_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
+    {showCreate && <Modal title={mode === 'exchange' ? 'استبدال: مرتجع وبديل' : 'تسجيل مرتجع على فاتورة أصلية'} onClose={onClose}>
+      <div className="model-row-actions" style={{marginBottom: 12}}>
+        <button type="button" className={mode === 'return' ? 'primary-action' : 'secondary-action'} onClick={() => setMode('return')}>مرتجع فقط</button>
+        <button type="button" className={mode === 'exchange' ? 'primary-action' : 'secondary-action'} onClick={() => setMode('exchange')}>استبدال (مرتجع + بديل)</button>
+      </div>
+      {mode === 'exchange' && <p className="form-hint">الاستبدال يعني: ترجّع قطع من الفاتورة، وتاخد بدلها قطع تانية في نفس الشاشة، والفرق بين الاتنين يظهر قبل أي تسجيل.</p>}
+      <div className="form-grid">
+        <Field label="رقم الفاتورة">
+          <input value={(form as any).invoiceNo || ''} placeholder="اكتب جزءًا من رقم الفاتورة" onChange={(event) => setForm((current) => ({ ...current, invoiceNo: event.target.value, saleId: '', variant: '', quantity: '1', lines: {} } as any))}/>
+        </Field>
+        <Field label="الفاتورة المختارة"><div className="form-hint" style={{margin: 0}}>{sale ? sale.invoice_no : (found || 'لم تُختر فاتورة بعد')}</div></Field>
+      </div>
+      {suggestions.length > 0 && <div className="model-row-actions" style={{flexWrap: 'wrap'}}>
+        {suggestions.map((row: any) => <button type="button" key={row.id} className="secondary-action" onClick={() => { setForm((current) => ({ ...current, saleId: row.id, invoiceNo: row.invoice_no, variant: '', quantity: '1', lines: {} } as any)); setSuggestions([]); setFound('تم العثور على الفاتورة ' + row.invoice_no); }}>{row.invoice_no} · {(Number(row.total_minor) / 100).toFixed(2)} ج.م · {row.customers?.name || 'عميل نقدي'}</button>)}
+      </div>}
+      <div style={{marginTop: 12}}>
         <table className="data-table">
-          <thead><tr><th>الصنف</th><th>الكود</th><th>متبقٍ</th><th>الحصة المدفوعة للقطعة</th><th>الكمية المرتجعة</th></tr></thead>
+          <thead><tr><th>الصنف</th><th>الكود</th><th>متبقٍ</th><th>الحصة المدفوعة للقطعة</th><th>الكمية المرتجعة</th><th></th></tr></thead>
           <tbody>{lines.map((line: any) => <tr key={line.variantId}>
             <td>{line.name || '—'}</td>
             <td className="code-text">{line.sku}</td>
             <td>{line.remaining}</td>
             <td>{(Math.round(line.unit * ratio) / 100).toFixed(2)}</td>
             <td><input type="number" min="0" max={line.remaining} value={(form as any).lines?.[line.variantId] ?? ''} onChange={(event) => setLine(line.variantId, event.target.value)}/></td>
-          </tr>)}{!lines.length && <tr><td colSpan={5} className="muted">{form.saleId ? 'لا يوجد متبقٍ للإرجاع في هذه الفاتورة' : 'اختر الفاتورة أولًا'}</td></tr>}</tbody>
+            <td><button type="button" className="danger-action" title="إزالة السطر" onClick={() => dropLine(line.variantId)}>×</button></td>
+          </tr>)}{!lines.length && <tr><td colSpan={6} className="muted">{form.saleId ? 'لا يوجد متبقٍ للإرجاع في هذه الفاتورة' : 'اختر الفاتورة أولًا'}</td></tr>}</tbody>
         </table>
-        <div className="model-row-actions"><button type="button" className="secondary-action" disabled={!lines.length} onClick={allLines}>الكل <RefreshCw size={14}/></button></div>
+        <div className="model-row-actions"><button type="button" className="secondary-action" disabled={!lines.length} onClick={allLines}>الكل</button></div>
       </div>
+      {mode === 'exchange' && <div style={{marginTop: 16, borderTop: '1px solid #eee', paddingTop: 12}}>
+        <b>البديل</b>
+        <div className="form-grid" style={{marginTop: 8}}>
+          <Field label="الصنف البديل"><VariantPicker value={pickVariant} onChange={setPickVariant} placeholder="ابحث بالـ SKU أو اسم الموديل"/></Field>
+          <Field label="الكمية"><input type="number" min="1" value={pickQty} onChange={(event) => setPickQty(event.target.value)}/></Field>
+        </div>
+        <div className="model-row-actions">
+          <button type="button" className="secondary-action" disabled={!pickVariant || Number(pickQty) < 1} onClick={() => { setReplacement((current) => [...current, { variantId: pickVariant, quantity: pickQty }]); setPickVariant(''); setPickQty('1'); }}>أضف صنفًا للبديل</button>
+        </div>
+        {replacementLines.length > 0 && <table className="data-table" style={{marginTop: 10}}>
+          <thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th><th></th></tr></thead>
+          <tbody>{replacementLines.map((row: any, index: number) => <tr key={row.variantId + index}>
+            <td>{row.variant?.models?.name || row.variant?.sku || row.variantId}</td>
+            <td>{row.qty}</td>
+            <td>{(row.unit / 100).toFixed(2)}</td>
+            <td>{((row.unit * row.qty) / 100).toFixed(2)}</td>
+            <td><button type="button" className="danger-action" onClick={() => setReplacement((current) => current.filter((_, i) => i !== index))}>×</button></td>
+          </tr>)}</tbody>
+        </table>}
+      </div>}
       <Field label="سبب المرتجع"><textarea value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field>
-    </div>
-    {dayOpen === false && <div className="form-hint" role="status" style={{border: '1px solid #ddd', borderRadius: 10, padding: 12, marginBottom: 12}}>
-      <b>الوردية غير مفتوحة لهذا اليوم.</b> لا يمكن تسجيل مرتجع قبل فتح وردية الفرع. تحب تفتح الوردية؟
+      <p className="form-hint">
+        {mode === 'exchange'
+          ? 'قيمة المرتجع ' + (refundMinor / 100).toFixed(2) + ' ج.م · البديل ' + (replacementMinor / 100).toFixed(2) + ' ج.م · الفرق ' + (Math.abs(differenceMinor) / 100).toFixed(2) + ' ج.م ' + (differenceMinor === 0 ? '(لا فرق)' : differenceMinor > 0 ? '(على العميل)' : '(للعميل)')
+          : (pickedLines.length ? 'القطع المرتجعة ' + pickedLines.reduce((sum: number, line: any) => sum + line.qty, 0) + '، والاسترداد المتوقع ' + (refundMinor / 100).toFixed(2) : 'اختر الفاتورة ثم حدد كمية لكل صنف، أو اضغط «الكل» لإرجاع الفاتورة بالكامل.')}
+      </p>
+      {slow && <p className="inline-error" role="alert">{slow}</p>}
       <div className="model-row-actions">
-        <BusyButton type="button" className="secondary-action" busy={opening} busyLabel="جارٍ فتح الوردية…" onClick={openTheDay}>تحب تفتح الوردية؟ <Clock3 size={15}/></BusyButton>
+        <button type="button" className="primary-action" disabled={blocked || saving} onClick={submit}>{saving ? 'جارٍ التسجيل…' : (mode === 'exchange' ? 'تسجيل المرتجع وطباعة الفاتورة البديلة' : 'تسجيل المرتجع')} <RefreshCw size={16}/></button>
+        {mode === 'exchange' && <button type="button" className="secondary-action" disabled={!replacementLines.length} onClick={printReplacement}>طباعة الفاتورة البديلة</button>}
       </div>
-      {openMsg && <small className="muted">{openMsg}</small>}
-    </div>}
-    <p className="form-hint">{pickedLines.length ? 'القطع المرتجعة ' + pickedLines.reduce((sum: number, line: any) => sum + line.qty, 0) + '، والاسترداد المتوقع ' + (Math.round(expected) / 100).toFixed(2) : 'اختر الفاتورة ثم حدد كمية لكل صنف، أو اضغط «الكل» لإرجاع الفاتورة بالكامل.'}</p>
-    {slow && <p className="inline-error" role="alert">{slow}</p>}
-    <button type="button" className="primary-action" disabled={blocked || saving || dayOpen !== true} onClick={submit}>{saving ? 'جارٍ تسجيل المرتجع…' : 'تسجيل المرتجع'} <RefreshCw size={16}/></button></Modal>}
+    </Modal>}
   </>;
 }
 
-export type BranchForm = { code: string; name: string };
 // What each stored role is called in the product. The stored values stay as they are (RLS reads them).
 const ROLE_NAMES: Record<string, string> = {
-  super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير',
+  super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين', server_operator: 'مسؤول السيرفر المحلي',
 };
 
+export type BranchForm = { code: string; name: string };
 export type StaffForm = { email: string; fullName: string; password: string; role: string; branchId: string };
+
 export function Branches({ rows, employees, branches, currentRole, busy, showCreate, form, setForm, staffForm, setStaffForm, onClose, onSave, onInvite }: {
   rows: any[]; employees: any[]; branches: any[]; currentRole: string; busy: boolean; showCreate: boolean; form: BranchForm; setForm: Setter<BranchForm>; staffForm: StaffForm; setStaffForm: Setter<StaffForm>; onClose: () => void; onSave: () => void; onInvite: () => void;
 }) {

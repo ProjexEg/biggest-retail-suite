@@ -123,11 +123,20 @@ jobs:
           prerelease: true
           files: ci-check.log
 
+      # The version goes into the artifact name so the file he downloads says which build it is.
+      - name: Read the program version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content apps/branch-agent/package.json -Raw | ConvertFrom-Json).version
+          Write-Host "version $version"
+          "value=$version" >> $env:GITHUB_OUTPUT
+
       - name: Upload the installer as a build artifact
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: branch-agent-windows-installer
+          name: branch-agent-windows-installer-${{ steps.version.outputs.value }}
           path: apps/branch-agent/release/*.exe
           if-no-files-found: error
 
