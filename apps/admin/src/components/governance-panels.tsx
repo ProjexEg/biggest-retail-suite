@@ -191,6 +191,24 @@ function Roles({ db, profile, isSuper, notify }: { db: Db; profile: { company_id
   useEffect(() => { void db.rpc('caller_permissions').then(({ data }: any) => setMine(Array.isArray(data) ? data : [])); }, [db]);
   const perms: string[] = [...new Set<string>(rows.map((r) => String(r.permission)))].sort();
   const allowed = (role: string, perm: string) => rows.find((r) => r.role === role && r.permission === perm)?.allowed === true;
+  // A click on a cell used to give nothing back but a toast elsewhere on the page, so a clerk could not tell a slow
+  // write from a dead click. Every cell now carries its own state: saving, saved, or not saved.
+  const [cell, setCell] = useState<Record<string, { value: boolean; state: 'saving' | 'saved' | 'failed' }>>({});
+  const cellKey = (role: string, perm: string) => `${role}::${perm}`;
+  const setOne = (role: string, perm: string, next: boolean) => { void (async () => {
+    const k = cellKey(role, perm);
+    setCell((c) => ({ ...c, [k]: { value: next, state: 'saving' } }));
+    try {
+      const { error } = await db.rpc('set_role_permission', { p_role: role, p_permission: perm, p_allowed: next });
+      if (error) throw error;
+      setCell((c) => ({ ...c, [k]: { value: next, state: 'saved' } }));
+      notify('تم تحديث الصلاحية');
+      await load();
+    } catch (e: any) {
+      setCell((c) => ({ ...c, [k]: { value: !next, state: 'failed' } }));
+      notify(e?.message || 'تعذر حفظ الصلاحية — لم يتغير شيء.');
+    }
+  })(); };
   // A grantor may only switch on what he holds himself; the database refuses anything else anyway.
   const canGrant = (perm: string) => isSuper || mine.includes(perm);
   // The super admin column exists only for a super admin: an admin neither sees it nor edits it.
@@ -199,10 +217,12 @@ function Roles({ db, profile, isSuper, notify }: { db: Db; profile: { company_id
     <ErrorLine text={err} />
     <div className="table-scroll"><table className="pro-table"><thead><tr><th>الصلاحية</th>{columns.map((r) => <th key={r}>{ROLE_LABEL[r]}</th>)}</tr></thead>
       <tbody>{perms.length ? perms.map((p) => <tr key={p}><td title={p}>{permissionLabel(p)}<br/><small dir="ltr" className="code-text">{p}</small></td>{columns.map((role) => {
-        const on = allowed(role, p); const locked = role === 'super_admin' || (!isSuper && role === 'admin') || busy || (!on && !canGrant(p));
-        return <td key={role} data-label={ROLE_LABEL[role]}><input type="checkbox" aria-label={`${ROLE_LABEL[role]} ${p}`} checked={on} disabled={locked}
-          title={!on && !canGrant(p) && !isSuper ? 'لا تمتلك هذه الصلاحية، فلا يمكنك منحها' : undefined}
-          onChange={() => run(() => db.rpc('set_role_permission', { p_role: role, p_permission: p, p_allowed: !on }), 'تم تحديث الصلاحية', load)} /></td>;
+        const on = allowed(role, p); const state = cell[cellKey(role, p)]; const shown = state ? state.value : on;
+        const locked = role === 'super_admin' || (!isSuper && role === 'admin') || busy || (!shown && !canGrant(p));
+        return <td key={role} data-label={ROLE_LABEL[role]}><input type="checkbox" aria-label={`${ROLE_LABEL[role]} ${p}`} checked={shown} disabled={locked || state?.state === 'saving'}
+          title={!shown && !canGrant(p) && !isSuper ? 'لا تمتلك هذه الصلاحية، فلا يمكنك منحها' : undefined}
+          onChange={() => setOne(role, p, !shown)} />
+          {state && <small className={`cell-state ${state.state}`} role="status">{state.state === 'saving' ? 'جارٍ الحفظ…' : state.state === 'saved' ? 'محفوظة' : 'لم تُحفظ'}</small>}</td>;
       })}</tr>) : <tr><td colSpan={columns.length + 1}>لا توجد صلاحيات معرفة.</td></tr>}</tbody></table></div>
     <CustomRoles db={db} companyId={profile.company_id} permissions={perms} grantable={perms.filter(canGrant)} notify={notify} />
   </Box>;

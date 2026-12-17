@@ -560,3 +560,9 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
   .sidebar-company>small{color:#d3e0d7}
   .nav-group-title{color:#c8d6cc;font-size:12px}
 }
+
+/* A cell in the permissions matrix says whether its click landed: saving, saved, or not saved. */
+.cell-state{display:block;font-size:12px;line-height:1.5;margin-top:2px;color:#657168}
+.cell-state.saving{color:#8a6a2f}
+.cell-state.saved{color:#1f6b4a}
+.cell-state.failed{color:#a33d37}
