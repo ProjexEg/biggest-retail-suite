@@ -1,7 +1,15 @@
 -- The super admin's own row was frozen: set_role_permission raised SUPER_ADMIN_IS_FIXED for any caller, so the
--- one account that is meant to hold every permission could not tick or untick a box on its own row. The role
--- check that grants a super admin its powers does not read this matrix (it matches on role), so editing the row
--- cannot lock the account out. Anyone who is not a super admin still cannot touch that row.
+-- one account that is meant to hold every permission could not tick or untick a box on its own row. A super
+-- admin may now edit that row. Anyone who is not a super admin still cannot touch it.
+--
+-- What the floor below is for, stated correctly, because the first draft of this comment had it wrong:
+-- has_permission() and caller_permissions() both read this matrix and neither has a super-admin bypass, and 34
+-- database functions call has_permission. So unticking a box on that row takes the power away immediately, in
+-- the database and in most of the admin.
+-- The way back does not depend on the matrix: require_sensitive() returns early for a super admin, and the admin
+-- renders the roles screen from the profile's role rather than from a permission. So a stripped row is a
+-- recoverable mistake, not a lockout - but it is a bad afternoon, and three permissions are the difference
+-- between "his row is different" and "his admin refuses him", so they cannot be switched off on that row.
 create or replace function public.set_role_permission(p_role app_role, p_permission text, p_allowed boolean, p_grant uuid default null::uuid)
 returns void
 language plpgsql
@@ -15,6 +23,11 @@ begin
   perform public.require_sensitive('roles.manage', p_grant);
   if p_role = 'super_admin' and public.current_app_role() <> 'super_admin' then
     raise exception 'SUPER_ADMIN_IS_FIXED';
+  end if;
+  -- The floor: the permissions that keep the shop administrable stay on the super admin row.
+  if p_role = 'super_admin' and not p_allowed
+     and p_permission in ('settings.manage', 'staff.manage', 'roles.manage') then
+    raise exception 'SUPER_ADMIN_FLOOR';
   end if;
   if p_role = 'admin' and public.current_app_role() <> 'super_admin' then raise exception 'SUPER_ADMIN_REQUIRED'; end if;
   if p_allowed and public.current_app_role() <> 'super_admin' then
