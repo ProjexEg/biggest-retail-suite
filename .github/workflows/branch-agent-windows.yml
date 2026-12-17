@@ -102,8 +102,8 @@ jobs:
       - name: Attach the installer to a release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: branch-agent-latest
-          name: Branch Agent — Windows installer
+          tag_name: branch-agent-v${{ steps.version.outputs.value }}
+          name: برنامج الفرع ${{ steps.version.outputs.value }}
           body: |
             Windows installer for the BIGGEST branch (till) program.
             Download the .exe and run it on the till PC, then fill the settings window
