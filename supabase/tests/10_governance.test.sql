@@ -37,10 +37,16 @@ select t.fails($$select public.set_inventory_policy(9, '{}', 1, true, false, nul
 select t.login('aaaaaaaa-0000-4000-8000-000000000004');
 select t.fails($$select public.request_permission('device.register','company','سبب واضح للطلب')$$, 'FORBIDDEN', 'cashier cannot request grants');
 
--- G5: role matrix is super-admin only.
+-- G5: admin and super admin may change the normal role matrix; a branch account may not.
+select t.login('aaaaaaaa-0000-4000-8000-000000000003');
+select t.fails($$select public.set_role_permission('stock_keeper','catalog.manage', false, null)$$, 'FORBIDDEN', 'branch staff cannot edit the role matrix');
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');
-select t.fails($$select public.set_role_permission('stock_keeper','catalog.manage', false, null)$$, 'SUPER_ADMIN_REQUIRED', 'admin cannot edit role matrix');
+select public.set_role_permission('stock_keeper','catalog.manage', false, null);
+select t.ok((select not allowed from public.role_permissions where role = 'stock_keeper' and permission = 'catalog.manage'), 'admin can revoke a permission from a normal role');
+select t.fails($$select public.set_role_permission('admin','catalog.manage', false, null)$$, 'SUPER_ADMIN_REQUIRED', 'admin cannot edit its own role');
 select t.login('aaaaaaaa-0000-4000-8000-000000000001');
+select public.set_role_permission('stock_keeper','catalog.manage', true, null);
+select t.ok((select allowed from public.role_permissions where role = 'stock_keeper' and permission = 'catalog.manage'), 'super admin can grant a permission to a normal role');
 select t.ok((select public.has_permission('catalog.manage')), 'super admin always has permission');
 select public.set_role_permission('stock_keeper','catalog.manage', false, null);
 select t.fails($$select public.set_role_permission('super_admin','catalog.manage', false, null)$$, 'SUPER_ADMIN_IS_FIXED', 'super admin role is fixed');

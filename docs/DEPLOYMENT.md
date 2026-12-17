@@ -22,7 +22,9 @@ Each physical till needs its own `BRANCH_ID`, `BRANCH_LOCATION_ID`, `BRANCH_DEVI
 
 ## Local server
 
-Run Server Agent under a dedicated least-privilege Windows service account. Configure `LOCAL_DATABASE_URL`, `PG_DUMP_PATH`, `SERVER_API_TOKEN` (32+ random characters) and `BACKUP_ENCRYPTION_KEY` (32+ random characters). Use a separate data disk and a separate backup disk; enable BitLocker. Verify restore monthly. Current Server Agent backups a configured local PostgreSQL instance; it is not yet a full automatic cloud-to-local replication engine.
+Run Server Agent under a dedicated least-privilege Windows service account. Configure `LOCAL_DATABASE_URL`, `PG_DUMP_PATH`, `SERVER_API_TOKEN` (32+ random characters) and `BACKUP_ENCRYPTION_KEY` (32+ random characters). Use a separate data disk and a separate backup disk; enable BitLocker. Verify restore monthly. The server can take a full cloud-to-local copy and then keep up through the change feed installed by migration 0159. The local mirror needs the packaged `supabase/migrations` directory; it does not install the cloud capture triggers on itself.
+
+In the server's own settings, use separate PostgreSQL connections for the local database and cloud (`LOCAL_DATABASE_URL` and `CLOUD_DATABASE_URL` in non-interactive setups). For cloud replication, copy the session-mode PostgreSQL connection string from the project's Supabase Connect screen rather than guessing the hostname or using the Data API URL or keys. The copy keeps one repeatable-read transaction open, so use the session-mode connection and require SSL. Keep the database password and backup encryption key out of Git and chat. Verify the encrypted backup after the first copy and confirm that the server advances its catch-up state.
 
 ## Supabase API keys
 

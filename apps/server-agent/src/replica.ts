@@ -7,13 +7,13 @@ export class ReplicaNotStarted extends Error {
 //
 // The shop server has to answer the admin screens with no internet, so it keeps everything the cloud has:
 // a complete copy taken once, then every change after it. The cloud side is the change feed added in
-// migration 0046 (one trigger on every table, one row per change); this module is the reader.
+// migration 0159 (one trigger per eligible public table); this module is the reader.
 //
 // How consistency is kept: the copy is taken inside one repeatable-read transaction on the cloud, and the
-// point it was taken at is the transaction id Postgres had not handed out yet (pg_snapshot_xmax). Catching
-// up then reads change rows from that id up to the oldest transaction still in flight
-// (pg_snapshot_xmin) and only then moves the mark forward - so a transaction that commits late cannot be
-// skipped. Every applied row is an upsert by primary key, so re-reading a range is harmless.
+// initial mark is the oldest transaction still active in that snapshot (pg_snapshot_xmin). Each catch-up
+// reads to its own oldest active transaction, paging by change id inside that window before moving the
+// mark forward. A long-running writer is not skipped. Upserts and deletes use the primary key, so
+// catch-up can safely overlap rows already visible to the snapshot.
 //
 // This machine holds customer names and phone numbers, so replication will not run without the backup
 // encryption key, and it takes an encrypted, verified backup as soon as the first full copy lands.
