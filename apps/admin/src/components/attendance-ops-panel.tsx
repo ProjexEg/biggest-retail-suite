@@ -28,6 +28,45 @@ const RULE_LABELS: Record<string, string> = { clock_in_on_time: 'حضور في �
 const COLORS: Record<string, string> = { green: 'أخضر', blue: 'أزرق', red: 'أحمر', yellow: 'أصفر', orange: 'برتقالي', grey: 'رمادي' };
 const ABS_KIND: Record<string, string> = { unexcused: 'غياب بدون عذر', excused_leave: 'إجازة معتمدة', holiday: 'عطلة رسمية' };
 
+// The branch account's own day. It punches in and out for itself and for nobody else: there is no employee field
+// here and none is sent, so the page cannot be edited into recording somebody else's day. Recording other people
+// is the office's work and lives in the tabs below.
+const PUNCH_ROLES = ['super_admin', 'admin', 'branch_manager'];
+function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; call: Call; refresh: number }) {
+  const [mine, setMine] = useState<{ in?: string; out?: string }>({});
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    (async () => {
+      const start = new Date(); start.setHours(0, 0, 0, 0);
+      const { data } = await db.from('attendance_events').select('event_type,occurred_at')
+        .eq('employee_id', profile.id).in('event_type', ['clock_in', 'clock_out'])
+        .gte('occurred_at', start.toISOString()).order('occurred_at', { ascending: true });
+      const rows = (data || []) as { event_type: string; occurred_at: string }[];
+      setMine({
+        in: rows.filter((r) => r.event_type === 'clock_in').pop()?.occurred_at,
+        out: rows.filter((r) => r.event_type === 'clock_out').pop()?.occurred_at,
+      });
+    })();
+  }, [db, profile.id, refresh]);
+  const punch = async (eventType: 'clock_in' | 'clock_out') => {
+    setBusy(true);
+    await call(eventType === 'clock_in' ? 'تم تسجيل حضورك.' : 'تم تسجيل انصرافك.', () => db.rpc('record_attendance', {
+      p_employee: profile.id, p_event_type: eventType, p_occurred_at: new Date().toISOString(), p_clock_source: 'admin-web',
+    }));
+    setBusy(false);
+  };
+  const time = (iso?: string) => iso ? new Date(iso).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '—';
+  return <section className="data-panel" style={{ marginBottom: 16 }}>
+    <div className="panel-heading"><div><b>حضورك اليوم</b><small>تسجيل حضورك وانصرافك أنت فقط. تسجيل حضور بقية الموظفين من المكتب.</small></div></div>
+    <div style={{ padding: 16, display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+      <span>حضور: <b>{time(mine.in)}</b></span>
+      <span>انصراف: <b>{time(mine.out)}</b></span>
+      <button type="button" className="primary-action" disabled={busy || !!mine.in} onClick={() => void punch('clock_in')}>تسجيل الحضور</button>
+      <button type="button" className="primary-action" disabled={busy || !mine.in || !!mine.out} onClick={() => void punch('clock_out')}>تسجيل الانصراف</button>
+    </div>
+  </section>;
+}
+
 export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: Profile }) {
   const isAdmin = ['super_admin', 'admin'].includes(profile.role);
   // The branch account reads attendance and nothing else: it may not generate absences, decide a leave or a dispute,
@@ -70,6 +109,7 @@ export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: 
 
   return (
     <>
+      {PUNCH_ROLES.includes(profile.role) && <SelfPunch db={db} profile={profile} call={call} refresh={refresh} />}
       <div className="notif-tabs ops-tabs" role="tablist">{tabs.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => { setTab(k); setError(''); setFlash(''); }}>{label}</button>)}</div>
       {error && <div className="notice error" role="alert"><X size={16} />{error}<button onClick={() => setError('')}><X size={14} /></button></div>}
       {flash && <div className="notice success"><Check size={16} />{flash}</div>}
