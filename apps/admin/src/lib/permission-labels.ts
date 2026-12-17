@@ -35,6 +35,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'shifts.review': 'مراجعة الورديات',
   'staff.admin_manage': 'إدارة حسابات الموظفين',
   'staff.manage': 'إدارة الموظفين',
+  'branches.view': 'عرض الفروع',
   'stock.adjust': 'تسوية المخزون',
   'stock.intake': 'إدخال بضاعة',
   'stock.transfer': 'تحويل بين الفروع',
@@ -113,6 +114,7 @@ register(4, {
 });
 register(5, {
   'staff.manage': ['يشوف ملفات الموظفين ويعدّل البيانات المسموح له بها.'],
+  'branches.view': ['يفتح شاشة الفروع ويشوف بياناتها. التعديل يحتاج صلاحية الموظفين.'],
   'staff.admin_manage': ['ينشئ أو يعدّل حساب مدير نظام.', 'الحساب يقدر يدير أجزاء مهمة من النظام.'],
   'attendance.manage': ['يراجع ويدير تسجيلات الحضور والانصراف المتاحة له.'],
   'attendance.view_all': ['يشوف حضور وانصراف الموظفين في كل الفروع.'],
