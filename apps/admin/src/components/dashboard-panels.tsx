@@ -608,7 +608,7 @@ export function PermissionRequest({ db, profile }: { db: any; profile: any }) {
       {note && <div className="notice success" role="status">{note}</div>}
       {error && <div className="notice error" role="alert">{error}</div>}
       <div className="perm-form">
-        <label className="perm-field perm-field-wide"><span>الصلاحية المطلوبة</span>
+        <label className="perm-field"><span>الصلاحية المطلوبة</span>
           <select value={permission} onChange={(e) => setPermission(e.target.value)}>
             <option value="">اختر الصلاحية</option>
             {groups.map((group) => <optgroup key={group.group} label={group.group}>

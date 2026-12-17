@@ -74,7 +74,7 @@ const ProviderUsagePanel=screen(()=>import('./provider-usage-panel').then(m=>m.d
 const ReportsPanel=screen(()=>import('./reports-panel').then(m=>m.default));
 
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
-type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications'|'store_insights'|'provider_usage';
+type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'account_permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications'|'store_insights'|'provider_usage';
 // The storefront module shows the real editor, not a door to it.
 const StorefrontSettingsPage = dynamic(() => import('@/app/storefront/page'), { ssr: false, loading: () => <div className="loading-line"><span/>جارٍ تحميل إدارة المتجر…</div> });
 
@@ -120,6 +120,7 @@ const nav: NavItem2[] = [
     ] },
   { key: 'permissions', label: 'الصلاحيات والموافقات', icon: ShieldCheck, group: 'الإدارة', roles: ['super_admin', 'admin', 'branch'],
     children: [{ key: 'approvals', label: 'الموافقات', roles: ['super_admin', 'admin'] }] },
+  { key: 'account_permissions', label: 'صلاحيات الحسابات', icon: Users, group: 'الإدارة', roles: ['super_admin', 'admin'] },
   { key: 'settings', label: 'الإعدادات', icon: Settings, group: 'الإدارة', roles: ['super_admin', 'admin'],
     children: [
       { key: 'notifications', label: 'إعدادات الإشعارات', roles: ['super_admin', 'admin'] },
@@ -186,6 +187,7 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
  store_insights:{title:'زيارات المتجر',description:'عدد الزوار وصفحات الدخول والمنتجات اللي اتشافت.',code:'STORE INSIGHTS'},
  provider_usage:{title:'استهلاك الخدمات',description:'ملخص الاستهلاك من Cloudflare وSupabase وVercel.',code:'PROVIDER USAGE'},
  reports:{title:'التقارير والتحليلات',description:'تقارير حقيقية حسب الفترة والفرع والصنف من البيانات المسجلة.',code:'REPORTING'},
+ account_permissions:{title:'صلاحيات الحسابات',description:'صلاحيات كل حساب على حدة، ومن يملك ماذا داخل الشركة.',code:'ACCOUNT ACCESS'},
  permissions:{title:'طلبات التصريح',description:'الموافقات الحساسة لمرة واحدة مع وقت انتهاء وعدد استخدامات.',code:'ACCESS GOVERNANCE'},
  notifications:{title:'إعدادات الإشعارات',description:'اختيار الأحداث اللي توصلك بإشعار واللي ما توصلكش، نوع بنوع.',code:'NOTIFICATIONS'},
  audit:{title:'سجل النشاط',description:'أثر تدقيقي للعمليات المهمة قبل وبعد التغيير.',code:'AUDIT TRAIL'},
@@ -305,6 +307,7 @@ export default function Dashboard(){
         finance:()=>db.from('expenses').select('id,category,amount_minor,description,created_at,branches(name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(250),
         store_insights:async()=>({data:[]}),provider_usage:async()=>({data:[]}),
         reports:()=>db.from('sales').select('id,total_minor,occurred_at,branch_id').eq('company_id',profile.company_id).order('occurred_at',{ascending:false}).limit(1000),
+        account_permissions:async()=>({data:[],error:null}),
         permissions:()=>db.from('permission_grants').select('id,permission,scope,status,reason,remaining_uses,expires_at,created_at,requester:profiles!permission_grants_requested_by_fkey(full_name),approver:profiles!permission_grants_approved_by_fkey(full_name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(250),
         audit:()=>db.from('audit_logs').select('id,action,entity,entity_id,created_at,profiles(full_name),before_data,after_data').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(300),
         approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:async()=>({data:[]}),system_admin:async()=>({data:[]}),
@@ -488,7 +491,7 @@ export default function Dashboard(){
       {currentModule==='reports'&&<ReportsPanel db={db} role={profile.role} branchId={profile.branch_id}/>}
       {currentModule==='permissions'&&profile.role==='branch'&&<PermissionRequest db={db} profile={profile}/>}
       {currentModule==='permissions'&&profile.role!=='branch'&&<Permissions table={<PermissionGrantsTable db={db} companyId={profile.company_id} refreshKey={version} canDecide={profile.role==='super_admin'} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} />} rows={filtered} profile={profile} form={permissionForm} setForm={setPermissionForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onRequest={()=>runMutation(()=>db.rpc('request_permission',{p_permission:permissionForm.permission,p_scope:permissionForm.scope,p_reason:permissionForm.reason}),'تم إرسال طلب التصريح للسوبر أدمن.')} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} actions={grantableActions} />}
-      {currentModule==='permissions'&&profile.role!=='branch'&&<AccountPermissions db={db} companyId={profile.company_id} employees={employees}/>}
+      {currentModule==='account_permissions'&&<AccountPermissions db={db} companyId={profile.company_id} employees={employees}/>}
       {currentModule==='audit'&&<AuditPanel db={db} companyId={profile.company_id} role={profile.role}/>}
       {currentModule==='approvals'&&<ApprovalsPanel db={db} profile={profile} notify={notify}/>}
       {currentModule==='team_admin'&&<TeamAdminPanel db={db} profile={profile} notify={notify}/>}

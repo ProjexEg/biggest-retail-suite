@@ -626,3 +626,13 @@ input[aria-invalid="true"]{border-color:#a33d37}
 .perm-table{width:100%;table-layout:auto;min-width:760px}
 .perm-table th,.perm-table td{padding:12px 14px;vertical-align:middle}
 .perm-table td small{display:inline-block;margin-inline-start:6px;color:#7d8177}
+/* Two equal fields on one row, and a label that sits with its control. */
+.perm-form{grid-template-columns:1fr 1fr;align-items:start}
+.perm-field{gap:4px}
+.perm-field > span{font-weight:600;color:#3c403a}
+/* A wide table scrolls inside its card instead of bleeding past the edge. */
+.data-panel{overflow-x:auto}
+.data-panel .srv-table{min-width:0;width:100%}
+/* Any table wider than its card scrolls inside the card, never past its edge. */
+.panel,.data-panel,.srv-table-wrap,.table-scroll{overflow-x:auto;max-width:100%}
+.panel .srv-table,.srv-table-wrap .srv-table{min-width:0}
