@@ -10,6 +10,9 @@ const securityHeaders = [
 const config: NextConfig = {
   images: {
     // Product and hero photography lives in the storage bucket; the optimizer serves it right-sized as AVIF/WebP.
+    // AVIF first: it is roughly a third smaller than the JPEG the bucket holds, and the optimizer falls back to
+    // WebP and then to the original for browsers that ask for neither.
+    formats: ['image/avif', 'image/webp'],
     remotePatterns: [{ protocol: 'https', hostname: 'pub-d2261e5d24b44836b200c522409791d7.r2.dev' }],
   },
   async headers() {
