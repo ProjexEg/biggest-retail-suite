@@ -121,6 +121,19 @@ app.use(async (req, res, next) => {
   next();
 });
 const staffOf = (req: express.Request) => (req as any).staff as StaffSession | undefined;
+
+/**
+ * May this account take a return? The answer comes from the permissions the office's matrix gave the account,
+ * which travel with the session. A session with no matrix at all (an offline sign-in restored from the cached
+ * credential) keeps the till trading: the office's own post_sale_return still decides when the return reaches
+ * the cloud, and refusing a refund at a counter with no internet is worse than the check happening a minute later.
+ */
+function mayTakeReturn(staff: { permissions?: string[] }): boolean {
+  const held = staff.permissions;
+  if (!Array.isArray(held) || held.length === 0) return true;
+  return held.includes('sales.return');
+}
+
 // The newest session seen on this PC, so the replay timer has a token to work with.
 let lastActiveSession: StaffSession | null = null;
 const rememberSession = (session: StaffSession | undefined) => { if (session?.accessToken) lastActiveSession = session; };
@@ -804,11 +817,11 @@ app.post('/v1/returns', (req, res) => {
   // would land on no shift at all: the next close would never see it.
   if (!db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_REQUIRED', message: 'افتح وردية قبل تسجيل مرتجع.' });
   const returnStaff = staffOf(req)?.staff;
-  // The same roles the office allows to take a return (post_sale_return). A cashier is on the list, so nobody who
-  // should be handing money back mid-shift is blocked; a role the office would refuse is refused here too.
-  const RETURN_ROLES = ['super_admin', 'admin', 'branch_manager', 'cashier'];
-  if (returnStaff && !RETURN_ROLES.includes(String(returnStaff.role || ''))) {
-    return res.status(403).json({ error: 'FORBIDDEN', message: 'الدور الحالي مش مسموح له يسجّل مرتجع — كلّم مدير الفرع.' });
+  // The office decides who may take a return, through its own permission matrix (sales.return). The till asks
+  // that question instead of matching a role name: the branch signs in with the same account it always had, and
+  // a role the office never invented must not be what stands between a cashier and a refund.
+  if (returnStaff && !mayTakeReturn(returnStaff)) {
+    return res.status(403).json({ error: 'FORBIDDEN', message: 'الحساب ده مش مسموح له يسجّل مرتجع — الإدارة تمنحه صلاحية المرتجعات.' });
   }
   try { return res.status(201).json(createReturn({ ...parsed.data, cashier: returnStaff ? { id: returnStaff.userId, name: returnStaff.displayName || undefined } : undefined })); }
   catch (error) {
