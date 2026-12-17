@@ -113,6 +113,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   const [payNote, setPayNote] = useState('');
   const [note, setNote] = useState('');
   const [needsReserve, setNeedsReserve] = useState(false);
+  const [prints, setPrints] = useState<number | null>(null);
   const activeHolds = reservations.filter((x) => x.status === 'active' && heldNow(x.expires_at));
   const holdEnded = reservations.length > 0 && activeHolds.length === 0 && ['pending','confirmed','preparing','shipped'].includes(String(order?.status || ''));
   // The social account runs the online orders day to day, so it moves them through their states too.
@@ -135,6 +136,8 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
       if (res.error) throw res.error;
       if (!res.data) { setOrder(null);setError('الطلب غير موجود. اقفل التفاصيل وحدّث قائمة الطلبات.');return; }
       setOrder(res.data);
+      const pc = await db.rpc('print_count', { p_kind: 'invoice', p_reference: id });
+      if (typeof pc?.data === 'number') setPrints(pc.data);
       const rs = await db.from('stock_reservations').select('variant_id,status,expires_at,quantity').eq('order_id', id);
       if (rs.error) throw rs.error;
       setReservations(rs.data || []);
@@ -172,6 +175,14 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
     return run(`تم تحديث الحالة: ${ORDER_STATUS[to]}`, () => db.rpc('transition_online_order', { p_order: id, p_status: to }),
       () => setOrder((o: any) => (o ? { ...o, status: to } : o)));
   };
+
+  async function printSheet() {
+    // The log first: a copy that failed at the printer still says it was attempted by this account at this time.
+    await db.rpc('log_print', { p_kind: 'invoice', p_reference: id, p_meta: { order_no: order?.order_no } });
+    window.print();
+    const { data } = await db.rpc('print_count', { p_kind: 'invoice', p_reference: id });
+    if (typeof data === 'number') setPrints(data);
+  }
 
   const customer = order?.customers;
   const wa = order ? orderWhatsApp(order) : { url: '', text: '' };
@@ -241,8 +252,12 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
             </section>
 
             {canShip && <div className="drawer-actions"><button type="button" disabled={busy} className="primary-action" onClick={() => move('shipped')}>تم صرف الطلب من المخزن <ArrowRight size={15}/></button></div>}
-            {/* The warehouse picks against paper: one A4 sheet, printed from the browser, and it goes inside the parcel. */}
-            {isWarehouse && <div className="drawer-actions"><button type="button" className="secondary-action" onClick={() => window.print()}><Printer size={15} /> طباعة الطلب على A4</button></div>}
+            {/* The warehouse picks against paper: one A4 sheet, printed from the browser, and it goes inside the parcel.
+                A second copy is the same sheet with the same number, and the log says who printed it and when. */}
+            <div className="drawer-actions">
+              <button type="button" className="secondary-action" onClick={() => void printSheet()}><Printer size={15} /> {prints ? 'إعادة طباعة الفاتورة' : 'طباعة الطلب على A4'}</button>
+              {prints !== null && prints > 0 && <span className="print-count">طُبعت {prints} مرة</span>}
+            </div>
             {canMove && (NEXT_STATUS[order.status] || []).length > 0 && (
               <section className="drawer-section"><h3>حالة الطلب</h3>
                 {(NEXT_STATUS[order.status] || []).includes('cancelled') && <label className="form-field"><span>سبب الإلغاء (مطلوب عند الإلغاء)</span><input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="مثال: العميل ألغى عبر واتساب" /></label>}

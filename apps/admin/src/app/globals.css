@@ -731,3 +731,6 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
 .label-logo-preview{max-height:26px;max-width:90px;object-fit:contain;border:1px solid #e7eee7;border-radius:6px;background:#fff;padding:2px}
 .label-upload{cursor:pointer}
 .perm-reason{flex:1;min-width:220px;border:1px solid #dfe7df;border-radius:9px;padding:10px 12px}
+
+/* A copy says so: the count sits next to the button that makes it. */
+.print-count{font-size:12px;color:#4b5c52;background:#eef5ef;border-radius:999px;padding:4px 10px;white-space:nowrap}

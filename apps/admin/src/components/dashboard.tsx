@@ -545,6 +545,7 @@ function Labels(_props:{variants?:any[]}) {
   const [grant,setGrant]=useState<any>(null);
   const [reason,setReason]=useState('');
   const [requesting,setRequesting]=useState(false);
+  const [lastPrint,setLastPrint]=useState<any>(null);
   const [saving,setSaving]=useState(false);
   const [savedNote,setSavedNote]=useState('');
   const companyId=ctx?.companyId||'';
@@ -603,6 +604,13 @@ function Labels(_props:{variants?:any[]}) {
     }catch{ setSizes([]); }
     finally{ setLoadingSizes(false); }
   }
+  async function printLabels(setTo?:any){
+    const target = setTo || { product, sizes: chosen, amount };
+    if(!target?.sizes?.length||!ctx?.db) { window.print(); return; }
+    await ctx.db.rpc('log_print',{p_kind:'label',p_reference:(target.product?.id||'unknown'),p_meta:{product:target.product?.name,code:target.product?.code,skus:target.sizes.map((v:any)=>v.sku),copies:target.amount,count:target.sizes.length*target.amount}});
+    setLastPrint(target);
+    window.print();
+  }
   const clear=()=>{setProduct(null);setTerm('');setResults([]);setSizes([]);setPicked([]);setCount('1');setNotFound(false);};
   const toggle=(id:string)=>setPicked(list=>list.includes(id)?list.filter(x=>x!==id):[...list,id]);
   async function uploadLogo(file:File){
@@ -657,6 +665,7 @@ function Labels(_props:{variants?:any[]}) {
           {results.map(r=><li key={r.id}><button type="button" onClick={()=>void pickProduct(r)}>
             <b>{r.name}</b><span className="code-text">{r.code}</span>
             {!r.published && <em>غير منشور</em>}
+            {lastPrint?.product?.id===r.id && <em className="print-count">طُبعت {lastPrint.sizes.length*lastPrint.amount} مرة</em>}
           </button></li>)}
         </ul>}
         {notFound && !searching && <p className="form-hint">لا يوجد منتج بهذا الاسم أو الكود. جرّب جزءًا من الاسم.</p>}
@@ -679,7 +688,8 @@ function Labels(_props:{variants?:any[]}) {
       <div className="label-toolbar">
         <label>عدد النسخ لكل مقاس<input type="number" min="1" max="100" value={count} onChange={e=>setCount(e.target.value)}/></label>
         <button type="button" className="secondary-action" onClick={()=>setPicked(picked.length===sizes.length?[]:sizes.map(v=>v.id))}>{picked.length===sizes.length?'إلغاء تحديد الكل':'تحديد كل المقاسات'}</button>
-        <button type="button" className="primary-action" disabled={!chosen.length} onClick={()=>window.print()}>طباعة {totalLabels} ملصق <ArrowLeft size={16}/></button>
+        <button type="button" className="primary-action" disabled={!chosen.length} onClick={()=>void printLabels()}>طباعة {totalLabels} ملصق <ArrowLeft size={16}/></button>
+        <button type="button" className="secondary-action" disabled={!lastPrint} onClick={()=>void printLabels(lastPrint)}>إعادة طباعة الملصق {lastPrint?`(${lastPrint.sizes.length*lastPrint.amount})`:''}</button>
       </div>
       <p className="label-count-line" aria-live="polite">سيتم طباعة <b>{totalLabels}</b> ملصق: <b>{chosen.length}</b> مقاس/لون × <b>{amount}</b> نسخة لكل مقاس — على ورق {wmm} × {hmm} مم، ملصق واحد في كل صفحة.</p>
     </Panel>}
@@ -697,7 +707,8 @@ function Labels(_props:{variants?:any[]}) {
         <dt>مقاس الملصق</dt><dd>{wmm} × {hmm} مم</dd>
       </dl>
       <div className="drawer-actions">
-        <button type="button" className="primary-action compact" disabled={!chosen.length} onClick={()=>window.print()}>طباعة {totalLabels} ملصق <ArrowLeft size={15}/></button>
+        <button type="button" className="primary-action compact" disabled={!chosen.length} onClick={()=>void printLabels()}>طباعة {totalLabels} ملصق <ArrowLeft size={15}/></button>
+        {lastPrint && <button type="button" className="secondary-action" onClick={()=>void printLabels(lastPrint)}>إعادة طباعة آخر مجموعة ({lastPrint.product?.name} · {lastPrint.sizes.length*lastPrint.amount} ملصق)</button>}
         <button type="button" className="secondary-action" onClick={clear}>إغلاق وإفراغ الاختيار</button>
       </div>
     </Panel>}
