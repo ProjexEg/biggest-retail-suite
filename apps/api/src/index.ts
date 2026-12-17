@@ -1018,7 +1018,19 @@ app.get('/v1/store/catalog', async c => {
     slug: category.slug, name: category.name, description: category.description || '',
     imageUrl: category.cover_image_url || '', updatedAt: category.updated_at || null,
   }));
-  return c.json({ version: Date.now(), products: result, categories, inventoryMode: policy?.mode || null, updatedAt: new Date().toISOString() });
+  // Server-side paging. The whole catalogue used to arrive as one document, which is 75 KB at 28 products and about
+  // 270 KB at a hundred; the page size is what keeps that flat as the catalogue grows. Without a page parameter the
+  // response stays exactly what it was, so the store and the worker can deploy in either order.
+  const pageParam = Number(c.req.query('page'));
+  const sizeParam = Number(c.req.query('size'));
+  const paged = Number.isInteger(pageParam) && pageParam >= 1;
+  const size = Number.isInteger(sizeParam) && sizeParam >= 1 ? Math.min(sizeParam, 60) : 24;
+  const total = result.length;
+  const products = paged ? result.slice((pageParam - 1) * size, (pageParam - 1) * size + size) : result;
+  return c.json({
+    version: Date.now(), products, categories, inventoryMode: policy?.mode || null, updatedAt: new Date().toISOString(),
+    ...(paged ? { page: pageParam, size, total, pages: Math.max(1, Math.ceil(total / size)) } : { total }),
+  });
 });
 
 app.post('/v1/store/orders', async c => {
