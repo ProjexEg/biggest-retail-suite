@@ -338,6 +338,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
             {search && <button type="button" className="srv-clear" onClick={() => setSearch('')} aria-label="مسح البحث"><X size={13} /></button>}
           </label>
         )}
+        {filters.length > 0 && <span className="srv-filter-caption">تصفية القائمة</span>}
         {filters.map((f) => (
           <label key={f.key} className="srv-filter"><span>{f.label}</span>
             {f.kind === 'select' ? (
