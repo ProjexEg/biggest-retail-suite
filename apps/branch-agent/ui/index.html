@@ -272,6 +272,7 @@ table.grid tr:last-child td{border-bottom:0}
   <button class="mod" data-view="purchasing"><i></i> المشتريات والتوريدات</button>
   <button class="mod" data-view="requests"><i></i> طلب صلاحية</button>
   <button class="mod" data-view="labels"><i></i> الملصقات</button>
+  <button class="mod" data-view="prints"><i></i> سجل الطباعة</button>
 </nav>
 <div class="workspace" id="workspace">
   <main class="main">
@@ -339,7 +340,7 @@ table.grid tr:last-child td{border-bottom:0}
           <label class="date-box">إلى <input type="date" lang="ar-EG" id="returnsTo"/></label>
           <button class="btn" data-clear="returns">مسح</button>
         </div></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>رقم المستند</th><th>الفرع</th><th>الفاتورة الأصلية</th><th>السبب</th><th>القطع</th></tr></thead><tbody id="returnsList"></tbody></table></div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>رقم المستند</th><th>الفرع</th><th>الفاتورة الأصلية</th><th>السبب</th><th>القطع</th><th>طباعة</th></tr></thead><tbody id="returnsList"></tbody></table></div>
       </div>
     </section>
 
@@ -382,7 +383,7 @@ table.grid tr:last-child td{border-bottom:0}
     </section>
 
     <section id="reportsView" class="hidden">
-      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>التقارير</h2><small id="reportsMeta">تقارير الفرع من بياناته المسجلة</small><div class="row-actions"><button class="btn small" id="reportsReload">تحديث</button><button class="btn small" id="reportsCsv">تصدير CSV</button></div></div>
+      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>التقارير</h2><small id="reportsMeta">تقارير الفرع من بياناته المسجلة</small><div class="row-actions"><button class="btn small" id="reportsPrint">طباعة التقرير</button> <button class="btn small" id="reportsReload">تحديث</button><button class="btn small" id="reportsCsv">تصدير CSV</button></div></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed">
           <div class="tabs-row" id="reportsTabs">
             <button class="tab active" data-report="sales">المبيعات والأرباح</button>
@@ -468,10 +469,18 @@ table.grid tr:last-child td{border-bottom:0}
             <button class="btn small" id="labelsAll">تحديد كل المقاسات</button>
             <label>طابعة الملصقات<select id="labelsPrinter"></select></label>
             <button class="btn small" id="labelsSavePrinter">حفظ الطابعة</button>
+            <button class="btn small" id="labelsReprint">إعادة طباعة الملصق</button>
             <button class="btn primary" id="labelsPrint">طباعة الملصقات</button>
           </div>
           <p id="labelsCountLine" class="label-count-line" aria-live="polite">اختَر منتجًا أولًا.</p>
         </div>
+      </div>
+    </section>
+
+    <section id="printsView" class="hidden">
+      <div class="card">
+        <div class="card-head"><h2>سجل الطباعة</h2><small id="printsMeta">كل مستند اتطبع من الجهاز</small><button class="btn small" id="printsReload">تحديث</button></div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>النوع</th><th>المستند</th><th>العنوان</th><th>التاريخ</th><th>اللي طبع</th><th>أول طباعة/نسخة</th><th>إعادة طباعة</th></tr></thead><tbody id="printsList"></tbody></table></div>
       </div>
     </section>
   </main>
@@ -929,6 +938,7 @@ $('settingsBtn').onclick=()=>window.branchConfig.openSettings();
 <script src="permit.js"></script>
 <script src="vendor/qrcode-generator.js"></script>
 <script src="vendor/jsbarcode.all.min.js"></script>
+<script src="prints.js"></script>
 <script src="labels.js"></script>
 <script src="office.js"></script>
 </body>

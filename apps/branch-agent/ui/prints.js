@@ -1,0 +1,100 @@
+// The A4 documents the till prints besides the invoice and the transfer permit: a return slip, a purchase order and
+// a report. They share one layout so the shop's paper looks like one shop's paper, and every one of them can be
+// rebuilt from its own record when it has to be printed again.
+window.PRINTS = (function () {
+  const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const date = (value) => (value ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(value))) : '—');
+  const num = (value) => Number(value || 0).toLocaleString('en-US');
+  const money = (minor) => (Number(minor || 0) / 100).toFixed(2);
+
+  function docA4(options) {
+    const title = options.title || 'مستند';
+    const meta = options.meta || [];
+    const columns = options.columns || [];
+    const rows = options.rows || [];
+    return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+  @page { size: A4 portrait; margin: 14mm }
+  * { box-sizing: border-box }
+  body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #111; font-size: 12px; margin: 0 }
+  .head { display: flex; justify-content: space-between; border-bottom: 2px solid #111; padding-bottom: 8px }
+  .head h1 { font-size: 18px; margin: 0 0 4px }
+  .sub { font-size: 11px; color: #444 }
+  .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 12px 0 }
+  .meta div { border-bottom: 1px dotted #bbb; padding: 3px 0 }
+  .meta span { color: #555; font-size: 10px }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px }
+  th, td { border: 1px solid #999; padding: 6px; font-size: 11px }
+  th { background: #f0f0f0 }
+  .mono { font-family: Consolas, monospace; direction: ltr; text-align: left }
+  .foot { margin-top: 16px; display: flex; justify-content: space-between; font-size: 11px; color: #333 }
+</style></head><body>
+  <div class="head">
+    <div><h1>${esc(title)}</h1><div class="sub">${esc(options.company || 'BIGGEST')}${options.subtitle ? ' · ' + esc(options.subtitle) : ''}</div></div>
+    <div class="sub">${esc(date(new Date().toISOString()))}</div>
+  </div>
+  <div class="meta">${meta.map((pair) => `<div><span>${esc(pair[0])}</span><br><b>${esc(pair[1])}</b></div>`).join('')}</div>
+  <table><thead><tr>${columns.map((column) => `<th>${esc(column)}</th>`).join('')}</tr></thead>
+  <tbody>${rows.length ? rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${columns.length || 1}">لا أسطر</td></tr>`}</tbody></table>
+  ${options.footer ? `<div class="foot"><span>${esc(options.footer)}</span><span>${esc(options.company || 'BIGGEST')}</span></div>` : ''}
+</body></html>`;
+  }
+
+  function returnSlip(row, company) {
+    const lines = row.return_lines || [];
+    return docA4({
+      title: 'إشعار مرتجع',
+      company,
+      subtitle: row.branches?.name || '',
+      meta: [
+        ['رقم المرتجع', row.document_no || '—'],
+        ['الفاتورة الأصلية', row.sales?.invoice_no || '—'],
+        ['التاريخ', date(row.created_at)],
+        ['السبب', row.reason || '—'],
+        ['الفرع', row.branches?.name || '—'],
+        ['إجمالي المرتجع', money(lines.reduce((sum, line) => sum + Number(line.refund_minor || 0), 0))],
+      ],
+      columns: ['الصنف', 'الكود', 'المقاس', 'اللون', 'الكمية', 'قيمة المرتجع'],
+      rows: lines.map((line) => [
+        line.variants?.models?.name || '—', line.variants?.sku || '—', line.variants?.size || '—',
+        line.variants?.color_name || '—', num(line.quantity), money(line.refund_minor),
+      ]),
+      footer: 'توقيع العميل ____________________        توقيع الكاشير ____________________',
+    });
+  }
+
+  function purchaseOrder(row, company) {
+    const lines = row.purchase_receipt_lines || [];
+    return docA4({
+      title: 'أمر توريد',
+      company,
+      subtitle: row.supplier_name || '',
+      meta: [
+        ['رقم التوريد', row.document_no || '—'],
+        ['المورد', row.supplier_name || '—'],
+        ['التاريخ', date(row.occurred_at)],
+        ['المصدر', row.source || '—'],
+        ['المستلم', row.cashier_name || '—'],
+        ['الإجمالي', money(row.total_cost_minor)],
+      ],
+      columns: ['الكود', 'الكمية', 'تكلفة الوحدة', 'الإجمالي'],
+      rows: lines.map((line) => [line.sku || '—', num(line.quantity), money(line.unit_cost_minor), money(Number(line.quantity || 0) * Number(line.unit_cost_minor || 0))]),
+      footer: 'توقيع المورد ____________________        توقيع المستلم ____________________',
+    });
+  }
+
+  /** A report is printed from the numbers on the screen, so a reprint shows the same numbers it was printed with. */
+  function report(summary, company) {
+    const rows = (summary && summary.rows) || [];
+    return docA4({
+      title: (summary && summary.title) || 'تقرير',
+      company,
+      subtitle: (summary && summary.subtitle) || '',
+      meta: (summary && summary.meta) || [],
+      columns: (summary && summary.columns) || ['البند', 'القيمة'],
+      rows,
+      footer: 'طُبع من برنامج الفرع',
+    });
+  }
+
+  return { docA4, returnSlip, purchaseOrder, report };
+})();

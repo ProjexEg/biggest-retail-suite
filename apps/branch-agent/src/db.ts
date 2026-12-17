@@ -108,6 +108,19 @@ db.exec(`create table if not exists cashboxes(id text primary key, name text, br
 // paper; this counts what this counter printed, which is what returns.max_reprints limits.
 db.exec(`create table if not exists sale_prints(id text primary key, invoice_no text not null, sale_id text, printed_at text not null, reprint integer not null default 0)`);
 db.exec('create index if not exists sale_prints_invoice on sale_prints(invoice_no)');
+// Who printed what. A copy has to be tellable apart from the first print, and the till has to say whose hand
+// sent it: the same invoice can be reprinted by the cashier, the manager or the office.
+try { db.exec('alter table sale_prints add column printed_by text'); } catch { /* already there */ }
+try { db.exec('alter table sale_prints add column printed_name text'); } catch { /* already there */ }
+db.exec(`create table if not exists label_prints(id text primary key, product_id text, product_name text, variants text not null,
+  copies integer not null default 1, printed_at text not null, printed_by text, printed_name text, reprint integer not null default 0)`);
+db.exec('create index if not exists label_prints_at on label_prints(printed_at)');
+// Every document that came out of a printer, whatever it was: invoice, receipt, label, permit, return slip,
+// purchase order, report. The kind and the reference are enough to rebuild it, and the row says whose hand sent it.
+db.exec(`create table if not exists print_events(id text primary key, kind text not null, ref text not null, title text,
+  params text, channel text, printed_at text not null, printed_by text, printed_name text, reprint integer not null default 0)`);
+db.exec('create index if not exists print_events_at on print_events(printed_at)');
+db.exec('create index if not exists print_events_ref on print_events(kind, ref)');
 
 /** A company setting as the till sees it: the value the office set, else the office's default for that key,
  *  else the fallback the caller names. Read on every call, never cached, so a value changed at 10am applies

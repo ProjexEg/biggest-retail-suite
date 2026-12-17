@@ -76,6 +76,8 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/cloud\/(?:orders|purchases|supplier-returns|stock-counts|permission-actions|permission-requests)(?:\?[^#]*)?$/,
     // Labels: the design row, and the catalogue the till prints from.
     /^\/v1\/labels\/(?:template|products|sizes)(?:\?[^#]*)?$/,
+    /^\/v1\/labels\/last$/,
+    /^\/v1\/prints\/recent(?:\?[^#]*)?$/,
   ].some((rule) => rule.test(pathname));
   if (method === 'POST') return [
     /^\/v1\/sales$/,
@@ -93,6 +95,8 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/cloud\/orders\/[0-9a-f-]{36}\/status$/i,
     /^\/v1\/cloud\/permission-requests$/,
     /^\/v1\/labels\/printer$/,
+    /^\/v1\/labels\/printed$/,
+    /^\/v1\/prints\/record$/,
   ].some((rule) => rule.test(pathname));
   return false;
 }

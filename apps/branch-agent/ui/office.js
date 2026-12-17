@@ -20,6 +20,7 @@ window.OFFICE = (function () {
     purchasing: { eyebrow: 'PURCHASING', title: 'المشتريات والتوريدات', hint: 'توريدات الموردين وتكلفتها، مرتجعات الموردين، والجرد.' },
     requests: { eyebrow: 'PERMISSIONS', title: 'طلب صلاحية', hint: 'اطلب الصلاحية اللي محتاجها بسببها، وتابع رد الإدارة.' },
     labels: { eyebrow: 'LABELS', title: 'ملصقات المنتجات', hint: 'اطبع ملصقات المنتج بالمقاسات اللي تختارها على طابعة الملصقات، بتصميم الإدارة.' },
+    prints: { eyebrow: 'PRINT LOG', title: 'سجل الطباعة', hint: 'كل مستند اتطبع من الجهاز — وزر واحد يعيد طباعة أي واحد بنفس الرقم والمحتوى.' },
   };
   const STATUS = {
     draft: ['مسودة', 'amber'], approved: ['معتمد', 'blue'], preparing: ['قيد التجهيز', 'blue'],
@@ -68,6 +69,13 @@ window.OFFICE = (function () {
   const cache = {};
 
   const api = (path, options) => P.request(path, options);
+
+  /** Every print leaves a row: what, which document, whose hand, and whether it was a copy. */
+  async function recordPrint(kind, ref, title, params, channel, reprint) {
+    try {
+      await api('/v1/prints/record', { method: 'POST', body: JSON.stringify({ kind, ref, title, params: params || {}, channel: channel || '', reprint: Boolean(reprint) }) });
+    } catch { /* a failed log must never fail the print the cashier is holding */ }
+  }
   const savedToken = () => localStorage.getItem(SESSION_KEY) || '';
 
   // --- sign in ---------------------------------------------------------------------------
@@ -286,7 +294,7 @@ window.OFFICE = (function () {
   // way it decides on the website. A screen nobody's role holds stays hidden; a screen the role does hold opens.
   // purchasing hangs on the stock keys (a delivery and a count are stock work) and requests on nothing: every account
   // may ask for a permission, that is what the screen is for.
-  const VIEW_PERMISSIONS = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', reports: 'reports', branches: 'branches', orders: 'orders', purchasing: 'stock', labels: 'catalog' };
+  const VIEW_PERMISSIONS = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', reports: 'reports', branches: 'branches', orders: 'orders', purchasing: 'stock', labels: 'catalog', prints: 'sales' };
   /** A warehouse account is not a cashier with things hidden: it works in the warehouse. The counter screens
    *  (sell, shifts) are not its job, and its stock screen is already its own location's stock, so it lands on
    *  stock instead of on a selling screen it cannot use. */
@@ -321,7 +329,7 @@ window.OFFICE = (function () {
     view = next;
     void applyPermissions();
     document.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === next));
-    const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'shiftsView', 'reportsView', 'branchesView', 'ordersView', 'purchasingView', 'requestsView', 'labelsView'];
+    const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'shiftsView', 'reportsView', 'branchesView', 'ordersView', 'purchasingView', 'requestsView', 'labelsView', 'printsView'];
     sections.forEach((id) => $(id).classList.toggle('hidden', id !== `${next}View`));
     $('cartAside').classList.toggle('hidden', next !== 'sell');
     $('workspace').classList.toggle('wide', next !== 'sell');
@@ -351,6 +359,7 @@ window.OFFICE = (function () {
       else if (name === 'purchasing') await loadPurchasing();
       else if (name === 'requests') await loadRequests();
       else if (name === 'labels') await loadLabels();
+      else if (name === 'prints') await loadPrints();
     } catch (error) {
       renderError(name, error);
     }
@@ -549,7 +558,9 @@ window.OFFICE = (function () {
     $('transferSubmit').classList.add('hidden');
     $('printPermitBtn').onclick = async () => {
       const result = await window.branchConfig.printDocument(window.PERMIT.html(row, context?.company?.name), 'a4');
-      if (!result?.ok) P.message('تعذر إرسال إذن التحويل للطابعة.', 'error');
+      if (!result?.ok) { P.message('تعذر إرسال إذن التحويل للطابعة.', 'error'); return; }
+      await recordPrint('permit', row.document_no, 'إذن تحويل', { transferId: row.id }, 'a4');
+      P.message(`تم إرسال إذن التحويل ${row.document_no} للطابعة.`);
     };
     P.openDialog('transferDialog');
   }
@@ -739,7 +750,9 @@ window.OFFICE = (function () {
     const invoice = toInvoice(sale);
     $('salePrintA4').onclick = async () => {
       const result = await window.branchConfig.printDocument(window.INVOICE.html(invoice, context?.company?.name), 'a4');
-      if (!result?.ok) P.message('تعذر إرسال الفاتورة للطابعة.', 'error');
+      if (!result?.ok) { P.message('تعذر إرسال الفاتورة للطابعة.', 'error'); return; }
+      await recordPrint('invoice', sale.invoice_no, 'فاتورة', { saleId: sale.id }, 'a4');
+      P.message(`تم إرسال الفاتورة ${sale.invoice_no} للطابعة.`);
     };
     $('salePrintReceipt').onclick = async () => { await printReceipt(sale, invoice); };
     // The same correction, reachable from the invoice itself.
@@ -782,12 +795,15 @@ window.OFFICE = (function () {
         };
         const bitmap = await window.RECEIPT.render(model, true, status.width || 576);
         await api('/v1/print/bitmap', { method: 'POST', body: JSON.stringify({ invoiceNo: sale.invoice_no, reprint: true, bitmap }) });
+        await recordPrint('receipt', sale.invoice_no, 'إيصال', { saleId: sale.id }, 'escpos', true);
         P.message('تم إرسال الإيصال للطابعة.');
-        return;
-      } catch (error) { P.message('تعذرت الطباعة على الطابعة: ' + error.message, 'error'); return; }
+        return true;
+      } catch (error) { P.message('تعذرت الطباعة على الطابعة: ' + error.message, 'error'); return false; }
     }
     const result = await window.branchConfig.printDocument(window.INVOICE.receiptHtml(invoice, context?.company?.name), 'receipt');
-    if (!result?.ok) P.message('تعذر إرسال الإيصال للطابعة.', 'error');
+    if (!result?.ok) { P.message('تعذر إرسال الإيصال للطابعة.', 'error'); return false; }
+    await recordPrint('receipt', sale.invoice_no, 'إيصال', { saleId: sale.id }, 'receipt', true);
+    return true;
   }
 
   // --- returns ---------------------------------------------------------------------------
@@ -809,8 +825,19 @@ window.OFFICE = (function () {
         <td>${esc(row.sales?.invoice_no || '—')}</td>
         <td>${esc(row.reason || '—')}</td>
         <td>${pieces}</td>
+        <td class="row-actions"><button class="btn small" data-return-print="${esc(row.id)}">طباعة الإشعار</button></td>
       </tr>`;
-    }, '<tr><td colspan="5"><div class="empty"><b>لا توجد مرتجعات</b>سجّل مرتجع من الفاتورة فوق.</div></td></tr>', () => loadReturns(false).catch(() => {}));
+    }, '<tr><td colspan="6"><div class="empty"><b>لا توجد مرتجعات</b>سجّل مرتجع من الفاتورة فوق.</div></td></tr>', () => loadReturns(false).catch(() => {}));
+    $('returnsList').querySelectorAll('[data-return-print]').forEach((button) => {
+      button.onclick = async () => {
+        const row = (cache.returns || []).find((item) => item.id === button.dataset.returnPrint);
+        if (!row) return;
+        const result = await window.branchConfig.printDocument(window.PRINTS.returnSlip(row, context?.company?.name), 'a4');
+        if (!result?.ok) return P.message('تعذر إرسال إشعار المرتجع للطابعة.', 'error');
+        await recordPrint('return', row.document_no, 'إشعار مرتجع', { returnId: row.id }, 'a4');
+        P.message(`تم إرسال إشعار المرتجع ${row.document_no} للطابعة.`);
+      };
+    });
     bindFilters('returns', () => loadReturns(false).catch(() => {}));
   }
 
@@ -1316,7 +1343,7 @@ window.OFFICE = (function () {
     $('purchasingMeta').textContent = `${deliveries.length} توريد · ${returns.length} مرتجع · ${counts.length} جرد`;
     if (purchaseTab === 'deliveries') renderPaged('purchasesList', shownDeliveries, (row) => {
       const units = (row.purchase_receipt_lines || []).reduce((sum, line) => sum + Number(line.quantity || 0), 0);
-      return `<tr><td><span class="code">${esc(row.document_no || '—')}</span></td><td>${esc(row.supplier_name || '—')}</td><td>${units}</td><td>${money(row.total_cost_minor)}</td><td>${esc(row.cashier_name || '—')}</td><td>${date(row.occurred_at)}</td></tr>`;
+      return `<tr><td><span class="code">${esc(row.document_no || '—')}</span></td><td>${esc(row.supplier_name || '—')}</td><td>${units}</td><td>${money(row.total_cost_minor)}</td><td>${esc(row.cashier_name || '—')}</td><td>${date(row.occurred_at)}</td><td class="row-actions"><button class="btn small" data-purchase-print="${esc(row.id)}">طباعة الأمر</button></td></tr>`;
     }, '<tr><td colspan="6"><div class="empty"><b>لا توريدات</b>سجّل توريد من زر «توريد جديد».</div></td></tr>', () => loadPurchasing().catch(() => {}));
     if (purchaseTab === 'returns') renderPaged('supplierReturnsList', shownReturns, (row) => `<tr><td><span class="code">${esc(row.document_no || '—')}</span></td><td>${esc(row.supplier_name || '—')}</td><td>${esc(row.sku || '—')}</td><td>${Number(row.quantity || 0)}</td><td>${money(row.cost_minor)}</td><td>${esc(row.reason || '—')}</td><td>${date(row.occurred_at)}</td></tr>`,
       '<tr><td colspan="7"><div class="empty"><b>لا مرتجعات موردين</b></div></td></tr>', () => loadPurchasing().catch(() => {}));
@@ -1324,6 +1351,16 @@ window.OFFICE = (function () {
       const delta = (row.stock_count_lines || []).reduce((sum, line) => sum + Number(line.delta || 0), 0);
       return `<tr><td><span class="code">${esc(row.count_id || '—')}</span></td><td>${esc(row.reason || '—')}</td><td>${delta > 0 ? '+' : ''}${delta}</td><td>${esc(row.cashier_name || '—')}</td><td>${date(row.occurred_at)}</td></tr>`;
     }, '<tr><td colspan="5"><div class="empty"><b>لا جرد مسجل</b></div></td></tr>', () => loadPurchasing().catch(() => {}));
+    document.querySelectorAll('[data-purchase-print]').forEach((button) => {
+      button.onclick = async () => {
+        const row = (cache.purchases || []).find((item) => item.id === button.dataset.purchasePrint);
+        if (!row) return;
+        const result = await window.branchConfig.printDocument(window.PRINTS.purchaseOrder(row, context?.company?.name), 'a4');
+        if (!result?.ok) return P.message('تعذر إرسال أمر التوريد للطابعة.', 'error');
+        await recordPrint('purchase', row.document_no, 'أمر توريد', { receiptId: row.id }, 'a4');
+        P.message(`تم إرسال أمر التوريد ${row.document_no} للطابعة.`);
+      };
+    });
   }
 
   // --- asking for a permission ---------------------------------------------------------------
@@ -1353,6 +1390,100 @@ window.OFFICE = (function () {
       P.message('تم إرسال الطلب للإدارة.');
       await loadRequests();
     } catch (error) { P.message(error.message, 'error'); }
+  }
+
+  // --- the print log -------------------------------------------------------------------------
+  // Every document the till has printed, with the one button that brings it out again: same number, same content,
+  // and a new row saying it was a copy.
+  const PRINT_KIND_LABELS = { invoice: 'فاتورة', receipt: 'إيصال', label: 'ملصقات', permit: 'إذن تحويل', return: 'إشعار مرتجع', purchase: 'أمر توريد', report: 'تقرير' };
+
+  async function loadPrints(force) {
+    let rows = [];
+    try { rows = await api('/v1/prints/recent?limit=100'); } catch (error) { $('printsMeta').textContent = error.message || 'تعذر قراءة سجل الطباعة'; return; }
+    cache.prints = rows || [];
+    $('printsMeta').textContent = `${cache.prints.length} عملية طباعة · الأحدث فوق`;
+    const body = $('printsList');
+    if (!cache.prints.length) { body.innerHTML = '<tr><td colspan="7"><div class="empty"><b>لا طباعة مسجلة</b>أول مستند يتطبع هيظهر هنا، وتقدر تعيد طباعته من نفس المكان.</div></td></tr>'; return; }
+    body.innerHTML = cache.prints.map((row, index) => `<tr>
+      <td>${esc(PRINT_KIND_LABELS[row.kind] || row.kind)}</td>
+      <td><b class="code">${esc(row.ref || '—')}</b></td>
+      <td>${esc(row.title || '—')}</td>
+      <td>${date(row.printed_at)}</td>
+      <td>${esc(row.printed_name || '—')}</td>
+      <td>${Number(row.reprint) ? '<span class="state amber">نسخة</span>' : '<span class="state green">أول طباعة</span>'}</td>
+      <td class="row-actions"><button class="btn small" data-reprint="${index}">إعادة طباعة</button></td>
+    </tr>`).join('');
+    body.querySelectorAll('[data-reprint]').forEach((button) => {
+      button.onclick = () => { void reprintDocument(cache.prints[Number(button.dataset.reprint)]); };
+    });
+  }
+
+  async function reprintDocument(entry) {
+    if (!entry) return;
+    const params = entry.params || {};
+    try {
+      if (entry.kind === 'invoice') {
+        const sale = await api(`/v1/cloud/sales/${params.saleId}`);
+        const result = await window.branchConfig.printDocument(window.INVOICE.html(toInvoice(sale), context?.company?.name), 'a4');
+        if (!result?.ok) throw new Error('تعذر إرسال الفاتورة للطابعة.');
+        await recordPrint('invoice', sale.invoice_no, 'فاتورة', { saleId: sale.id }, 'a4', true);
+        P.message(`أُعيدت طباعة الفاتورة ${sale.invoice_no}.`);
+      } else if (entry.kind === 'receipt') {
+        const sale = await api(`/v1/cloud/sales/${params.saleId}`);
+        if (await printReceipt(sale, toInvoice(sale))) P.message(`أُعيد طباعة إيصال ${sale.invoice_no}.`);
+      } else if (entry.kind === 'permit') {
+        const rows = (await fetchMirror('transfers')).rows || [];
+        const row = rows.find((item) => item.id === params.transferId);
+        if (!row) throw new Error('التحويل مش موجود في نسخة الفرع.');
+        const result = await window.branchConfig.printDocument(window.PERMIT.html(row, context?.company?.name), 'a4');
+        if (!result?.ok) throw new Error('تعذر إرسال إذن التحويل للطابعة.');
+        await recordPrint('permit', row.document_no, 'إذن تحويل', { transferId: row.id }, 'a4', true);
+        P.message(`أُعيد طباعة إذن التحويل ${row.document_no}.`);
+      } else if (entry.kind === 'return') {
+        const rows = (await fetchMirror('returns')).rows || [];
+        const row = rows.find((item) => item.id === params.returnId);
+        if (!row) throw new Error('المرتجع مش موجود في نسخة الفرع.');
+        const result = await window.branchConfig.printDocument(window.PRINTS.returnSlip(row, context?.company?.name), 'a4');
+        if (!result?.ok) throw new Error('تعذر إرسال إشعار المرتجع للطابعة.');
+        await recordPrint('return', row.document_no, 'إشعار مرتجع', { returnId: row.id }, 'a4', true);
+        P.message(`أُعيد طباعة إشعار المرتجع ${row.document_no}.`);
+      } else if (entry.kind === 'purchase') {
+        const rows = await api('/v1/cloud/purchases');
+        const row = (rows || []).find((item) => item.id === params.receiptId);
+        if (!row) throw new Error('أمر التوريد مش موجود.');
+        const result = await window.branchConfig.printDocument(window.PRINTS.purchaseOrder(row, context?.company?.name), 'a4');
+        if (!result?.ok) throw new Error('تعذر إرسال أمر التوريد للطابعة.');
+        await recordPrint('purchase', row.document_no, 'أمر توريد', { receiptId: row.id }, 'a4', true);
+        P.message(`أُعيد طباعة أمر التوريد ${row.document_no}.`);
+      } else if (entry.kind === 'label') {
+        await reprintLabels();
+      } else if (entry.kind === 'report') {
+        const result = await window.branchConfig.printDocument(window.PRINTS.report(params.summary || {}, context?.company?.name), 'a4');
+        if (!result?.ok) throw new Error('تعذر إرسال التقرير للطابعة.');
+        await recordPrint('report', entry.ref, (params.summary && params.summary.title) || 'تقرير', { summary: params.summary || {} }, 'a4', true);
+        P.message('أُعيد طباعة التقرير.');
+      } else {
+        throw new Error('نوع المستند ده مش معروف للبرنامج.');
+      }
+      await loadPrints();
+    } catch (error) {
+      P.message(error.message || 'تعذر إعادة الطباعة.', 'error');
+    }
+  }
+
+  /** The report on the screen, printed as it stands: the same numbers, then the same numbers again on a reprint. */
+  async function printReport() {
+    const table = $('reportsList') ? $('reportsList').querySelector('table') : null;
+    if (!table) return P.message('افتح تقريرًا الأول.', 'error');
+    const columns = [...table.querySelectorAll('thead th')].map((cell) => cell.textContent.trim());
+    const rows = [...table.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((cell) => cell.textContent.trim()));
+    if (!rows.length) return P.message('التقرير فاضي — مفيش أسطر تتطبع.', 'error');
+    const title = $('reportsTitle') ? $('reportsTitle').textContent.trim() : 'تقرير';
+    const summary = { title: title || 'تقرير', subtitle: context?.branch?.name || '', meta: [['الفرع', context?.branch?.name || '—'], ['وقت الطباعة', new Date().toLocaleString('ar-EG')]], columns, rows };
+    const result = await window.branchConfig.printDocument(window.PRINTS.report(summary, context?.company?.name), 'a4');
+    if (!result?.ok) return P.message('تعذر إرسال التقرير للطابعة.', 'error');
+    await recordPrint('report', `${title || 'تقرير'} · ${new Date().toISOString().slice(0, 16)}`, title || 'تقرير', { summary }, 'a4');
+    P.message('تم إرسال التقرير للطابعة.');
   }
 
   // --- product labels ----------------------------------------------------------------------
@@ -1442,30 +1573,61 @@ window.OFFICE = (function () {
     $('labelsPrint').disabled = !total;
   }
 
-  async function printLabels() {
-    const chosen = labelState.sizes.filter((variant) => labelState.picked.has(variant.id));
-    const copies = labelCopies();
-    if (!chosen.length) return P.message('اختَر مقاسًا واحدًا على الأقل.', 'error');
+  /** Print a label set, from the screen or from the log. One path, so a reprint is the same document. */
+  async function printLabelSet(set, reprint) {
     const printer = $('labelsPrinter').value || '';
-    if (!printer) return P.message(window.LABELS.errorText('LABEL_PRINTER_REQUIRED'), 'error');
+    if (!printer) { P.message(window.LABELS.errorText('LABEL_PRINTER_REQUIRED'), 'error'); return false; }
     const template = labelState.template || {};
+    const variants = set.variants || [];
     const items = [];
-    for (const variant of chosen) {
-      for (let copy = 0; copy < copies; copy += 1) {
-        items.push({ sku: variant.sku, size: variant.size, color: variant.color, price_minor: variant.price_minor, name: labelState.product?.name });
+    for (const variant of variants) {
+      for (let copy = 0; copy < Number(set.copies || 1); copy += 1) {
+        items.push({ sku: variant.sku, size: variant.size, color: variant.color, price_minor: variant.price_minor, name: set.productName });
       }
     }
     const html = window.LABELS.document({ items, template, company: context?.company?.name || 'BIGGEST' });
     $('labelsPrint').disabled = true;
     try {
       const result = await window.branchConfig.printLabels({ html, widthMm: Number(template.width_mm || 50), heightMm: Number(template.height_mm || 30), printer });
-      if (result && result.ok) P.message(`تم إرسال ${items.length} ملصق إلى ${printer}.`);
-      else P.message(window.LABELS.errorText(result && result.error), 'error');
-    } catch (error) {
-      P.message(error.message || 'تعذر إرسال الملصقات للطابعة.', 'error');
+      if (!result || !result.ok) { P.message(window.LABELS.errorText(result && result.error), 'error'); return false; }
+      try {
+        await api('/v1/labels/printed', { method: 'POST', body: JSON.stringify({
+          productId: set.productId || '', productName: set.productName || '', copies: Number(set.copies || 1),
+          reprint: Boolean(reprint), variants: variants.map((variant) => ({ id: variant.id, sku: variant.sku, size: variant.size, color: variant.color })),
+        }) });
+      } catch { /* the label is on its way; the log can be behind without stopping the paper */ }
+      P.message(`تم إرسال ${items.length} ملصق إلى ${printer}${reprint ? ' — نسخة' : ''}.`);
+      return true;
     } finally {
       renderLabelCount();
     }
+  }
+
+  async function printLabels() {
+    const chosen = labelState.sizes.filter((variant) => labelState.picked.has(variant.id));
+    if (!chosen.length) return P.message('اختَر مقاسًا واحدًا على الأقل.', 'error');
+    await printLabelSet({
+      productId: labelState.product?.id || '',
+      productName: labelState.product?.name || '',
+      copies: labelCopies(),
+      variants: chosen,
+    }, false);
+  }
+
+  /** The same set again, without repeating the search: the last label set the till printed. */
+  async function reprintLabels() {
+    let last = null;
+    try { last = await api('/v1/labels/last'); } catch { last = null; }
+    if (!last || !last.set || !(last.set.variants || []).length) return P.message('مفيش ملصقات اتعملت قبل كده على الجهاز ده.', 'error');
+    const set = last.set;
+    if (set.productId && !set.variants.every((variant) => variant.price_minor)) {
+      try {
+        const sizes = await api(`/v1/labels/sizes?product=${encodeURIComponent(set.productId)}`);
+        const byId = new Map((sizes || []).map((variant) => [variant.id, variant]));
+        set.variants = set.variants.map((variant) => ({ ...variant, price_minor: byId.get(variant.id)?.price_minor ?? variant.price_minor }));
+      } catch { /* prices come back when the catalogue does; the label still prints without one */ }
+    }
+    await printLabelSet(set, true);
   }
 
   async function saveLabelPrinter() {
@@ -1494,6 +1656,8 @@ window.OFFICE = (function () {
   $('newSupplierReturn').onclick = () => window.openStock && window.openStock('return');
   $('newCount').onclick = () => window.openStock && window.openStock('count');
   $('requestsReload').onclick = () => loadRequests().catch(() => {});
+  $('printsReload').onclick = () => loadPrints(true).catch(() => {});
+  $('reportsPrint').onclick = () => { printReport().catch((error) => P.message(error.message || 'تعذر طباعة التقرير.', 'error')); };
   $('labelsReload').onclick = () => loadLabels(true).catch(() => {});
   $('labelsSearch').addEventListener('input', () => { clearTimeout(labelSearchTimer); labelSearchTimer = setTimeout(() => { searchLabels().catch(() => {}); }, 250); });
   $('labelsCount').addEventListener('input', renderLabelCount);
@@ -1504,6 +1668,7 @@ window.OFFICE = (function () {
   };
   $('labelsSavePrinter').onclick = saveLabelPrinter;
   $('labelsPrint').onclick = printLabels;
+  $('labelsReprint').onclick = () => { reprintLabels().catch((error) => P.message(error.message || 'تعذر إعادة طباعة الملصق.', 'error')); };
   $('requestSubmit').onclick = sendPermissionRequest;
   $('salesReload').onclick = () => loadSales(true).catch((error) => renderError('sales', error));
   $('returnsReload').onclick = () => loadReturns(true).catch((error) => renderError('returns', error));

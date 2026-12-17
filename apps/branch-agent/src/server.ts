@@ -1397,6 +1397,107 @@ app.post('/v1/labels/printer', (req, res) => {
   }
 });
 
+// --- The print log ----------------------------------------------------------------------
+// Anything that comes out of a printer is recorded here with enough to print it again: the kind, the document's
+// own number, and the parameters that find the record again. A copy is a row with reprint = 1, so it can never be
+// mistaken for the first print, and printed_name says whose hand sent it.
+const PRINT_KINDS = new Set(['invoice', 'receipt', 'label', 'permit', 'return', 'purchase', 'report']);
+
+app.post('/v1/prints/record', (req, res) => {
+  const parsed = z.object({
+    kind: z.string().min(1).max(20),
+    ref: z.string().min(1).max(80),
+    title: z.string().max(200).optional(),
+    channel: z.string().max(20).optional(),
+    params: z.record(z.any()).optional(),
+    reprint: z.boolean().optional(),
+  }).safeParse(req.body);
+  if (!parsed.success || !PRINT_KINDS.has(parsed.data.kind)) return res.status(400).json({ error: 'INVALID_PRINT_RECORD' });
+  const staff = staffOf(req);
+  const previous = Number((db.prepare('select count(*) as c from print_events where kind=? and ref=?').get(parsed.data.kind, parsed.data.ref) as any)?.c || 0);
+  const reprint = previous > 0 || Boolean(parsed.data.reprint);
+  db.prepare('insert into print_events(id,kind,ref,title,params,channel,printed_at,printed_by,printed_name,reprint) values(?,?,?,?,?,?,?,?,?,?)')
+    .run(crypto.randomUUID(), parsed.data.kind, parsed.data.ref, parsed.data.title || '', JSON.stringify(parsed.data.params || {}),
+      parsed.data.channel || '', new Date().toISOString(), staff?.staff.userId || null, staff?.staff.displayName || null, reprint ? 1 : 0);
+  res.json({ ok: true, prints: previous + 1, reprint, staff: staff?.staff.displayName || null });
+});
+
+app.get('/v1/prints/recent', (req, res) => {
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+  const kind = String(req.query.kind || '').trim();
+  const rows = (kind
+    ? db.prepare('select * from print_events where kind=? order by printed_at desc limit ?').all(kind, limit)
+    : db.prepare('select * from print_events order by printed_at desc limit ?').all(limit)) as any[];
+  res.json(rows.map((row) => ({ ...row, params: (() => { try { return JSON.parse(row.params || '{}'); } catch { return {}; } })() })));
+});
+
+/** The paper path that is not the receipt printer (A4 invoice, or the browser's own dialog) still leaves a record. */
+app.post('/v1/prints/invoice', (req, res) => {
+  const parsed = z.object({
+    invoiceNo: z.string().min(1).max(64),
+    saleId: z.string().max(64).optional(),
+    channel: z.string().max(20).optional(),
+    reprint: z.boolean().optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_PRINT_RECORD' });
+  const printed = printsSoFar(parsed.data.invoiceNo);
+  const staff = staffOf(req);
+  db.prepare('insert into sale_prints(id,invoice_no,sale_id,printed_at,reprint,printed_by,printed_name) values(?,?,?,?,?,?,?)')
+    .run(crypto.randomUUID(), parsed.data.invoiceNo, parsed.data.saleId || null, new Date().toISOString(),
+      printed > 0 || parsed.data.reprint ? 1 : 0, staff?.staff.userId || null, staff?.staff.displayName || null);
+  res.json({ ok: true, prints: printed + 1, staff: staff?.staff.displayName || null });
+});
+
+/** Remember the last label set, and log every label print so a copy is on record too. */
+app.post('/v1/labels/printed', (req, res) => {
+  const parsed = z.object({
+    productId: z.string().max(64).optional(),
+    productName: z.string().max(200).optional(),
+    copies: z.number().int().min(1).max(100),
+    reprint: z.boolean().optional(),
+    variants: z.array(z.object({
+      id: z.string().max(64), sku: z.string().max(80),
+      size: z.string().max(40).optional(), color: z.string().max(40).optional(),
+    })).min(1).max(200),
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_LABEL_SET' });
+  const staff = staffOf(req);
+  const set = {
+    productId: parsed.data.productId || '', productName: parsed.data.productName || '',
+    copies: parsed.data.copies, variants: parsed.data.variants,
+  };
+  const key = JSON.stringify(set.variants);
+  const prints = Number((db.prepare('select count(*) as c from label_prints where product_id=? and variants=? and copies=?')
+    .get(set.productId, key, set.copies) as any)?.c || 0);
+  db.prepare("insert into meta(key,value) values('label_last_set',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(set));
+  db.prepare('insert into label_prints(id,product_id,product_name,variants,copies,printed_at,printed_by,printed_name,reprint) values(?,?,?,?,?,?,?,?,?)')
+    .run(crypto.randomUUID(), set.productId, set.productName, key, set.copies, new Date().toISOString(),
+      staff?.staff.userId || null, staff?.staff.displayName || null, (prints > 0 || parsed.data.reprint) ? 1 : 0);
+  res.json({ ok: true, prints: prints + 1, staff: staff?.staff.displayName || null });
+});
+
+/** The last label set, so «إعادة طباعة الملصق» needs no new search. */
+app.get('/v1/labels/last', (_req, res) => {
+  const row = db.prepare("select value from meta where key='label_last_set'").get() as any;
+  let set: any = null;
+  try { set = row ? JSON.parse(row.value) : null; } catch { set = null; }
+  const prints = set ? Number((db.prepare('select count(*) as c from label_prints where product_id=? and variants=? and copies=?')
+    .get(set.productId || '', JSON.stringify(set.variants || []), Number(set.copies || 1)) as any)?.c || 0) : 0;
+  res.json({ set, prints });
+});
+
+/** What came out of which printer, when, and by whose hand: the log the office reads when a copy is questioned. */
+app.get('/v1/prints/recent', (req, res) => {
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+  const invoices = db.prepare('select invoice_no as ref, printed_at as at, printed_name as who, reprint from sale_prints order by printed_at desc limit ?').all(limit) as any[];
+  const labels = db.prepare("select (coalesce(product_name,'') || ' · ' || copies || ' نسخة') as ref, printed_at as at, printed_name as who, reprint from label_prints order by printed_at desc limit ?").all(limit) as any[];
+  const merged = [
+    ...invoices.map((row) => ({ kind: 'invoice', ...row })),
+    ...labels.map((row) => ({ kind: 'label', ...row })),
+  ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, limit);
+  res.json(merged);
+});
+
 app.get('/v1/print/status', (_req, res) => {
   const cfg = printerConfig();
   if (!cfg) return res.json({ configured: false });
@@ -1447,8 +1548,9 @@ app.post('/v1/print/receipt', async (req, res) => {
     // print the printer confirmed moves the counter. A refusal never reaches this line, and an unconfirmed print
     // (the printer took the job and said nothing) is not counted either, because it may never have come out.
     const counted = result.confirmed !== false;
-    if (counted) db.prepare('insert into sale_prints(id,invoice_no,sale_id,printed_at,reprint) values(?,?,?,?,?)')
-      .run(crypto.randomUUID(), sale.invoice_no, sale.id, new Date().toISOString(), printed > 0 ? 1 : 0);
+    const printedBy = staffOf(req);
+    if (counted) db.prepare('insert into sale_prints(id,invoice_no,sale_id,printed_at,reprint,printed_by,printed_name) values(?,?,?,?,?,?,?)')
+      .run(crypto.randomUUID(), sale.invoice_no, sale.id, new Date().toISOString(), printed > 0 ? 1 : 0, printedBy?.staff.userId || null, printedBy?.staff.displayName || null);
     res.json({ printed: true, invoiceNo: sale.invoice_no, reprint: Boolean(parsed.data.reprint), prints: counted ? printed + 1 : printed, counted, ...result,
       // confirmed:false means the bytes reached the printer and it never answered its own status query: the
       // cashier should look at the paper before trusting it. Only a printer that answered gets confirmed:true.
@@ -1478,8 +1580,9 @@ app.post('/v1/print/bitmap', async (req, res) => {
     const result = await sendJob(job, cfg);
     // Only a confirmed print counts against returns.max_reprints: see the receipt route for the reason.
     const counted = result.confirmed !== false;
-    if (counted) db.prepare('insert into sale_prints(id,invoice_no,sale_id,printed_at,reprint) values(?,?,?,?,?)')
-      .run(crypto.randomUUID(), parsed.data.invoiceNo, null, new Date().toISOString(), printed > 0 ? 1 : 0);
+    const printedBy = staffOf(req);
+    if (counted) db.prepare('insert into sale_prints(id,invoice_no,sale_id,printed_at,reprint,printed_by,printed_name) values(?,?,?,?,?,?,?)')
+      .run(crypto.randomUUID(), parsed.data.invoiceNo, null, new Date().toISOString(), printed > 0 ? 1 : 0, printedBy?.staff.userId || null, printedBy?.staff.displayName || null);
     res.json({ printed: true, invoiceNo: parsed.data.invoiceNo, reprint: Boolean(parsed.data.reprint), prints: counted ? printed + 1 : printed, counted, ...result,
       message: result.confirmed === false ? 'الإيصال اتبعت للطابعة، لكنها ما أكدتش إنه اطبع — بص على الورق قبل ما تعيد الطباعة.' : null });
   } catch (error) {
