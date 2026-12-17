@@ -485,3 +485,12 @@ html,body{overflow-x:hidden}
 .store-header{column-gap:clamp(14px,2.2vw,32px)}
 .store-nav{justify-content:center;min-width:0}
 @media(max-width:760px){.store-header{column-gap:8px}}
+
+/* Room for the icon group: the optional destinations step into the grouped entry below the wide desktop,
+   and the icon group keeps its own padding so the magnifier never sits on the text. */
+.store-tools{padding-inline-start:16px}
+@media(max-width:1180px){.store-nav .nav-optional{display:none}}
+@media(max-width:760px){.store-tools{padding-inline-start:0}}
+
+/* The icon group needs its own column width, or it spills into the links on tablet widths. */
+@media(min-width:761px) and (max-width:980px){.store-header{grid-template-columns:150px 1fr 175px}.store-logo img{max-width:140px}.store-tools{padding-inline-start:10px}.store-nav{gap:8px}}

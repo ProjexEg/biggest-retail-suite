@@ -50,6 +50,11 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
     .filter(item => item.href && item.label && !knownHrefs.has(item.href))
     .filter((item, index, all) => all.findIndex(other => other.href === item.href) === index);
   const navLinks = primaryLinks;
+  // Below the wide desktop the two least used destinations step into the grouped entry, so the row keeps a real
+  // gap from the icon group instead of squeezing against it.
+  const optionalHrefs = new Set(['/new-arrivals', '/size-guide']);
+  const menuLinks = [...moreLinks, ...primaryLinks.filter(item => optionalHrefs.has(item.href))]
+    .filter((item, index, all) => all.findIndex(other => other.href === item.href) === index);
   function search() { const value = query.trim(); if (value) window.location.href = `/search?q=${encodeURIComponent(value)}`; }
   return <>
     <div className="store-announcement"><span>{config.homepage?.announcement || 'ملابس رجالي بمقاسات كبيرة — BIG & TALL'}</span><i/><span>اعرف مقاسك قبل الطلب من دليل المقاسات</span></div>
@@ -57,11 +62,11 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
       <button className="store-mobile-toggle" onClick={() => setMenuOpen(v => !v)} aria-label="فتح القائمة" aria-expanded={menuOpen}>{menuOpen ? <X/> : <Menu/>}</button>
       <Link href="/" className="store-logo" aria-label={brandName}><img src={logoSource(config.brand?.logoUrl, '/brand/logo-black.png')} alt={brandName}/></Link>
       <nav className={`store-nav ${menuOpen ? 'is-open' : ''}`} aria-label="القائمة الرئيسية">
-        {navLinks.map(item => <Link key={`${item.href}-${item.label}`} href={safeHref(item.href)} onClick={() => setMenuOpen(false)}>{item.label}</Link>)}
+        {navLinks.map(item => <Link key={`${item.href}-${item.label}`} className={optionalHrefs.has(item.href) ? 'nav-optional' : undefined} href={safeHref(item.href)} onClick={() => setMenuOpen(false)}>{item.label}</Link>)}
         <div className={`nav-more ${moreOpen ? 'open' : ''}`}>
           <button type="button" className="nav-more-toggle" aria-expanded={moreOpen} aria-haspopup="true" onClick={() => setMoreOpen(v => !v)}>خدمة العملاء<ChevronDown size={14}/></button>
           <div className="nav-more-panel" role="menu">
-            {moreLinks.map(item => <Link key={`${item.href}-${item.label}`} role="menuitem" href={safeHref(item.href)} onClick={() => { setMoreOpen(false); setMenuOpen(false); }}>{item.label}</Link>)}
+            {menuLinks.map(item => <Link key={`${item.href}-${item.label}`} role="menuitem" href={safeHref(item.href)} onClick={() => { setMoreOpen(false); setMenuOpen(false); }}>{item.label}</Link>)}
           </div>
         </div>
       </nav>
