@@ -361,7 +361,9 @@ export default function Dashboard(){
   // otherwise a bookmark or a shared link sits on a URL that names a screen the person is not looking at.
   useEffect(()=>{
     if(typeof window==='undefined')return;
-    if(allowed.some(item=>item.key===active))return;
+    // A tab is a real destination too: without flatKeys here, opening a child screen bounced straight back to
+    // the first entry and the tab could never be used.
+    if(flatKeys.includes(active))return;
     const fallback=allowed[0]?.key;
     if(fallback&&window.location.hash!=='#/'+fallback)window.location.hash='#/'+fallback;
   },[active,allowed]);
