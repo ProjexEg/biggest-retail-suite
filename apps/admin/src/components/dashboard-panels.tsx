@@ -602,41 +602,46 @@ export function PermissionRequest({ db, profile }: { db: any; profile: any }) {
     load();
   };
   const statusLabel: Record<string, string> = { pending: 'بانتظار الموافقة', approved: 'موافقة عليها', rejected: 'مرفوضة', used: 'استُخدمت', expired: 'منتهية' };
-  return <>
-    <Panel title="طلب صلاحية" sub="اطلب صلاحية محددة بسبب واضح، والمدير يوافق أو يرفض من نفس المكان">
+  return <div className="perm-page">
+    <section className="perm-card">
+      <header className="perm-card-head"><div><h2>طلب صلاحية</h2><p>اختر الصلاحية واكتب سببًا واضحًا. المدير يراها في نفس اليوم ويوافق أو يرفض.</p></div></header>
       {note && <div className="notice success" role="status">{note}</div>}
       {error && <div className="notice error" role="alert">{error}</div>}
-      <div className="form-grid">
-        <Field label="الصلاحية المطلوبة">
+      <div className="perm-form">
+        <label className="perm-field perm-field-wide"><span>الصلاحية المطلوبة</span>
           <select value={permission} onChange={(e) => setPermission(e.target.value)}>
             <option value="">اختر الصلاحية</option>
             {groups.map((group) => <optgroup key={group.group} label={group.group}>
               {group.keys.map((key) => { const info = actions?.find((a) => a.key === key); return <option key={key} value={key}>{info?.description || permissionLabel(key)}</option>; })}
             </optgroup>)}
           </select>
-        </Field>
-        <Field label="النطاق">
+        </label>
+        <label className="perm-field"><span>النطاق</span>
           <select value={scope} onChange={(e) => setScope(e.target.value)}>
             <option value="branch">فرعي فقط</option>
             <option value="company">الشركة</option>
           </select>
-        </Field>
-        <Field label="السبب"><textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: محتاج أعدّل صنف على فاتورة اتقفلت عشان خطأ في الكمية." /></Field>
+        </label>
+        <label className="perm-field perm-field-wide"><span>السبب</span>
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="مثال: محتاج أعدّل صنف على فاتورة اتقفلت عشان خطأ في الكمية."/>
+        </label>
       </div>
-      <button type="button" className="primary-action" disabled={busy || !permission} onClick={() => void submit()}>إرسال الطلب <ShieldCheck size={16}/></button>
-    </Panel>
-    <Panel title="طلباتي" sub="كل طلب أرسلته وحالته">
+      <footer className="perm-card-foot"><button type="button" className="primary-action" disabled={busy || !permission} onClick={() => void submit()}>إرسال الطلب <ShieldCheck size={16}/></button></footer>
+    </section>
+
+    <section className="perm-card">
+      <header className="perm-card-head"><div><h2>طلباتي</h2><p>كل طلب أرسلته وحالته الآن.</p></div><small className="perm-count">{mine ? mine.length : '—'} طلب</small></header>
       {mine === null && <div className="loading-line"><span/>جارٍ التحميل…</div>}
       {mine && !mine.length && <p className="form-hint">لم ترسل أي طلب بعد. اطلب من النموذج بالأعلى.</p>}
-      {mine && mine.length > 0 && <div className="table-scroll"><table className="srv-table"><thead><tr><th>الصلاحية</th><th>النطاق</th><th>الحالة</th><th>السبب</th><th>التاريخ</th></tr></thead><tbody>
+      {mine && mine.length > 0 && <div className="table-scroll"><table className="srv-table perm-table"><thead><tr><th>الصلاحية</th><th>النطاق</th><th>الحالة</th><th className="perm-reason-col">السبب</th><th className="perm-date-col">التاريخ</th></tr></thead><tbody>
         {mine.map((row) => <tr key={row.id}>
-          <td>{permissionLabel(row.permission)}</td>
+          <td><b>{permissionLabel(row.permission)}</b></td>
           <td>{row.scope === 'company' ? 'الشركة' : 'فرعي'}</td>
           <td><Status value={row.status}/> <small>{statusLabel[row.status] || ''}</small></td>
-          <td>{row.reason || '—'}</td>
-          <td>{date(row.created_at)}</td>
+          <td className="perm-reason-col">{row.reason || '—'}</td>
+          <td className="perm-date-col">{date(row.created_at)}</td>
         </tr>)}
       </tbody></table></div>}
-    </Panel>
-  </>;
+    </section>
+  </div>;
 }

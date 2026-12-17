@@ -603,3 +603,26 @@ input[aria-invalid="true"]{border-color:#a33d37}
 .models-sort select{min-width:170px}
 .models-dir{white-space:nowrap}
 @media(max-width:760px){.models-search{min-width:0;flex:1}.models-sort select{min-width:0}}
+
+/* The permissions page uses the admin's own card and spacing scale: one primary action, then the history. */
+.perm-page{display:flex;flex-direction:column;gap:18px}
+.perm-card{background:#fff;border:1px solid var(--line,#e5e2db);border-radius:3px;padding:20px 22px}
+.perm-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}
+.perm-card-head h2{margin:0 0 4px;font-size:16px}
+.perm-card-head p{margin:0;font-size:12.5px;color:#6b6f66;line-height:1.7}
+.perm-count{font-size:12px;color:#8b8f85;white-space:nowrap}
+.perm-form{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px}
+.perm-field{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:#4a4f47}
+.perm-field-wide{grid-column:1/-1}
+.perm-field select,.perm-field textarea{width:100%;padding:10px 12px;border:1px solid var(--line,#e5e2db);border-radius:3px;background:#fff;font:inherit;font-size:13px}
+.perm-field textarea{resize:vertical;line-height:1.7}
+.perm-card-foot{display:flex;justify-content:flex-start;margin-top:16px;padding-top:14px;border-top:1px solid #f0ede6}
+.perm-table .perm-reason-col{min-width:280px;white-space:normal;line-height:1.6}
+.perm-table .perm-date-col{white-space:nowrap}
+@media(max-width:760px){.perm-form{grid-template-columns:1fr}.perm-card{padding:16px}.perm-table .perm-reason-col{min-width:0}}
+/* Fields fill their card width, and the history table gets the room it needs instead of squeezing. */
+.perm-field{min-width:0}
+.perm-field select,.perm-field textarea{display:block;box-sizing:border-box;width:100%;min-width:0}
+.perm-table{width:100%;table-layout:auto;min-width:760px}
+.perm-table th,.perm-table td{padding:12px 14px;vertical-align:middle}
+.perm-table td small{display:inline-block;margin-inline-start:6px;color:#7d8177}
