@@ -31,12 +31,18 @@ export function scheduleQuery(weekday: number) {
 }
 /** The branch's own staff, so the attendance screen lists people who never clocked in as the website does. */
 export function employeesQuery(branchId: string) {
-  return `profiles?select=id,full_name,role,branch_id,active&branch_id=eq.${branchId}&order=full_name.asc&limit=500`;
+  // No branch means a company-wide account (the super admin): the website's own row rules decide what it reads,
+  // so asking for `branch_id = ''` would mirror nobody and leave the attendance screen with no staff at all.
+  const scope = branchId ? `&branch_id=eq.${branchId}` : '';
+  return `profiles?select=id,full_name,role,branch_id,active${scope}&order=full_name.asc&limit=500`;
 }
 /** The branch's own stock rows; the location comes from the context saved at sign-in. */
 export function balancesQuery(locationId: string, withSizePrice = true) {
   const sizePrice = withSizePrice ? 'price_minor,' : '';
-  return `inventory_balances?select=location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants(id,sku,size,color_name,barcode,${sizePrice}models(id,code,name,base_price_minor))&location_id=eq.${locationId}&order=on_hand.asc&limit=2000`;
+  // No location means a company-wide account with no place of its own yet: read every location the account is
+  // allowed to see rather than `location_id = ''`, which is no stock on any screen.
+  const scope = locationId ? `&location_id=eq.${locationId}` : '';
+  return `inventory_balances?select=location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants(id,sku,size,color_name,barcode,${sizePrice}models(id,code,name,base_price_minor))${scope}&order=on_hand.asc&limit=2000`;
 }
 /** A website whose schema has no per-size price yet answers 400 on that column; the product price still works. */
 const missingSizePrice = (error: unknown) => /price_minor/i.test(error instanceof Error ? error.message : String(error));
@@ -167,6 +173,15 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
     try {
       const replayed = await replayQueued(session);
       let locationId = ownLocation();
+      if (!locationId && !session.staff.branchId) {
+        // A company-wide account: take the first active branch place, the same place the context uses.
+        const places = await selectRows('locations?select=id,branch_id,kind&active=eq.true&order=name.asc&limit=50', session.accessToken);
+        const first = (Array.isArray(places) ? places : []).find((row: any) => row.kind === 'branch') || (Array.isArray(places) ? places[0] : null);
+        if (first?.id) {
+          locationId = first.id;
+          db.prepare("insert into meta(key,value) values('branch_location_id',?) on conflict(key) do update set value=excluded.value").run(first.id);
+        }
+      }
       if (!locationId && session.staff.branchId) {
         // First refresh of the day: the stock screen needs the branch's own location, so learn it here.
         const rows = await selectRows(`locations?select=id,branch_id,kind&branch_id=eq.${session.staff.branchId}&active=eq.true&limit=5`, session.accessToken);
@@ -178,7 +193,8 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
       }
       const branchId = session.staff.branchId || '';
       const weekday = new Date().getDay();
-      const tables = (Object.keys(QUERIES) as MirrorTable[]).filter((table) => (table !== 'balances' || locationId) && (table !== 'employees' || branchId));
+      // balances and employees are always mirrored now: with no branch or no place they are read unscoped, not skipped.
+      const tables = (Object.keys(QUERIES) as MirrorTable[]).filter((table) => (table !== 'balances' || locationId || !session.staff.branchId) && (table !== 'employees' || branchId || !session.staff.branchId));
       const results = await Promise.all(tables.map(async (table) => {
         if (table === 'points') {
           // The month's points come from the website's own report function: same numbers, same meaning.
@@ -186,7 +202,9 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
           const rows = await rpc('attendance_month_report', { p_year: now.getFullYear(), p_month: now.getMonth() + 1, p_branch: null, p_cumulative: false }, session.accessToken);
           return { table, rows: Array.isArray(rows) ? rows : [] };
         }
-        const query = table === 'balances' ? balancesQuery(locationId)
+        // A company-wide account reads every place's stock: the working location is where it sells, not the
+        // limit of what it may see.
+        const query = table === 'balances' ? balancesQuery(session.staff.branchId ? locationId : '')
           : table === 'employees' ? employeesQuery(branchId)
           : table === 'schedule' ? scheduleQuery(weekday)
           : QUERIES[table];

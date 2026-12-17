@@ -65,7 +65,17 @@ function bootstrapBases(): string[] {
 
 async function bootstrap() {
   if (getState('bootstrapped') === '1') return;
-  const { deviceId, branchId } = identity();
+  const { deviceId, branchId: ownBranchId } = identity();
+  // A company-wide account has no branch of its own, but the device must still name the place it works from: the
+  // API refuses a branch-less device with 400 on every bootstrap and heartbeat, and the admin then shows it as a
+  // permanently stale row. The context already resolved that place, so the device uses its branch.
+  const contextBranchId = (() => {
+    try {
+      const row = (db.prepare("select value from meta where key='branch_context'").get() as any)?.value;
+      return row ? String(JSON.parse(row)?.branch?.id || '') : '';
+    } catch { return ''; }
+  })();
+  const branchId = ownBranchId || contextBranchId;
   const bases = bootstrapBases();
   if (!bases.length) throw new Error('no bootstrap destination configured');
   // A failure on the first destination is only final if the server answered it; a network failure moves on.

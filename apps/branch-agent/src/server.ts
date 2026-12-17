@@ -188,17 +188,28 @@ async function fetchContext(session: StaffSession) {
     companyId ? selectRows(`locations?select=id,name,kind,branch_id&company_id=eq.${q(companyId)}&active=eq.true&order=name.asc`, at) : Promise.resolve([]),
   ]);
   const branchId = profile?.branch_id || session.staff.branchId;
+  // A company-wide account is one with no branch of its own; the super admin is the normal case. The website's own
+  // row rules decide what it may read, so the till must not narrow it to `branch_id = ''` and show it nothing.
+  const companyWide = !branchId;
   const ownPlaces = branchId ? (locations || []).filter((l: any) => l.branch_id === branchId) : [];
   const configuredLocation = getBranchLocationId();
   // A branch record can host both a branch and a warehouse. Prefer the till's provisioned location
   // only if it belongs to this account's branch; otherwise resolve the branch location first.
-  const ownLocation = ownPlaces.find((l: any) => l.id === configuredLocation && (l.kind === 'branch' || isWarehouseLocation(l.kind)))
-    || ownPlaces.find((l: any) => l.kind === 'branch') || ownPlaces.find((l: any) => isWarehouseLocation(l.kind)) || null;
+  // A company-wide account belongs to no branch. It works from the place this PC is set up for, and when the PC
+  // names none it works from the company's first active branch place — a screen with no place at all cannot sell.
+  const ownLocation = companyWide
+    ? (locations || []).find((l: any) => l.id === configuredLocation)
+      || (locations || []).find((l: any) => l.kind === 'branch')
+      || (locations || [])[0] || null
+    : ownPlaces.find((l: any) => l.id === configuredLocation && (l.kind === 'branch' || isWarehouseLocation(l.kind)))
+      || ownPlaces.find((l: any) => l.kind === 'branch') || ownPlaces.find((l: any) => isWarehouseLocation(l.kind)) || null;
+  const ownBranchId = companyWide ? (ownLocation?.branch_id || null) : branchId;
   const context = {
     staff: { id: session.staff.userId, name: profile?.full_name || session.staff.displayName, role: profile?.role || session.staff.role },
     company: company?.[0] || null,
-    branch: (branches || []).find((b: any) => b.id === branchId) || null,
+    branch: (branches || []).find((b: any) => b.id === ownBranchId) || null,
     location: ownLocation,
+    companyWide,
     branches: branches || [],
     locations: locations || [],
     offline: false,
@@ -352,7 +363,10 @@ app.get('/v1/cloud/availability', async (req, res) => {
     // Use the signed-in account's own location, not the role or a previous account's cached context.
     // If context is missing, fail closed on warehouse data.
     const warehouse = isWarehouseLocation(context?.location?.kind);
-    const visible = (Array.isArray(rows) ? rows : []).filter((row: any) => warehouse === isWarehouseLocation(row.location_kind));
+    // A company-wide account is neither a branch nor a warehouse: both filters are wrong for it, so it sees every
+    // place. Hiding the warehouse from the super admin was the same defect as hiding the branches.
+    const companyWideAccount = (context as any)?.companyWide === true;
+    const visible = (Array.isArray(rows) ? rows : []).filter((row: any) => companyWideAccount || warehouse === isWarehouseLocation(row.location_kind));
     res.json(visible);
   } catch (error) { cloudFailure(res, error); }
 });
@@ -577,7 +591,11 @@ async function ownLocationId(session: StaffSession): Promise<string | null> {
   if (configured && configured !== 'branch') return configured;
   const cached = cachedContext();
   if (cached?.location?.id) return cached.location.id;
-  const locations = await selectRows(`locations?select=id,branch_id,kind&branch_id=eq.${q(session.staff.branchId || '')}&active=eq.true&limit=5`, session.accessToken);
+  // A company-wide account has no branch to look up: it works from the company's first active branch place.
+  const query = session.staff.branchId
+    ? `locations?select=id,branch_id,kind&branch_id=eq.${q(session.staff.branchId)}&active=eq.true&limit=5`
+    : 'locations?select=id,branch_id,kind&active=eq.true&order=name.asc&limit=50';
+  const locations = await selectRows(query, session.accessToken);
   const own = (locations || []).find((l: any) => l.kind === 'branch') || (locations || [])[0];
   return own?.id || null;
 }
@@ -668,7 +686,7 @@ app.get('/v1/catalog/search', async (req, res) => {
   if (local.length) return res.json(local);
   // A fresh install has no downloaded catalog yet: read the same products from the website.
   const session = staffOf(req);
-  if (!session?.accessToken || !session.staff.branchId) return res.json([]);
+  if (!session?.accessToken) return res.json([]);
   try {
     const locationId = await ownLocationId(session);
     const select = `select=id,sku,size,color_name,barcode,price_minor,models!inner(id,code,name,base_price_minor,active),inventory_balances(location_id,on_hand,reserved)${locationId ? `&inventory_balances.location_id=eq.${q(locationId)}` : ''}&active=eq.true&models.active=eq.true&limit=40`;

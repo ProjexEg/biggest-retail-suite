@@ -158,7 +158,16 @@ export const createReturn = db.transaction((input: { saleId: string; documentNo:
   const heardFromServer = Boolean(db.prepare("select 1 from sync_state where key='last_success'").get())
     || Boolean((db.prepare("select value from sync_state where key='bootstrapped'").get() as any)?.value === '1');
   if (heardFromServer) {
-    const branchId = (db.prepare("select value from meta where key='branch_id'").get() as any)?.value || process.env.BRANCH_ID || '';
+    // A company-wide account (the super admin) has no branch of its own: the cashbox it refunds from is the one at
+    // the place the till works from, which the context already resolved. Reading `branch_id = ''` here counted no
+    // cashbox at all and refused the return with CASHBOX_REQUIRED — a refusal, not an empty screen.
+    const contextBranchId = (() => {
+      try {
+        const row = (db.prepare("select value from meta where key='branch_context'").get() as any)?.value;
+        return row ? String(JSON.parse(row)?.branch?.id || '') : '';
+      } catch { return ''; }
+    })();
+    const branchId = (db.prepare("select value from meta where key='branch_id'").get() as any)?.value || process.env.BRANCH_ID || contextBranchId || '';
     const active = Number((db.prepare('select count(*) as n from cashboxes where active=1 and (branch_id is null or branch_id=?)').get(branchId) as any)?.n || 0);
     if (active === 0) throw Object.assign(new Error('الفرع ليس له خزينة مفعّلة — المرتجع لم يُسجَّل والفلوس مرجعتش.'), { code: 'CASHBOX_REQUIRED' });
   }
