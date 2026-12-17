@@ -18,7 +18,7 @@ async function main() {
     // The installer runs the local service under Electron's Node, whose ABI is not the build machine's.
     // Without this the installed till starts, the service dies on better-sqlite3, and no window opens.
     await run(['exec', 'node', '../../scripts/rebuild-native-for-electron.mjs']);
-    await run(['exec', 'electron-builder', '--win', 'nsis']);
+    await run(['exec', 'electron-builder', '--win', 'nsis', '--publish', 'never']);
   } catch (error) {
     console.error('[branch-agent:package:win]', error instanceof Error ? error.message : error);
     process.exitCode = 1;

@@ -14,8 +14,11 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
         with:
@@ -39,12 +42,6 @@ jobs:
           pnpm install --frozen-lockfile --filter @suite/branch-agent... 2>&1 | Tee-Object -FilePath ci-install.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Rebuild native modules for Electron
-        shell: pwsh
-        run: |
-          pnpm --filter @suite/branch-agent rebuild:native 2>&1 | Tee-Object -FilePath ci-rebuild.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Build and package the installer
         shell: pwsh
         env:
@@ -53,51 +50,42 @@ jobs:
           pnpm --filter @suite/branch-agent package:win 2>&1 | Tee-Object -FilePath ci-package.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: List the installer that was produced
+      - name: Read the program version
+        id: version
         shell: pwsh
-        run: Get-ChildItem -Recurse apps/branch-agent/release -Filter *.exe | Select-Object FullName, Length
+        run: |
+          $version = (Get-Content apps/branch-agent/package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid branch program version' }
+          "value=$version" >> $env:GITHUB_OUTPUT
 
-      # Install, upgrade over the previous release, and uninstall — the only way to test this without
-      # a Windows machine. Runs before the release is attached, so an asset on the release means it passed.
-      - name: Upgrade over the previous release
-        continue-on-error: true
+      - name: Smoke test the till offline in Electron
+        shell: pwsh
+        env:
+          ELECTRON_RUN_AS_NODE: '1'
+        run: |
+          apps\branch-agent\node_modules\electron\dist\electron.exe apps\branch-agent\scripts\smoke.cjs 2>&1 | Tee-Object -FilePath ci-smoke.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Smoke test the stock keeper on branch and warehouse fixtures
+        shell: pwsh
+        env:
+          ELECTRON_RUN_AS_NODE: '1'
+        run: |
+          foreach ($account in @('stock', 'warehouse')) {
+            $env:SMOKE_ACCOUNT = $account
+            apps\branch-agent\node_modules\electron\dist\electron.exe apps\branch-agent\scripts\smoke.cjs 2>&1 | Tee-Object -FilePath ci-smoke.log -Append
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Verify install, upgrade, embedded icon and uninstall
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          Start-Transcript -Path ci-check.log -Force | Out-Null
-          $dir = Join-Path $env:ProgramFiles 'Retail Suite Branch'
-          $prevDir = Join-Path $env:RUNNER_TEMP 'prev'
-          New-Item -ItemType Directory -Force -Path $prevDir | Out-Null
-          gh release download branch-agent-latest --pattern 'Retail.Suite.Branch.Setup.2.8.0.exe' --dir $prevDir --clobber
-          $prev = Get-ChildItem $prevDir -Filter '*.exe' | Select-Object -First 1
-          if (-not $prev) { throw 'previous installer not found' }
-          Write-Host "installing previous: $($prev.Name) ($($prev.Length) bytes)"
-          Start-Process -FilePath $prev.FullName -ArgumentList '/S' -Wait
-          Start-Sleep -Seconds 10
-          if (-not (Test-Path $dir)) { $dir = (Get-ChildItem $env:ProgramFiles -Directory | Where-Object { Get-ChildItem $_.FullName -Filter 'Uninstall*.exe' -ErrorAction SilentlyContinue } | Select-Object -First 1).FullName }
-          if (-not $dir -or -not (Test-Path $dir)) { throw "previous install missing (looked under $env:ProgramFiles)" }
-          Write-Host "program folder: $dir" 
-          $new = Get-ChildItem apps/branch-agent/release -Filter '*Setup*.exe' | Select-Object -First 1
-          if (-not $new) { throw 'no new installer to upgrade with' }
-          Write-Host "upgrading with: $($new.Name) ($($new.Length) bytes)"
-          Start-Process -FilePath $new.FullName -ArgumentList '/S' -Wait
-          Start-Sleep -Seconds 10
-          if (-not (Test-Path $dir)) { throw "upgrade removed the program folder: $dir" }
-          $exe = Get-ChildItem $dir -Filter '*.exe' | Select-Object -First 1
-          if (-not $exe) { throw 'program exe missing after upgrade' }
-          $uninstaller = Get-ChildItem $dir -Filter 'Uninstall*.exe' | Select-Object -First 1
-          if (-not $uninstaller) { throw 'uninstaller missing after upgrade' }
-          $icon = Get-ChildItem $dir -Recurse -Filter 'icon.ico' | Select-Object -First 1
-          if (-not $icon) { throw 'icon missing after upgrade' }
-          Write-Host "upgrade check passed: $($exe.Name), icon $($icon.FullName), uninstaller present"
-          Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dir) } | Stop-Process -Force -ErrorAction SilentlyContinue
-          Start-Sleep -Seconds 2
-          Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait
-          Start-Sleep -Seconds 10
-          if (Test-Path $dir) { throw "uninstall after upgrade left files: $dir" }
-          Write-Host 'uninstall after upgrade passed'
-          Stop-Transcript | Out-Null
+          $files = @(Get-ChildItem apps/branch-agent/release -File -Filter '*Setup*.exe')
+          if ($files.Count -ne 1) { throw 'Expected exactly one till installer' }
+          pwsh -NoProfile -File scripts/verify-windows-upgrade.ps1 -App branch -Installer $files[0].FullName *>&1 | Tee-Object -FilePath ci-check.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # A tag on a branch that is not main must never produce a public installer: it is a build of code that has
       # not been pushed and has not passed the acceptance run. Such a build lands as a draft pre-release instead.
@@ -105,11 +93,13 @@ jobs:
         id: gate
         shell: pwsh
         run: |
-          git fetch --no-tags origin main
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git merge-base --is-ancestor HEAD origin/main
           if ($LASTEXITCODE -eq 0) { "on_main=true" >> $env:GITHUB_OUTPUT } else { "on_main=false" >> $env:GITHUB_OUTPUT }
 
       - name: Attach the installer to a release
+        if: github.event_name == 'push' && github.ref_name == format('branch-agent-v{0}', steps.version.outputs.value)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: branch-agent-v${{ steps.version.outputs.value }}
@@ -133,19 +123,11 @@ jobs:
           name: Branch Agent CI logs
           body: Install, upgrade and uninstall check log from the most recent run.
           prerelease: true
-          files: ci-check.log
-
-      # The version goes into the artifact name so the file he downloads says which build it is.
-      - name: Read the program version
-        id: version
-        shell: pwsh
-        run: |
-          $version = (Get-Content apps/branch-agent/package.json -Raw | ConvertFrom-Json).version
-          Write-Host "version $version"
-          "value=$version" >> $env:GITHUB_OUTPUT
+          files: |
+            ci-smoke.log
+            ci-check.log
 
       - name: Upload the installer as a build artifact
-        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: branch-agent-windows-installer-${{ steps.version.outputs.value }}
@@ -165,6 +147,6 @@ jobs:
           prerelease: true
           files: |
             ci-install.log
-            ci-rebuild.log
             ci-package.log
+            ci-smoke.log
             ci-check.log

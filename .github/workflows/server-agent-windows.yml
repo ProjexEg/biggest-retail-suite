@@ -13,8 +13,11 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
         with:
           version: 10.20.0
@@ -24,100 +27,88 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         shell: pwsh
-        run: pnpm install --frozen-lockfile --filter @suite/server-agent... 2>&1 | Tee-Object -FilePath ci-install.log
+        run: |
+          pnpm install --frozen-lockfile --filter @suite/server-agent... 2>&1 | Tee-Object -FilePath ci-install.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build and package the installer
         shell: pwsh
-        run: pnpm --filter @suite/server-agent package:win 2>&1 | Tee-Object -FilePath ci-package.log
+        run: |
+          pnpm --filter @suite/server-agent package:win 2>&1 | Tee-Object -FilePath ci-package.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: List the installer that was produced
         shell: pwsh
         run: Get-ChildItem -Recurse apps/server-agent/release -Filter *.exe | Select-Object FullName, Length
 
-      # The check log is evidence either way, so it is published on success too.
-      - name: Publish the install check log
-        if: always()
-        continue-on-error: true
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: server-agent-ci-logs
-          name: Local server build logs
-          body: Install, upgrade and uninstall check log from the most recent run.
-          prerelease: true
-          files: ci-check.log
+      - name: Verify upgrade, packaged migrations, embedded icon and uninstall
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = @(Get-ChildItem apps/server-agent/release -File -Filter '*Setup*.exe')
+          if ($files.Count -ne 1) { throw 'Expected exactly one server installer' }
+          pwsh -NoProfile -File scripts/verify-windows-upgrade.ps1 -App server -Installer $files[0].FullName *>&1 | Tee-Object -FilePath ci-check.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Upload build logs
+      - name: Verify clean install, autostart, watchdog and uninstall
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          $files = @(Get-ChildItem apps/server-agent/release -File -Filter '*Setup*.exe')
+          if ($files.Count -ne 1) { throw 'Expected exactly one server installer' }
+          pwsh -NoProfile -File scripts/verify-autostart.ps1 -Installer $files[0].FullName -Task 'BIGGEST Local Server' -Exe 'BIGGEST Local Server.exe' *>&1 | Tee-Object -FilePath ci-autostart.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload build and acceptance logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ci-logs-${{ github.ref_name }}
+          name: server-agent-windows-logs-${{ github.run_id }}
           path: |
             ci-install.log
-            ci-rebuild.log
             ci-package.log
             ci-check.log
+            ci-autostart.log
           if-no-files-found: ignore
-      - name: Upgrade over the previous release
-        continue-on-error: true
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          Start-Transcript -Path ci-check.log -Force | Out-Null
-          $dir = "$env:ProgramFiles\BIGGEST Local Server"
-          $prevDir = Join-Path $env:RUNNER_TEMP 'prev'
-          New-Item -ItemType Directory -Force -Path $prevDir | Out-Null
-          gh release download server-agent-v2.5.1 --pattern '*.exe' --dir $prevDir --clobber
-          $prev = Get-ChildItem $prevDir -Filter '*.exe' | Select-Object -First 1
-          if (-not $prev) { throw 'previous installer not found' }
-          Write-Host "installing previous: $($prev.Name)"
-          Start-Process -FilePath $prev.FullName -ArgumentList '/S' -Wait
-          Start-Sleep -Seconds 8
-          if (-not (Test-Path $dir)) { throw "previous install missing: $dir" }
-          $new = Get-ChildItem -Recurse apps/server-agent/release -Filter '*Setup*.exe' | Select-Object -First 1
-          if (-not $new) { throw 'no new installer to upgrade with' }
-          Write-Host "upgrading with: $($new.Name)"
-          Start-Process -FilePath $new.FullName -ArgumentList '/S' -Wait
-          Start-Sleep -Seconds 8
-          if (-not (Test-Path $dir)) { throw "upgrade removed the program folder: $dir" }
-          $icon = Get-ChildItem $dir -Recurse -Filter 'icon.ico' | Select-Object -First 1
-          if (-not $icon) { throw 'icon missing after upgrade' }
-          $uninstaller = Get-ChildItem $dir -Filter 'Uninstall*.exe' | Select-Object -First 1
-          if (-not $uninstaller) { throw 'uninstaller missing after upgrade' }
-          Write-Host "upgrade check passed: $($icon.FullName) survived, uninstaller present"
-          Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dir) } | Stop-Process -Force -ErrorAction SilentlyContinue
-          Start-Sleep -Seconds 2
-          Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait
-          Start-Sleep -Seconds 8
-          if (Test-Path $dir) { throw "uninstall after upgrade left files: $dir" }
-          Write-Host 'uninstall after upgrade passed'
-          Stop-Transcript | Out-Null
-      - name: Install and uninstall check
-        continue-on-error: true
+
+      - name: Read the program version
+        id: version
         shell: pwsh
         run: |
-          $file = Get-ChildItem -Recurse apps/server-agent/release -Filter '*Setup*.exe' | Select-Object -First 1
-          if (-not $file) { throw 'no installer to test' }
-          Write-Host "testing $($file.FullName) ($($file.Length) bytes)"
-          Start-Process -FilePath $file.FullName -ArgumentList '/S' -Wait
-          Start-Sleep -Seconds 8
-          $dir = "$env:ProgramFiles\BIGGEST Local Server"
-          if (-not (Test-Path $dir)) { throw "install directory missing: $dir" }
-          Get-ChildItem $dir | Select-Object Name, Length | Format-Table | Out-String | Write-Host
-          $uninstaller = Get-ChildItem $dir -Filter 'Uninstall*.exe' | Select-Object -First 1
-          if (-not $uninstaller) { throw 'no uninstaller in the install directory' }
-          Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dir) } | Stop-Process -Force -ErrorAction SilentlyContinue
-          Start-Sleep -Seconds 2
-          Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait
-          Start-Sleep -Seconds 8
-          if (Test-Path $dir) { throw "uninstall left files behind: $dir" }
-          Write-Host 'install and uninstall check passed'
+          $version = (Get-Content apps/server-agent/package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid server program version' }
+          "value=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Upload the verified installer as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-agent-windows-installer-${{ steps.version.outputs.value }}
+          path: apps/server-agent/release/*Setup*.exe
+          if-no-files-found: error
+
+      - name: Verify release source is on main
+        id: gate
+        if: github.event_name == 'push' && github.ref_name == format('server-agent-v{0}', steps.version.outputs.value)
+        shell: pwsh
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE -ne 0) { throw 'Only main can publish the server release' }
+          'on_main=true' >> $env:GITHUB_OUTPUT
+
       - name: Attach the installer to a release
-        if: startsWith(github.ref, 'refs/tags/server-agent-v')
+        if: steps.gate.outputs.on_main == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = '${{ github.ref_name }}'
-          $file = Get-ChildItem -Recurse apps/server-agent/release -Filter 'Retail.Suite.Local.Server.Setup.*.exe' | Select-Object -First 1
-          if (-not $file) { throw 'no installer produced' }
-          gh release view $tag 2>$null; if ($LASTEXITCODE -ne 0) { gh release create $tag --title "Local Server $tag" --notes "BIGGEST local server installer" }
-          gh release upload $tag $file.FullName --clobber
+          $tag = $env:GITHUB_REF_NAME
+          $file = Get-ChildItem apps/server-agent/release -File -Filter '*Setup*.exe' | Select-Object -First 1
+          if (-not $file) { throw 'No verified installer produced' }
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --verify-tag --title "Local Server $tag" --notes 'BIGGEST local server installer'
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          gh release upload $tag $file.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
