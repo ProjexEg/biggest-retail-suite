@@ -146,7 +146,7 @@ window.OFFICE = (function () {
       cache.context = context;
       $('userBranch').textContent = context.branch?.name || 'فرع غير محدد';
       const role = context.staff?.role || '';
-      const roleLabel = { super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch_manager: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير' }[role] || role;
+      const roleLabel = { super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير' }[role] || role;
       $('userName').textContent = `${context.staff?.name || session?.staff?.displayName || ''}`;
       $('userBranch').textContent = `${context.branch?.name || '—'} · ${roleLabel}`;
     } catch (error) {

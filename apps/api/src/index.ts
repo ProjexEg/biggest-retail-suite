@@ -544,7 +544,7 @@ app.post('/v1/admin/staff/create', async c => {
     email: z.string().trim().email().max(254),
     fullName: z.string().trim().min(2).max(100),
     password: z.string().min(10).max(128),
-    role: z.enum(['admin','branch_manager','stock_keeper','online_manager']),
+    role: z.enum(['admin','branch','stock_keeper','online_manager']),
     branchId: z.string().uuid().nullable().optional(),
   }).strict();
   const parsed = schema.safeParse(await c.req.json().catch(() => null));
