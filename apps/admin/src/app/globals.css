@@ -596,3 +596,10 @@ input[aria-invalid="true"]{border-color:#a33d37}
 .module-tab.active{background:#20241f;border-color:#20241f;color:#fff}
 .module-tab:hover:not(.active){background:#f2efe8}
 @media(max-width:760px){.module-tabs{overflow-x:auto;flex-wrap:nowrap;gap:5px;padding-bottom:8px}.module-tab{white-space:nowrap;font-size:12px;padding:7px 11px}}
+
+/* The products filter reads as a search, and the sort sits beside it in the same row. */
+.models-search{min-width:290px}
+.models-search svg{opacity:.55}
+.models-sort select{min-width:170px}
+.models-dir{white-space:nowrap}
+@media(max-width:760px){.models-search{min-width:0;flex:1}.models-sort select{min-width:0}}

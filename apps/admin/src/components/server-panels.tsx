@@ -5,7 +5,7 @@ import { permissionLabel, permissionInfo } from '@/lib/permission-labels';
 import { isOnlineBranch } from '@/lib/branches';
 import { useEffect, useState } from 'react';
 import {BusyButton} from './busy-button';
-import { Copy, Plus, Search, Users } from 'lucide-react';
+import { Copy, Plus, Search, Users, X } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
 import VariantPicker from './variant-picker';
@@ -671,7 +671,7 @@ export function IntakeTable({ db, companyId, locations, refreshKey, role }: { db
 }
 
 /** Search + numbered pager for the model gallery (the gallery itself keeps its card layout). */
-export function ModelsPager({ page, setPage, search, setSearch, count, size, busy, loading = false }: { page: number; setPage: (n: number) => void; search: string; setSearch: (s: string) => void; count: number; size: number; busy: boolean; loading?: boolean }) {
+export function ModelsPager({ page, setPage, search, setSearch, sort = 'code', setSort, dir = 'asc', setDir, count, size, busy, loading = false }: { page: number; setPage: (n: number) => void; search: string; setSearch: (s: string) => void; sort?: string; setSort?: (s: string) => void; dir?: 'asc' | 'desc'; setDir?: (d: 'asc' | 'desc') => void; count: number; size: number; busy: boolean; loading?: boolean }) {
   const [text, setText] = useState(search);
   useEffect(() => { const t = window.setTimeout(() => { if (text !== search) { setSearch(text.replace(/[%,()*\\]/g, ' ').trim()); setPage(1); } }, 400); return () => window.clearTimeout(t); }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
   const pages = Math.max(1, Math.ceil(count / size));
@@ -679,7 +679,15 @@ export function ModelsPager({ page, setPage, search, setSearch, count, size, bus
   const win: (number | '…')[] = pages <= 7 ? Array.from({ length: pages }, (_, i) => i + 1) : [1, ...(page > 3 ? ['…' as const] : []), ...[page - 1, page, page + 1].filter((p) => p > 1 && p < pages), ...(page < pages - 2 ? ['…' as const] : []), pages];
   return (
     <div className="srv-toolbar models-pager">
-      <label className="table-search"><input value={text} onChange={(e) => setText(e.target.value)} placeholder="بحث باسم الموديل أو كوده…" aria-label="بحث في الموديلات" /></label>
+      <label className="table-search models-search"><Search size={16}/><input value={text} onChange={(e) => setText(e.target.value)} placeholder="ابحث باسم الموديل أو كوده أو الباركود…" aria-label="بحث في الموديلات" />{text && <button type="button" className="srv-clear" aria-label="مسح البحث" onClick={() => setText('')}><X size={13}/></button>}</label>
+      {setSort && <label className="srv-filter models-sort"><span>ترتيب حسب</span><select value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }} aria-label="ترتيب الموديلات">
+        <option value="code">الكود</option>
+        <option value="name">الاسم</option>
+        <option value="category">التصنيف</option>
+        <option value="price">السعر</option>
+        <option value="visibility">الظهور (ظاهر / مخفي)</option>
+      </select></label>}
+      {setDir && <button type="button" className="table-action models-dir" onClick={() => { setDir(dir === 'asc' ? 'desc' : 'asc'); setPage(1); }} aria-label="اتجاه الترتيب">{dir === 'asc' ? 'تصاعدي ↑' : 'تنازلي ↓'}</button>}
       <span className="srv-spacer" />
       <small>{count === 0 ? (loading ? 'جارٍ تحميل الموديلات…' : 'لا توجد موديلات') : `عرض ${fmt(from)}–${fmt(to)} من ${fmt(count)}`}</small>
       <div className="srv-pages">

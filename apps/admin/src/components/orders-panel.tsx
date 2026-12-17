@@ -115,7 +115,8 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   const [needsReserve, setNeedsReserve] = useState(false);
   const activeHolds = reservations.filter((x) => x.status === 'active' && heldNow(x.expires_at));
   const holdEnded = reservations.length > 0 && activeHolds.length === 0 && ['pending','confirmed','preparing','shipped'].includes(String(order?.status || ''));
-  const canMove = ['super_admin', 'admin'].includes(role);
+  // The social account runs the online orders day to day, so it moves them through their states too.
+  const canMove = ['super_admin', 'admin', 'online_manager'].includes(role);
   const canPay = ['super_admin', 'admin'].includes(role);
   const canNote = canMove || canPay || role === 'branch';
 
