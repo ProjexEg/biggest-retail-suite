@@ -103,9 +103,11 @@ export function Transfers({ tableFactory, rows, locations, variants, role, myLoc
   // A branch moves stock between itself and the warehouse or another branch. It can never post to
   // another location, and the online store is not a source of stock, so those options are not offered.
   const isBranch = role === 'branch';
+  // The online store receives stock - a transfer from the warehouse to the online store is a real move the stock
+  // account makes - but it never sends any, so it is offered as a destination only.
   const transferable = locations.filter((item: any) => item.kind !== 'online');
   const sourceOptions = isBranch ? transferable.filter((item: any) => item.id !== myLocationId) : transferable;
-  const destinationOptions = isBranch ? transferable.filter((item: any) => item.id === myLocationId) : transferable;
+  const destinationOptions = isBranch ? transferable.filter((item: any) => item.id === myLocationId) : locations;
   useEffect(() => {
     if (!showCreate || !isBranch || !myLocationId) return;
     if (form.to !== myLocationId) setForm((current) => ({ ...current, to: myLocationId }));
