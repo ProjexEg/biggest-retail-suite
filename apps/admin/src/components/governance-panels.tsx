@@ -22,13 +22,12 @@ type Db = any;
 type Profile = { id: string; company_id: string; branch_id: string | null; full_name: string; role: string };
 type Props = { db: Db; profile: Profile; notify: (m: string) => void };
 
-// Every role the database can store, in the order an administrator reads them. The matrix and the employee form used
-// to list five, so a cashier or an accountant had no column in the matrix, no option in the staff filter, and the edit
-// form showed the first role in the list as if it were theirs.
-const ROLES = ['super_admin', 'admin', 'branch_manager', 'stock_keeper', 'accountant', 'cashier', 'online_manager', 'server_operator'] as const;
+// The roles the app offers. The database type still carries retired labels (cashier, accountant, branch_manager)
+// so old rows can be read, but nothing offers them: no column here, no option in the staff form, no nav entry.
+const ROLES = ['super_admin', 'admin', 'branch', 'stock_keeper', 'online_manager', 'server_operator'] as const;
 const ROLE_LABEL: Record<string, string> = {
   // The stored values are old names; what a user reads is the current model: no "branch manager", a branch user.
-  super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch_manager: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين',
+  super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين',
 };
 const LEVEL_LABEL: Record<string, string> = { free: 'حر (بدون موافقة)', grant_required: 'يتطلب تصريحًا', super_admin: 'للسوبر أدمن فقط' };
 const COLORS: Record<string, string> = { green: 'أخضر', blue: 'أزرق', red: 'أحمر', yellow: 'أصفر', orange: 'برتقالي', grey: 'رمادي' };

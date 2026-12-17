@@ -115,7 +115,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   const holdEnded = reservations.length > 0 && activeHolds.length === 0 && ['pending','confirmed','preparing','shipped'].includes(String(order?.status || ''));
   const canMove = ['super_admin', 'admin'].includes(role);
   const canPay = ['super_admin', 'admin'].includes(role);
-  const canNote = canMove || canPay || role === 'branch_manager';
+  const canNote = canMove || canPay || role === 'branch';
 
   const load = useCallback(async () => {
     setLoading(true);

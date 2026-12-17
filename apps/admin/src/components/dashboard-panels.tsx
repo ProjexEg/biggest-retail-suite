@@ -99,7 +99,7 @@ export function Transfers({ tableFactory, rows, locations, variants, role, myLoc
   const Tbl = (props: any) => (tableFactory ? tableFactory({ onApprove, onDispatch, onReceive, onRefuse }) : <Tbl {...props} />);
   // A branch moves stock between itself and the warehouse or another branch. It can never post to
   // another location, and the online store is not a source of stock, so those options are not offered.
-  const isBranch = role === 'branch_manager';
+  const isBranch = role === 'branch';
   const transferable = locations.filter((item: any) => item.kind !== 'online');
   const sourceOptions = isBranch ? transferable.filter((item: any) => item.id !== myLocationId) : transferable;
   const destinationOptions = isBranch ? transferable.filter((item: any) => item.id === myLocationId) : transferable;
@@ -194,7 +194,7 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
 export type BranchForm = { code: string; name: string };
 // What each stored role is called in the product. The stored values stay as they are (RLS reads them).
 const ROLE_NAMES: Record<string, string> = {
-  super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch_manager: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير',
+  super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير',
 };
 
 export type StaffForm = { email: string; fullName: string; password: string; role: string; branchId: string };

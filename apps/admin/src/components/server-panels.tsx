@@ -24,7 +24,7 @@ export function SalesPanel({ db, companyId, role, onVoided }: { db: any; company
 
   const [open, setOpen] = useState<any>(null);
   // A void is a manager's correction: the server checks the same roles and sales.return, this only decides what is offered.
-  const canVoid = ['super_admin', 'admin', 'branch_manager'].includes(role);
+  const canVoid = ['super_admin', 'admin', 'branch'].includes(role);
   const [printNote, setPrintNote] = useState('');
   // The company's reprint cap: the paper is produced only if the counter says this invoice is still within it.
   async function printGuarded(row: any, kind: 'a4' | 'receipt') {
@@ -71,7 +71,7 @@ export function SalesPanel({ db, companyId, role, onVoided }: { db: any; company
       <Panel title="فواتير المبيعات" sub="الفواتير المرحّلة من نقاط البيع (دون فواتير التدريب). الفاتورة المرحّلة لا تُعدَّل؛ التصحيح يتم عبر المرتجعات.">
         <ServerTable db={db} table="sales" select="id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,device_id,branches(name,code),customers(name,phone_last4),sale_payments(method,amount_minor),sale_lines(quantity,unit_price_minor,discount_minor,product_name,color_name,size_label,variants(sku,size,color_name,models(name)))"
           base={[['company_id', 'eq', companyId], ['training', 'eq', false]]} columns={columns} filters={filters} searchColumns={['invoice_no']} searchPlaceholder="رقم الفاتورة…"
-          defaultSort={{ column: 'occurred_at', asc: false }} onRowClick={setOpen} exportName="sales" canExport={ADMIN_ROLES.includes(role) || role === 'branch_manager'} emptyTitle="لا توجد فواتير" emptyHint="ستظهر الفواتير هنا بعد مزامنة نقاط البيع." />
+          defaultSort={{ column: 'occurred_at', asc: false }} onRowClick={setOpen} exportName="sales" canExport={ADMIN_ROLES.includes(role) || role === 'branch'} emptyTitle="لا توجد فواتير" emptyHint="ستظهر الفواتير هنا بعد مزامنة نقاط البيع." />
       </Panel>
       {open && (
         <Modal title={`فاتورة ${open.invoice_no}`} onClose={() => setOpen(null)}>
@@ -312,7 +312,7 @@ export function StockTable({ db, companyId, locations, locationIds, hideLocation
       for (const v of byCode) ids.add(v.id);
       for (const v of byModel) ids.add(v.id);
       return [...ids];
-    }} searchIdColumn="variant_id" searchPlaceholder="ابحث بكود الصنف أو الباركود أو اسم الموديل…" defaultSort={{ column: 'on_hand', asc: false }} tieBreakers={['location_id', 'variant_id']} rowKey={(r) => `${r.location_id}:${r.variant_id}`} refreshKey={refreshKey} exportName="stock-balances" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper' || role === 'branch_manager'}
+    }} searchIdColumn="variant_id" searchPlaceholder="ابحث بكود الصنف أو الباركود أو اسم الموديل…" defaultSort={{ column: 'on_hand', asc: false }} tieBreakers={['location_id', 'variant_id']} rowKey={(r) => `${r.location_id}:${r.variant_id}`} refreshKey={refreshKey} exportName="stock-balances" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper' || role === 'branch'}
     emptyTitle="لا توجد أرصدة" emptyHint="تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون." rowClassName={(r) => Number(r.on_hand) <= 0 ? 'row-alert' : undefined} />;
 }
 
@@ -490,7 +490,7 @@ export function ReturnsTable({ db, refreshKey, role }: { db: any; refreshKey: nu
   ];
   return <ServerTable db={db} table="returns" select="id,document_no,reason,created_at,original_sale_id,branches(name),sales!returns_original_sale_id_fkey(invoice_no),return_lines(quantity,refund_minor)" columns={columns}
     filters={[{ key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'created_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'created_at' }]}
-    searchColumns={['document_no', 'reason']} searchPlaceholder="رقم المستند أو السبب…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="returns" canExport={ADMIN_ROLES.includes(role) || role === 'branch_manager'} emptyTitle="لا توجد مرتجعات" />;
+    searchColumns={['document_no', 'reason']} searchPlaceholder="رقم المستند أو السبب…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="returns" canExport={ADMIN_ROLES.includes(role) || role === 'branch'} emptyTitle="لا توجد مرتجعات" />;
 }
 
 const SHIFT_ERR: [string, string][] = [
@@ -516,7 +516,7 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
-  const canAct = ['super_admin', 'admin', 'branch_manager'].includes(role);
+  const canAct = ['super_admin', 'admin', 'branch'].includes(role);
   useEffect(() => { db.from('branches').select('id,name,code,kind').eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name, online: isOnlineBranch(b) })))); }, [db]);
 
   async function run(label: string, fn: () => Promise<any>) {
@@ -662,7 +662,7 @@ export function IntakeTable({ db, companyId, locations, refreshKey, role }: { db
   ];
   return <ServerTable db={db} table="stock_intakes" select="id,document_no,status,created_at,location_id,locations(name),stock_intake_lines(quantity,variants(sku,size,color_name))" base={[['company_id', 'eq', companyId]]}
     columns={columns} filters={[{ key: 'loc', label: 'الموقع', kind: 'select', column: 'location_id', options: locations.map((l) => ({ value: l.id, label: l.name })) }, { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'created_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'created_at' }]}
-    searchColumns={['document_no']} searchPlaceholder="رقم المستند…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="stock-intakes" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper' || role === 'branch_manager'} emptyTitle="لا توجد مستندات إدخال" emptyHint="سجّل أول إدخال بضاعة من زر «إضافة»." />;
+    searchColumns={['document_no']} searchPlaceholder="رقم المستند…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="stock-intakes" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper' || role === 'branch'} emptyTitle="لا توجد مستندات إدخال" emptyHint="سجّل أول إدخال بضاعة من زر «إضافة»." />;
 }
 
 /** Search + numbered pager for the model gallery (the gallery itself keeps its card layout). */
@@ -699,7 +699,7 @@ export function CashboxLedger({ db, refreshKey, role }: { db: any; refreshKey: n
   useEffect(() => {
     db.rpc('admin_cashbox_balances').then((r: any) => { if (r.error) setError(r.error.message.includes('FORBIDDEN') ? '' : r.error.message); else { setBalances(r.data || []); setBoxes((r.data || []).map((b: any) => ({ value: b.cashbox_id, label: b.cashbox_name }))); } }).finally(() => setLoading(false));
   }, [db, refreshKey]);
-  if (!['super_admin', 'admin', 'branch_manager'].includes(role)) return null;
+  if (!['super_admin', 'admin', 'branch'].includes(role)) return null;
   const columns: Col[] = [
     { key: 'box', header: 'الخزينة', render: (r) => <b>{dash(r.cashboxes?.name)}</b>, exportValue: (r) => r.cashboxes?.name },
     { key: 'kind', header: 'النوع', sort: 'kind', render: (r) => KIND_LABEL[r.kind] || r.kind, exportValue: (r) => KIND_LABEL[r.kind] },

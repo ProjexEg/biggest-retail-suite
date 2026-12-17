@@ -63,28 +63,28 @@ const ReportsPanel=screen(()=>import('./reports-panel').then(m=>m.default));
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
 type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications';
 type NavItem = { key:ModuleKey; label:string; icon:any; group:string; roles:string[] };
-const ALL_ROLES=['super_admin','admin','branch_manager','stock_keeper','online_manager'];
+const ALL_ROLES=['super_admin','admin','branch','stock_keeper','online_manager'];
 const nav:NavItem[] = [
   {key:'overview',label:'نظرة عامة',icon:LayoutDashboard,group:'الرئيسية',roles:['super_admin','admin','stock_keeper','online_manager']},
   {key:'models',label:'الموديلات والمنتجات',icon:Package,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
   {key:'labels',label:'طباعة QR والباركود',icon:Command,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
   {key:'intake',label:'إدخال البضاعة',icon:ArrowDownToLine,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
-  {key:'stock',label:'المخازن والأرصدة',icon:Boxes,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','branch_manager']},
-  {key:'transfers',label:'التحويلات',icon:Truck,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','branch_manager']},
+  {key:'stock',label:'المخازن والأرصدة',icon:Boxes,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','branch']},
+  {key:'transfers',label:'التحويلات',icon:Truck,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper','branch']},
   {key:'purchasing',label:'المشتريات والتوريدات',icon:Truck,group:'التجارة والمخزون',roles:['super_admin','admin','stock_keeper']},
-  {key:'sales',label:'الفواتير والمبيعات',icon:ShoppingCart,group:'المبيعات والعملاء',roles:['super_admin','admin','branch_manager','accountant']},
-  {key:'returns',label:'المرتجعات والاستبدال',icon:RefreshCw,group:'المبيعات والعملاء',roles:['super_admin','admin','branch_manager']},
-  {key:'orders',label:'الطلبات الإلكترونية',icon:ShoppingBag,group:'المبيعات والعملاء',roles:['super_admin','admin','online_manager','accountant']},
+  {key:'sales',label:'الفواتير والمبيعات',icon:ShoppingCart,group:'المبيعات والعملاء',roles:['super_admin','admin','branch']},
+  {key:'returns',label:'المرتجعات والاستبدال',icon:RefreshCw,group:'المبيعات والعملاء',roles:['super_admin','admin','branch']},
+  {key:'orders',label:'الطلبات الإلكترونية',icon:ShoppingBag,group:'المبيعات والعملاء',roles:['super_admin','admin','online_manager']},
   {key:'storefront',label:'إدارة المتجر الإلكتروني',icon:Store,group:'المبيعات والعملاء',roles:['super_admin','admin','online_manager']},
   {key:'customers',label:'العملاء',icon:Users,group:'المبيعات والعملاء',roles:['super_admin','admin']},
   {key:'branches',label:'الفروع والموظفون',icon:Store,group:'الفريق والمالية',roles:['super_admin','admin']},
   {key:'quotas',label:'تجهيز أجهزة الفروع',icon:Boxes,group:'الفريق والمالية',roles:['super_admin','admin']},
-  {key:'attendance',label:'الحضور والنقاط',icon:CalendarClock,group:'الفريق والمالية',roles:['super_admin','admin','branch_manager','stock_keeper']},
-  {key:'shifts',label:'ورديات الكاشير',icon:Clock3,group:'الفريق والمالية',roles:['super_admin','admin','accountant','branch_manager']},
-  {key:'finance',label:'الخزائن والمصروفات',icon:Wallet,group:'الفريق والمالية',roles:['super_admin','admin','accountant']},
-  {key:'reports',label:'التقارير',icon:FileBarChart,group:'الإدارة والتقارير',roles:['super_admin','admin','branch_manager','accountant']},
+  {key:'attendance',label:'الحضور والنقاط',icon:CalendarClock,group:'الفريق والمالية',roles:['super_admin','admin','branch','stock_keeper']},
+  {key:'shifts',label:'ورديات الكاشير',icon:Clock3,group:'الفريق والمالية',roles:['super_admin','admin','branch']},
+  {key:'finance',label:'الخزائن والمصروفات',icon:Wallet,group:'الفريق والمالية',roles:['super_admin','admin']},
+  {key:'reports',label:'التقارير',icon:FileBarChart,group:'الإدارة والتقارير',roles:['super_admin','admin','branch']},
   {key:'permissions',label:'الصلاحيات والتصاريح',icon:ShieldCheck,group:'الإدارة والتقارير',roles:['super_admin','admin']},
-  {key:'audit',label:'سجل النشاط',icon:ClipboardCheck,group:'الإدارة والتقارير',roles:['super_admin','admin','accountant']},
+  {key:'audit',label:'سجل النشاط',icon:ClipboardCheck,group:'الإدارة والتقارير',roles:['super_admin','admin']},
   {key:'notifications',label:'إعدادات الإشعارات',icon:Bell,group:'الإدارة والتقارير',roles:['super_admin','admin']},
   {key:'settings',label:'الإعدادات',icon:Settings,group:'الإدارة والتقارير',roles:['super_admin','admin']},
   {key:'approvals',label:'الموافقات والصلاحيات',icon:ShieldCheck,group:'الحوكمة',roles:['super_admin','admin']},
@@ -188,7 +188,7 @@ export default function Dashboard(){
   const [quotaForm,setQuotaForm]=useState({branch:'',variant:'',quantity:'1',days:'7'});
   const [adjustmentForm,setAdjustmentForm]=useState({location:'',variant:'',quantityDelta:'',reason:''});
   const [branchForm,setBranchForm]=useState({code:'',name:''});const [codeTemplate,setCodeTemplate]=useState<any>(null);const [codeAliases,setCodeAliases]=useState<any[]>([]);const [templateForm,setTemplateForm]=useState({separator:'-',modelLength:'4',modelKind:'numeric',colorLength:'2',colorKind:'numeric',sizeLength:'3',sizeKind:'alphanumeric',checkDigit:false,grant:''});
-  const [staffForm,setStaffForm]=useState({email:'',fullName:'',password:'',role:'branch_manager',branchId:''});
+  const [staffForm,setStaffForm]=useState({email:'',fullName:'',password:'',role:'branch',branchId:''});
   const [expenseForm,setExpenseForm]=useState({branch:'',cashbox:'',category:'مصروفات تشغيلية',amount:'',description:''});
   // One key per expense attempt: a double click, or a retry after a dropped answer, sends the same key and the database
   // answers with the expense it already wrote rather than taking the money out of the cashbox twice.
@@ -329,7 +329,7 @@ export default function Dashboard(){
   // A branch account sees its own branch stock and nothing else on المخازن والأرصدة: no other branches,
   // no warehouse, no online store, and no location filter. Other branches' availability stays reachable
   // only through the search in the transfer request flow.
-  const branchScoped=profile?.role==='branch_manager';
+  const branchScoped=profile?.role==='branch';
   const myBranchLocationId=branchScoped?String((locations.find((item:any)=>item.kind==='branch'&&item.branch_id===profile?.branch_id)||{}).id||''):'';
   const visibleLocations=branchScoped?locations.filter((item:any)=>item.kind==='branch'):locations;
   const branchLocations=branchScoped?locations.filter((item:any)=>item.id===myBranchLocationId):visibleLocations.filter((item:any)=>item.kind!=='main_warehouse');
@@ -357,7 +357,7 @@ export default function Dashboard(){
   // With no screens for the role there is no module to title the page after, and saying «نظرة عامة على النشاط» above a
   // sentence that says there is nothing here reads like a broken page.
   const meta=allowed.length===0?{title:'مساحة العمل',description:'حسابك مفعّل، ومفيش شاشات مخصصة لدورك في لوحة الإدارة.',code:'WORKSPACE'}:titleMap[currentModule];
-  const roleLabel=({super_admin:'سوبر أدمن',admin:'مدير نظام',branch_manager:'فرع',stock_keeper:'مسؤول مخزون',accountant:'محاسب',cashier:'كاشير',online_manager:'مسؤول أونلاين',server_operator:'مسؤول السيرفر المحلي'} as Record<string,string>)[profile.role]||'موظف';
+  const roleLabel=({super_admin:'سوبر أدمن',admin:'مدير نظام',stock_keeper:'مسؤول مخزون',accountant:'محاسب',cashier:'كاشير',online_manager:'مسؤول أونلاين',server_operator:'مسؤول السيرفر المحلي'} as Record<string,string>)[profile.role]||'موظف';
   const showRole=roleLabel.trim()!==String(profile.full_name||'').trim();
   return <DbContext.Provider value={{db,companyId:profile.company_id}}><BusyContext.Provider value={busy}><div className="admin-shell" dir="rtl">
     <aside className={`admin-sidebar ${mobileOpen?'expanded':''}`}><div className="admin-brand"><img src="/brand/brand-mark.png" alt="BIGGEST"/><div><b>BIGGEST</b><small>RETAIL CONTROL CENTER</small></div><button className="sidebar-close" onClick={()=>setMobileOpen(false)}><X size={17}/></button></div>
@@ -379,7 +379,7 @@ export default function Dashboard(){
       {currentModule==='stock'&&<Stock table={<StockTable db={db} companyId={profile.company_id} locations={branchLocations} locationIds={branchLocationIds} hideLocationFilter={branchScoped} refreshKey={version} role={profile.role}/>} rows={filtered} locations={branchLocations} variants={variants} form={adjustmentForm} setForm={setAdjustmentForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('post_stock_adjustment',{p_location:adjustmentForm.location,p_reason:adjustmentForm.reason,p_lines:[{variantId:adjustmentForm.variant,quantityDelta:Number(adjustmentForm.quantityDelta)}]}),'تم ترحيل التسوية وتسجيل الأثر في دفتر المخزون.')} />}
       {currentModule==='purchasing'&&<PurchasingPanel db={db} companyId={profile.company_id} />}
       {currentModule==='transfers'&&<BranchAvailability db={db} onPick={(fromLocationId,variantId)=>{setTransferForm({...transferForm,from:fromLocationId,variant:variantId,quantity:'1'});setShowCreate(true)}} />}
-      {currentModule==='transfers'&&<Transfers tableFactory={(h)=><TransfersTable db={db} companyId={profile.company_id} refreshKey={version} canAct={['super_admin','admin','stock_keeper','branch_manager'].includes(profile.role)} {...h}/>} rows={filtered} locations={visibleLocations} variants={variants} role={profile.role} myLocationId={(locations.find((l:any)=>l.branch_id===profile.branch_id&&l.kind==='branch')||{}).id||null} form={transferForm} setForm={setTransferForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onApprove={id=>runMutation(()=>db.rpc('approve_stock_transfer',{p_transfer:id}),'تم اعتماد التحويل بعد التحقق من الرصيد المتاح.')} onSave={()=>runMutation(async()=>{const {data,error}=await db.rpc('create_stock_transfer',{p_from:transferForm.from,p_to:transferForm.to,p_lines:[{variantId:transferForm.variant,quantity:Number(transferForm.quantity)}]});if(error)throw error;return data},'تم إنشاء التحويل كمسودة.')} onDispatch={id=>runMutation(()=>db.rpc('dispatch_stock_transfer',{p_transfer:id}),'تم إرسال التحويل وخصم الكمية من الموقع المرسل. اطبع إذن التحويل وسلّمه للمندوب.')} onReceive={row=>runMutation(()=>db.rpc('receive_stock_transfer',{p_transfer:row.id,p_lines:row.receiveLines||[]}),'تم تسجيل الاستلام وتحديث مخزون الموقع المستلم.')} onRefuse={(id,reason)=>runMutation(()=>db.rpc('refuse_stock_transfer',{p_transfer:id,p_reason:reason||null}),'تم رفض/إلغاء التحويل ولم تتحرك أي كمية.')} />}
+      {currentModule==='transfers'&&<Transfers tableFactory={(h)=><TransfersTable db={db} companyId={profile.company_id} refreshKey={version} canAct={['super_admin','admin','stock_keeper','branch'].includes(profile.role)} {...h}/>} rows={filtered} locations={visibleLocations} variants={variants} role={profile.role} myLocationId={(locations.find((l:any)=>l.branch_id===profile.branch_id&&l.kind==='branch')||{}).id||null} form={transferForm} setForm={setTransferForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onApprove={id=>runMutation(()=>db.rpc('approve_stock_transfer',{p_transfer:id}),'تم اعتماد التحويل بعد التحقق من الرصيد المتاح.')} onSave={()=>runMutation(async()=>{const {data,error}=await db.rpc('create_stock_transfer',{p_from:transferForm.from,p_to:transferForm.to,p_lines:[{variantId:transferForm.variant,quantity:Number(transferForm.quantity)}]});if(error)throw error;return data},'تم إنشاء التحويل كمسودة.')} onDispatch={id=>runMutation(()=>db.rpc('dispatch_stock_transfer',{p_transfer:id}),'تم إرسال التحويل وخصم الكمية من الموقع المرسل. اطبع إذن التحويل وسلّمه للمندوب.')} onReceive={row=>runMutation(()=>db.rpc('receive_stock_transfer',{p_transfer:row.id,p_lines:row.receiveLines||[]}),'تم تسجيل الاستلام وتحديث مخزون الموقع المستلم.')} onRefuse={(id,reason)=>runMutation(()=>db.rpc('refuse_stock_transfer',{p_transfer:id,p_reason:reason||null}),'تم رفض/إلغاء التحويل ولم تتحرك أي كمية.')} />}
       {currentModule==='sales'&&<SalesPanel db={db} companyId={profile.company_id} role={profile.role} onVoided={()=>setVersion(v=>v+1)}/>}
       {currentModule==='returns'&&<Returns table={<ReturnsTable db={db} refreshKey={version} role={profile.role}/>} rows={filtered} form={returnForm} setForm={setReturnForm} showCreate={showCreate} onOpen={()=>setShowCreate(true)} sales={rows} variants={variants} db={db} onClose={()=>{setShowCreate(false);returnDocNo.current='';setReturnForm(current=>({...current,docNo:''}))}} onSave={()=>runMutation(async()=>{const docNo=returnDocNo.current||(returnDocNo.current='RET-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,6).toUpperCase());const {data,error}=await db.rpc('post_sale_return',{p_sale:returnForm.saleId,p_document_no:docNo,p_reason:returnForm.reason,p_lines:[{variantId:returnForm.variant,quantity:Number(returnForm.quantity)}]});if(error)throw error;return data},'تم تسجيل المرتجع وحركة المخزون العكسية.')} />}
       {currentModule==='orders'&&<OrdersPanel db={db} companyId={profile.company_id} role={profile.role}/>}

@@ -31,7 +31,7 @@ const ABS_KIND: Record<string, string> = { unexcused: 'غياب بدون عذر'
 // The branch account's own day. It punches in and out for itself and for nobody else: there is no employee field
 // here and none is sent, so the page cannot be edited into recording somebody else's day. Recording other people
 // is the office's work and lives in the tabs below.
-const PUNCH_ROLES = ['super_admin', 'admin', 'branch_manager'];
+const PUNCH_ROLES = ['super_admin', 'admin', 'branch'];
 function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; call: Call; refresh: number }) {
   const [mine, setMine] = useState<{ in?: string; out?: string }>({});
   const [busy, setBusy] = useState(false);

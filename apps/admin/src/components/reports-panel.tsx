@@ -20,9 +20,9 @@ type Tab = 'sales' | 'attendance' | 'expenses';
 
 export default function ReportsPanel({ db, role, branchId }: { db: any; role: string; branchId?: string | null }) {
   const today = useMemo(cairoToday, []);
-  const canExport = ['super_admin', 'admin', 'branch_manager', 'accountant'].includes(role);
+  const canExport = ['super_admin', 'admin', 'branch'].includes(role);
   // A branch manager reads one branch, so the filter offers that branch instead of three they cannot see.
-  const onlyBranch = role === 'branch_manager' ? (branchId || null) : null;
+  const onlyBranch = role === 'branch' ? (branchId || null) : null;
   const canPickBranch = canExport && !onlyBranch;
   const [tab, setTab] = useState<Tab>('sales');
   const [from, setFrom] = useState(shift(today, -29));
