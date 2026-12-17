@@ -353,7 +353,12 @@ export class Replica {
     let triggerTables: string[] = [];
     try {
       await cloud.query('begin isolation level repeatable read read only');
-      const mark = await cloud.query('select pg_snapshot_xmax(pg_current_snapshot())::text as mark');
+      // The mark is the OLDEST transaction still running when the copy starts, not the newest one finished.
+      // A writer that is already open at this moment is invisible to the copy, and its xid is below xmax — so a
+      // catch-up that began at xmax would never look at it again, and every row it commits afterwards would be
+      // lost for good. Starting at xmin means that writer's own xid is inside the first window, so it arrives
+      // on the next catch-up. Anything already committed below xmin is in the copy itself.
+      const mark = await cloud.query('select pg_snapshot_xmin(pg_current_snapshot())::text as mark');
       const watermark = String(mark.rows[0].mark);
       const tables = await this.orderByDependencies(cloud, await this.cloudTables(cloud));
       await this.patch({ phase: 'snapshot', tables_total: tables.length, tables_copied: 0, rows_copied: 0, started_at: new Date(), last_error: null, watermark: null, last_seen_id: null });
@@ -589,13 +594,23 @@ export class Replica {
     const mark = Number(watermark);
     let applied = 0;
     let failed = 0;
-    let lastId = status.lastSeenId ? Number(status.lastSeenId) : 0;
+    // The page cursor starts at zero for every window and is never carried in from the last one. An event id is
+    // a bigserial allocated at INSERT, so it is not ordered by txid: an older transaction can insert late and
+    // take a higher id than a newer one that committed first. A cursor persisted across windows would then be a
+    // global lower bound that skips the newer window's lower ids — a row that is committed, inside the range,
+    // and never applied. Inside one window the id order is the page order; across windows it means nothing.
+    let lastId = 0;
     let firstError: string | null = null;
     if (bound > mark) {
       for (;;) {
+        // The page cursor is the change-log id, and it is part of the query, not just a number we remember:
+        // without it every pass re-reads the same first batch of the transaction range and nothing beyond it
+        // ever arrives — a branch that comes back from a long offline stretch loses everything past the first
+        // page, silently. `id` is a bigserial and the range is ordered by it, so id > lastId walks the range
+        // exactly once and a short batch means the range is finished.
         const { rows } = await cloud.query(
           `select id, table_name, operation, pk, row_data from public.replica_change_log
-            where txid >= $1 and txid < $2 order by id limit $3`, [mark, bound, APPLY_BATCH]);
+            where txid >= $1 and txid < $2 and id > $3 order by id limit $4`, [mark, bound, lastId, APPLY_BATCH]);
         if (!rows.length) break;
         const result = await this.applyBatch(rows as ChangeRow[]);
         applied += result.applied;
