@@ -11,6 +11,12 @@ files:
   - electron/**/*
   - assets/**/*
   - package.json
+# Ship the full schema beside the app; the service reads this via Electron resourcesPath.
+extraResources:
+  - from: ../../supabase/migrations
+    to: supabase/migrations
+    filter:
+      - "**/*.sql"
 # No archive: the program runs its service as a separate plain Node process, and that process cannot read
 # a script or its dependencies from inside app.asar. Unpacking only some folders left the service unable
 # to find express and pg, so the whole program stays as real files on disk.
