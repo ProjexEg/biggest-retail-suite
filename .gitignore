@@ -3,11 +3,6 @@ node_modules
 dist
 build
 release
-.env
-.env.*
-!.env.example
-!.env.local.example
-!.env.local.example
 *.db
 *.db-wal
 *.db-shm
@@ -17,6 +12,8 @@ coverage
 *.tsbuildinfo
 .vercel
 .env*
+!.env.example
+!.env.local.example
 
 # Secrets: never commit. Local Worker vars, Vercel local env, build output.
 .dev.vars

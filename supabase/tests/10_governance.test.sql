@@ -1,7 +1,12 @@
 -- Governance: one-time grants, role matrix, staff rules, settings registry, device registry.
 select t.logout();
 
--- G1/G2: an admin cannot change the store inventory policy without a grant; a grant works exactly once.
+-- G1/G2: migration 0052 lets an admin change the bootstrap store's stock source without a grant.
+-- The super admin can still require approval; an approval then works exactly once.
+select t.login('aaaaaaaa-0000-4000-8000-000000000002');
+select t.ok(public.set_inventory_policy(1, '{}', 1, true, false, null) >= 1, 'admin changes the default free inventory policy');
+select t.login('aaaaaaaa-0000-4000-8000-000000000001');
+select public.set_sensitive_action_level('inventory.policy_change', 'grant_required');
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');
 select t.fails($$select public.set_inventory_policy(1, '{}', 1, true, false, null)$$, 'GRANT_REQUIRED', 'admin without grant is rejected');
 select t.fails($$select public.request_permission('inventory.policy_change','company','قصير')$$, 'INVALID_PERMISSION_REQUEST', 'reason must be meaningful');
