@@ -48,6 +48,7 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<VariantRow | null>(null);
   const req = useRef(0);
+  const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => { const t = window.setTimeout(() => setDebounced(term), 300); return () => window.clearTimeout(t); }, [term]);
   useEffect(() => {
@@ -62,6 +63,16 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
       .finally(() => { if (id === req.current) setLoading(false); });
   }, [open, debounced, ctx]);
   useEffect(() => { if (!value) setChosen(null); }, [value]);
+  // The results panel closes when the person is done with it: a click anywhere outside, or Escape, or leaving the
+  // field. Without this it stayed open over the page after the search was finished with.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: MouseEvent) => { if (box.current && !box.current.contains(event.target as Node)) setOpen(false); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open]);
 
   async function loadMore() {
     if (!ctx?.db) return;
@@ -78,7 +89,7 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
   }
 
   return (
-    <div className="variant-picker" style={{ position: 'relative' }}>
+    <div className="variant-picker" ref={box} style={{ position: 'relative' }}>
       {chosen || value ? (
         <div className="variant-picked" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <span dir="auto" style={{ flex: 1 }}>{chosen ? variantLabel(chosen) : value}</span>
