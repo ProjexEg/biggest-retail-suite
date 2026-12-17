@@ -3,10 +3,13 @@
 -- The till shows «الفروع»: a read-only list of the company's branches, each one's places and which one is yours.
 -- It had no key of its own and borrowed staff.manage, which is employee administration — so giving a branch manager
 -- the branches screen meant handing over staff management too. branches.view separates the two: the screen hangs on
--- it, and it is granted to branch_manager and above. Rows for the other roles are written allowed = false, which is
+-- it, and it is granted to branch and above. Rows for the other roles are written allowed = false, which is
 -- how a permission enters the catalogue and stays grantable from the matrix screen later.
+--
+-- The role is 'branch', not 'branch_manager': 0145 renamed the label in the data and 0146 made the old spelling
+-- unstorable, so a row written with it fails the check constraint. The list below is the whole live role catalogue.
 insert into public.role_permissions(company_id, role, permission, allowed)
-select c.id, r.role::public.app_role, 'branches.view', (r.role in ('super_admin', 'admin', 'branch_manager'))
+select c.id, r.role::public.app_role, 'branches.view', (r.role in ('super_admin','admin','branch'))
   from public.companies c
-  cross join (values ('super_admin'), ('admin'), ('branch_manager'), ('cashier'), ('stock_keeper'), ('accountant')) as r(role)
+  cross join (values ('super_admin'),('admin'),('branch'),('cashier'),('stock_keeper'),('accountant'),('online_manager'),('server_operator')) as r(role)
 on conflict (company_id, role, permission) do nothing;
