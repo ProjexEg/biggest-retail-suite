@@ -130,7 +130,7 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
     if (!showCreate) return;
     let alive = true;
     setLoading(true);
-    db.from('sales').select('id,invoice_no,total_minor,paid_minor,occurred_at').eq('training', false).order('occurred_at', { ascending: false }).limit(60)
+    db.from('sales').select('id,invoice_no,total_minor,paid_minor,occurred_at').order('occurred_at', { ascending: false }).limit(60)
       .then(({ data }: any) => { if (alive) { setInvoices(data || []); setLoading(false); } });
     return () => { alive = false; };
   }, [showCreate]);

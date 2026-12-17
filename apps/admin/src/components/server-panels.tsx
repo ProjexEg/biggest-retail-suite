@@ -70,7 +70,7 @@ export function SalesPanel({ db, companyId, role, onVoided }: { db: any; company
     <>
       <Panel title="فواتير المبيعات" sub="الفواتير المرحّلة من نقاط البيع (دون فواتير التدريب). الفاتورة المرحّلة لا تُعدَّل؛ التصحيح يتم عبر المرتجعات.">
         <ServerTable db={db} table="sales" select="id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,device_id,branches(name,code),customers(name,phone_last4),sale_payments(method,amount_minor),sale_lines(quantity,unit_price_minor,discount_minor,product_name,color_name,size_label,variants(sku,size,color_name,models(name)))"
-          base={[['company_id', 'eq', companyId], ['training', 'eq', false]]} columns={columns} filters={filters} searchColumns={['invoice_no']} searchPlaceholder="رقم الفاتورة…"
+          base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['invoice_no']} searchPlaceholder="رقم الفاتورة…"
           defaultSort={{ column: 'occurred_at', asc: false }} onRowClick={setOpen} exportName="sales" canExport={ADMIN_ROLES.includes(role) || role === 'branch'} emptyTitle="لا توجد فواتير" emptyHint="ستظهر الفواتير هنا بعد مزامنة نقاط البيع." />
       </Panel>
       {open && (
