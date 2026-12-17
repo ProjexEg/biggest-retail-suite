@@ -359,7 +359,7 @@ export default function Dashboard(){
   // With no screens for the role there is no module to title the page after, and saying «نظرة عامة على النشاط» above a
   // sentence that says there is nothing here reads like a broken page.
   const meta=allowed.length===0?{title:'مساحة العمل',description:'حسابك مفعّل، ومفيش شاشات مخصصة لدورك في لوحة الإدارة.',code:'WORKSPACE'}:titleMap[currentModule];
-  const roleLabel=({super_admin:'سوبر أدمن',admin:'مدير نظام',stock_keeper:'مسؤول مخزون',accountant:'محاسب',cashier:'كاشير',online_manager:'مسؤول أونلاين',server_operator:'مسؤول السيرفر المحلي'} as Record<string,string>)[profile.role]||'موظف';
+  const roleLabel=({super_admin:'سوبر أدمن',admin:'مدير نظام',branch:'فرع',stock_keeper:'مسؤول مخزون',accountant:'محاسب',cashier:'كاشير',online_manager:'مسؤول أونلاين',server_operator:'مسؤول السيرفر المحلي'} as Record<string,string>)[profile.role]||'موظف';
   const showRole=roleLabel.trim()!==String(profile.full_name||'').trim();
   return <DbContext.Provider value={{db,companyId:profile.company_id}}><BusyContext.Provider value={busy}><div className="admin-shell" dir="rtl">
     <aside className={`admin-sidebar ${mobileOpen?'expanded':''}`}><div className="admin-brand"><img src="/brand/brand-mark.png" alt="BIGGEST"/><div><b>BIGGEST</b><small>RETAIL CONTROL CENTER</small></div><button className="sidebar-close" onClick={()=>setMobileOpen(false)}><X size={17}/></button></div>
