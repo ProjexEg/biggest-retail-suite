@@ -1,5 +1,5 @@
 'use client';
-import { groupedPermissions, permissionInfo, permissionLabel } from '@/lib/permission-labels';
+import { groupedPermissions, permissionInfo, permissionLabel, PERMISSION_LABELS } from '@/lib/permission-labels';
 
 import { withoutOnlineBranch } from '@/lib/branches';
 import { Fragment, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
@@ -563,3 +563,71 @@ export function Permissions({ table, rows, profile, form, setForm, showCreate, o
   </>;
 }
 
+
+/** A branch asks for one named permission; the admin answers it on the same table. */
+export function PermissionRequest({ db, profile }: { db: any; profile: any }) {
+  const [permission, setPermission] = useState('');
+  const [scope, setScope] = useState('branch');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [mine, setMine] = useState<any[] | null>(null);
+  const groups = groupedPermissions(Object.keys(PERMISSION_LABELS));
+  const load = () => {
+    if (!db || !profile?.id) return;
+    db.from('permission_grants').select('id,permission,scope,status,reason,created_at,expires_at,remaining_uses').eq('requested_by', profile.id).order('created_at', { ascending: false }).limit(30)
+      .then((r: any) => setMine(r.data || []));
+  };
+  useEffect(load, [db, profile?.id]);
+  const submit = async () => {
+    setError(''); setNote('');
+    if (!permission) { setError('اختر الصلاحية المطلوبة أولًا.'); return; }
+    if (reason.trim().length < 8) { setError('اكتب سببًا واضحًا (8 أحرف على الأقل) حتى يفهم المدير لماذا تحتاجها.'); return; }
+    setBusy(true);
+    const { error: err } = await db.rpc('request_permission', { p_permission: permission, p_scope: scope, p_reason: reason.trim() });
+    setBusy(false);
+    if (err) { setError(err.message || 'تعذر إرسال الطلب.'); return; }
+    setNote('تم إرسال الطلب. سيظهر للمدير في شاشة الصلاحيات والموافقات.');
+    setPermission(''); setReason('');
+    load();
+  };
+  const statusLabel: Record<string, string> = { pending: 'بانتظار الموافقة', approved: 'موافقة عليها', rejected: 'مرفوضة', used: 'استُخدمت', expired: 'منتهية' };
+  return <>
+    <Panel title="طلب صلاحية" sub="اطلب صلاحية محددة بسبب واضح، والمدير يوافق أو يرفض من نفس المكان">
+      {note && <div className="notice success" role="status">{note}</div>}
+      {error && <div className="notice error" role="alert">{error}</div>}
+      <div className="form-grid">
+        <Field label="الصلاحية المطلوبة">
+          <select value={permission} onChange={(e) => setPermission(e.target.value)}>
+            <option value="">اختر الصلاحية</option>
+            {groups.map((group) => <optgroup key={group.group} label={group.group}>
+              {group.keys.map((key) => <option key={key} value={key}>{permissionLabel(key)}</option>)}
+            </optgroup>)}
+          </select>
+        </Field>
+        <Field label="النطاق">
+          <select value={scope} onChange={(e) => setScope(e.target.value)}>
+            <option value="branch">فرعي فقط</option>
+            <option value="company">الشركة</option>
+          </select>
+        </Field>
+        <Field label="السبب"><textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: محتاج أعدّل صنف على فاتورة اتقفلت عشان خطأ في الكمية." /></Field>
+      </div>
+      <button type="button" className="primary-action" disabled={busy || !permission} onClick={() => void submit()}>إرسال الطلب <ShieldCheck size={16}/></button>
+    </Panel>
+    <Panel title="طلباتي" sub="كل طلب أرسلته وحالته">
+      {mine === null && <div className="loading-line"><span/>جارٍ التحميل…</div>}
+      {mine && !mine.length && <p className="form-hint">لم ترسل أي طلب بعد. اطلب من النموذج بالأعلى.</p>}
+      {mine && mine.length > 0 && <div className="table-scroll"><table className="srv-table"><thead><tr><th>الصلاحية</th><th>النطاق</th><th>الحالة</th><th>السبب</th><th>التاريخ</th></tr></thead><tbody>
+        {mine.map((row) => <tr key={row.id}>
+          <td>{permissionLabel(row.permission)}</td>
+          <td>{row.scope === 'company' ? 'الشركة' : 'فرعي'}</td>
+          <td><Status value={row.status}/> <small>{statusLabel[row.status] || ''}</small></td>
+          <td>{row.reason || '—'}</td>
+          <td>{date(row.created_at)}</td>
+        </tr>)}
+      </tbody></table></div>}
+    </Panel>
+  </>;
+}

@@ -34,6 +34,7 @@ const ShiftWindows=screen(()=>import('./dashboard-panels').then(m=>m.ShiftWindow
 const Finance=screen(()=>import('./dashboard-panels').then(m=>m.Finance));
 const Intake=screen(()=>import('./dashboard-panels').then(m=>m.Intake));
 const Permissions=screen(()=>import('./dashboard-panels').then(m=>m.Permissions));
+const PermissionRequest=screen(()=>import('./dashboard-panels').then(m=>m.PermissionRequest));
 const AccountPermissions=screen(()=>import('./dashboard-panels').then(m=>m.AccountPermissions));
 const PreparedReplacement=screen(()=>import('./dashboard-panels').then(m=>m.PreparedReplacement));
 const Quotas=screen(()=>import('./dashboard-panels').then(m=>m.Quotas));
@@ -117,7 +118,7 @@ const nav: NavItem2[] = [
       { key: 'store_insights', label: 'زيارات المتجر', roles: ['super_admin', 'admin'] },
       { key: 'provider_usage', label: 'استهلاك الخدمات', roles: ['super_admin'] },
     ] },
-  { key: 'permissions', label: 'الصلاحيات والموافقات', icon: ShieldCheck, group: 'الإدارة', roles: ['super_admin', 'admin'],
+  { key: 'permissions', label: 'الصلاحيات والموافقات', icon: ShieldCheck, group: 'الإدارة', roles: ['super_admin', 'admin', 'branch'],
     children: [{ key: 'approvals', label: 'الموافقات', roles: ['super_admin', 'admin'] }] },
   { key: 'settings', label: 'الإعدادات', icon: Settings, group: 'الإدارة', roles: ['super_admin', 'admin'],
     children: [
@@ -485,7 +486,8 @@ export default function Dashboard(){
       {currentModule==='store_insights'&&<StoreInsightsPanel db={db}/>}
       {currentModule==='provider_usage'&&sessionRole==='super_admin'&&<ProviderUsagePanel db={db}/>}
       {currentModule==='reports'&&<ReportsPanel db={db} role={profile.role} branchId={profile.branch_id}/>}
-      {currentModule==='permissions'&&<Permissions table={<PermissionGrantsTable db={db} companyId={profile.company_id} refreshKey={version} canDecide={profile.role==='super_admin'} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} />} rows={filtered} profile={profile} form={permissionForm} setForm={setPermissionForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onRequest={()=>runMutation(()=>db.rpc('request_permission',{p_permission:permissionForm.permission,p_scope:permissionForm.scope,p_reason:permissionForm.reason}),'تم إرسال طلب التصريح للسوبر أدمن.')} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} actions={grantableActions} />}
+      {currentModule==='permissions'&&profile.role==='branch'&&<PermissionRequest db={db} profile={profile}/>}
+      {currentModule==='permissions'&&profile.role!=='branch'&&<Permissions table={<PermissionGrantsTable db={db} companyId={profile.company_id} refreshKey={version} canDecide={profile.role==='super_admin'} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} />} rows={filtered} profile={profile} form={permissionForm} setForm={setPermissionForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onRequest={()=>runMutation(()=>db.rpc('request_permission',{p_permission:permissionForm.permission,p_scope:permissionForm.scope,p_reason:permissionForm.reason}),'تم إرسال طلب التصريح للسوبر أدمن.')} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} actions={grantableActions} />}
       {currentModule==='permissions'&&<AccountPermissions db={db} companyId={profile.company_id} employees={employees}/>}
       {currentModule==='audit'&&<AuditPanel db={db} companyId={profile.company_id} role={profile.role}/>}
       {currentModule==='approvals'&&<ApprovalsPanel db={db} profile={profile} notify={notify}/>}
