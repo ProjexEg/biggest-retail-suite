@@ -9,12 +9,6 @@ APP_ENV = "development"
 binding = "PRODUCT_MEDIA"
 bucket_name = "biggest-product-media"
 
-# The rate-limit counters live here so a limit holds across Worker instances, not just inside one.
-# Without this binding the code falls back to an in-memory window, which is only right for local runs.
-[[kv_namespaces]]
-binding = "RATE_LIMIT"
-id = "bcd7fbe9c2304404964f00089294f725"
-
 # Daily housekeeping: a held return gives up after `returns.held_link_days` (0132). 02:20 Cairo, after the day's tills
 # have synced and before the morning shift reads the dashboard.
 [triggers]

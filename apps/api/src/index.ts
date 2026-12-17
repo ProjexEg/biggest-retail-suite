@@ -20,7 +20,6 @@ type Env = ProviderUsageEnv & {
   SERVER_API_TOKEN?: string;
   R2_PUBLIC_URL?: string;
   STORE_MAX_ORDER_ITEMS?: string;
-  RATE_LIMIT?: { get: (key: string) => Promise<string | null>; put: (key: string, value: string, options?: { expirationTtl?: number }) => Promise<unknown> };
   PRODUCT_MEDIA?: { put: (key: string, value: ArrayBuffer, options?: any) => Promise<unknown>; delete: (key: string) => Promise<void> };
 };
 const app = new Hono<{ Bindings: Env }>();
@@ -121,8 +120,8 @@ app.use('*', cors({
 }));
 let storeInsightsRateSalt: string | undefined;
 
-// This endpoint is deliberately best-effort and separate from the usual KV-backed API limiter.
-// Do not persist network addresses as part of analytics, or spend two KV requests per page view.
+// This endpoint is deliberately best-effort and separate from the usual API limiter.
+// Do not persist network addresses as part of analytics.
 app.post('/v1/store/insights', async c => {
   c.header('Cache-Control', 'no-store');
   c.header('X-Content-Type-Options', 'nosniff');
@@ -131,7 +130,7 @@ app.post('/v1/store/insights', async c => {
   const ip = c.req.header('cf-connecting-ip') || 'local';
   storeInsightsRateSalt ??= crypto.randomUUID();
   const rateKey = await sha256Hex(`${storeInsightsRateSalt}:${ip}`);
-  if (!(await hitRateLimit({}, `store-insights:${rateKey}`, 30, 60_000))) return c.body(null, 204);
+  if (!(await hitRateLimit(`store-insights:${rateKey}`, 30, 60_000))) return c.body(null, 204);
   const event = await readStoreVisit(c.req.raw);
   if (!event) return c.body(null, 204);
   const write = async () => {
@@ -156,12 +155,13 @@ app.use('*', async (c, next) => {
   c.header('X-Request-Id', requestId);
   // Every request is counted twice: once per caller address and once per device, so one noisy client
   // cannot spend the whole branch's budget. The store's public order endpoints get a tighter budget.
+  // The counter is in memory inside this Worker instance and needs no storage binding.
   if (c.req.path.startsWith('/v1/')) {
     const limits = limitForPath(c.req.path);
     const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown';
     const device = c.req.header('x-device-token') || c.req.query('deviceId') || '';
-    const ipOk = await hitRateLimit(c.env, `ip:${ip}:${c.req.path.split('/').slice(0, 4).join('/')}`, limits.perIp, limits.windowMs);
-    const deviceOk = device ? await hitRateLimit(c.env, `dev:${device}:${c.req.path.split('/').slice(0, 4).join('/')}`, limits.perDevice, limits.windowMs) : true;
+    const ipOk = await hitRateLimit(`ip:${ip}:${c.req.path.split('/').slice(0, 4).join('/')}`, limits.perIp, limits.windowMs);
+    const deviceOk = device ? await hitRateLimit(`dev:${device}:${c.req.path.split('/').slice(0, 4).join('/')}`, limits.perDevice, limits.windowMs) : true;
     if (!ipOk || !deviceOk) {
       c.header('Retry-After', String(Math.ceil(limits.windowMs / 1000)));
       return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كتير في وقت قصير — استنى شوية وجرب تاني.'), 429);
@@ -309,7 +309,7 @@ async function safeFetch(rawUrl: string, opts: { maxBytes: number; accept: strin
 app.post('/v1/admin/import/preview', async c => {
   const auth = await authorizedStorefrontEditor(c, 'catalog');
   if ('error' in auth) return authFailure(c, auth.error);
-  if (!(await hitRateLimit(c.env, `import:${auth.profile.id}`, 10, 60_000))) return c.json(jsonError('RATE_LIMITED', 429), 429);
+  if (!(await hitRateLimit(`import:${auth.profile.id}`, 10, 60_000))) return c.json(jsonError('RATE_LIMITED', 429), 429);
   const body = await c.req.json().catch(() => ({}));
   let target: URL;
   try { target = assertSafeImportUrl(String(body.url || '')); } catch (e: any) { return c.json(jsonError('INVALID_IMPORT_URL', 422, 'الرابط غير صالح: يجب أن يكون HTTPS عامًا.'), 422); }
@@ -1016,7 +1016,7 @@ app.get('/v1/store/catalog', async c => {
 
 app.post('/v1/store/orders', async c => {
   const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-  if (!(await hitRateLimit(c.env, `store:${ip}`, 5, 60_000))) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. برجاء الانتظار قليلًا.'), 429);
+  if (!(await hitRateLimit(`store:${ip}`, 5, 60_000))) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. برجاء الانتظار قليلًا.'), 429);
   const idempotencyKey = c.req.header('Idempotency-Key');
   if (!idempotencyKey || !/^[0-9a-f-]{36}$/i.test(idempotencyKey)) return c.json(jsonError('IDEMPOTENCY_KEY_REQUIRED', 400), 400);
   const orderCompany = await resolveStoreCompany(c.env);
@@ -1104,7 +1104,7 @@ app.post('/v1/store/orders', async c => {
 // customer phone is required. The endpoint returns no address or other PII.
 app.post('/v1/store/order-status', async c => {
   const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-  if (!(await hitRateLimit(c.env, `order-track:${ip}`, 8, 60_000))) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.'), 429);
+  if (!(await hitRateLimit(`order-track:${ip}`, 8, 60_000))) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.'), 429);
   const trackCompany = await resolveStoreCompany(c.env);
   if ('error' in trackCompany) return c.json(jsonError(trackCompany.error, 503, trackCompany.message), 503);
   const schema = z.object({ orderNo: z.string().trim().min(6).max(40), phone: z.string().trim().min(8).max(30) }).strict();
