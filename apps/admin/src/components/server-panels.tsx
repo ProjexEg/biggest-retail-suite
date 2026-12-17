@@ -83,7 +83,7 @@ export function SalesPanel({ db, companyId, role, onVoided }: { db: any; company
             <button type="button" className="primary-action" onClick={() => printWithCap('a4')}>طباعة A4</button>
             <button type="button" className="secondary-action" onClick={() => printWithCap('receipt')}>طباعة إيصال</button>
             {canVoid && open.status !== 'void' && <>
-              <input value={voidReason} onChange={(e) => setVoidReason(e.target.value)} placeholder="سبب الإلغاء (اختياري)" style={{ minWidth: 220 }} />
+              <input value={voidReason} onChange={(e) => setVoidReason(e.target.value)} placeholder="سبب الإلغاء" style={{ minWidth: 220 }} />
               <button type="button" className="secondary-action" disabled={voidBusy} aria-busy={voidBusy || undefined} onClick={async () => {
                 if (voidBusy) return;
                 if (!confirm(`إلغاء الفاتورة ${open.invoice_no}؟ سيرجع المخزون وتُصحح الخزنة، والفاتورة تبقى في السجل ملغاة.`)) return;
@@ -561,7 +561,7 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
         <Modal title="مراجعة وردية" onClose={() => setReview(null)}>
           <dl className="kv"><dt>الكاشير</dt><dd>{dash(review.profiles?.full_name)}</dd><dt>المتوقع</dt><dd>{money(review.expected_cash_minor)}</dd><dt>الفعلي</dt><dd>{money(review.actual_cash_minor)}</dd><dt>الفرق</dt><dd><b>{money(review.variance_minor)}</b></dd></dl>
           {error && <div className="inline-error" role="alert">{error}</div>}
-          <Field label={Number(review.variance_minor) !== 0 ? 'سبب الفرق / قرار المراجعة (مطلوب)' : 'ملاحظة (اختياري)'}><input value={text} onChange={(e) => setText(e.target.value)} /></Field>
+          <Field label={Number(review.variance_minor) !== 0 ? 'سبب الفرق / قرار المراجعة' : 'ملاحظة'}><input value={text} onChange={(e) => setText(e.target.value)} /></Field>
           <button type="button" className="primary-action" disabled={busy || (Number(review.variance_minor) !== 0 && text.trim().length < 5)} onClick={async () => { if (await run('تم اعتماد مراجعة الوردية.', () => db.rpc('review_cash_shift', { p_shift: review.id, p_note: text.trim() || null }))) setReview(null); }}>اعتماد المراجعة</button>
         </Modal>
       )}
@@ -584,7 +584,7 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
           {error && <div className="inline-error" role="alert">{error}</div>}
           <div className="form-grid">
             <Field label="النقد الفعلي (جنيه)"><input type="number" min="0" step="0.01" dir="ltr" value={cash} onChange={(e) => setCash(e.target.value)} /></Field>
-            <Field label="سبب الإغلاق الإداري (مطلوب)"><input value={text} onChange={(e) => setText(e.target.value)} placeholder="مثال: الكاشير نسي الإغلاق نهاية اليوم" /></Field>
+            <Field label="سبب الإغلاق الإداري"><input value={text} onChange={(e) => setText(e.target.value)} placeholder="مثال: الكاشير نسي الإغلاق نهاية اليوم" /></Field>
           </div>
           <BusyButton type="button" className="primary-action" busy={busy} busyLabel="جارٍ إغلاق الوردية…" disabled={cash === '' || text.trim().length < 5} onClick={async () => {
             if (!window.confirm('سيُغلق الإغلاق الإداري الوردية ويُسجَّل في سجل النشاط. متابعة؟')) return;
@@ -617,7 +617,7 @@ export function SyncConflictsPanel({ db, role }: { db: any; role: string }) {
       {open && (
         <Modal title="توثيق معالجة التعارض" onClose={() => setOpen(null)}>
           <p className="form-hint">{open.model_name} {open.sku} — {open.branch_name}: {open.quantity} قطعة. {dash(open.detail)}</p>
-          <Field label="ما الذي تم؟ (مطلوب)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثال: سُجِّلت تسوية جرد -2 وأُضيفت حصة جديدة" /></Field>
+          <Field label="ما الذي تم؟"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثال: سُجِّلت تسوية جرد -2 وأُضيفت حصة جديدة" /></Field>
           <button type="button" className="primary-action" disabled={busy || note.trim().length < 5} onClick={async () => { setBusy(true); const r = await db.rpc('resolve_sync_conflict', { p_id: open.id, p_note: note.trim() }); setBusy(false); if (r.error) setError(r.error.message); else { setOpen(null); await load(); } }}>اعتماد</button>
         </Modal>
       )}
@@ -1200,7 +1200,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
         <label className="form-field"><span>الكمية {r.onHand != null && <small>· رصيد الفرع {r.onHand}{r.receiptDoc && ` · متبقٍ من التوريد ${r.deliveries.find((x) => x.documentNo === r.receiptDoc)?.remaining ?? 0}`}</small>}</span>
           <input type="number" min={1} max={Math.min(r.onHand ?? Infinity, r.receiptDoc ? (r.deliveries.find((x) => x.documentNo === r.receiptDoc)?.remaining ?? 0) : Infinity) || undefined} value={r.qty} onChange={(e) => setR({ ...r, qty: e.target.value })} /></label>
         <label className="form-field"><span>السبب</span><input value={r.reason} onChange={(e) => setR({ ...r, reason: e.target.value })} required /></label>
-        <label className="form-field"><span>رقم مستند المرتجع (مطلوب)</span><input value={r.doc} onChange={(e) => setR({ ...r, doc: e.target.value })} required placeholder="مثال: RET-7002" /></label>
+        <label className="form-field"><span>رقم مستند المرتجع</span><input value={r.doc} onChange={(e) => setR({ ...r, doc: e.target.value })} required placeholder="مثال: RET-7002" /></label>
         <label className="form-field"><span>المورد</span><input value={r.supplier} onChange={(e) => setR({ ...r, supplier: e.target.value })} list="pc-return-suppliers" placeholder={r.receiptDoc ? 'فاضي يعني مورد التوريد المختار' : 'اسم المورد'} />
           <datalist id="pc-return-suppliers">{suppliers.map((s) => <option key={s.id} value={s.name} />)}</datalist>
           {r.receiptDoc && !r.supplier.trim() && r.deliveries.find((x) => x.documentNo === r.receiptDoc)?.supplierName && <small>هيتسجل باسم {r.deliveries.find((x) => x.documentNo === r.receiptDoc)?.supplierName}.</small>}

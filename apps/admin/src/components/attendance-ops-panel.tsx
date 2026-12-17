@@ -195,7 +195,7 @@ function Leaves({ db, profile, employees, isManager, call, refresh }: { db: any;
       {decide && (
         <Modal title={decide.approve ? 'اعتماد الطلب' : 'رفض الطلب'} onClose={() => setDecide(null)}>
           <p className="form-hint">{dash(decide.row.employee?.full_name)} — {decide.row.reason}</p>
-          <Field label={decide.approve ? 'ملاحظة (اختياري)' : 'سبب الرفض (مطلوب)'}><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          <Field label={decide.approve ? 'ملاحظة' : 'سبب الرفض'}><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
           <button type="button" className="primary-action" disabled={!decide.approve && reason.trim().length < 3} onClick={async () => {
             const ok = await call(decide.approve ? 'تم اعتماد الطلب.' : 'تم رفض الطلب.', () => db.rpc('decide_attendance_leave', { p_id: decide.row.id, p_approve: decide.approve, p_reason: reason.trim() || null }));
             if (ok) { setDecide(null); setBump((n) => n + 1); }
@@ -252,7 +252,7 @@ function Disputes({ db, profile, isManager, call, refresh }: { db: any; profile:
             <Field label="القرار"><select value={dform.accept ? 'accept' : 'reject'} onChange={(e) => setDform((f) => ({ ...f, accept: e.target.value === 'accept' }))}><option value="accept">قبول</option><option value="reject">رفض</option></select></Field>
             {dform.accept && <Field label="تعديل النقاط (+/−)"><input type="number" step="0.5" min="-50" max="50" value={dform.delta} onChange={(e) => setDform((f) => ({ ...f, delta: e.target.value }))} /></Field>}
           </div>
-          <Field label="سبب القرار (مطلوب)"><input value={dform.reason} onChange={(e) => setDform((f) => ({ ...f, reason: e.target.value }))} /></Field>
+          <Field label="سبب القرار"><input value={dform.reason} onChange={(e) => setDform((f) => ({ ...f, reason: e.target.value }))} /></Field>
           <button type="button" className="primary-action" disabled={dform.reason.trim().length < 5 || (dform.accept && !Number(dform.delta))} onClick={async () => { const ok = await call('تم تسجيل القرار.', () => db.rpc('decide_attendance_dispute', { p_id: decide.id, p_accept: dform.accept, p_points_delta: dform.accept ? Number(dform.delta) : null, p_reason: dform.reason.trim() })); if (ok) { setDecide(null); setBump((n) => n + 1); } }}>تأكيد القرار</button>
         </Modal>
       )}
@@ -346,8 +346,8 @@ function ScopedRules({ db, profile, employees, branches, empName, branchName, ca
           <Field label="النطاق"><select value={form.scope} onChange={(e) => setForm((f) => ({ ...f, scope: e.target.value, target: '' }))}><option value="company">الشركة كلها</option><option value="branch">فرع محدد</option><option value="employee">موظف محدد</option></select></Field>
           {form.scope === 'branch' && <Field label="الفرع"><select value={form.target} onChange={(e) => setForm((f) => ({ ...f, target: e.target.value }))}><option value="">اختر…</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>}
           {form.scope === 'employee' && <Field label="الموظف"><select value={form.target} onChange={(e) => setForm((f) => ({ ...f, target: e.target.value }))}><option value="">اختر…</option>{employees.map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}</select></Field>}
-          <Field label="يسري من (اختياري)"><input type="date" lang="ar-EG" dir="rtl" value={form.from} onChange={(e) => setForm((f) => ({ ...f, from: e.target.value }))} /></Field>
-          <Field label="ينتهي في (اختياري)"><input type="date" lang="ar-EG" dir="rtl" min={form.from} value={form.to} onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))} /></Field>
+          <Field label="يسري من"><input type="date" lang="ar-EG" dir="rtl" value={form.from} onChange={(e) => setForm((f) => ({ ...f, from: e.target.value }))} /></Field>
+          <Field label="ينتهي في"><input type="date" lang="ar-EG" dir="rtl" min={form.from} value={form.to} onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))} /></Field>
           <Field label="الحالة"><select value={form.active ? '1' : '0'} onChange={(e) => setForm((f) => ({ ...f, active: e.target.value === '1' }))}><option value="1">مفعّلة</option><option value="0">معطّلة (تُلغي القاعدة في هذا النطاق)</option></select></Field>
         </div>
         <button type="button" className="primary-action compact" disabled={form.scope !== 'company' && !form.target} onClick={async () => {
@@ -363,7 +363,7 @@ function ScopedRules({ db, profile, employees, branches, empName, branchName, ca
           <Field label="من"><input type="date" lang="ar-EG" dir="rtl" value={rc.from} max={rc.to} onChange={(e) => setRc((r) => ({ ...r, from: e.target.value }))} /></Field>
           <Field label="إلى (حتى أمس)"><input type="date" lang="ar-EG" dir="rtl" value={rc.to} min={rc.from} max={addDays(todayIso(), -1)} onChange={(e) => setRc((r) => ({ ...r, to: e.target.value }))} /></Field>
         </div>
-        <Field label="سبب إعادة الاحتساب (مطلوب)"><input value={rc.reason} onChange={(e) => setRc((r) => ({ ...r, reason: e.target.value }))} placeholder="مثال: تعديل قيمة التأخير بقرار الإدارة" /></Field>
+        <Field label="سبب إعادة الاحتساب"><input value={rc.reason} onChange={(e) => setRc((r) => ({ ...r, reason: e.target.value }))} placeholder="مثال: تعديل قيمة التأخير بقرار الإدارة" /></Field>
         <button type="button" className="secondary-action" disabled={rc.reason.trim().length < 5} onClick={async () => {
           if (!window.confirm('سيُضاف سجل تصحيح لكل حدث تختلف نقاطه عن القواعد الحالية. هذا الإجراء يُسجَّل ولا يمكن التراجع عنه إلا بتصحيح جديد. متابعة؟')) return;
           const r = await call('تمت إعادة الاحتساب.', () => db.rpc('recalculate_attendance_period', { p_from: rc.from, p_to: rc.to, p_reason: rc.reason.trim() }));

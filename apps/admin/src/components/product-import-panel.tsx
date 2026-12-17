@@ -78,7 +78,7 @@ export function ProductImportPanel({ db, categories, canEdit, onDone, notify }: 
         <label className="field-col"><span>طريقة حفظ الصور</span><select value={f.images} onChange={(e) => setF({ ...f, images: e.target.value as any })}>
           <option value="link">ربط خارجي (لا ننسخ الملف)</option><option value="copy">نسخ إلى تخزين BIGGEST (يتطلب R2)</option><option value="none">بدون صور</option></select></label></div>}
       <label className="field-col"><span>أساس حقك في الاستخدام</span><select value={f.rights} onChange={(e) => setF({ ...f, rights: e.target.value })}>{RIGHTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-      <label className="field-col"><span>ملاحظة (اختياري)</span><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="مثال: اتفاق توريد رقم …" /></label>
+      <label className="field-col"><span>ملاحظة</span><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="مثال: اتفاق توريد رقم …" /></label>
       <label className="category-toggle"><input type="checkbox" checked={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.checked })} /> أقرّ بأن لدي الحق في استخدام نص وصور هذا المنتج في متجر BIGGEST.</label>
       <div className="row-actions"><button className="primary-action" disabled={busy || !canEdit} onClick={create}>{busy ? 'جارٍ الإنشاء…' : 'إنشاء مسودة المنتج'}</button><button className="secondary-action" onClick={() => setData(null)}>إلغاء</button></div>
     </div>}
