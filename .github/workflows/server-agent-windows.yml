@@ -110,5 +110,5 @@ jobs:
             gh release create $tag --verify-tag --title "Local Server $tag" --notes 'BIGGEST local server installer'
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          gh release upload $tag $file.FullName
+          gh release upload $tag $file.FullName --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
