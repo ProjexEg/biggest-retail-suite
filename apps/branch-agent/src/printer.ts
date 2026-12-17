@@ -79,7 +79,8 @@ export function printerConfig(): PrinterConfig | null {
     cut: String(pick('cut', 'BRANCH_PRINTER_CUT') || '1') !== '0',
     drawer: String(pick('drawer', 'BRANCH_PRINTER_DRAWER') || '0') === '1',
     file,
-    labelQueue: pick('labelQueue', 'BRANCH_LABEL_PRINTER').trim(),
+    // The name typed in the settings window wins: it exists for PCs where the printer list cannot be read.
+    labelQueue: String(process.env.BRANCH_LABEL_PRINTER || (saved && (saved as any).labelQueue) || '').trim(),
   };
 }
 

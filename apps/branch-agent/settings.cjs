@@ -37,6 +37,7 @@ function defaults(app) {
     printerWidth: Number(process.env.BRANCH_PRINTER_WIDTH || 576),
     printerCut: process.env.BRANCH_PRINTER_CUT !== '0',
     printerDrawer: process.env.BRANCH_PRINTER_DRAWER === '1',
+    labelPrinter: process.env.BRANCH_LABEL_PRINTER || '',
     adminPinHash: '',
   };
 }
@@ -91,6 +92,9 @@ function validate(input, current) {
   if (next.printerWidth !== 384 && next.printerWidth !== 576) throw new Error('عرض الورق يجب أن يكون 384 أو 576 نقطة.');
   next.printerCut = input.printerCut === undefined ? current.printerCut !== false : (input.printerCut === true || input.printerCut === 'on');
   next.printerDrawer = (input.printerDrawer === true || input.printerDrawer === 'on');
+  // A typed label printer wins over the one picked in the app: this is the fallback for a PC where the printer
+  // list cannot be read at all, so it has to be settable by hand.
+  next.labelPrinter = str('labelPrinter', 120);
   next.cloudApiUrl = str('cloudApiUrl').replace(/\/$/, '');
   if (next.cloudApiUrl && !/^https?:\/\//i.test(next.cloudApiUrl)) throw new Error('رابط الـ API يجب أن يبدأ بـ https://');
   next.supabaseUrl = str('supabaseUrl').replace(/\/$/, '');
@@ -122,6 +126,7 @@ function applyToEnv(settings) {
     BRANCH_PRINTER_HOST: settings.printerHost || '', BRANCH_PRINTER_PORT: String(settings.printerPort || 9100),
     BRANCH_PRINTER_WIDTH: String(settings.printerWidth || 576), BRANCH_PRINTER_CUT: settings.printerCut === false ? '0' : '1',
     BRANCH_PRINTER_DRAWER: settings.printerDrawer ? '1' : '0',
+    BRANCH_LABEL_PRINTER: settings.labelPrinter || '',
   };
   for (const [k, v] of Object.entries(map)) if (v) process.env[k] = v; else delete process.env[k];
 }
