@@ -363,6 +363,18 @@ export default function Dashboard(){
   const allowed=nav.filter(item=>item.roles.includes(sessionRole)||childrenOf(item).length>0)
     .map(item=>({ ...item, children: childrenOf(item) }));
   const flatKeys:ModuleKey[]=allowed.flatMap(item=>[item.key,...(item.children||[]).map(child=>child.key)]);
+  // The four faces of the stock page are real destinations even though only one of them is a sidebar entry, so they
+  // belong in the allowlist too: without them a tab click was bounced straight back to the first screen.
+  const currentRole=profile?.role||'';
+  const stockTabs:{ key:ModuleKey; label:string; roles:string[] }[]=[
+    { key:'stock', label:'المخزون', roles:['super_admin','admin','stock_keeper','branch'] },
+    { key:'transfers', label:'التحويلات', roles:['super_admin','admin','stock_keeper','branch'] },
+    { key:'intake', label:'إدخال البضائع', roles:['super_admin','admin','stock_keeper'] },
+    { key:'purchasing', label:'المشتريات والتوريدات', roles:['super_admin','admin','stock_keeper'] },
+  ];
+  const stockTabKeys:ModuleKey[]=['stock','transfers','intake','purchasing'];
+  const visibleStockTabs=stockTabs.filter(tab=>tab.roles.includes(currentRole));
+  const routeKeys:ModuleKey[]=[...flatKeys,...visibleStockTabs.map(tab=>tab.key)];
   // المخازن والأرصدة lists branches. The main warehouse is a stock location, not a branch, so it is not offered there.
   // A branch account works with branch stock only: the main warehouse and the online-store location are
   // company stock, so they are neither offered in its location pickers nor listed as balances for it.
@@ -374,7 +386,7 @@ export default function Dashboard(){
   const visibleLocations=branchScoped?locations.filter((item:any)=>item.kind==='branch'):locations;
   const branchLocations=branchScoped?locations.filter((item:any)=>item.id===myBranchLocationId):visibleLocations.filter((item:any)=>item.kind!=='main_warehouse');
   const branchLocationIds=branchScoped?[myBranchLocationId||'00000000-0000-0000-0000-000000000000']:undefined;
-  const currentModule:ModuleKey=flatKeys.includes(active)?active:(allowed[0]?.key||'overview');
+  const currentModule:ModuleKey=routeKeys.includes(active)?active:(allowed[0]?.key||'overview');
   const activeParent=allowed.find(item=>item.key===currentModule||(item.children||[]).some(child=>child.key===currentModule));
   // A route the role may not open falls back to the first screen it may open; the address bar has to say so too,
   // otherwise a bookmark or a shared link sits on a URL that names a screen the person is not looking at.
@@ -382,21 +394,11 @@ export default function Dashboard(){
     if(typeof window==='undefined')return;
     // A tab is a real destination too: without flatKeys here, opening a child screen bounced straight back to
     // the first entry and the tab could never be used.
-    if(flatKeys.includes(active))return;
+    if(routeKeys.includes(active))return;
     const fallback=allowed[0]?.key;
     if(fallback&&window.location.hash!=='#/'+fallback)window.location.hash='#/'+fallback;
-  },[active,allowed]);
+  },[active,allowed,routeKeys.join(',')]);
   const groups=[...new Set(allowed.map(x=>x.group))];
-  // Always visible, never behind a menu: the four faces of the stock page.
-  const stockTabs: { key: ModuleKey; label: string; roles: string[] }[] = [
-    { key: 'stock', label: 'المخزون', roles: ['super_admin', 'admin', 'stock_keeper', 'branch'] },
-    { key: 'transfers', label: 'التحويلات', roles: ['super_admin', 'admin', 'stock_keeper', 'branch'] },
-    { key: 'intake', label: 'إدخال البضائع', roles: ['super_admin', 'admin', 'stock_keeper'] },
-    { key: 'purchasing', label: 'المشتريات والتوريدات', roles: ['super_admin', 'admin', 'stock_keeper'] },
-  ];
-  const stockTabKeys: ModuleKey[] = ['stock', 'transfers', 'intake', 'purchasing'];
-  const currentRole = profile?.role || '';
-  const visibleStockTabs = stockTabs.filter(tab => tab.roles.includes(currentRole));
   const onStockPage = stockTabKeys.includes(currentModule);
 
   const loginCard=(checking:boolean)=><div className="auth-stage">
@@ -416,7 +418,7 @@ export default function Dashboard(){
   return <DbContext.Provider value={{db,companyId:profile.company_id}}><BusyContext.Provider value={busy}><div className="admin-shell" dir="rtl">
     <aside className={`admin-sidebar ${mobileOpen?'expanded':''}`}><div className="admin-brand"><img src="/brand/brand-mark.png" alt="BIGGEST"/><div><b>BIGGEST</b><small>RETAIL CONTROL CENTER</small></div><button className="sidebar-close" type="button" aria-label="إغلاق القائمة الجانبية" onClick={()=>setMobileOpen(false)}><X size={17}/></button></div>
       <div className="sidebar-company"><span>مساحة العمل</span><b>{profile.full_name}</b>{showRole&&<small>{roleLabel}</small>}</div>
-      <nav className="admin-nav">{groups.map(group=><section key={group}><small className="nav-group-title">{group}</small>{allowed.filter(item=>item.group===group).map(item=><div key={item.key}><button className={`admin-nav-item ${currentModule===item.key?'active':''}`} aria-current={currentModule===item.key?'page':undefined} onClick={()=>go(item.key)}><item.icon size={17}/><span>{item.label}</span>{currentModule===item.key&&<i aria-hidden="true"/>}</button>{(item.children||[]).length>0&&activeParent?.key===item.key&&<div className="admin-nav-tabs">{(item.children||[]).map(child=><button key={child.key} className={`admin-nav-tab ${currentModule===child.key?'active':''}`} aria-current={currentModule===child.key?'page':undefined} onClick={()=>go(child.key)}>{child.label}</button>)}</div>}</div>)}</section>)}</nav>
+      <nav className="admin-nav">{groups.map(group=><section key={group}><small className="nav-group-title">{group}</small>{allowed.filter(item=>item.group===group).map(item=><div key={item.key}><button className={`admin-nav-item ${currentModule===item.key?'active':''}`} aria-current={currentModule===item.key?'page':undefined} onClick={()=>go(item.key)}><item.icon size={17}/><span>{item.label}</span>{currentModule===item.key&&<i aria-hidden="true"/>}</button>{(item.children||[]).length>0&&<div className="admin-nav-tabs">{(item.children||[]).map(child=><button key={child.key} className={`admin-nav-tab ${currentModule===child.key?'active':''}`} aria-current={currentModule===child.key?'page':undefined} onClick={()=>go(child.key)}>{child.label}</button>)}</div>}</div>)}</section>)}</nav>
       <div className="sidebar-bottom"><div className="local-status"><span className="status-dot"/><div><b>اتصال قاعدة البيانات</b><small>جلسة مصادقة نشطة</small><small title="نسخة البناء الحالية">إصدار {process.env.NEXT_PUBLIC_BUILD_ID || '—'}</small></div></div><button className="signout-button" onClick={signOut}><LogOut size={16}/> تسجيل الخروج</button></div>
     </aside>
     {mobileOpen&&<button type="button" className="mobile-scrim" onClick={()=>setMobileOpen(false)} tabIndex={-1} aria-hidden="true"/>}

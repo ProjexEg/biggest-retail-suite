@@ -1,6 +1,7 @@
 'use client';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { Search, SlidersHorizontal } from 'lucide-react';
 import { useCatalog } from '@/lib/use-catalog';
 import { ProductCard } from './product-card';
@@ -46,16 +47,23 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
     window.addEventListener('popstate', readPageFromUrl);
     return () => window.removeEventListener('popstate', readPageFromUrl);
   }, [readPageFromUrl]);
-  const pageUrl = useCallback((next: number) => {
-    const url = new URL(window.location.href);
-    if (next <= 1) url.searchParams.delete('page'); else url.searchParams.set('page', String(next));
-    return url;
-  }, []);
+  // The pager's links come from the route and the chosen size, never from window: this component renders on the
+  // server too, and reading window there broke the static generation of the listing pages.
+  const pathname = usePathname() || '/';
+  const pageHref = useCallback((next: number) => {
+    const params = new URLSearchParams();
+    if (next > 1) params.set('page', String(next));
+    if (pageSize !== 20) params.set('size', String(pageSize));
+    const query = params.toString();
+    return query ? `${pathname}?${query}` : pathname;
+  }, [pathname, pageSize]);
   const goToPage = useCallback((next: number) => {
     setPage(next);
-    window.history.pushState({ page: next }, '', pageUrl(next).toString());
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [pageUrl]);
+    if (typeof window !== 'undefined') {
+      window.history.pushState({ page: next }, '', pageHref(next));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [pageHref]);
   const categoryOptions = ['الكل', ...Array.from(new Set(categories.map(c => c.name))).filter(name => products.some(product => product.category === name || product.categorySlug === name))];
   const sizeOptions = Array.from(new Set(products.flatMap(product => product.variants.map(variant => variant.size).filter(Boolean)))).sort((a,b) => a.localeCompare(b, 'en', {numeric:true}));
   const colorOptions = Array.from(new Set(products.flatMap(product => product.variants.map(variant => variant.color).filter(Boolean)))).sort((a,b) => a.localeCompare(b, 'ar'));
@@ -114,7 +122,7 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
         {!loading && !live && error && !visible.length ? null : visible.length ? <div className="fashion-product-grid">{pageRows.map((p,i) => <ProductCard key={p.id} product={p} index={i} variantId={needle ? p.variants.find(v => normalizeArabic(v.sku) === needle)?.id : undefined}/>)}</div> : noFiltersActive ? <EmptyState icon={<Search size={26}/>} title="لا توجد قطع هنا بعد" description="هذا التصنيف لا يحتوي على قطع منشورة حاليًا. تصفّح كل المنتجات، أو عد قريبًا بعد نزول الجديد." action={<a className="fashion-button dark" href="/shop">تصفح كل المنتجات</a>}/> : <EmptyState icon={<Search size={26}/>} title="لا توجد نتائج مطابقة" description="لم نجد قطعًا تطابق البحث أو عوامل التصفية المختارة. جرّب كلمة أخرى أو أزل التصفية لعرض كل المنتجات." action={<button type="button" className="fashion-button dark" onClick={() => { setQuery(''); setCategory(''); setSelectedSize(''); setSelectedColor(''); setMinPrice(''); setMaxPrice(''); setSort('featured'); }}>مسح كل عوامل التصفية</button>}/>}
         {visible.length > 0 && <nav className="catalog-pager" aria-label="تصفح الصفحات">
           <button type="button" className="pager-step" onClick={() => goToPage(currentPage - 1)} disabled={currentPage <= 1}>السابق</button>
-          {Array.from({ length: pageCount }, (_, i) => i + 1).map(number => <a key={number} href={pageUrl(number).pathname + pageUrl(number).search} className={number === currentPage ? 'pager-page active' : 'pager-page'} aria-current={number === currentPage ? 'page' : undefined} onClick={event => { event.preventDefault(); goToPage(number); }}>{formatNumber(number)}</a>)}
+          {Array.from({ length: pageCount }, (_, i) => i + 1).map(number => <a key={number} href={pageHref(number)} className={number === currentPage ? 'pager-page active' : 'pager-page'} aria-current={number === currentPage ? 'page' : undefined} onClick={event => { event.preventDefault(); goToPage(number); }}>{formatNumber(number)}</a>)}
           <button type="button" className="pager-step" onClick={() => goToPage(currentPage + 1)} disabled={currentPage >= pageCount}>التالي</button>
           <span className="pager-note">صفحة {formatNumber(currentPage)} من {formatNumber(pageCount)}</span>
         </nav>}
