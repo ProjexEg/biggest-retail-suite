@@ -1,0 +1,24 @@
+# Store insights and provider usage
+
+## Release order
+
+1. Apply `0158_store_visit_insights.sql` to the BIGGEST Supabase project, never to a different project. This adds an isolated event table and three narrowly granted RPCs. No events are backfilled.
+2. Release the Worker before the storefront. `STORE_ORIGIN` must be the exact storefront origin (no trailing slash). The existing daily Worker cron removes rows older than 30 days. The report never reads data older than 30 days, even if the cron is late.
+3. Release admin and store with their existing API and Supabase environment variables. Check admin, super admin and a restricted role; confirm the storefront production CSP permits its own scripts and the Worker connection on direct product and shop loads before counting traffic.
+
+## What storefront insights collect
+
+- A random browser ID in first-party local storage, rotating after 30 days on the next tracked page. One browser is not necessarily one person. Private browsing, wiped storage, blockers and device changes affect counts.
+- A separate visit ID in tab session storage, renewed after 30 minutes without a recorded page view. Each event records a random idempotency ID, the visit's first tracked path, the current canonical path and, for a real rendered product, its public product ID. Supabase adds the current UTC time and company. Reports use Cairo calendar days. A visit crossing the boundary counts in any period in which it was active, so per-day distinct visitors should not be added to get period visitors.
+- No account ID, cookie, URL query or hash, referrer, search text, name, email, raw IP or user-agent in the analytics row. The short per-instance rate limiter uses a salted hash of the connecting address in memory only; the hosting providers' own operational logs are separate.
+- The browser sends a small credential-free POST after rendering. The request does not block the page, change navigation or retry on failure. Global Privacy Control and Do Not Track skip tracking. Review the store's privacy disclosure and any consent requirements before enabling collection.
+- SQL returns only aggregates to active admin/super admin users for their own company. Direct read/write grants to the event table are revoked. The public intake path cannot query events and checks the configured storefront origin, strict event shape, byte size, product ownership/publication and rate before accepting data. Public counts are directional, not a fraud-proof audit.
+
+## Provider cards (super admin only)
+
+- **Cloudflare R2:** account-level [R2 metrics API](https://developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/metrics/methods/list/). Use `USAGE_CLOUDFLARE_ACCOUNT_ID` and a Worker secret `USAGE_CLOUDFLARE_R2_TOKEN` with Account → Workers R2 Storage Read on that account. Never use a write-scoped key for this. The card shows the actual published and upload-only byte counts (payload + metadata); 10 GB is a reference for Standard storage. The [free-tier billing unit](https://developers.cloudflare.com/r2/pricing/) is monthly GB-month, so the instantaneous gauge is not a billing total.
+  `USAGE_CLOUDFLARE_LAST_SNAPSHOT` is an optional Worker-only JSON value: `{ "account": "<matching account id>", "at": "<verified ISO timestamp>", "standardBytes": 0, "infrequentBytes": 0, "pendingBytes": 0 }`. Replace all three sample counts with actual provider values; never seed with placeholders. It is visibly labeled last known and is never used as a live figure. A successful live API response takes precedence. The snapshot is not automatically overwritten.
+- **Supabase:** uses the existing Worker-side BIGGEST service key against the official [project Metrics API](https://supabase.com/docs/guides/observability/metrics), showing the `pg_database_size_bytes` series for `postgres`. This is exact for that database but isn't organization-wide billing, Storage usage, or billed egress. Those figures are not supplied by this endpoint.
+- **Vercel:** the official [FOCUS API](https://vercel.com/docs/rest-api/billing/list-focus-billing-charges) can read item totals for compatible billed teams and is supported with `USAGE_VERCEL_TEAM_ID` and `USAGE_VERCEL_TOKEN` on such a team. The existing BIGGEST Hobby team returned 404 for the documented API. Vercel's own CLI billing data route also returned `costs_not_found` with the same team's verified token. Set `USAGE_VERCEL_HOBBY_DASHBOARD` to the verified team's Usage URL instead; the card will link there and will not scrape session cookies, invent metrics or ask for a new Hobby token. The FOCUS-backed card displays totals by SKU and unit for the last 30 complete Los Angeles dates; it does not combine unlike units or report purchase charges as usage.
+
+No provider keys, IDs or snapshot values belong in the change set. The verified project-specific snapshot can be set separately by the release operator.

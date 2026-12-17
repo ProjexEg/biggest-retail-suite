@@ -15,3 +15,13 @@ STORE_MAX_ORDER_ITEMS=15
 # Backup reporting: the local server agent POSTs the result of every backup to /v1/backup/report with this shared secret (32+ chars).
 # Generate one in the server agent UI (Settings -> "توليد رمز إبلاغ السحابة") and put the same value in the agent.
 BACKUP_REPORT_TOKEN=
+
+# Optional: the super-admin-only provider usage screen. Tokens belong in Worker secrets.
+USAGE_CLOUDFLARE_ACCOUNT_ID=
+USAGE_CLOUDFLARE_R2_TOKEN=
+USAGE_VERCEL_TEAM_ID=
+USAGE_VERCEL_TOKEN=
+# Optional manually verified R2 bootstrap snapshot, keyed by account and always labeled as last known.
+USAGE_CLOUDFLARE_LAST_SNAPSHOT=
+# Use the provider's verified dashboard URL for Hobby accounts without billing API data.
+USAGE_VERCEL_HOBBY_DASHBOARD=

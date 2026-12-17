@@ -1,3 +1,5 @@
+import { readProviderUsage, type ProviderUsageEnv } from './provider-usage';
+import { readStoreVisit } from './store-insights';
 import { Hono } from 'hono';
 import { bodyCapForRequest, bodyTooLarge, hitRateLimit, isImageUpload, limitForPath, MAX_IMAGE_BYTES } from './rate-limit';
 import { cors } from 'hono/cors';
@@ -6,10 +8,7 @@ import { z } from 'zod';
 import { createClient } from '@supabase/supabase-js';
 import { assertSafeImportUrl, parseProductHtml, parseShopifyProduct, sniffImage, type ImportedProduct } from './product-import';
 
-type Env = {
-  SUPABASE_URL: string;
-  SUPABASE_SECRET_KEY?: string;
-  SUPABASE_SERVICE_ROLE_KEY?: string;
+type Env = ProviderUsageEnv & {
   ADMIN_ORIGIN?: string;
   STORE_ORIGIN?: string;
   DEVICE_TOKEN_SECRET?: string;
@@ -120,6 +119,38 @@ app.use('*', cors({
   exposeHeaders: ['X-Request-Id'],
   maxAge: 86400,
 }));
+let storeInsightsRateSalt: string | undefined;
+
+// This endpoint is deliberately best-effort and separate from the usual KV-backed API limiter.
+// Do not persist network addresses as part of analytics, or spend two KV requests per page view.
+app.post('/v1/store/insights', async c => {
+  c.header('Cache-Control', 'no-store');
+  c.header('X-Content-Type-Options', 'nosniff');
+  const origin = c.req.header('Origin');
+  if (!origin || origin !== c.env.STORE_ORIGIN || c.req.header('Sec-GPC') === '1' || c.req.header('DNT') === '1') return c.body(null, 204);
+  const ip = c.req.header('cf-connecting-ip') || 'local';
+  storeInsightsRateSalt ??= crypto.randomUUID();
+  const rateKey = await sha256Hex(`${storeInsightsRateSalt}:${ip}`);
+  if (!(await hitRateLimit({}, `store-insights:${rateKey}`, 30, 60_000))) return c.body(null, 204);
+  const event = await readStoreVisit(c.req.raw);
+  if (!event) return c.body(null, 204);
+  const write = async () => {
+    try {
+      const company = await resolveStoreCompany(c.env);
+      if ('error' in company) return;
+      await dbFor(c.env).rpc('record_store_visit_event', {
+        p_company: company.id, p_id: event.id, p_visitor: event.visitor, p_visit: event.visit,
+        p_entry: event.entry, p_path: event.path, p_product: event.product ?? null,
+      });
+    } catch { /* Do not make the store depend on analytics or log visitor data. */ }
+  };
+  // Cloudflare owns the write after the response. Hono's test adapter has no execution context.
+  let execution: typeof c.executionCtx | undefined;
+  try { execution = c.executionCtx; } catch { /* local request adapter */ }
+  if (execution) execution.waitUntil(write()); else await write();
+  return c.body(null, 204);
+});
+
 app.use('*', async (c, next) => {
   const requestId = crypto.randomUUID();
   c.header('X-Request-Id', requestId);
@@ -203,6 +234,15 @@ function authFailure(c: any, code: string | undefined) {
   const key = code || 'AUTH_REQUIRED';
   return c.json(jsonError(key, status, AUTH_MESSAGES[key]), status);
 }
+
+app.get('/v1/admin/provider-usage', async c => {
+  const auth = await authorizedCompanyAdmin(c);
+  if ('error' in auth) return authFailure(c, auth.error);
+  if (auth.profile.role !== 'super_admin') return authFailure(c, 'FORBIDDEN');
+  const company = await resolveStoreCompany(c.env);
+  if ('error' in company || auth.profile.company_id !== company.id) return authFailure(c, 'FORBIDDEN');
+  return c.json({ providers: await readProviderUsage(c.env) });
+});
 
 // Delete a product. Children rows (images, variants, provenance) are removed first; when the product is
 // already part of stock or sales history the delete is refused by the database and the product is archived instead.
@@ -1347,6 +1387,8 @@ app.onError((error, c) => {
 // service-role door). Each company is expired separately because the window is a company setting.
 const scheduled = async (_event: unknown, env: Env): Promise<void> => {
   const db = dbFor(env);
+  const expiry = await db.rpc('expire_store_visit_events');
+  if (expiry.error) console.error('store insight retention failed', expiry.error.code);
   const { data: companies, error } = await db.from('branches').select('company_id').eq('active', true);
   if (error) { console.error('held-return expiry: cannot read companies', error.message); return; }
   const ids = Array.from(new Set((companies ?? []).map((r: { company_id: string }) => r.company_id)));

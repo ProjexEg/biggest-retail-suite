@@ -67,10 +67,12 @@ const PermissionGrantsTable=screen(()=>import('./server-panels').then(m=>m.Permi
 const SettingsVersionsTable=screen(()=>import('./server-panels').then(m=>m.SettingsVersionsTable));
 const AttendanceOpsPanel=screen(()=>import('./attendance-ops-panel').then(m=>m.default));
 const AttendanceBoard=screen(()=>import('./attendance-board').then(m=>m.default));
+const StoreInsightsPanel=screen(()=>import('./store-insights-panel').then(m=>m.default));
+const ProviderUsagePanel=screen(()=>import('./provider-usage-panel').then(m=>m.default));
 const ReportsPanel=screen(()=>import('./reports-panel').then(m=>m.default));
 
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
-type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications';
+type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications'|'store_insights'|'provider_usage';
 type NavItem = { key:ModuleKey; label:string; icon:any; group:string; roles:string[] };
 const ALL_ROLES=['super_admin','admin','branch','stock_keeper','online_manager'];
 // Five groups, fourteen entries. Screens that belong together sit under one entry and open as tabs, so the
@@ -104,7 +106,11 @@ const nav: NavItem2[] = [
     ] },
   { key: 'finance', label: 'الخزائن والمصروفات', icon: Wallet, group: 'الفريق', roles: ['super_admin', 'admin'] },
   { key: 'reports', label: 'التقارير', icon: FileBarChart, group: 'الإدارة', roles: ['super_admin', 'admin'],
-    children: [{ key: 'audit', label: 'سجل النشاط', roles: ['super_admin', 'admin'] }] },
+    children: [
+      { key: 'audit', label: 'سجل النشاط', roles: ['super_admin', 'admin'] },
+      { key: 'store_insights', label: 'زيارات المتجر', roles: ['super_admin', 'admin'] },
+      { key: 'provider_usage', label: 'استهلاك الخدمات', roles: ['super_admin'] },
+    ] },
   { key: 'permissions', label: 'الصلاحيات والموافقات', icon: ShieldCheck, group: 'الإدارة', roles: ['super_admin', 'admin'],
     children: [{ key: 'approvals', label: 'الموافقات', roles: ['super_admin', 'admin'] }] },
   { key: 'settings', label: 'الإعدادات', icon: Settings, group: 'الإدارة', roles: ['super_admin', 'admin'],
@@ -170,6 +176,8 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
  attendance:{title:'الحضور والانصراف',description:'أحداث الحضور واحتساب النقاط وفق قواعد الجدول.',code:'ATTENDANCE'},
  shifts:{title:'ورديات الكاشير',description:'رصيد افتتاحي ومبيعات نقدية وإغلاق ومراجعة الفروقات.',code:'CASHIER SHIFTS'},
  finance:{title:'الخزائن والمصروفات',description:'متابعة الخزائن والحركات المالية والمصروفات المسجلة.',code:'CASH & EXPENSES'},
+ store_insights:{title:'زيارات المتجر',description:'عدد الزوار وصفحات الدخول والمنتجات اللي اتشافت.',code:'STORE INSIGHTS'},
+ provider_usage:{title:'استهلاك الخدمات',description:'ملخص الاستهلاك من Cloudflare وSupabase وVercel.',code:'PROVIDER USAGE'},
  reports:{title:'التقارير والتحليلات',description:'تقارير حقيقية حسب الفترة والفرع والصنف من البيانات المسجلة.',code:'REPORTING'},
  permissions:{title:'طلبات التصريح',description:'الموافقات الحساسة لمرة واحدة مع وقت انتهاء وعدد استخدامات.',code:'ACCESS GOVERNANCE'},
  notifications:{title:'إعدادات الإشعارات',description:'اختيار الأحداث اللي توصلك بإشعار واللي ما توصلكش، نوع بنوع.',code:'NOTIFICATIONS'},
@@ -288,13 +296,14 @@ export default function Dashboard(){
         attendance:()=>db.from('attendance_events').select('id,employee_id,event_type,occurred_at,clock_source,points,reason,profiles:profiles!attendance_events_employee_id_fkey(full_name),branches(name)').eq('company_id',profile.company_id).order('occurred_at',{ascending:false}).limit(300),
         shifts:()=>db.from('cash_shifts').select('id,cashier_id,opened_at,closed_at,opening_cash_minor,actual_cash_minor,variance_minor,profiles(full_name),branches(name)').order('opened_at',{ascending:false}).limit(200),
         finance:()=>db.from('expenses').select('id,category,amount_minor,description,created_at,branches(name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(250),
+        store_insights:async()=>({data:[]}),provider_usage:async()=>({data:[]}),
         reports:()=>db.from('sales').select('id,total_minor,occurred_at,branch_id').eq('company_id',profile.company_id).order('occurred_at',{ascending:false}).limit(1000),
         permissions:()=>db.from('permission_grants').select('id,permission,scope,status,reason,remaining_uses,expires_at,created_at,requester:profiles!permission_grants_requested_by_fkey(full_name),approver:profiles!permission_grants_approved_by_fkey(full_name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(250),
         audit:()=>db.from('audit_logs').select('id,action,entity,entity_id,created_at,profiles(full_name),before_data,after_data').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(300),
         approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:async()=>({data:[]}),system_admin:async()=>({data:[]}),
         settings:()=>db.from('settings_versions').select('id,key,value,version,change_level,created_at,profiles(full_name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(300),
       };
-      const serverDriven=['quotas','attendance','permissions','settings','overview','sales','orders','customers','audit','notifications','attendance_ops','stock','transfers','finance','shifts','returns','reports','intake'];const result=serverDriven.includes(active)?{data:[],error:null}:await jobs[active]();if(result.error)throw new Error(result.error.message);setRows(result.data||[]);if(active==='models')setModelCount(result.count??0);
+      const serverDriven=['quotas','attendance','permissions','settings','overview','sales','orders','customers','audit','notifications','attendance_ops','stock','transfers','finance','shifts','returns','reports','intake','store_insights','provider_usage'];const result=serverDriven.includes(active)?{data:[],error:null}:await jobs[active]();if(result.error)throw new Error(result.error.message);setRows(result.data||[]);if(active==='models')setModelCount(result.count??0);
       // Reference data (locations, branches, cashboxes, staff, categories, the code template) is loaded once per
       // session instead of on every screen switch: it was six requests per switch for data that rarely changes.
       // The reference lists are not needed to paint the screen that was just opened, so they load behind it:
@@ -455,6 +464,8 @@ export default function Dashboard(){
       {currentModule==='shifts'&&<ShiftsPanel db={db} role={profile.role}/>}
       {currentModule==='finance'&&<Finance table={<ExpensesTable db={db} companyId={profile.company_id} refreshKey={version} branches={branches} role={profile.role}/>} rows={filtered} branches={branches} cashboxes={cashboxes} form={expenseForm} setForm={setExpenseForm} showCreate={showCreate} busy={busy} onClose={()=>setShowCreate(false)} onSave={()=>{const log:any[]=(window as any).__expenseLog=((window as any).__expenseLog||[]);const k=expenseKey;return runMutation(async()=>{let r:any;try{r=await db.rpc('create_expense',{p_branch:expenseForm.branch||null,p_cashbox:expenseForm.cashbox||null,p_category:expenseForm.category,p_amount_minor:Math.round(Number(expenseForm.amount)*100),p_description:expenseForm.description,p_client_key:k});}catch(e:any){log.push({key:k,threw:String((e&&e.message)||e)});throw e;}log.push({key:k,error:r&&r.error?String(r.error.message||r.error):null});return r},'تم تسجيل المصروف؛ وتم خصمه من الخزنة المحددة إذا تم اختيارها.').then((ok:any)=>{log.push({key:k,ok});if(ok)setExpenseKey(newClientKey());return ok})}} />}
       {currentModule==='finance'&&<CashboxLedger db={db} refreshKey={version} role={profile.role}/>}
+      {currentModule==='store_insights'&&<StoreInsightsPanel db={db}/>}
+      {currentModule==='provider_usage'&&sessionRole==='super_admin'&&<ProviderUsagePanel db={db}/>}
       {currentModule==='reports'&&<ReportsPanel db={db} role={profile.role} branchId={profile.branch_id}/>}
       {currentModule==='permissions'&&<Permissions table={<PermissionGrantsTable db={db} companyId={profile.company_id} refreshKey={version} canDecide={profile.role==='super_admin'} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} />} rows={filtered} profile={profile} form={permissionForm} setForm={setPermissionForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onRequest={()=>runMutation(()=>db.rpc('request_permission',{p_permission:permissionForm.permission,p_scope:permissionForm.scope,p_reason:permissionForm.reason}),'تم إرسال طلب التصريح للسوبر أدمن.')} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} actions={grantableActions} />}
       {currentModule==='permissions'&&<AccountPermissions db={db} companyId={profile.company_id} employees={employees}/>}
