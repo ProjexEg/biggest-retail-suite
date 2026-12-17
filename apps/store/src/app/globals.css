@@ -514,3 +514,12 @@ html,body{overflow-x:hidden}
 @media(max-width:760px){.store-tools{gap:10px}.store-count-link small{min-width:15px;height:15px;font-size:9px}}
 /* A destination that is already in the row is not repeated in the grouped list. */
 @media(min-width:1181px){.nav-more-panel .menu-optional{display:none}}
+
+/* Tap targets on a phone: a phone number or a link inside a sentence is 18-27px tall, so it gets a 44px hit box without
+   changing the type size or the layout around it. */
+@media(max-width:800px){
+  /* Every phone number and mail link is a tap target on a phone, wherever it sits: header, footer, branch card or a
+     sentence inside a page. */
+  a[href^="tel:"],a[href^="mailto:"],.how-to-measure p a{display:inline-flex;align-items:center;min-height:44px}
+  .branch-actions .fashion-button,.store-utility .fashion-button{min-height:44px}
+}
