@@ -40,12 +40,18 @@ export function CollectionRatings({ slug, initial }: { slug: string; initial: Ra
         body: JSON.stringify({ slug, rating, comment: comment.trim() || null, name: name.trim() || null }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.message || 'التقييم مترحش. جرّب تاني.');
+      if (!response.ok) {
+        const code = result.error;
+        if (response.status >= 500) console.error('[store] rating submit failed',{status:response.status,code});
+        setError(code === 'RATE_LIMITED' ? 'محاولات كثيرة. انتظر قليلًا ثم أعد المحاولة.' : code === 'INVALID_RATING' ? 'اختار من نجمة لخمس نجوم ثم أرسل تقييمك.' : 'تعذر إرسال تقييمك. أعد المحاولة بعد قليل.');
+        return;
+      }
       setMessage('شكرًا! تقييمك ظهر.');
       setOpen(false);
-      await refresh();
+      try { await refresh(); } catch (reason) { console.error('[store] ratings refresh failed',reason); }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'التقييم مترحش. جرّب تاني.');
+      console.error('[store] rating request failed',reason);
+      setError('تعذر الاتصال بخدمة التقييمات. تحقق من اتصال الإنترنت وأعد المحاولة.');
     } finally { setBusy(false); }
   };
 

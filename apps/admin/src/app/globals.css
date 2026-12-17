@@ -575,4 +575,17 @@ input[aria-invalid="true"]{border-color:#a33d37}
 .admin-nav-tabs{display:grid;gap:2px;margin:1px 0 7px;padding:0 10px 0 0;border-right:2px solid #ffffff1a}
 .admin-nav-tab{border:0;background:transparent;color:#a9bcb0;text-align:right;padding:7px 10px;border-radius:8px;font-size:12px}
 .admin-nav-tab:hover{background:#ffffff0d;color:#fff}
-.admin-nav-tab.act{background:#ffffff14;color:#fff;font-weight:600}
+.admin-nav-tab.active{background:#315441;color:#fff;font-weight:700;border-inline-end:3px solid #bd9675}
+
+.permission-meaning{display:grid;gap:4px;min-inline-size:180px;line-height:1.55;white-space:normal}
+.permission-meaning b{color:var(--ink)}
+.permission-meaning>span{font-size:12px;color:#526359}
+.permission-meaning .permission-sensitive{color:#774719}
+.permission-group th{text-align:start;background:#e8f1eb;color:#254934;font-weight:700}
+.permission-picker{grid-column:1/-1;display:grid;gap:12px;min-inline-size:0}
+.permission-picker fieldset{border:1px solid #dbe6de;border-radius:12px;display:grid;gap:6px;min-inline-size:0;margin:0;padding:10px}
+.permission-picker legend{padding:0 6px;font-weight:700;color:#254934}
+.permission-choice{display:flex;align-items:flex-start;gap:10px;padding:8px;border-bottom:1px solid #edf2ee;cursor:pointer}
+.permission-choice input{flex:none;margin-block-start:4px}
+.permission-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:560px;gap:12px;padding:12px}
+.permission-filters .form-field{min-width:0}

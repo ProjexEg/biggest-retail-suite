@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { Panel } from './dashboard-panels';
+import { isOverviewResult, reportLoadMessage } from '@/lib/report-loading';
 import { fmt, fmtMoney } from '@/lib/format';
 
 const money = (minor: unknown) => fmtMoney(minor);
@@ -40,11 +41,18 @@ export default function ReportsPanel({ db, role, branchId }: { db: any; role: st
   const load = useCallback(async () => {
     setLoading(true); setError('');
     const args = { p_from: from, p_to: to, p_branch: branch || null };
-    const call = tab === 'sales' ? db.rpc('admin_overview_stats', args) : tab === 'attendance' ? db.rpc('admin_attendance_report', args) : db.rpc('admin_expense_report', args);
-    const { data, error: e } = await call;
-    if (e) setError(e.message.includes('RANGE_TOO_LARGE') ? 'الفترة طويلة جدًا (الحد الأقصى ٤٠٠ يوم).' : e.message.includes('FORBIDDEN') ? 'ليست لديك صلاحية لهذا التقرير.' : e.message);
-    else if (tab === 'sales') setSales(data); else if (tab === 'attendance') setAtt(data || []); else setExp(data || []);
-    setLoading(false);
+    try {
+      const { data, error } = await (tab === 'sales' ? db.rpc('admin_overview_stats', args) : tab === 'attendance' ? db.rpc('admin_attendance_report', args) : db.rpc('admin_expense_report', args));
+      if (error) throw error;
+      if (tab === 'sales') {
+        if (!isOverviewResult(data,true)) throw new Error('INCOMPLETE_SALES_REPORT');
+        setSales(data);
+      } else {
+        if (!Array.isArray(data)) throw new Error('INCOMPLETE_REPORT');
+        if (tab === 'attendance') setAtt(data); else setExp(data);
+      }
+    } catch(error) {setError(reportLoadMessage(error));if(tab==='sales')setSales(null);else if(tab==='attendance')setAtt([]);else setExp([]);}
+    finally {setLoading(false);}
   }, [db, tab, from, to, branch]);
   useEffect(() => { void load(); }, [load]);
 

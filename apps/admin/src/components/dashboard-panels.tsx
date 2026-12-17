@@ -1,4 +1,5 @@
 'use client';
+import { groupedPermissions, permissionInfo, permissionLabel } from '@/lib/permission-labels';
 
 import { withoutOnlineBranch } from '@/lib/branches';
 import { Fragment, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
@@ -239,14 +240,14 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
       const { error: linkError } = await db.from('profiles').update({ custom_role_id: role.id }).eq('id', person.id);
       if (linkError) throw linkError;
       setCustomRole(role.id);
-      setNote('المجموعة المخصصة اتفعّلت لهذا الحساب. من هنا، التعديلات على المفاتيح هي اللي بتحكم صلاحياته.');
+      setNote('المجموعة المخصصة اتفعّلت لهذا الحساب. من هنا، التعديلات على الصلاحيات هي اللي بتحكم صلاحياته.');
     } catch (error: any) {
-      setNote('تعذر تفعيل المجموعة: ' + (error?.message || 'خطأ غير معروف'));
+      console.error('[permissions] custom attach failed',error);setNote('تعذر تطبيق الصلاحيات الخاصة. حدّث الصفحة وتأكد من الحالة قبل المحاولة مرة أخرى.');
     } finally { setBusy(false); }
   };
 
   const toggle = async (permission: string) => {
-    if (!customRole) { setNote('فعّل مجموعة مخصصة الأول، وبعدها المفاتيح بتبقى قابلة للتعديل.'); return; }
+    if (!customRole) { setNote('فعّل مجموعة مخصصة الأول، وبعدها تقدر تعدّل الصلاحيات.'); return; }
     const current = state[permission]?.allowed ?? false;
     setBusy(true);
     try {
@@ -254,7 +255,7 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
       if (error) throw error;
       setState((prev) => ({ ...prev, [permission]: { allowed: !current, source: 'custom' } }));
     } catch (error: any) {
-      setNote('تعذر حفظ التعديل: ' + (error?.message || 'خطأ غير معروف'));
+      console.error('[permissions] permission update failed',error);setNote('تعذر حفظ التعديل. أعد المحاولة بعد قليل.');
     } finally { setBusy(false); }
   };
 
@@ -266,15 +267,15 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
       if (error) throw error;
       setCustomRole(null); setState({}); setNote('اتشالت المجموعة المخصصة — الحساب رجع لمصفوفة دوره زي باقي الحسابات.');
     } catch (error: any) {
-      setNote('تعذر شيل المجموعة: ' + (error?.message || 'خطأ غير معروف'));
+      console.error('[permissions] custom detach failed',error);setNote('تعذر الرجوع لصلاحيات الدور. أعد المحاولة بعد قليل.');
     } finally { setBusy(false); }
   };
 
   const allowedCount = Object.values(state).filter((value) => value.allowed).length;
-  return <Panel title="صلاحيات حساب بعينه" sub="كل مفتاح وحالته ومن فين جاء. لو الحساب له مجموعة مخصصة، هي المصدر الوحيد لصلاحياته.">
+  return <Panel title="صلاحيات حساب بعينه" sub="اختار الموظف عشان تشوف إيه اللي يقدر يعمله. لو له صلاحيات خاصة، فهي اللي بتتطبق بدل صلاحيات دوره.">
     <div className="form-grid">
       <Field label="الحساب"><SelectOptions options={staff.map((row: any) => ({ id: row.id, label: row.full_name + ' · ' + (ROLE_NAMES[String(row.role)] || row.role) }))} value={who} onChange={setWho} placeholder="اختر الموظف"/></Field>
-      <Field label="حالة الصلاحيات"><div className="form-hint" style={{margin:0}}>{person ? (customRole ? 'مجموعة مخصصة — ' + allowedCount + ' مفتاح مفعّل' : 'مصفوفة الدور — ' + allowedCount + ' مفتاح مفعّل') : 'اختر حسابًا لعرض صلاحياته'}</div></Field>
+      <Field label="حالة الصلاحيات"><div className="form-hint" style={{margin:0}}>{person ? (customRole ? 'مجموعة مخصصة — ' + allowedCount + ' صلاحية مفعّلة' : 'مصفوفة الدور — ' + allowedCount + ' صلاحية مفعّلة') : 'اختر حسابًا لعرض صلاحياته'}</div></Field>
     </div>
     {person && <>
       <div className="model-row-actions">
@@ -282,16 +283,17 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
         {customRole && <button type="button" className="secondary-action" disabled={busy} onClick={dropCustom}>شيل المجموعة ورجّع صلاحيات الدور</button>}
       </div>
       {note && <p className="form-hint">{note}</p>}
-      <div className="table-scroll"><table className="data-table"><thead><tr><th>المفتاح</th><th>الحالة</th><th>المصدر</th><th></th></tr></thead><tbody>
-        {keys.map((permission) => {
+      <div className="table-scroll"><table className="data-table"><thead><tr><th>مسموح يعمل إيه؟</th><th>الحالة</th><th>جاءت من</th><th></th></tr></thead><tbody>
+        {groupedPermissions(keys).map(({group,keys: permissionKeys})=><Fragment key={group}><tr className="permission-group"><th colSpan={4}>{group}</th></tr>{permissionKeys.map(permission=>{
+          const info=permissionInfo(permission);
           const entry = state[permission] || { allowed: false, source: customRole ? 'custom' as const : 'role' as const };
           return <tr key={permission}>
-            <td className="code-text" dir="ltr">{permission}</td>
+            <td><div className="permission-meaning"><b>{permissionLabel(permission)}</b><span>{info.meaning}</span>{info.sensitive&&<span className="permission-sensitive">حساسة: {info.sensitive}</span>}</div></td>
             <td><span className={`state ${entry.allowed ? 'green' : 'grey'}`}>{entry.allowed ? 'مفعّل' : 'موقوف'}</span></td>
             <td>{entry.source === 'custom' ? 'مجموعة مخصصة' : 'دور الحساب'}</td>
             <td><button type="button" className="secondary-action" disabled={busy || !customRole} onClick={() => toggle(permission)}>{entry.allowed ? 'أوقف' : 'فعّل'}</button></td>
           </tr>;
-        })}
+        })}</Fragment>)}
       </tbody></table></div>
     </>}
   </Panel>;
@@ -556,7 +558,7 @@ export function Finance({ table, rows, branches, cashboxes, form, setForm, showC
 
 export type PermissionForm = { permission: string; scope: string; reason: string };
 export function Permissions({ table, rows, profile, form, setForm, showCreate, onClose, onRequest, onDecision, actions }: { table?: ReactNode; rows: any[]; profile: { role: string }; form: PermissionForm; setForm: Setter<PermissionForm>; showCreate: boolean; onClose: () => void; onRequest: () => void; onDecision: (id: string, approve: boolean) => void; actions: { key: string; label: string }[] }) {
-  return <><Panel title="الصلاحيات والتصاريح المؤقتة" sub="طلبات الصلاحية مع سجل الموافقة ومدة الاستخدام">{table ?? <><Table headers={['الصلاحية','النطاق','الحالة','السبب','مقدم الطلب','المعتمد','الاستخدامات المتبقية','تنتهي']} rows={rows.map((row) => [row.permission, row.scope, <Status value={row.status}/>, text(row.reason), text(row.requester?.full_name), text(row.approver?.full_name), row.remaining_uses, date(row.expires_at)])}/>{rows.filter((row) => row.status === 'pending').map((row) => <div className="model-row-actions" key={row.id}><span>{row.permission} · {row.requester?.full_name}</span><button type="button" className="secondary-action" onClick={() => onDecision(row.id, true)}>موافقة</button><button type="button" className="secondary-action" onClick={() => onDecision(row.id, false)}>رفض</button></div>)}</>}</Panel>
+  return <><Panel title="الصلاحيات والتصاريح المؤقتة" sub="طلبات الصلاحية مع سجل الموافقة ومدة الاستخدام">{table ?? <><Table headers={['الصلاحية','النطاق','الحالة','السبب','مقدم الطلب','المعتمد','الاستخدامات المتبقية','تنتهي']} rows={rows.map((row) => [permissionLabel(row.permission), row.scope, <Status value={row.status}/>, text(row.reason), text(row.requester?.full_name), text(row.approver?.full_name), row.remaining_uses, date(row.expires_at)])}/>{rows.filter((row) => row.status === 'pending').map((row) => <div className="model-row-actions" key={row.id}><span>{row.permission} · {row.requester?.full_name}</span><button type="button" className="secondary-action" onClick={() => onDecision(row.id, true)}>موافقة</button><button type="button" className="secondary-action" onClick={() => onDecision(row.id, false)}>رفض</button></div>)}</>}</Panel>
     {showCreate && <Modal title="طلب تصريح مؤقت" onClose={onClose}><div className="form-grid"><Field label="الصلاحية"><select value={form.permission} onChange={(event) => setForm((current) => ({ ...current, permission: event.target.value }))}><option value="">اختر الصلاحية…</option><option value="settings.change">تعديل الإعدادات</option>{actions.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}</select></Field><Field label="النطاق"><select value={form.scope} onChange={(event) => setForm((current) => ({ ...current, scope: event.target.value }))}><option value="company">الشركة</option><option value="branch">الفرع</option></select></Field><Field label="سبب الطلب"><textarea value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field></div><button type="button" className="primary-action" disabled={!form.reason.trim()} onClick={onRequest}>إرسال الطلب <ShieldCheck size={16}/></button></Modal>}
   </>;
 }

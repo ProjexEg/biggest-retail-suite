@@ -6,8 +6,8 @@ import { Table } from './dashboard-panels';
 import { PermissionGrantsTable, AttendanceEventsTable } from './server-panels';
 import StaffAccountsPanel from './staff-accounts';
 import DeviceSettingsPanel from './device-settings-panel';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { PERMISSION_LABELS, permissionLabel } from '@/lib/permission-labels';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { PERMISSION_GROUPS, groupedPermissions, permissionInfo, permissionLabel } from '@/lib/permission-labels';
 
 /** Devices created by the demo seed (supabase/seed/demo.sql); they never check in from a real branch. */
 const DEMO_DEVICE_IDS = ['POS-DCAI','POS-DALX','POS-DTNT','POS2-DCAI','POS2-DALX','POS2-DTNT','OLDPC-DCAI','WAREHOUSE-1'];
@@ -27,9 +27,9 @@ type Props = { db: Db; profile: Profile; notify: (m: string) => void };
 const ROLES = ['super_admin', 'admin', 'branch', 'stock_keeper', 'online_manager', 'server_operator'] as const;
 const ROLE_LABEL: Record<string, string> = {
   // The stored values are old names; what a user reads is the current model: no "branch manager", a branch user.
-  super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين',
+  super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين', server_operator: 'مسؤول السيرفر المحلي',
 };
-const LEVEL_LABEL: Record<string, string> = { free: 'حر (بدون موافقة)', grant_required: 'يتطلب تصريحًا', super_admin: 'للسوبر أدمن فقط' };
+const LEVEL_LABEL: Record<string, string> = { free: 'بدون موافقة إضافية', grant_required: 'بعد موافقة مؤقتة', super_admin: 'للسوبر أدمن فقط' };
 const COLORS: Record<string, string> = { green: 'أخضر', blue: 'أزرق', red: 'أحمر', yellow: 'أصفر', orange: 'برتقالي', grey: 'رمادي' };
 const COLOR_HEX: Record<string, string> = { green: '#16a34a', blue: '#2563eb', red: '#dc2626', yellow: '#ca8a04', orange: '#ea580c', grey: '#6b7280' };
 const RULE_LABEL: Record<string, string> = {
@@ -52,8 +52,8 @@ const ERRORS: Record<string, string> = {
   EMPTY_PERMISSION_SET: 'اختر صلاحية واحدة على الأقل قبل الحفظ.',
   SUPER_ADMIN_IS_FIXED: 'صلاحيات السوبر أدمن ثابتة ولا تُعدّل من المصفوفة.',
   ROLE_NOT_FOUND: 'هذا الدور غير موجود في الشركة.',
-  ROLE_KEY_EXISTS: 'يوجد دور بنفس المفتاح. اختر مفتاحًا آخر.',
-  INVALID_ROLE_KEY: 'مفتاح الدور يقبل حروفًا إنجليزية صغيرة وأرقامًا وشرطة سفلية فقط.',
+  ROLE_KEY_EXISTS: 'تعذر إنشاء الدور. أعد المحاولة.',
+  INVALID_ROLE_KEY: 'تعذر تجهيز الدور الجديد. أعد إنشاءه باسم واضح.',
   INVALID_ROLE_NAME: 'اسم الدور قصير جدًا.',
   ROLE_IN_USE: 'الدور مسند لحسابات. أزله عنها أولًا.',
   INVALID_LEVEL: 'مستوى العملية غير معروف.',
@@ -92,7 +92,14 @@ function consumerFor(key: string): { text: string; state: string } {
 function explain(e: unknown): string {
   const msg = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as any).message) : String(e);
   for (const key of Object.keys(ERRORS)) if (msg.includes(key)) return ERRORS[key];
-  return msg || 'تعذر تنفيذ العملية.';
+  if (['اختر صلاحية واحدة على الأقل.', 'اكتب اسمًا للدور من ٣ أحرف على الأقل.'].includes(msg)) return msg;
+  console.error('[governance] action failed', e);
+  return 'تعذر تنفيذ العملية. أعد المحاولة، وإذا تكرر الخطأ تواصل مع مدير النظام.';
+}
+
+function PermissionMeaning({ code }: { code: string }) {
+  const info = permissionInfo(code);
+  return <div className="permission-meaning"><b>{permissionLabel(code)}</b><span>{info.meaning}</span>{info.sensitive && <span className="permission-sensitive"><strong>حساسة:</strong> {info.sensitive}</span>}</div>;
 }
 
 function Box({ title, sub, tools, children }: { title: string; sub?: string; tools?: ReactNode; children: ReactNode }) {
@@ -129,7 +136,7 @@ export function ApprovalsPanel({ db, profile, notify }: Props) {
   const [tab, setTab] = useState('inbox');
   const isSuper = profile.role === 'super_admin';
   return <>
-    <Tabs value={tab} onChange={setTab} tabs={[['inbox', 'صندوق الموافقات'], ['roles', 'مصفوفة الصلاحيات'], ['levels', 'مستويات العمليات الحساسة']]} />
+    <Tabs value={tab} onChange={setTab} tabs={[['inbox', 'طلبات الموافقة'], ['roles', 'مين يقدر يعمل إيه؟'], ['levels', 'عمليات تحتاج موافقة']]} />
     {tab === 'inbox' && <Inbox db={db} profile={profile} notify={notify} />}
     {tab === 'roles' && <Roles db={db} profile={profile} isSuper={isSuper} notify={notify} />}
     {tab === 'levels' && <Levels db={db} isSuper={isSuper} notify={notify} />}
@@ -142,6 +149,11 @@ function Inbox({ db, profile, notify }: Props) {
   const [form, setForm] = useState({ permission: '', scope: '', reason: '' });
   const [mins, setMins] = useState('30');
   const [uses, setUses] = useState('1');
+  const [requestable, setRequestable] = useState<string[]>([]);
+  useEffect(() => { void db.from('sensitive_actions').select('action_key').eq('company_id', profile.company_id).eq('level', 'grant_required').then(({ data, error }: any) => {
+    if (error) { console.error('[approvals] cannot load approval types', error); return; }
+    setRequestable((data || []).map((r: any) => String(r.action_key)));
+  }); }, [db, profile.company_id]);
   const { err, busy, run } = useAction(notify);
   const isSuper = profile.role === 'super_admin';
   const load = useCallback(async () => {
@@ -150,7 +162,7 @@ function Inbox({ db, profile, notify }: Props) {
       setRows(pendingRows);
       if (firstLoad.current) { firstLoad.current = false; return; }
       setTick((n) => n + 1);
-    } catch (e: any) { notify(e.message || 'تعذر تحميل الطلبات المعلقة'); }
+    } catch (e: any) { console.error('[permissions] pending requests read failed', e); notify('تعذر تحميل الطلبات. أعد فتح التبويب للمحاولة مرة أخرى.'); }
   }, [db, profile.company_id]);
   useEffect(() => { void load(); }, [load]);
   const [tick, setTick] = useState(0);
@@ -162,13 +174,13 @@ function Inbox({ db, profile, notify }: Props) {
         <label className="form-field"><span>عدد الاستخدامات</span><input type="number" min={1} max={20} value={uses} onChange={(e) => setUses(e.target.value)} /></label>
       </div>
       <Grid headers={['الصلاحية', 'النطاق', 'السبب', 'تاريخ الطلب', 'قرار']} empty="لا توجد طلبات معلقة"
-        rows={pending.map((r) => [<span key={`${r.id}-p`} title={r.permission}><b>{permissionLabel(r.permission)}</b><br/><small dir="ltr" className="code-text">{r.permission}</small></span>, r.scope, r.reason, fdate(r.created_at), <span key={r.id} style={{ display: 'flex', gap: 6 }}>
+        rows={pending.map((r) => [<PermissionMeaning key={`${r.id}-p`} code={r.permission} />, r.scope, r.reason, fdate(r.created_at), <span key={r.id} style={{ display: 'flex', gap: 6 }}>
           <button className="primary-action" disabled={busy} onClick={() => run(() => db.rpc('decide_permission', { p_grant: r.id, p_approve: true, p_minutes: Math.max(1, Number(mins) || 30), p_uses: Math.max(1, Number(uses) || 1) }), 'تمت الموافقة', load)}>موافقة</button>
           <button className="secondary-action" disabled={busy} onClick={() => run(() => db.rpc('decide_permission', { p_grant: r.id, p_approve: false, p_minutes: 1, p_uses: 1 }), 'تم الرفض', load)}>رفض</button></span>])} />
     </Box>}
     <Box title="طلب تصريح جديد" sub="للعمليات التي يحددها السوبر أدمن كـ «تتطلب تصريحًا».">
       <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void run(() => db.rpc('request_permission', { p_permission: form.permission.trim(), p_scope: form.scope.trim(), p_reason: form.reason.trim() }), 'تم إرسال الطلب', async () => { setForm({ permission: '', scope: '', reason: '' }); await load(); }); }}>
-        <label className="form-field"><span>العملية المطلوب تصريحها</span><select required value={form.permission} onChange={(e) => setForm({ ...form, permission: e.target.value })}><option value="">اختر العملية</option>{Object.entries(PERMISSION_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        <label className="form-field"><span>العملية المطلوب تصريحها</span><select required value={form.permission} onChange={(e) => setForm({ ...form, permission: e.target.value })}><option value="">اختر العملية</option>{groupedPermissions(requestable).map(({group,keys}) => <optgroup key={group} label={group}>{keys.map(key => <option key={key} value={key}>{permissionLabel(key)}</option>)}</optgroup>)}</select></label>
         <label className="form-field"><span>النطاق</span><input required value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })} /></label>
         <label className="form-field"><span>السبب</span><input required minLength={5} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></label>
         <button className="primary-action" disabled={busy}>إرسال الطلب</button>
@@ -185,7 +197,7 @@ function Roles({ db, profile, isSuper, notify }: { db: Db; profile: { company_id
   const [rows, setRows] = useState<any[]>([]);
   const [mine, setMine] = useState<string[]>([]);
   const { err, busy, run } = useAction(notify);
-  const load = useCallback(async () => { try { setRows(await fetchAllPages<any>((from, to) => db.from('role_permissions').select('role,permission,allowed').order('role').order('permission').range(from, to))); } catch (e: any) { notify(e.message || 'تعذر تحميل مصفوفة الصلاحيات'); } }, [db, notify]);
+  const load = useCallback(async () => { try { setRows(await fetchAllPages<any>((from, to) => db.from('role_permissions').select('role,permission,allowed').order('role').order('permission').range(from, to))); } catch (e: any) { console.error('[permissions] matrix read failed', e); notify('تعذر تحميل الصلاحيات. أعد فتح التبويب للمحاولة مرة أخرى.'); } }, [db, notify]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { void db.rpc('caller_permissions').then(({ data }: any) => setMine(Array.isArray(data) ? data : [])); }, [db]);
   const perms: string[] = [...new Set<string>(rows.map((r) => String(r.permission)))].sort();
@@ -205,24 +217,32 @@ function Roles({ db, profile, isSuper, notify }: { db: Db; profile: { company_id
       await load();
     } catch (e: any) {
       setCell((c) => ({ ...c, [k]: { value: !next, state: 'failed' } }));
-      notify(e?.message || 'تعذر حفظ الصلاحية — لم يتغير شيء.');
+      notify(explain(e));
     }
   })(); };
   // A grantor may only switch on what he holds himself; the database refuses anything else anyway.
   const canGrant = (perm: string) => isSuper || mine.includes(perm);
   // The super admin column exists only for a super admin: an admin neither sees it nor edits it.
-  const columns = isSuper ? [...ROLES] : ROLES.filter((r) => r !== 'super_admin');
-  return <Box title="مصفوفة الصلاحيات حسب الدور" sub={isSuper ? 'اضغط على الخلية لتفعيل أو إيقاف الصلاحية. التغيير يُسجل في سجل النشاط.' : 'يمكنك تعديل صلاحيات أي دور عدا «مدير نظام». لا تستطيع منح صلاحية لا تمتلكها أنت.'}>
+  const roles = isSuper ? [...ROLES] : ROLES.filter((r) => r !== 'super_admin');
+  const [viewRole,setViewRole] = useState<string>(isSuper ? 'admin' : 'online_manager');
+  const [viewGroup,setViewGroup] = useState('');
+  const columns = viewRole ? roles.filter(role=>role===viewRole) : roles;
+  const groups = groupedPermissions(perms).filter(item=>!viewGroup || item.group===viewGroup);
+  return <Box title="الصلاحيات حسب الدور" sub={isSuper ? 'علامة الصح معناها إن الدور يقدر يعمل اللي مكتوب في السطر. أي تغيير بيتحفظ فورًا ويتسجل في سجل النشاط.' : 'يمكنك تعديل صلاحيات أي دور عدا «مدير نظام». لا تستطيع منح صلاحية لا تمتلكها أنت.'}>
     <ErrorLine text={err} />
+    <div className="permission-filters">
+      <label className="form-field"><span>اعرض صلاحيات</span><select value={viewRole} onChange={e=>setViewRole(e.target.value)}>{roles.map(role=><option value={role} key={role}>{ROLE_LABEL[role]}</option>)}<option value="">كل الأدوار معًا</option></select></label>
+      <label className="form-field"><span>نوع الشغل</span><select value={viewGroup} onChange={e=>setViewGroup(e.target.value)}><option value="">كل الأقسام</option>{PERMISSION_GROUPS.map(group=><option key={group}>{group}</option>)}</select></label>
+    </div>
     <div className="table-scroll"><table className="pro-table"><thead><tr><th>الصلاحية</th>{columns.map((r) => <th key={r}>{ROLE_LABEL[r]}</th>)}</tr></thead>
-      <tbody>{perms.length ? perms.map((p) => <tr key={p}><td title={p}>{permissionLabel(p)}<br/><small dir="ltr" className="code-text">{p}</small></td>{columns.map((role) => {
+      <tbody>{groups.length ? groups.map(({group,keys}) => <Fragment key={group}><tr className="permission-group"><th scope="rowgroup" colSpan={columns.length + 1}>{group}</th></tr>{keys.map(p => <tr key={p}><td><PermissionMeaning code={p} /></td>{columns.map((role) => {
         const on = allowed(role, p); const state = cell[cellKey(role, p)]; const shown = state ? state.value : on;
         const locked = role === 'super_admin' || (!isSuper && role === 'admin') || busy || (!shown && !canGrant(p));
-        return <td key={role} data-label={ROLE_LABEL[role]}><input type="checkbox" aria-label={`${ROLE_LABEL[role]} ${p}`} checked={shown} disabled={locked || state?.state === 'saving'}
+        return <td key={role} data-label={ROLE_LABEL[role]}><input type="checkbox" aria-label={`${ROLE_LABEL[role]}: ${permissionLabel(p)}`} checked={shown} disabled={locked || state?.state === 'saving'}
           title={!shown && !canGrant(p) && !isSuper ? 'لا تمتلك هذه الصلاحية، فلا يمكنك منحها' : undefined}
           onChange={() => setOne(role, p, !shown)} />
           {state && <small className={`cell-state ${state.state}`} role="status">{state.state === 'saving' ? 'جارٍ الحفظ…' : state.state === 'saved' ? 'محفوظة' : 'لم تُحفظ'}</small>}</td>;
-      })}</tr>) : <tr><td colSpan={columns.length + 1}>لا توجد صلاحيات معرفة.</td></tr>}</tbody></table></div>
+      })}</tr>)}</Fragment>) : <tr><td colSpan={columns.length + 1}>لا توجد صلاحيات لعرضها.</td></tr>}</tbody></table></div>
     <CustomRoles db={db} companyId={profile.company_id} permissions={perms} grantable={perms.filter(canGrant)} notify={notify} />
   </Box>;
 }
@@ -236,7 +256,7 @@ function CustomRoles({ db, companyId, permissions, grantable, notify }: { db: Db
   const [rows, setRows] = useState<any[]>([]);
   const [sets, setSets] = useState<Record<string, string[]>>({});
   const [ready, setReady] = useState(true);
-  const [form, setForm] = useState({ key: '', name: '', branchScoped: false });
+  const [form, setForm] = useState({ name: '', branchScoped: false });
   const [picked, setPicked] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const { err, busy, run } = useAction(notify);
@@ -252,36 +272,38 @@ function CustomRoles({ db, companyId, permissions, grantable, notify }: { db: Db
     setSets(map);
   }, [db, companyId]);
   useEffect(() => { void load(); }, [load]);
-  const reset = () => { setForm({ key: '', name: '', branchScoped: false }); setPicked([]); setEditing(null); };
+  const reset = () => { setForm({ name: '', branchScoped: false }); setPicked([]); setEditing(null); };
   const save = () => run(async () => {
     if (picked.length === 0) throw new Error('اختر صلاحية واحدة على الأقل.');
     if (editing) return db.rpc('set_custom_role_permissions', { p_role: editing, p_permissions: picked });
-    const key = form.key.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
     const name = form.name.trim();
-    if (key.length < 3 || name.length < 3) throw new Error('اكتب اسمًا للدور ومفتاحًا من ٣ أحرف على الأقل.');
+    if (name.length < 3) throw new Error('اكتب اسمًا للدور من ٣ أحرف على الأقل.');
+    const key = 'role_' + crypto.randomUUID().replace(/-/g,'').slice(0,16);
     return db.rpc('create_custom_role', { p_key: key, p_name_ar: name, p_branch_scoped: form.branchScoped, p_permissions: picked });
   }, editing ? 'تم تحديث صلاحيات الدور' : 'تم إنشاء الدور', async () => { reset(); await load(); });
-  if (!ready) return <Box title="أدوار مخصصة" sub="دور باسم تختاره ومجموعة صلاحيات تحددها، يتسند لمستخدم فوق دوره الأساسي."><p className="form-hint">هذه الميزة تحتاج تحديث قاعدة البيانات (migration 0036). بعد تشغيله تظهر هنا.</p></Box>;
-  return <Box title="أدوار مخصصة" sub="دور باسم تختاره ومجموعة صلاحيات تحددها، يتسند لمستخدم فوق دوره الأساسي. الدور المخصص يضيف صلاحيات ولا يوسّع نطاق الفرع. التسكين من تبويب «الموظفون والأدوار» ← «حسابات الدخول».">
+  if (!ready) return <Box title="أدوار مخصصة" sub="سمّي الدور واختار الشغل اللي يقدر يعمله الموظف."><p className="form-hint">هذه الميزة تحتاج تحديث قاعدة البيانات (migration 0036). بعد تشغيله تظهر هنا.</p></Box>;
+  return <Box title="أدوار مخصصة" sub="سمّي الدور واختار الشغل اللي يقدر يعمله الموظف. لو اخترت للموظف دورًا مخصصًا، صلاحياته تحل محل صلاحيات دوره الأساسي من غير ما توسّع نطاق فرعه. اربطه بالموظف من «حسابات الدخول».">
     <ErrorLine text={err} />
-    {rows.length > 0 && <div className="table-scroll"><table className="pro-table"><thead><tr><th>الدور</th><th>المفتاح</th><th>النطاق</th><th>الصلاحيات</th><th>الحالة</th><th /></tr></thead>
+    {rows.length > 0 && <div className="table-scroll"><table className="pro-table"><thead><tr><th>الدور</th><th>يعمل في</th><th>الصلاحيات</th><th>الحالة</th><th /></tr></thead>
       <tbody>{rows.map((r) => <tr key={r.id}>
         <td>{r.name_ar}</td>
-        <td><span dir="ltr" className="code-text">{r.key}</span></td>
         <td>{r.branch_scoped ? 'مقيّد بفرع' : 'على مستوى الشركة'}</td>
         <td>{(sets[r.id] || []).length}</td>
         <td>{r.active ? 'نشط' : 'موقوف'}</td>
         <td style={{ display: 'flex', gap: 6 }}>
-          <button className="secondary-action" disabled={busy} onClick={() => { setEditing(r.id); setPicked(sets[r.id] || []); setForm({ key: r.key, name: r.name_ar, branchScoped: !!r.branch_scoped }); }}>تعديل الصلاحيات</button>
+          <button className="secondary-action" disabled={busy} onClick={() => { setEditing(r.id); setPicked(sets[r.id] || []); setForm({ name: r.name_ar, branchScoped: !!r.branch_scoped }); }}>تعديل الصلاحيات</button>
           <button className="secondary-action" disabled={busy} onClick={() => run(() => db.rpc('delete_custom_role', { p_role: r.id }), 'تم حذف الدور', load)}>حذف</button>
         </td></tr>)}</tbody></table></div>}
     <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <label className="form-field"><span>اسم الدور (كما يظهر للمستخدم)</span><input required value={form.name} disabled={!!editing} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مسؤول الموقع" /></label>
-      <label className="form-field"><span>المفتاح (حروف إنجليزية)</span><input required value={form.key} disabled={!!editing} onChange={(e) => setForm({ ...form, key: e.target.value })} placeholder="website_manager" dir="ltr" /></label>
       <label className="form-field"><span>النطاق</span><select value={form.branchScoped ? '1' : '0'} disabled={!!editing} onChange={(e) => setForm({ ...form, branchScoped: e.target.value === '1' })}><option value="0">على مستوى الشركة</option><option value="1">مقيّد بفرع المستخدم</option></select></label>
-      <div className="form-field" style={{ gridColumn: '1 / -1' }}><span>الصلاحيات{grantable.length < permissions.length ? ' (المتاح لك فقط)' : ''}</span><div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-        {grantable.map((p) => <label key={p} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}><input type="checkbox" checked={picked.includes(p)} onChange={() => setPicked((cur) => cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p])} />{permissionLabel(p)}</label>)}
-      </div></div>
+      <div className="permission-picker">
+        <p>علّم على الشغل اللي الدور يقدر يعمله. {grantable.length < permissions.length && 'القائمة تعرض الصلاحيات اللي تقدر تمنحها فقط.'}</p>
+        {groupedPermissions(grantable).map(({group,keys}) => <fieldset key={group}><legend>{group}</legend>{keys.map(p => <label key={p} className="permission-choice">
+          <input type="checkbox" checked={picked.includes(p)} onChange={() => setPicked(cur => cur.includes(p) ? cur.filter(x => x !== p) : [...cur,p])} />
+          <PermissionMeaning code={p} />
+        </label>)}</fieldset>)}
+      </div>
       <div style={{ display: 'flex', gap: 8 }}>
         <button className="primary-action" disabled={busy}>{editing ? 'حفظ الصلاحيات' : 'إنشاء الدور'}</button>
         {editing && <button type="button" className="secondary-action" onClick={reset}>إلغاء التعديل</button>}
@@ -297,7 +319,7 @@ function Levels({ db, isSuper, notify }: { db: Db; isSuper: boolean; notify: (m:
   useEffect(() => { void load(); }, [load]);
   return <Box title="مستوى كل عملية حساسة" sub="حر: يعمل المدير مباشرة · يتطلب تصريحًا: موافقة لمرة واحدة · سوبر أدمن: لا يستطيع المدير إطلاقًا.">
     <ErrorLine text={err} />
-    <Grid headers={['العملية', 'الوصف', 'المستوى']} rows={rows.map((r) => [<span dir="ltr" key="k">{r.action_key}</span>, r.description,
+    <Grid headers={['العملية ومعناها', 'الموافقة المطلوبة']} rows={rows.map((r) => [<PermissionMeaning key="k" code={r.action_key} />,
       <select key="l" value={r.level} disabled={!isSuper || busy} onChange={(e) => run(() => db.rpc('set_sensitive_action_level', { p_action: r.action_key, p_level: e.target.value }), 'تم تغيير المستوى', load)}>
         {Object.entries(LEVEL_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>])} />
   </Box>;
@@ -538,12 +560,44 @@ function MonthReport({ db, profile, notify }: Props) {
 export function SystemAdminPanel({ db, profile, notify }: Props) {
   const [tab, setTab] = useState('settings');
   return <>
-    <Tabs value={tab} onChange={setTab} tabs={[['settings', 'سجل الإعدادات'], ['inventory', 'سياسة مخزون المتجر'], ['flags', 'مفاتيح التشغيل والطوارئ'], ['devices', 'أجهزة الفروع']]} />
+    <Tabs value={tab} onChange={setTab} tabs={[['settings', 'سجل الإعدادات'], ['inventory', 'سياسة مخزون المتجر'], ['flags', 'مفاتيح التشغيل والطوارئ'], ['devices', 'أجهزة الفروع'], ...(profile.role === 'super_admin' ? [['images', 'حجم الصور'] as [string,string]] : [])]} />
+    {tab === 'images' && profile.role === 'super_admin' && <CatalogUploadLimit db={db}/>}
     {tab === 'settings' && <SettingsRegistry db={db} notify={notify} />}
     {tab === 'inventory' && <InventoryPolicy db={db} profile={profile} notify={notify} />}
     {tab === 'flags' && <Flags db={db} isSuper={profile.role === 'super_admin'} notify={notify} />}
     {tab === 'devices' && <><Devices db={db} profile={profile} notify={notify} /><DeviceSettingsPanel db={db} /></>}
   </>;
+}
+
+function CatalogUploadLimit({ db }: { db: Db }) {
+  const [saved, setSaved] = useState<number | null>(null);
+  const [input, setInput] = useState('');
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const act = useCallback(async (next?: number) => {
+    setPending(true); setNotice(null);
+    try {
+      const { data, error } = await db.rpc('catalog_upload_limit_for_super_admin', next === undefined ? {} : { p_limit: next });
+      if (error) throw error;
+      if (!Number.isInteger(data) || data < 1 || data > 10) throw new Error('INVALID_STORED_IMAGE_LIMIT');
+      setSaved(data); setInput(String(data));
+      if (next !== undefined) setNotice({ kind: 'success', text: 'تم حفظ حد حجم الصورة. الحد الجديد يسري على الصور اللي هتترفع من دلوقتي.' });
+    } catch (error) {
+      console.error('[catalog] upload setting failed', { operation: next === undefined ? 'read' : 'save', error });
+      setNotice({ kind: 'error', text: next === undefined ? 'تعذر تحميل الحد الحالي. اضغط إعادة المحاولة.' : 'لم يظهر تأكيد الحفظ. تحقق من الحد الحالي قبل المحاولة مرة أخرى.' });
+    } finally { setPending(false); }
+  }, [db]);
+  useEffect(() => { void act(); }, [act]);
+  const mib = Number(input);
+  const valid = Number.isInteger(mib) && mib >= 1 && mib <= 10;
+  return <Box title="أكبر حجم لصورة واحدة" sub="الحد يشمل صور المنتجات والصور اللي ترفعها للمتجر. تغيير الحد لا يحذف الصور الموجودة.">
+    {notice && <p className={'notice ' + notice.kind} role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.text}</p>}
+    <form className="form-grid" onSubmit={e => { e.preventDefault(); if (valid && mib !== saved && !pending && saved !== null) void act(mib); }}>
+      <label className="form-field"><span>الحد بالميجابايت (من 1 إلى 10)</span><input value={input} type="number" inputMode="numeric" min="1" max="10" step="1" disabled={pending || saved === null} onChange={e => setInput(e.target.value)} required /></label>
+      <div className="model-row-actions"><button type="submit" className="primary-action" disabled={pending || saved === null || !valid || mib === saved}>{pending ? 'جارٍ التحميل…' : 'حفظ حد حجم الصورة'}</button>
+      {notice?.kind === 'error' && <button type="button" className="secondary-action" disabled={pending} onClick={() => void act()}>إعادة المحاولة</button>}</div>
+    </form>
+  </Box>;
 }
 
 function SettingsRegistry({ db, notify }: { db: Db; notify: (m: string) => void }) {

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Boxes, CalendarClock, ClipboardCheck, FileText, RefreshCw, ShoppingBag, TrendingUp, Users, Wallet, Wifi } from 'lucide-react';
+import { isOverviewResult, reportLoadMessage } from '@/lib/report-loading';
 import { fmt, fmtMoney } from '@/lib/format';
 
 const money = (minor: unknown) => fmtMoney(minor);
@@ -64,11 +65,14 @@ export default function OverviewPanel({ db, role, onNavigate }: { db: any; role:
   const load = useCallback(async () => {
     if (!db) return;
     setLoading(true); setError('');
-    const { data: res, error: e } = await db.rpc('admin_overview_stats', { p_from: from, p_to: to, p_branch: branch || null });
-    if (e) { setError(e.message.includes('RANGE_TOO_LARGE') ? 'الفترة طويلة جدًا (الحد الأقصى ٤٠٠ يوم).' : e.message.includes('INVALID_RANGE') ? 'تاريخ البداية يجب ألا يكون بعد تاريخ النهاية.' : e.message); setData(null); }
-    else setData(res);
-    setLoading(false);
-  }, [db, from, to, branch]);
+    try {
+      const { data: res, error } = await db.rpc('admin_overview_stats', { p_from: from, p_to: to, p_branch: branch || null });
+      if (error) throw error;
+      if (!isOverviewResult(res,canFinance)) throw new Error('INCOMPLETE_OVERVIEW');
+      setData(res);
+    } catch(error) { setError(reportLoadMessage(error));setData(null); }
+    finally { setLoading(false); }
+  }, [db, from, to, branch,canFinance]);
   useEffect(() => { void load(); }, [load]);
 
   const s = data?.sales; const online = data?.online; const stock = data?.stock; const pending = data?.pending;

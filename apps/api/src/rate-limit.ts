@@ -46,9 +46,20 @@ export function limitForPath(path: string): { perIp: number; perDevice: number; 
 }
 
 export const MAX_BODY_BYTES = 512 * 1024;
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_IMAGE_MULTIPART_BYTES = MAX_IMAGE_BYTES + 64 * 1024;
+
+export function isImageUpload(method: string, path: string, contentType?: string): boolean {
+  return method === 'POST' && /^multipart\/form-data(?:;|$)/i.test(contentType || '') &&
+    (path === '/v1/admin/storefront/media' || /^\/v1\/admin\/models\/[^/]+\/images$/.test(path));
+}
+
+export function bodyCapForRequest(method: string, path: string, contentType?: string): number {
+  return isImageUpload(method, path, contentType) ? MAX_IMAGE_MULTIPART_BYTES : MAX_BODY_BYTES;
+}
 
 /** A declared body larger than the cap is refused before it is read. */
-export function bodyTooLarge(contentLength: string | null | undefined): boolean {
+export function bodyTooLarge(contentLength: string | null | undefined, max = MAX_BODY_BYTES): boolean {
   const declared = Number(contentLength || 0);
-  return Number.isFinite(declared) && declared > MAX_BODY_BYTES;
+  return Number.isFinite(declared) && declared > max;
 }

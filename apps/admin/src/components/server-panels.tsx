@@ -1,5 +1,6 @@
 'use client';
 
+import { permissionLabel, permissionInfo } from '@/lib/permission-labels';
 import { isOnlineBranch } from '@/lib/branches';
 import { useEffect, useState } from 'react';
 import {BusyButton} from './busy-button';
@@ -808,7 +809,7 @@ export function PermissionGrantsTable({ db, companyId, refreshKey, canDecide, on
   // an approved grant past its expiry is expired, whatever the stored status still says
   const grantState = (r: any) => r.status === 'approved' && r.expires_at && new Date(r.expires_at).getTime() < Date.now() ? 'expired' : r.status;
   const columns: Col[] = [
-    { key: 'perm', header: 'الصلاحية', sort: 'permission', render: (r) => <span dir="ltr" className="code-text">{r.permission}</span>, exportValue: (r) => r.permission },
+    { key: 'perm', header: 'الصلاحية', sort: 'permission', render: (r) => <div className="permission-meaning"><b>{permissionLabel(r.permission)}</b><span>{permissionInfo(r.permission).meaning}</span></div>, exportValue: (r) => permissionLabel(r.permission) },
     { key: 'scope', header: 'النطاق', sort: 'scope', render: (r) => r.scope === 'branch' ? 'الفرع' : 'الشركة', exportValue: (r) => r.scope },
     { key: 'st', header: 'الحالة', sort: 'status', render: (r) => { const state = grantState(r); return <span className={`state ${state === 'approved' ? 'green' : state === 'pending' ? 'amber' : state === 'rejected' ? 'red' : 'grey'}`}>{stateLabel[state] || state}</span>; }, exportValue: (r) => stateLabel[grantState(r)] || grantState(r) },
     { key: 'why', header: 'السبب', render: (r) => dash(r.reason), exportValue: (r) => r.reason },
@@ -821,7 +822,6 @@ export function PermissionGrantsTable({ db, companyId, refreshKey, canDecide, on
   const filters: FilterDef[] = [
     { key: 'st', label: 'الحالة', kind: 'select', column: 'status', options: Object.entries(stateLabel).map(([value, label]) => ({ value, label })) },
     { key: 'scope', label: 'النطاق', kind: 'select', column: 'scope', options: [{ value: 'company', label: 'الشركة' }, { value: 'branch', label: 'الفرع' }] },
-    { key: 'perm', label: 'الصلاحية', kind: 'text', column: 'permission' },
     { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'created_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'created_at' },
   ];
   return <ServerTable db={db} table="permission_grants"

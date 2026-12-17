@@ -11,10 +11,11 @@ export function friendlyDbError(message: unknown): string {
     return 'انتهت جلسة الدخول. سجّل الدخول من جديد ثم أعد المحاولة.';
   }
   if (m.includes('permission denied') || m.includes('42501') || m.includes('insufficient privilege')) {
-    return 'لا تملك صلاحية هذا الإجراء.';
+    return 'حسابك لا يسمح بهذا الإجراء. اطلب من مدير النظام مراجعة صلاحيتك.';
   }
   if (m.includes('failed to fetch') || m.includes('networkerror') || m.includes('load failed')) {
     return 'تعذر الوصول إلى الخادم. تحقق من الاتصال ثم أعد المحاولة.';
   }
-  return raw || 'تعذر تنفيذ الطلب.';
+  if (raw) console.error('[admin] database request failed',raw);
+  return 'تعذر تنفيذ الطلب. أعد المحاولة، وإذا تكرر الخطأ تواصل مع مدير النظام.';
 }

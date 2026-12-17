@@ -10,21 +10,24 @@ export function useCatalog(initial?: InitialCatalog) {
   const [live, setLive] = useState(!!initial?.live);
   const [loading, setLoading] = useState(!initial);
   const [error, setError] = useState('');
+  const [attempt,setAttempt] = useState(0);
+  const retry = () => setAttempt(n => n + 1);
   useEffect(() => {
     const base = getPublicApiBase();
-    if (!base) { setLoading(false); if (!initial?.live) setError('المتجر غير مربوط بخدمة البيانات السحابية. أضف رابط API إلى إعدادات المتجر.'); return; }
+    setLoading(!initial?.live);setError('');
+    if (!base) { setLoading(false); if (!initial?.live) { console.error('[store] catalog base unavailable'); setError('المنتجات مش متاحة حاليًا. أعد المحاولة بعد قليل.'); } return; }
     const controller = new AbortController();
-    fetch(`${base}/v1/store/catalog`, { signal: controller.signal, headers: { accept: 'application/json' } })
+    fetch(`${base}/v1/store/catalog`, { signal: AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]), headers: { accept: 'application/json' } })
       .then(async response => {
         const body = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(body.message || body.error || `تعذر تحميل المنتجات (${response.status})`);
+        if (!response.ok || !Array.isArray(body.products)) throw new Error(`CATALOG_HTTP_${response.status}`);
         setProducts(normalizeProducts(body.products));
         setCategories(normalizeCategories(body.categories));
         setLive(true); setError('');
       })
-      .catch(reason => { if (reason?.name !== 'AbortError' && !initial?.live) setError(reason instanceof Error ? reason.message : 'تعذر الاتصال ببيانات المتجر.'); })
+      .catch(reason => { if (!controller.signal.aborted && !initial?.live) { console.error('[store] catalog unavailable',reason); setError('تعذر تحميل المنتجات. تحقق من اتصال الإنترنت وأعد المحاولة.'); } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [initial?.live]);
-  return { products, categories, live, loading, error };
+  }, [initial?.live,attempt]);
+  return { products, categories, live, loading, error, retry };
 }

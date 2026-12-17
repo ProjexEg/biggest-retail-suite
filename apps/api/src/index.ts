@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
-import { bodyTooLarge, hitRateLimit, limitForPath, MAX_BODY_BYTES } from './rate-limit';
+import { bodyCapForRequest, bodyTooLarge, hitRateLimit, isImageUpload, limitForPath, MAX_IMAGE_BYTES } from './rate-limit';
 import { cors } from 'hono/cors';
+import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { createClient } from '@supabase/supabase-js';
 import { assertSafeImportUrl, parseProductHtml, parseShopifyProduct, sniffImage, type ImportedProduct } from './product-import';
@@ -121,6 +122,7 @@ app.use('*', cors({
 }));
 app.use('*', async (c, next) => {
   const requestId = crypto.randomUUID();
+  c.header('X-Request-Id', requestId);
   // Every request is counted twice: once per caller address and once per device, so one noisy client
   // cannot spend the whole branch's budget. The store's public order endpoints get a tighter budget.
   if (c.req.path.startsWith('/v1/')) {
@@ -133,16 +135,22 @@ app.use('*', async (c, next) => {
       c.header('Retry-After', String(Math.ceil(limits.windowMs / 1000)));
       return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كتير في وقت قصير — استنى شوية وجرب تاني.'), 429);
     }
-    if (bodyTooLarge(c.req.header('content-length'))) {
-      return c.json(jsonError('PAYLOAD_TOO_LARGE', 413, `حجم الطلب أكبر من ${Math.round(MAX_BODY_BYTES / 1024)} كيلوبايت.`), 413);
+    const upload = isImageUpload(c.req.method, c.req.path, c.req.header('content-type'));
+    const cap = bodyCapForRequest(c.req.method, c.req.path, c.req.header('content-type'));
+    if (!upload && bodyTooLarge(c.req.header('content-length'), cap)) {
+      return c.json(jsonError('PAYLOAD_TOO_LARGE', 413, `حجم الطلب أكبر من ${Math.round(cap / 1024)} كيلوبايت. قلّل الحجم ثم أعد المحاولة.`), 413);
     }
   }
-  c.header('X-Request-Id', requestId);
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
   // The API only ever returns JSON: nothing may be loaded from it, framed, or used as a base.
   c.header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
   c.header('Cache-Control', c.req.method === 'GET' && ['/v1/store/catalog', '/v1/storefront/public'].includes(c.req.path) ? 'public, max-age=15, s-maxage=15, stale-while-revalidate=15' : 'no-store');
+  if (isImageUpload(c.req.method, c.req.path, c.req.header('content-type'))) {
+    return bodyLimit({ maxSize: bodyCapForRequest(c.req.method, c.req.path, c.req.header('content-type')),
+      onError: () => c.json(jsonError('IMAGE_SIZE_INVALID', 413, 'حجم الملف أكبر من الحد الأقصى للرفع (10 ميجابايت). صغّر الصورة أو اختر صورة أصغر.'), 413),
+    })(c, next);
+  }
   await next();
 });
 
@@ -174,10 +182,12 @@ async function authorizedStorefrontEditor(c: any, settingKey: string) {
   const { data: profile, error: profileError } = await db.from('profiles')
     .select('id,company_id,branch_id,full_name,role,active')
     .eq('id', authData.user.id).eq('active', true).maybeSingle();
-  if (profileError || !profile) return { error: 'FORBIDDEN' as const };
+  if (profileError) { logMediaFailure(c, 'editor_profile_lookup', profileError); return { error: 'PERMISSION_CHECK_FAILED' as const }; }
+  if (!profile) return { error: 'FORBIDDEN' as const };
   // Single source of truth: the database decides (super admin | admin with permission and 'free' level | time-boxed grant).
   const { data: allowed, error: allowError } = await db.rpc('can_edit_storefront_setting_for', { p_user: profile.id, p_company: profile.company_id, p_key: settingKey });
-  if (allowError || allowed !== true) return { error: 'FORBIDDEN' as const };
+  if (allowError) { logMediaFailure(c, 'catalog_permission_lookup', allowError); return { error: 'PERMISSION_CHECK_FAILED' as const }; }
+  if (allowed !== true) return { error: 'FORBIDDEN' as const };
   return { db, user: authData.user, profile };
 }
 
@@ -185,10 +195,11 @@ const AUTH_MESSAGES: Record<string, string> = {
   AUTH_REQUIRED: 'سجّل الدخول من جديد ثم أعد المحاولة.',
   INVALID_SESSION: 'انتهت جلسة الدخول. سجّل الدخول من جديد.',
   // One message for every endpoint: the catalogue wording was shown even when a staff or finance call was refused.
+  PERMISSION_CHECK_FAILED: 'تعذر التحقق من صلاحية الدخول الآن. أعد المحاولة، وإذا استمرت المشكلة تواصل مع مدير النظام.',
   FORBIDDEN: 'لا تملك صلاحية هذا الإجراء. اطلب من مدير النظام منحك الصلاحية من «الصلاحيات والتصاريح».',
 };
 function authFailure(c: any, code: string | undefined) {
-  const status = code === 'FORBIDDEN' ? 403 : 401;
+  const status = code === 'PERMISSION_CHECK_FAILED' ? 503 : code === 'FORBIDDEN' ? 403 : 401;
   const key = code || 'AUTH_REQUIRED';
   return c.json(jsonError(key, status, AUTH_MESSAGES[key]), status);
 }
@@ -460,6 +471,45 @@ app.patch('/v1/admin/branches/:branchId', async c => {
   return c.json({ ok: true, branch: data });
 });
 
+const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+function logMediaFailure(c: any, stage: string, error: unknown) {
+  const detail = error instanceof Error ? { name: error.name, message: error.message } : error;
+  console.error('[media]', { stage, path: c.req.path, requestId: c.res.headers.get('X-Request-Id'), detail });
+}
+async function effectiveUploadLimit(db: any, companyId: string): Promise<number> {
+  const { data, error } = await db.rpc('get_catalog_upload_limit_internal', { p_company: companyId });
+  if (error) throw error;
+  if (!Number.isInteger(data) || data < 1 || data * 1024 * 1024 > MAX_IMAGE_BYTES) throw new Error('INVALID_STORED_IMAGE_LIMIT');
+  return data;
+}
+function validateImageSize(c: any, fileSize: number, limitMiB: number) {
+  if (fileSize < 1) return c.json(jsonError('IMAGE_EMPTY', 400, 'الصورة فارغة. اختر ملف صورة آخر.'), 400);
+  if (fileSize > limitMiB * 1024 * 1024) return c.json(jsonError('IMAGE_SIZE_INVALID', 413,
+    `حجم الصورة أكبر من ${limitMiB} ميجابايت. صغّرها أو اختر صورة أصغر ثم أعد الرفع.`), 413);
+  return null;
+}
+async function uploadLimitOrError(c: any, auth: { db: any; profile: { company_id: string } }) {
+  try { return await effectiveUploadLimit(auth.db, auth.profile.company_id); }
+  catch (error) {
+    logMediaFailure(c, 'image_limit_lookup', error);
+    return c.json(jsonError('IMAGE_LIMIT_UNAVAILABLE', 503, 'تعذر التحقق من حجم الصورة المسموح. أعد المحاولة بعد قليل.'), 503);
+  }
+}
+
+// The editor may check its own file metadata, not read or edit the private configuration.
+app.post('/v1/admin/media/validate', async c => {
+  const parsed = z.object({ settingKey: z.enum(['catalog', 'brand', 'homepage', 'seo']), size: z.number().int().nonnegative(), type: z.string().max(100) }).strict()
+    .safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('IMAGE_REQUIRED', 400, 'اختر ملف صورة ثم أعد المحاولة.'), 400);
+  const auth = await authorizedStorefrontEditor(c, parsed.data.settingKey);
+  if ('error' in auth) return authFailure(c, auth.error);
+  if (!IMAGE_MIMES.has(parsed.data.type.toLowerCase())) return c.json(jsonError('IMAGE_TYPE_NOT_ALLOWED', 415, 'اختر صورة بصيغة JPG أو PNG أو WebP.'), 415);
+  const limit = await uploadLimitOrError(c, auth);
+  if (typeof limit !== 'number') return limit;
+  const rejected = validateImageSize(c, parsed.data.size, limit);
+  return rejected || c.json({ ok: true });
+});
+
 app.post('/v1/admin/storefront/media', async c => {
   const body = (await c.req.parseBody().catch(() => ({}))) as Record<string, string | File>;
   const file = body.file;
@@ -470,7 +520,10 @@ app.post('/v1/admin/storefront/media', async c => {
   const publicBase = publicMediaBase(c.env.R2_PUBLIC_URL);
   if (!c.env.PRODUCT_MEDIA || !publicBase) return c.json(jsonError('STOREFRONT_MEDIA_NOT_CONFIGURED', 503, 'تخزين صور المتجر غير مهيأ أو أن رابط الصور العام ليس HTTPS.'), 503);
   if (!(file instanceof File)) return c.json(jsonError('IMAGE_REQUIRED', 400), 400);
-  if (file.size < 1 || file.size > 6 * 1024 * 1024) return c.json(jsonError('IMAGE_SIZE_INVALID', 413, 'حجم الصورة يجب ألا يتجاوز 6 ميجابايت.'), 413);
+  const limit = await uploadLimitOrError(c, auth);
+  if (typeof limit !== 'number') return limit;
+  const rejected = validateImageSize(c, file.size, limit);
+  if (rejected) return rejected;
   const mime = file.type.toLowerCase();
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) return c.json(jsonError('IMAGE_TYPE_NOT_ALLOWED', 415, 'الصيغ المسموحة JPG وPNG وWebP فقط.'), 415);
   const buffer = await file.arrayBuffer();
@@ -486,7 +539,8 @@ app.post('/v1/admin/storefront/media', async c => {
     const url = `${publicBase}/${storageKey}`;
     await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'storefront.media_uploaded', entity: 'storefront_setting', entity_id: settingKey, after_data: { storageKey, url, mime, size: file.size } });
     return c.json({ ok: true, url, storageKey }, 201);
-  } catch {
+  } catch (error) {
+    logMediaFailure(c, 'storefront_upload', error);
     return c.json(jsonError('STOREFRONT_MEDIA_UPLOAD_FAILED', 503, 'تعذر رفع الصورة إلى التخزين. حاول مرة أخرى.'), 503);
   }
 });
@@ -502,7 +556,10 @@ app.post('/v1/admin/models/:modelId/images', async c => {
   const body = (await c.req.parseBody().catch(() => ({}))) as Record<string, string | File>;
   const file = body.file;
   if (!(file instanceof File)) return c.json(jsonError('IMAGE_REQUIRED', 400), 400);
-  if (file.size < 1 || file.size > 6 * 1024 * 1024) return c.json(jsonError('IMAGE_SIZE_INVALID', 413, 'حجم الصورة يجب ألا يتجاوز 6 ميجابايت.'), 413);
+  const limit = await uploadLimitOrError(c, auth);
+  if (typeof limit !== 'number') return limit;
+  const rejected = validateImageSize(c, file.size, limit);
+  if (rejected) return rejected;
   const mime = file.type.toLowerCase();
   if (!['image/jpeg','image/png','image/webp'].includes(mime)) return c.json(jsonError('IMAGE_TYPE_NOT_ALLOWED', 415, 'الصيغ المسموحة JPG وPNG وWebP فقط.'), 415);
   const buffer = await file.arrayBuffer();
@@ -518,12 +575,14 @@ app.post('/v1/admin/models/:modelId/images', async c => {
     const { data: currentImages } = await auth.db.from('model_images').select('sort_order').eq('model_id', modelId).order('sort_order', { ascending: false }).limit(1);
     const { data: imageRow, error: insertError } = await auth.db.from('model_images').insert({ model_id: modelId, storage_key: storageKey, alt: `${model.name} - ${file.name.replace(/\.[^.]+$/, '')}`.slice(0, 160), sort_order: Number(currentImages?.[0]?.sort_order || 0) + 1 }).select('id,storage_key,sort_order').single();
     if (insertError) {
+      logMediaFailure(c, 'product_image_record', insertError);
       await c.env.PRODUCT_MEDIA.delete(storageKey).catch(() => undefined);
       return c.json(jsonError('IMAGE_RECORD_FAILED', 422), 422);
     }
     await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'model.image_uploaded', entity: 'model', entity_id: modelId, after_data: { imageId: imageRow.id, storageKey } });
     return c.json({ ok: true, image: { ...imageRow, url: `${publicBase}/${storageKey}` } }, 201);
-  } catch {
+  } catch (error) {
+    logMediaFailure(c, 'product_upload', error);
     return c.json(jsonError('IMAGE_UPLOAD_FAILED', 503, 'تعذر رفع الصورة إلى التخزين.'), 503);
   }
 });

@@ -36,8 +36,10 @@ const errorText = (message: string) => {
     ['NOTE_REQUIRED', 'اكتب ملاحظة قصيرة.'], ['REFUND_REQUIRED', 'سجّل استرداد الدفع أولًا ثم سجّل المرتجع.'], ['NO_RESERVATION_TO_RETURN', 'لا يوجد حجز مخزون لهذا الطلب.'],
   ];
   const hit = map.find(([k]) => m.includes(k));
-  if (m.includes('ORDER_LINES_UNAVAILABLE')) return `نفدت كمية بعض البنود: ${m.split('ORDER_LINES_UNAVAILABLE:')[1]?.trim() || ''}. تواصل مع العميل لاستبدال المقاس/اللون أو الإلغاء.`;
-  return hit ? hit[1] : m;
+  if (m.includes('ORDER_LINES_UNAVAILABLE')) return 'بعض الكميات لم تعد متوفرة. حدّث الطلب ثم اتفق مع العميل على بديل أو إلغاء الطلب.';
+  if (hit) return hit[1];
+  console.error('[admin] order action failed',m);
+  return 'لم يظهر تأكيد العملية. حدّث تفاصيل الطلب وتأكد من حالته قبل تكرار الإجراء.';
 };
 
 /** An Egyptian local number (01…) becomes 201…; anything already international is left alone. */
@@ -119,11 +121,20 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
 
   const load = useCallback(async () => {
     setLoading(true);
+    setError('');
+    try {
     const res = await db.from('online_orders').select('id,order_no,status,payment_status,payment_method,payment_reference,payment_verified_at,shipping_status,subtotal_minor,total_minor,created_at,source,source_campaign,reserved_until,customers(name,phone_normalized,phone_last4,governorate,address),online_order_lines(quantity,unit_price_minor,variants(id,sku,size,color_name,models(name))),online_order_events(id,kind,from_value,to_value,note,created_at,profiles:profiles!online_order_events_actor_id_fkey(full_name))').eq('id', id).maybeSingle();
-    if (res.error) setError(res.error.message); else setOrder(res.data);
-    const rs = await db.from('stock_reservations').select('variant_id,status,expires_at,quantity').eq('order_id', id);
-    setReservations(rs.error ? [] : rs.data || []);
-    setLoading(false);
+      if (res.error) throw res.error;
+      if (!res.data) { setOrder(null);setError('الطلب غير موجود. اقفل التفاصيل وحدّث قائمة الطلبات.');return; }
+      setOrder(res.data);
+      const rs = await db.from('stock_reservations').select('variant_id,status,expires_at,quantity').eq('order_id', id);
+      if (rs.error) throw rs.error;
+      setReservations(rs.data || []);
+    } catch (reason) {
+      console.error('[admin] order details read failed',reason);
+      setOrder(null);
+      setError('تعذر تحميل تفاصيل الطلب كاملة. اضغط إعادة التحميل قبل اتخاذ أي إجراء.');
+    } finally { setLoading(false); }
   }, [db, id]);
   useEffect(() => { void load(); }, [load]);
 
@@ -191,9 +202,10 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
       <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="order-drawer-title" tabIndex={-1} ref={drawerRef}>
         <header className="drawer-head"><div><small>طلب إلكتروني</small><h2 id="order-drawer-title">{order?.order_no || '…'}</h2></div><button type="button" className="modal-close static" onClick={onClose} aria-label="إغلاق"><X size={16} /></button></header>
         {loading && !order && <div className="loading-line"><span />جارٍ التحميل…</div>}
+        {error && !order && <div className="notice error" role="alert">{error} <button type="button" className="secondary-action" disabled={loading} onClick={()=>void load()}>إعادة التحميل</button></div>}
         {order && (
           <div className="drawer-body">
-            {error && <div className="inline-error" role="alert">{error}</div>}
+            {error && <div className="inline-error" role="alert">{error} {error.includes('إعادة التحميل') && <button type="button" className="secondary-action" disabled={loading} onClick={()=>void load()}>إعادة التحميل</button>}</div>}
             {ok && <div className="notice success">{ok}</div>}
             {(needsReserve || holdEnded) && canMove && <button type="button" className="secondary-action" disabled={busy} onClick={() => run('أُعيد حجز المخزون', () => db.rpc('re_reserve_online_order', { p_order: id }), () => setNeedsReserve(false))}><RefreshCw size={14} /> إعادة حجز المخزون</button>}
 

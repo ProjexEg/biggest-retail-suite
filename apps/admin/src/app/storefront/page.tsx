@@ -1,5 +1,6 @@
 'use client';
 
+import { CatalogActionMessage, catalogFailure, catalogRequest, validateCatalogImage } from '@/lib/catalog-requests';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Check, Clock3, Eye, RefreshCw, Save, ShieldCheck, Store, UserPlus, X } from 'lucide-react';
@@ -89,7 +90,8 @@ export default function StorefrontSettingsPage() {
       for (const [key, allowed] of rpcResults) permissions[key] = allowed || activeGrantRows.some((grant: any) => grant.setting_key === key);
       setCanEdit(permissions);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'تعذر تحميل إعدادات المتجر والصلاحيات.');
+      console.error('[storefront] settings read failed',reason);
+      setError('تعذر تحميل إعدادات المتجر. اضغط تحديث البيانات للمحاولة مرة أخرى.');
     } finally { setLoading(false); }
   }, [db]);
 
@@ -115,20 +117,20 @@ export default function StorefrontSettingsPage() {
     setBusy(true); setError(''); setSuccess('');
     try {
       const value = JSON.parse(jsonText);
-      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('يجب أن تكون البيانات كائن JSON وليس نصًا أو قائمة.');
+      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new CatalogActionMessage('يجب أن تكون البيانات كائن JSON وليس نصًا أو قائمة.');
       const allowedImage = (url: unknown) => url == null || url === '' || (typeof url === 'string' && (url.startsWith('https://') || (url.startsWith('/') && !url.startsWith('//'))));
-      for (const key of ['logoUrl', 'heroImageUrl', 'ogImageUrl']) if (key in value && !allowedImage(value[key])) throw new Error(`رابط الصورة ${key} يجب أن يكون HTTPS أو مسارًا داخليًا آمنًا.`);
-      for (const key of ['facebookUrl', 'instagramUrl', 'tiktokUrl', 'youtubeUrl', 'mapsUrl']) if (key in value && value[key] && (typeof value[key] !== 'string' || !/^https:\/\//i.test(value[key]))) throw new Error(`الرابط ${key} يجب أن يبدأ بـ HTTPS.`);
+      for (const key of ['logoUrl', 'heroImageUrl', 'ogImageUrl']) if (key in value && !allowedImage(value[key])) throw new CatalogActionMessage(`رابط الصورة ${key} يجب أن يكون HTTPS أو مسارًا داخليًا آمنًا.`);
+      for (const key of ['facebookUrl', 'instagramUrl', 'tiktokUrl', 'youtubeUrl', 'mapsUrl']) if (key in value && value[key] && (typeof value[key] !== 'string' || !/^https:\/\//i.test(value[key]))) throw new CatalogActionMessage(`الرابط ${key} يجب أن يبدأ بـ HTTPS.`);
       if (selected === 'branches' && Array.isArray(value.items)) {
         const codes = value.items.map((item: any) => item?.code).filter(Boolean);
-        if (new Set(codes).size !== codes.length) throw new Error('يوجد كود فرع مكرر في بيانات المتجر.');
+        if (new Set(codes).size !== codes.length) throw new CatalogActionMessage('يوجد كود فرع مكرر في بيانات المتجر.');
         const known = new Set(branchRecords.map(branch => branch.code));
-        if (codes.some((code: string) => !known.has(code))) throw new Error('بيانات الفروع تحتوي على كود غير موجود في إدارة الفروع. أنشئ الفرع أولًا.');
+        if (codes.some((code: string) => !known.has(code))) throw new CatalogActionMessage('بيانات الفروع تحتوي على كود غير موجود في إدارة الفروع. أنشئ الفرع أولًا.');
         for (const item of value.items) {
-          if (item?.mapsUrl && (typeof item.mapsUrl !== 'string' || !/^https:\/\//i.test(item.mapsUrl))) throw new Error(`رابط خرائط الفرع ${item?.code || ''} يجب أن يبدأ بـ HTTPS.`);
+          if (item?.mapsUrl && (typeof item.mapsUrl !== 'string' || !/^https:\/\//i.test(item.mapsUrl))) throw new CatalogActionMessage(`رابط خرائط الفرع ${item?.code || ''} يجب أن يبدأ بـ HTTPS.`);
           if (item?.openingHours && typeof item.openingHours === 'object') {
             for (const [day, hours] of Object.entries(item.openingHours)) {
-              if (hours && (typeof hours !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d$/.test(hours))) throw new Error(`ساعات عمل ${day} يجب أن تكون بالشكل 10:00-22:00 أو فارغة.`);
+              if (hours && (typeof hours !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d$/.test(hours))) throw new CatalogActionMessage(`ساعات عمل ${day} يجب أن تكون بالشكل 10:00-22:00 أو فارغة.`);
             }
           }
         }
@@ -136,24 +138,24 @@ export default function StorefrontSettingsPage() {
       if (selected === 'contact') {
         for (const key of ['phone', 'whatsapp']) {
           const raw = String(value[key] || '').trim();
-          if (raw && !/^\+?[0-9][0-9\s-]{7,19}$/.test(raw)) throw new Error(`${fieldLabels[key] || key}: اكتب الرقم بأرقام إنجليزية مع كود الدولة، مثال +201061219234.`);
+          if (raw && !/^\+?[0-9][0-9\s-]{7,19}$/.test(raw)) throw new CatalogActionMessage(`${fieldLabels[key] || key}: اكتب الرقم بأرقام إنجليزية مع كود الدولة، مثال +201061219234.`);
         }
         for (const key of ['facebookUrl', 'instagramUrl', 'tiktokUrl', 'youtubeUrl', 'mapsUrl']) {
           const raw = String(value[key] || '').trim();
-          if (raw && !/^https:\/\/[^\s]+$/i.test(raw)) throw new Error(`${fieldLabels[key] || key}: الرابط يجب أن يبدأ بـ https://`);
+          if (raw && !/^https:\/\/[^\s]+$/i.test(raw)) throw new CatalogActionMessage(`${fieldLabels[key] || key}: الرابط يجب أن يبدأ بـ https://`);
         }
-        if (value.email && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(String(value.email))) throw new Error('البريد الإلكتروني غير صحيح.');
+        if (value.email && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(String(value.email))) throw new CatalogActionMessage('البريد الإلكتروني غير صحيح.');
       }
-      if (selected === 'theme') for (const key of ['accent', 'ink', 'paper', 'dark', 'themeColor']) if (value[key] && !/^#[0-9a-fA-F]{6}$/.test(String(value[key]))) throw new Error(`اللون ${key} يجب أن يكون بصيغة #RRGGBB.`);
+      if (selected === 'theme') for (const key of ['accent', 'ink', 'paper', 'dark', 'themeColor']) if (value[key] && !/^#[0-9a-fA-F]{6}$/.test(String(value[key]))) throw new CatalogActionMessage(`اللون ${key} يجب أن يكون بصيغة #RRGGBB.`);
       if (selected === 'marketing') {
-        if (value.metaPixelId && !/^\d{8,20}$/.test(String(value.metaPixelId))) throw new Error('معرّف Meta Pixel يجب أن يكون من 8 إلى 20 رقمًا.');
-        if (value.googleSiteVerification && !/^[A-Za-z0-9_-]{10,100}$/.test(String(value.googleSiteVerification))) throw new Error('كود التحقق من Google غير صحيح؛ الصق قيمة content فقط.');
+        if (value.metaPixelId && !/^\d{8,20}$/.test(String(value.metaPixelId))) throw new CatalogActionMessage('معرّف Meta Pixel يجب أن يكون من 8 إلى 20 رقمًا.');
+        if (value.googleSiteVerification && !/^[A-Za-z0-9_-]{10,100}$/.test(String(value.googleSiteVerification))) throw new CatalogActionMessage('كود التحقق من Google غير صحيح؛ الصق قيمة content فقط.');
       }
-      if (selected === 'seo' && typeof value.siteTitle === 'string' && value.siteTitle.length > 70) throw new Error('عنوان SEO طويل جدًا؛ اجعله 70 حرفًا أو أقل.');
-      if (selected === 'seo' && typeof value.description === 'string' && value.description.length > 170) throw new Error('وصف SEO طويل جدًا؛ اجعله 170 حرفًا أو أقل.');
+      if (selected === 'seo' && typeof value.siteTitle === 'string' && value.siteTitle.length > 70) throw new CatalogActionMessage('عنوان SEO طويل جدًا؛ اجعله 70 حرفًا أو أقل.');
+      if (selected === 'seo' && typeof value.description === 'string' && value.description.length > 170) throw new CatalogActionMessage('وصف SEO طويل جدًا؛ اجعله 170 حرفًا أو أقل.');
       if (selected === 'navigation') {
         for (const link of [...(Array.isArray(value.links) ? value.links : []), ...(Array.isArray(value.footerLinks) ? value.footerLinks : [])]) {
-          if (!link || typeof link.label !== 'string' || typeof link.href !== 'string' || !(link.href.startsWith('/') && !link.href.startsWith('//'))) throw new Error('روابط قوائم المتجر يجب أن تكون مسارات داخلية تبدأ بعلامة / مع اسم واضح.');
+          if (!link || typeof link.label !== 'string' || typeof link.href !== 'string' || !(link.href.startsWith('/') && !link.href.startsWith('//'))) throw new CatalogActionMessage('روابط قوائم المتجر يجب أن تكون مسارات داخلية تبدأ بعلامة / مع اسم واضح.');
         }
       }
       const { error: saveError } = await db.from('storefront_settings').upsert({ company_id: profile.company_id, setting_key: selected, value, published: true, created_by: profile.id, updated_by: profile.id }, { onConflict: 'company_id,setting_key' });
@@ -177,7 +179,8 @@ export default function StorefrontSettingsPage() {
         : 'تم حفظ بيانات المتجر. لم يتمكن النظام من تحديث نسخة المتجر فورًا؛ ستظهر التغييرات خلال 15–30 ثانية.');
       await load();
     } catch (reason) {
-      setError(reason instanceof SyntaxError ? 'صيغة JSON غير صحيحة. راجع الفواصل وعلامات الاقتباس.' : reason instanceof Error ? reason.message : 'تعذر حفظ الإعدادات.');
+      if (!(reason instanceof CatalogActionMessage) && !(reason instanceof SyntaxError)) console.error('[storefront] settings update failed',reason);
+      setError(reason instanceof SyntaxError ? 'راجع الفواصل وعلامات الاقتباس في المحرر المتقدم.' : reason instanceof CatalogActionMessage ? reason.message : 'تعذر حفظ الإعدادات. حدّث البيانات للتأكد قبل إعادة الحفظ.');
     } finally { setBusy(false); }
   }
 
@@ -192,17 +195,10 @@ export default function StorefrontSettingsPage() {
     if (!db || !branchEdits[branchId]) return;
     setBusy(true); setError(''); setSuccess('');
     try {
-      const { data: sessionData, error: sessionError } = await db.auth.getSession();
-      if (sessionError) throw sessionError;
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787'}/v1/admin/branches/${encodeURIComponent(branchId)}`, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionData.session?.access_token || ''}` },
-        body: JSON.stringify(branchEdits[branchId]),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.message || result.error || 'تعذر تحديث الفرع.');
+      const result = await catalogRequest(db,`/v1/admin/branches/${encodeURIComponent(branchId)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(branchEdits[branchId])},'تعذر حفظ بيانات الفرع. راجع الاسم وحالة الفرع ثم أعد المحاولة.');
       setSuccess(`تم تحديث بيانات الفرع ${result.branch?.name || ''}.`);
       await load();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر تحديث بيانات الفرع.'); }
+    } catch (reason) { if (!(reason instanceof CatalogActionMessage)) console.error('[storefront] branch update failed',reason);setError(reason instanceof CatalogActionMessage ? reason.message : 'تعذر حفظ بيانات الفرع. حدّث البيانات للتأكد قبل إعادة الحفظ.'); }
     finally { setBusy(false); }
   }
 
@@ -210,17 +206,18 @@ export default function StorefrontSettingsPage() {
     if (!db) return;
     setBusy(true); setError(''); setSuccess('');
     try {
-      const { data: sessionData, error: sessionError } = await db.auth.getSession();
-      if (sessionError) throw sessionError;
+      await validateCatalogImage(db,file,settingKey);
       const body = new FormData(); body.append('file', file); body.append('settingKey', settingKey);
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787'}/v1/admin/storefront/media`, { method: 'POST', headers: { Authorization: `Bearer ${sessionData.session?.access_token || ''}` }, body });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || typeof result.url !== 'string') throw new Error(result.message || result.error || 'تعذر رفع الصورة.');
+      const result = await catalogRequest(db, '/v1/admin/storefront/media', { method: 'POST', body }, 'تعذر رفع الصورة. أعد المحاولة بعد قليل.');
+      if (typeof result.url !== 'string') throw new CatalogActionMessage('تعذر الحصول على رابط الصورة. حدّث البيانات ثم أعد المحاولة إذا لم تظهر الصورة.');
       const field = settingKey === 'brand' ? 'logoUrl' : settingKey === 'homepage' ? 'heroImageUrl' : 'ogImageUrl';
       const current = JSON.parse(jsonText);
       setJsonText(JSON.stringify({ ...current, [field]: result.url }, null, 2));
       setSuccess('تم رفع الصورة إلى التخزين السحابي وإضافة رابطها للإعدادات. احفظ المجموعة لنشر التغيير.');
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر رفع الصورة.'); }
+    } catch (reason) {
+      if (!(reason instanceof CatalogActionMessage)) console.error('[storefront] upload failed', reason);
+      setError(reason instanceof CatalogActionMessage ? reason.message : 'تعذر رفع الصورة. أعد المحاولة بعد قليل.');
+    }
     finally { setBusy(false); }
   }
 
@@ -247,11 +244,11 @@ export default function StorefrontSettingsPage() {
         body: JSON.stringify(payload),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.message || result.error || 'تعذر حفظ التصنيف.');
+      if (!response.ok) throw new CatalogActionMessage(catalogFailure(result,'تعذر حفظ التصنيف. راجع الاسم والرابط ثم أعد المحاولة.'));
       setSuccess(categoryForm.id ? 'تم تحديث التصنيف.' : 'تم إنشاء التصنيف.');
       setCategoryForm({ id: '', name: '', slug: '', description: '', cover_image_url: '', storefront_visible: true, sort_order: '100', active: true });
       await load();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر حفظ التصنيف.'); }
+    } catch (reason) { if (!(reason instanceof CatalogActionMessage)) console.error('[storefront] category update failed',reason);setError(reason instanceof CatalogActionMessage ? reason.message : 'تعذر حفظ التصنيف. حدّث القائمة وتأكد من حالته قبل إعادة الحفظ.'); }
     finally { setBusy(false); }
   }
 

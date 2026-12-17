@@ -14,7 +14,7 @@ type OrderStatus = { orderNo: string; hold?: 'live'|'ended'|'none'; needsReReser
 const labels: Record<string,string> = { pending:'في انتظار التأكيد', confirmed:'تم التأكيد', preparing:'قيد التجهيز', ready:'جاهز للشحن', shipped:'تم الشحن', delivered:'تم التسليم', fulfilled:'تم التسليم', cancelled:'ملغي', returned:'مرتجع' };
 
 export default function AccountPage() {
-  const [orderNo,setOrderNo]=useState(''); const [phone,setPhone]=useState(''); const [busy,setBusy]=useState(false); const [error,setError]=useState(''); const [errorKind,setErrorKind]=useState<'input'|'notfound'>('input'); const [result,setResult]=useState<OrderStatus|null>(null);
+  const [orderNo,setOrderNo]=useState(''); const [phone,setPhone]=useState(''); const [busy,setBusy]=useState(false); const [error,setError]=useState(''); const [errorKind,setErrorKind]=useState<'input'|'notfound'|'unavailable'>('input'); const [result,setResult]=useState<OrderStatus|null>(null);
   async function track(event:FormEvent) {
     event.preventDefault(); setError(''); setResult(null);
     // The browser's own validation bubble speaks the browser's language, not ours: say it in Arabic.
@@ -23,16 +23,25 @@ export default function AccountPage() {
     if (phone.replace(/\D/g,'').length < 9) { setErrorKind('input'); setError('رقم الموبايل غير مكتمل.'); return; }
     setBusy(true);
     try {
-      const response = await fetch('/api/order-status',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({orderNo:orderNo.trim(),phone:phone.trim()})});
+      const response = await fetch('/api/order-status',{method:'POST',signal:AbortSignal.timeout(12000),headers:{'content-type':'application/json'},body:JSON.stringify({orderNo:orderNo.trim(),phone:phone.trim()})});
       const data = await response.json().catch(()=>({}));
-      if (!response.ok) throw new Error(data.message || 'لم يتم العثور على طلب يطابق رقم الطلب ورقم الهاتف.');
+      if (!response.ok || typeof data.orderNo !== 'string') {
+        if (response.status === 404) { setErrorKind('notfound');setError('راجع رقم الطلب ورقم الموبايل المسجل وقت الشراء.'); }
+        else if (response.status === 400) { setErrorKind('input');setError('راجع صيغة رقم الطلب ورقم الموبايل ثم أعد المحاولة.'); }
+        else {
+          setErrorKind('unavailable');
+          if (response.status !== 429) console.error('[order status] unexpected response',{status:response.status,code:data.error});
+          setError(response.status === 429 ? 'محاولات كثيرة. استنى دقيقة ثم أعد المحاولة.' : 'خدمة متابعة الطلب غير متاحة الآن. أعد المحاولة بعد قليل أو تواصل مع خدمة العملاء.');
+        }
+        return;
+      }
       setResult({ orderNo:data.orderNo, status:data.status, paymentStatus:data.paymentStatus, shippingStatus:data.shippingStatus, totalMinor:Number(data.totalMinor), createdAt:data.createdAt, reservedUntil:data.reservedUntil, hold:data.hold, needsReReserve:data.needsReReserve===true, items:Array.isArray(data.items) ? data.items : [] });
-    } catch (reason) { setErrorKind('notfound'); setError(reason instanceof Error ? reason.message : 'تعذر متابعة الطلب.'); }
+    } catch (reason) { console.error('[order status] request failed',reason);setErrorKind('unavailable');setError('تعذر الاتصال بخدمة متابعة الطلب. تحقق من الإنترنت وأعد المحاولة.'); }
     finally { setBusy(false); }
   }
   return <main className="content-page account-page" dir="rtl"><div className="content-title"><span className="fashion-kicker">ORDER CARE</span><h1>متابعة طلبك</h1><p>يمكنك متابعة حالة الطلب باستخدام رقم الطلب ورقم الموبايل المسجل عند الشراء.</p></div><div className="account-track-card"><div className="account-track-intro"><PackageCheck size={32}/><h2>أين وصل طلبك؟</h2><p>لن تحتاج إلى إنشاء حساب. استخدم بيانات الطلب التي وصلتك بعد إتمام الشراء.</p></div><form onSubmit={track} noValidate><label>رقم الطلب<input required value={orderNo} onChange={e=>setOrderNo(e.target.value)} placeholder="WEB-261211-XXXXXX"/></label><label>رقم الموبايل<input required inputMode="tel" value={phone} onChange={e=>setPhone(e.target.value)} placeholder="رقم الهاتف المستخدم في الطلب"/></label><button className="fashion-button dark" disabled={busy} aria-busy={busy ? 'true' : undefined}>{busy?'جارٍ البحث…':'متابعة الطلب'} <Search size={16}/></button></form>
-    {error && <EmptyState title={errorKind==='input'?'راجع البيانات':'لم نجد هذا الطلب'} description={`${error} راجع رقم الطلب ورقم الموبايل، أو تواصل مع خدمة العملاء.`} action={<Link href="/contact" className="fashion-button dark">تواصل مع خدمة العملاء</Link>} />}
-    {result && <div className="order-track-result"><small>رقم الطلب · {result.orderNo}</small><b>{labels[result.status]||result.status}</b><span>الإجمالي: {money(result.totalMinor)}</span><span>تاريخ الطلب: {formatDateTime(result.createdAt)}</span>
+    {error && <EmptyState title={errorKind==='input'?'راجع البيانات':errorKind==='notfound'?'لم نجد هذا الطلب':'تعذر التحقق من الطلب'} description={error} action={<Link href="/contact" className="fashion-button dark">تواصل مع خدمة العملاء</Link>} />}
+    {result && <div className="order-track-result"><small>رقم الطلب · {result.orderNo}</small><b>{labels[result.status]||'الحالة غير متاحة'}</b><span>الإجمالي: {money(result.totalMinor)}</span><span>تاريخ الطلب: {formatDateTime(result.createdAt)}</span>
       {result.needsReReserve && <div className="catalog-notice" role="status" data-testid="hold-ended"><b>انتهى حجز هذه القطع.</b> القطع رجعت للبيع في المتجر قبل أن يؤكد فريقنا طلبك، ولسنا نضمن توفرها الآن. فريقنا سيراجع الطلب ويعيد حجز القطع أو يتواصل معك لتأكيد البديل قبل الشحن — لا تحتاج إلى إعادة الطلب.</div>}
       {result.items && result.items.length > 0 && <ul className="order-track-items">{result.items.map((item,index) => <li key={`${item.code}-${item.size}-${index}`}><span><b>{item.name}</b><small><span>{item.color}</span> · <span>{item.size}</span> · <span>{item.code}</span></small></span><span className="order-track-qty">×{item.quantity}</span><strong>{money(item.unitPriceMinor * item.quantity)}</strong></li>)}</ul>}
     </div>}</div><p className="account-help">تحتاج إلى مساعدة؟ <Link href="/contact">تواصل مع خدمة العملاء</Link>.</p></main>;

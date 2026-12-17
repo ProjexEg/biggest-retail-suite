@@ -7,43 +7,29 @@ import { releaseExpiredReservations } from './maintenance';
 
 const apiBase = getPublicApiBase();
 
-export async function getServerStoreData(): Promise<{ products: Product[]; categories: StoreCategory[]; config: StorefrontConfig; branches: StoreBranch[]; live: boolean }> {
-  void releaseExpiredReservations();
-  if (!apiBase) return { products: [], categories: [], config: {}, branches: [], live: false };
+async function loadPublicData(path: string) {
+  if (!apiBase) return null;
   try {
-    const [catalogResponse, configResponse] = await Promise.all([
-      fetch(`${apiBase}/v1/store/catalog`, { next: { revalidate: 15, tags: ['storefront'] }, signal: AbortSignal.timeout(10_000) }),
-      fetch(`${apiBase}/v1/storefront/public`, { next: { revalidate: 15, tags: ['storefront'] }, signal: AbortSignal.timeout(10_000) }),
-    ]);
-    const [catalog, storefront] = await Promise.all([
-      catalogResponse.ok ? catalogResponse.json() : Promise.resolve({}),
-      configResponse.ok ? configResponse.json() : Promise.resolve({}),
-    ]);
-    return {
-      products: normalizeProducts(catalog.products),
-      categories: normalizeCategories(catalog.categories),
-      config: storefront.config || {},
-      branches: Array.isArray(storefront.branches) ? storefront.branches : [],
-      live: catalogResponse.ok,
-    };
-  } catch {
-    return { products: [], categories: [], config: {}, branches: [], live: false };
-  }
+    const response = await fetch(`${apiBase}${path}`, { next: { revalidate: 15, tags: ['storefront'] }, signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) { console.error('[store] public data unavailable', { path, status: response.status, requestId: response.headers.get('X-Request-Id') }); return null; }
+    return await response.json();
+  } catch (error) { console.error('[store] public data request failed', { path, error }); return null; }
 }
 
+export async function getServerStoreData(): Promise<{ products: Product[]; categories: StoreCategory[]; config: StorefrontConfig; branches: StoreBranch[]; live: boolean }> {
+  void releaseExpiredReservations();
+  const [catalog, storefront] = await Promise.all([loadPublicData('/v1/store/catalog'), getServerStorefront()]);
+  return { products: normalizeProducts(catalog?.products), categories: normalizeCategories(catalog?.categories), ...storefront, live: Array.isArray(catalog?.products) };
+}
 
 export async function getServerStorefront(): Promise<{ config: StorefrontConfig; branches: StoreBranch[] }> {
-  if (!apiBase) return { config: {}, branches: [] };
-  try {
-    const response = await fetch(`${apiBase}/v1/storefront/public`, { next: { revalidate: 15, tags: ['storefront'] }, signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) return { config: {}, branches: [] };
-    const data = await response.json();
-    return { config: data.config || {}, branches: Array.isArray(data.branches) ? data.branches : [] };
-  } catch { return { config: {}, branches: [] }; }
+  const data = await loadPublicData('/v1/storefront/public');
+  return { config: data?.config || {}, branches: Array.isArray(data?.branches) ? data.branches : [] };
 }
 
 export async function getServerProduct(slug: string): Promise<Product | undefined> {
-  const { products } = await getServerStoreData();
+  const { products, live } = await getServerStoreData();
+  if (!live) throw new Error('CATALOG_PRODUCT_LOOKUP_UNAVAILABLE');
   return products.find(product => product.slug === slug || product.id === slug || product.code.toLowerCase() === slug.toLowerCase());
 }
 
