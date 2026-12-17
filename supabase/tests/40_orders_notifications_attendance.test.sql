@@ -100,21 +100,21 @@ select t.login('aaaaaaaa-0000-4000-8000-000000000002');
 select public.record_attendance('aaaaaaaa-0000-4000-8000-000000000004', 'clock_out', ((select base from d2) + time '17:00') at time zone 'Africa/Cairo', 'admin-web', 'إغلاق جلسة مفتوحة');
 select public.record_attendance('aaaaaaaa-0000-4000-8000-000000000004', 'clock_in', now() - interval '1 hour', 'admin-web', 'تسجيل يدوي للاختبار');
 select t.logout();
-create temp table ev(id uuid);
-grant select on ev to public;
-insert into ev select id from public.attendance_events where employee_id = 'aaaaaaaa-0000-4000-8000-000000000004' and event_type = 'clock_in' order by occurred_at desc limit 1;
+create temp table disputed_event_fixture(id uuid);
+grant select on disputed_event_fixture to public;
+insert into disputed_event_fixture select id from public.attendance_events where employee_id = 'aaaaaaaa-0000-4000-8000-000000000004' and event_type = 'clock_in' order by occurred_at desc limit 1;
 select t.login('aaaaaaaa-0000-4000-8000-000000000004');
 create temp table dp(id uuid);
 grant select on dp to public;
-insert into dp select public.dispute_attendance((select id from ev), 'كنت في مهمة خارجية بتكليف من المدير');
-select t.fails($$select public.dispute_attendance((select id from ev), 'اعتراض مكرر على نفس السجل')$$, 'DISPUTE_ALREADY_PENDING', 'one pending dispute per event');
+insert into dp select public.dispute_attendance((select id from disputed_event_fixture), 'كنت في مهمة خارجية بتكليف من المدير');
+select t.fails($$select public.dispute_attendance((select id from disputed_event_fixture), 'اعتراض مكرر على نفس السجل')$$, 'DISPUTE_ALREADY_PENDING', 'one pending dispute per event');
 select t.fails($$select public.decide_attendance_dispute((select id from dp), true, 2, 'قبول ذاتي')$$, 'FORBIDDEN', 'employee cannot decide own dispute');
 select t.logout();
 select t.login('aaaaaaaa-0000-4000-8000-000000000003');
 select t.fails($$select public.decide_attendance_dispute((select id from dp), true, null, 'تمت المراجعة')$$, 'POINTS_DELTA_REQUIRED', 'accepting needs a points delta');
 select public.decide_attendance_dispute((select id from dp), true, 2, 'تمت المراجعة وثبتت المهمة');
 select t.logout();
-select t.ok((select count(*) from public.attendance_events where corrects_event_id = (select id from ev)) = 1, 'accepted dispute adds an append-only correction');
+select t.ok((select count(*) from public.attendance_events where corrects_event_id = (select id from disputed_event_fixture)) = 1, 'accepted dispute adds an append-only correction');
 select t.ok((select status from public.attendance_disputes where id = (select id from dp)) = 'accepted', 'dispute marked accepted');
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');
 select t.fails($$select public.recalculate_attendance_period(current_date - 10, current_date - 1, 'x')$$, 'REASON_REQUIRED', 'recalculation needs a reason');
@@ -142,14 +142,16 @@ select t.fails($$select public.retry_quarantined_outbox('99999999-0000-4000-8000
 select t.logout();
 
 -- Cash shifts: administrative close and review (permission matrix + separation of duties).
+-- Use distinct Cairo calendar days regardless of the time the test runner starts.
 select t.logout();
 create temp table sh(open_id uuid, closed_id uuid);
 grant select on sh to public;
 insert into sh(open_id, closed_id) values (gen_random_uuid(), gen_random_uuid());
 insert into public.cash_shifts(id, branch_id, device_id, cashier_id, opened_at, opening_cash_minor)
-  values ((select open_id from sh), '20000000-0000-4000-8000-000000000001', 'TEST-POS-OPEN', 'aaaaaaaa-0000-4000-8000-000000000004', now() - interval '20 hours', 100000);
+  values ((select open_id from sh), '20000000-0000-4000-8000-000000000001', 'TEST-POS-OPEN', 'aaaaaaaa-0000-4000-8000-000000000004', (date_trunc('day', now() at time zone 'Africa/Cairo') - interval '2 days' + interval '9 hours') at time zone 'Africa/Cairo', 100000);
 insert into public.cash_shifts(id, branch_id, device_id, cashier_id, opened_at, closed_at, opening_cash_minor, expected_cash_minor, actual_cash_minor, variance_minor)
-  values ((select closed_id from sh), '20000000-0000-4000-8000-000000000001', 'TEST-POS-CLOSED', 'aaaaaaaa-0000-4000-8000-000000000004', now() - interval '30 hours', now() - interval '22 hours', 100000, 250000, 249500, -500);
+  values ((select closed_id from sh), '20000000-0000-4000-8000-000000000001', 'TEST-POS-CLOSED', 'aaaaaaaa-0000-4000-8000-000000000004', (date_trunc('day', now() at time zone 'Africa/Cairo') - interval '3 days' + interval '9 hours') at time zone 'Africa/Cairo',
+    (date_trunc('day', now() at time zone 'Africa/Cairo') - interval '3 days' + interval '17 hours') at time zone 'Africa/Cairo', 100000, 250000, 249500, -500);
 select t.login('aaaaaaaa-0000-4000-8000-000000000004');
 select t.fails($$select public.force_close_cash_shift((select open_id from sh), 100000, 'محاولة من الكاشير')$$, 'FORBIDDEN', 'cashier cannot force-close a shift');
 select t.fails($$select public.review_cash_shift((select closed_id from sh), 'مراجعة ذاتية')$$, 'FORBIDDEN', 'cashier cannot review shifts');

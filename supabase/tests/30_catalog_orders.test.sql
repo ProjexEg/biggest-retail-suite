@@ -28,21 +28,22 @@ select t.ok((select on_hand from public.inventory_balances where variant_id=(sel
 select t.ok((select on_hand from public.inventory_balances where variant_id=(select v1 from m) and location_id='30000000-0000-4000-8000-000000000003') = 4, 'online balance 4');
 
 -- Online orders honour safety stock and never oversell.
+-- Specify the full current RPC signature; earlier overloads also supply defaults.
 update public.inventory_policy set mode = 4, included_locations = array['30000000-0000-4000-8000-000000000003']::uuid[], safety_stock = 1 where company_id='10000000-0000-4000-8000-000000000001';
-select t.fails(format($$select * from public.create_store_order('10000000-0000-4000-8000-000000000001', null, 'عميل', '01000000001', 'عنوان تفصيلي', 'القاهرة', '[{"variantId":"%s","quantity":4}]'::jsonb, 'idem-key-0000000001')$$, (select v1 from m)), 'INSUFFICIENT_STOCK', 'order above available-minus-safety is rejected');
+select t.fails(format($$select * from public.create_store_order('10000000-0000-4000-8000-000000000001', null, 'عميل', '01000000001', 'عنوان تفصيلي', 'القاهرة', '[{"variantId":"%s","quantity":4}]'::jsonb, 'idem-key-0000000001', 'direct', null::text, null::jsonb)$$, (select v1 from m)), 'INSUFFICIENT_STOCK', 'order above available-minus-safety is rejected');
 create temp table o(id uuid);
 grant select on o to public;
-insert into o select id from public.create_store_order('10000000-0000-4000-8000-000000000001', null, 'عميل', '01000000001', 'عنوان تفصيلي', 'القاهرة', jsonb_build_array(jsonb_build_object('variantId',(select v1 from m),'quantity',3)), 'idem-key-0000000002');
+insert into o select id from public.create_store_order('10000000-0000-4000-8000-000000000001', null, 'عميل', '01000000001', 'عنوان تفصيلي', 'القاهرة', jsonb_build_array(jsonb_build_object('variantId',(select v1 from m),'quantity',3)), 'idem-key-0000000002', 'direct', null::text, null::jsonb);
 select t.ok((select count(*) from o) = 1, 'order up to available-minus-safety is accepted');
-select t.ok((select id from public.create_store_order('10000000-0000-4000-8000-000000000001', null, 'عميل', '01000000001', 'عنوان تفصيلي', 'القاهرة', jsonb_build_array(jsonb_build_object('variantId',(select v1 from m),'quantity',3)), 'idem-key-0000000002')) = (select id from o), 'same idempotency key returns the same order');
-select t.fails(format($$select * from public.create_store_order('10000000-0000-4000-8000-000000000001', null, 'عميل ثان', '01000000002', 'عنوان تفصيلي', 'الجيزة', '[{"variantId":"%s","quantity":1}]'::jsonb, 'idem-key-0000000003')$$, (select v1 from m)), 'INSUFFICIENT_STOCK', 'second order cannot take reserved stock');
+select t.ok((select id from public.create_store_order('10000000-0000-4000-8000-000000000001', null, 'عميل', '01000000001', 'عنوان تفصيلي', 'القاهرة', jsonb_build_array(jsonb_build_object('variantId',(select v1 from m),'quantity',3)), 'idem-key-0000000002', 'direct', null::text, null::jsonb)) = (select id from o), 'same idempotency key returns the same order');
+select t.fails(format($$select * from public.create_store_order('10000000-0000-4000-8000-000000000001', null, 'عميل ثان', '01000000002', 'عنوان تفصيلي', 'الجيزة', '[{"variantId":"%s","quantity":1}]'::jsonb, 'idem-key-0000000003', 'direct', null::text, null::jsonb)$$, (select v1 from m)), 'INSUFFICIENT_STOCK', 'second order cannot take reserved stock');
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');
 select public.transition_online_order((select id from o), 'confirmed');
 select t.fails($$select public.transition_online_order((select id from o), 'fulfilled')$$, 'INVALID_ORDER_TRANSITION', 'cannot skip order states');
 select public.transition_online_order((select id from o), 'cancelled');
 select t.logout();
 select t.ok((select count(*) from public.stock_reservations where order_id=(select id from o) and status='active') = 0, 'cancel releases reservations');
-select t.ok(exists(select 1 from public.create_store_order('10000000-0000-4000-8000-000000000001', null, 'عميل ثان', '01000000002', 'عنوان تفصيلي', 'الجيزة', jsonb_build_array(jsonb_build_object('variantId',(select v1 from m),'quantity',3)), 'idem-key-0000000004')), 'released stock can be ordered again');
+select t.ok(exists(select 1 from public.create_store_order('10000000-0000-4000-8000-000000000001', null, 'عميل ثان', '01000000002', 'عنوان تفصيلي', 'الجيزة', jsonb_build_array(jsonb_build_object('variantId',(select v1 from m),'quantity',3)), 'idem-key-0000000004', 'direct', null::text, null::jsonb)), 'released stock can be ordered again');
 
 -- Tenancy: another company's admin cannot see this catalog.
 insert into public.companies(id, name) values ('99999999-0000-4000-8000-000000000009','Other Co');
