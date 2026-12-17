@@ -9,7 +9,18 @@ import { EmptyState } from './empty-state';
 import type { Product, StoreCategory } from '@/lib/catalog';
 
 export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق ملابس رجالي بمقاسات كبيرة من BIGGEST.', initialCategory = '', initialQuery = '', mode = 'all', initial, headingExtra }: { title?: string; subtitle?: string; initialCategory?: string; initialQuery?: string; mode?: 'all'|'new'; initial?: { products: Product[]; categories: StoreCategory[]; live: boolean }; headingExtra?: ReactNode }) {
-  const { products, categories, live, loading, error, retry } = useCatalog(initial);
+  const SIZES = [20, 30, 50];
+  const [pageSize, setPageSize] = useState(20);
+  const [page, setPage] = useState(1);
+  const [filtersActive, setFiltersActive] = useState(false);
+  // The size the customer picked sticks: it lives in the address bar and in this browser.
+  useEffect(() => {
+    const url = new URLSearchParams(window.location.search);
+    const fromUrl = Number(url.get('size') || '');
+    const stored = Number(window.localStorage.getItem('biggest-page-size') || '');
+    setPageSize(SIZES.includes(fromUrl) ? fromUrl : SIZES.includes(stored) ? stored : 20);
+  }, []);
+  const { products, categories, live, loading, error, retry, total, pages } = useCatalog(initial, filtersActive ? undefined : { page, size: pageSize });
   const [query, setQuery] = useState(initialQuery);
   // The page is prerendered now, so the search term comes from the address bar on the client instead of from
   // the server: /shop?q=hoodie and /search?q=hoodie still open with that term filled in and filtered.
@@ -26,8 +37,6 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
   // The page number lives in the address bar, so /shop?page=2 opens on page two and a shared link keeps its page.
-  const PAGE_SIZE = 24;
-  const [page, setPage] = useState(1);
   const readPageFromUrl = useCallback(() => {
     const raw = Number(new URLSearchParams(window.location.search).get('page') || '1');
     setPage(Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 1);
@@ -73,9 +82,23 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
   // A new search or filter starts again at page one: page four of the old list is rarely page four of the new one.
   const filterSignature = `${query}|${category}|${selectedSize}|${selectedColor}|${minPrice}|${maxPrice}|${sort}|${mode}`;
   useEffect(() => { setPage(1); }, [filterSignature]);
-  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  useEffect(() => {
+    setFiltersActive(Boolean(query.trim() || (category && category !== 'الكل') || selectedSize || selectedColor || minPrice || maxPrice || mode === 'new'));
+  }, [query, category, selectedSize, selectedColor, minPrice, maxPrice, mode]);
+  // With no filter the API answers one page and says how many pages there are; with a filter the list is narrowed
+  // here, so the count comes from what is left.
+  const pageCount = filtersActive ? Math.max(1, Math.ceil(visible.length / pageSize)) : Math.max(1, pages || Math.ceil((total || visible.length) / pageSize));
   const currentPage = Math.min(Math.max(1, page), pageCount);
-  const pageRows = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageRows = filtersActive ? visible.slice((currentPage - 1) * pageSize, currentPage * pageSize) : visible;
+  const changePageSize = useCallback((size: number) => {
+    setPageSize(size);
+    setPage(1);
+    window.localStorage.setItem('biggest-page-size', String(size));
+    const url = new URL(window.location.href);
+    url.searchParams.set('size', String(size));
+    url.searchParams.delete('page');
+    window.history.pushState({ size }, '', url.toString());
+  }, []);
   // A collection page starts with its own category applied; that is the page, not a filter the customer chose.
   const noFiltersActive = !query.trim() && !selectedSize && !selectedColor && !minPrice && !maxPrice && (!category || category === 'الكل' || category === initialCategory);
   return <main className="catalog-page" dir="rtl">
@@ -85,11 +108,11 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
     <div className="catalog-toolbar"><div className="catalog-search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث…"/></div><label className="catalog-select"><SlidersHorizontal size={16}/><select value={sort} onChange={e => setSort(e.target.value)} aria-label="ترتيب المنتجات"><option value="featured">ترتيب مقترح</option><option value="price-low">السعر: الأقل أولًا</option><option value="price-high">السعر: الأعلى أولًا</option><option value="name">الاسم</option></select></label></div>
     <button type="button" className="filters-toggle" onClick={() => setFiltersOpen(true)}><SlidersHorizontal size={15}/> تصفية</button>{filtersOpen && <div className="filters-backdrop" onClick={() => setFiltersOpen(false)}/>}
     <div className="catalog-layout"><aside className={`catalog-filters ${filtersOpen ? 'open' : ''}`}><h3>تصفية المنتجات</h3><button type="button" className="filters-done" onClick={() => setFiltersOpen(false)}>عرض النتائج</button><div className="filter-group"><b>التصنيف</b>{categoryOptions.map(c => <button className={(category || 'الكل') === c ? 'active' : ''} key={c} onClick={() => setCategory(c === 'الكل' ? '' : c)}>{c}</button>)}</div>{sizeOptions.length > 0 && <div className="filter-group"><b>المقاس</b><div className="filter-pill-list">{sizeOptions.map(size => <button type="button" key={size} className={selectedSize === size ? 'filter-pill active' : 'filter-pill'} onClick={() => setSelectedSize(selectedSize === size ? '' : size)}>{size}</button>)}</div></div>}{colorOptions.length > 0 && <div className="filter-group"><b>اللون</b><div className="filter-pill-list">{colorOptions.map(color => <button type="button" key={color} className={selectedColor === color ? 'filter-pill active' : 'filter-pill'} onClick={() => setSelectedColor(selectedColor === color ? '' : color)}>{color}</button>)}</div></div>}<div className="filter-group"><b>السعر (جنيه)</b><div className="price-range"><input type="number" min="0" placeholder="من" value={minPrice} onChange={e => setMinPrice(e.target.value)}/><input type="number" min="0" placeholder="إلى" value={maxPrice} onChange={e => setMaxPrice(e.target.value)}/></div></div><button className="filter-reset" onClick={() => { setQuery(''); setCategory(''); setSelectedSize(''); setSelectedColor(''); setMinPrice(''); setMaxPrice(''); setSort('featured'); }}>مسح التصفية</button></aside>
-      <section className="catalog-results"><div className="catalog-results-top"><span>{formatNumber(visible.length)} نتيجة</span><span className={live ? 'catalog-live' : 'catalog-preview'}>{live ? 'الأسعار والمقاسات محدّثة' : 'تعذر تحميل الأسعار والمقاسات دلوقتي'}</span></div>
+      <section className="catalog-results"><div className="catalog-page-size" role="group" aria-label="عدد القطع في الصفحة"><span>اعرض</span>{SIZES.map(size => <button type="button" key={size} className={pageSize === size ? 'active' : ''} aria-pressed={pageSize === size} onClick={() => changePageSize(size)}>{formatNumber(size)}</button>)}<span>في الصفحة</span></div><div className="catalog-results-top"><span>{formatNumber(filtersActive ? visible.length : (total ?? visible.length))} نتيجة</span><span className={live ? 'catalog-live' : 'catalog-preview'}>{live ? 'الأسعار والمقاسات محدّثة' : 'تعذر تحميل الأسعار والمقاسات دلوقتي'}</span></div>
         {loading && <div className="catalog-loading">جارٍ تحديث المنتجات…</div>}
         {!live && error && <div className="catalog-notice" role="alert">{error} <button className="fashion-button outline" type="button" onClick={retry} disabled={loading}>إعادة المحاولة</button></div>}
         {!loading && !live && error && !visible.length ? null : visible.length ? <div className="fashion-product-grid">{pageRows.map((p,i) => <ProductCard key={p.id} product={p} index={i} variantId={needle ? p.variants.find(v => normalizeArabic(v.sku) === needle)?.id : undefined}/>)}</div> : noFiltersActive ? <EmptyState icon={<Search size={26}/>} title="لا توجد قطع هنا بعد" description="هذا التصنيف لا يحتوي على قطع منشورة حاليًا. تصفّح كل المنتجات، أو عد قريبًا بعد نزول الجديد." action={<a className="fashion-button dark" href="/shop">تصفح كل المنتجات</a>}/> : <EmptyState icon={<Search size={26}/>} title="لا توجد نتائج مطابقة" description="لم نجد قطعًا تطابق البحث أو عوامل التصفية المختارة. جرّب كلمة أخرى أو أزل التصفية لعرض كل المنتجات." action={<button type="button" className="fashion-button dark" onClick={() => { setQuery(''); setCategory(''); setSelectedSize(''); setSelectedColor(''); setMinPrice(''); setMaxPrice(''); setSort('featured'); }}>مسح كل عوامل التصفية</button>}/>}
-        {visible.length > PAGE_SIZE && <nav className="catalog-pager" aria-label="تصفح الصفحات">
+        {visible.length > 0 && <nav className="catalog-pager" aria-label="تصفح الصفحات">
           <button type="button" className="pager-step" onClick={() => goToPage(currentPage - 1)} disabled={currentPage <= 1}>السابق</button>
           {Array.from({ length: pageCount }, (_, i) => i + 1).map(number => <a key={number} href={pageUrl(number).pathname + pageUrl(number).search} className={number === currentPage ? 'pager-page active' : 'pager-page'} aria-current={number === currentPage ? 'page' : undefined} onClick={event => { event.preventDefault(); goToPage(number); }}>{formatNumber(number)}</a>)}
           <button type="button" className="pager-step" onClick={() => goToPage(currentPage + 1)} disabled={currentPage >= pageCount}>التالي</button>
