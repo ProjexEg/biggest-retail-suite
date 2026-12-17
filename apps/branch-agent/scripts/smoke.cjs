@@ -89,7 +89,7 @@ function seedRows(locationId, otherLocationId) {
   };
 }
 
-function seedDatabase(dataDir, sessionToken, adminToken) {
+function seedDatabase(dataDir, sessionToken, adminToken, stockToken) {
   const Database = require(path.join(APP_DIR, 'node_modules', 'better-sqlite3'));
   const db = new Database(path.join(dataDir, 'branch.sqlite'));
   db.pragma('busy_timeout = 5000');
@@ -128,6 +128,7 @@ function seedDatabase(dataDir, sessionToken, adminToken) {
     addSession(sessionToken, 'branch', 'smoke.branch@example.invalid', 'مدير الفرع (اختبار)', permissions);
     // The admin screens are checked too: the branch gate must not have broken them for an admin.
     addSession(adminToken, 'admin', 'smoke.admin@example.invalid', 'مدير نظام (اختبار)', ['stock.view', 'sales.view', 'attendance.view', 'shifts.view', 'reports.view', 'staff.view']);
+    addSession(stockToken, 'stock_keeper', 'smoke.stock@example.invalid', 'مسؤول مخزون (اختبار)', ['stock.view', 'stock.transfer', 'catalog.manage', 'attendance.view']);
     db.prepare('delete from cloud_rows').run();
     const insert = db.prepare('insert into cloud_rows(table_name,id,payload) values(?,?,?)');
     for (const [table, rows] of Object.entries(seedRows(locationId, otherLocationId))) {
@@ -223,6 +224,8 @@ async function main() {
   const debugPort = await freePort();
   const sessionToken = crypto.randomBytes(32).toString('hex');
   const adminToken = crypto.randomBytes(32).toString('hex');
+  // The stock account gets its own pass: it must see stock and transfers, and never a sale or a return.
+  const stockToken = crypto.randomBytes(32).toString('hex');
 
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
@@ -265,7 +268,7 @@ async function main() {
     if (!await waitForServer(port, 90_000)) throw new Error(`the local service never answered on port ${port}${exited !== null ? ` (app exited with ${exited})` : ''}`);
     note(`local service answered on port ${port}`);
 
-    seedDatabase(dataDir, sessionToken, adminToken);
+    seedDatabase(dataDir, sessionToken, adminToken, stockToken);
 
     const page = await waitForPage(debugPort, 60_000);
     if (!page) throw new Error('the till window never opened');
@@ -354,6 +357,36 @@ async function main() {
       if (errorText) fail(`admin ${adminView}: the screen showed "${errorText}"`);
       else if (rows < 1) fail(`admin ${adminView}: the screen drew no rows`);
       else note(`admin ${adminView}: ${rows} row(s)`);
+    }
+
+    // The stock account: stock and transfers yes, sales and returns no.
+    await cdp.evaluate(`localStorage.removeItem('biggest.branch.session'); localStorage.setItem('biggest.branch.session', ${JSON.stringify(stockToken)}); 'ok'`);
+    await cdp.send('Page.reload');
+    let stockIn = false;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      await sleep(500);
+      const state = await cdp.evaluate(`(() => { const screen = document.getElementById('authScreen'); return screen ? !screen.classList.contains('open') : false; })()`).catch(() => false);
+      if (state) { stockIn = true; break; }
+    }
+    if (!stockIn) fail('the app did not accept the seeded stock session');
+    else {
+      // The menu is painted by an async permission pass after sign-in; give it the same moment the screens get.
+      await sleep(1500);
+      const who = await cdp.evaluate(`(document.getElementById('userName') || {}).textContent || ''`).catch(() => '');
+      note(`signed in as: ${who}`);
+      const shown = await cdp.evaluate(`[...document.querySelectorAll('.mod')].map((b) => b.dataset.view).filter(Boolean)`).catch(() => []);
+      note(`menu for a stock account: ${shown.join(', ') || '(none)'}`);
+      for (const view of ['stock', 'transfers']) {
+        if (!shown.includes(view)) fail(`the stock account cannot see the ${view} screen`);
+      }
+      for (const view of ['sales', 'returns']) {
+        if (shown.includes(view)) fail(`the stock account can see the ${view} screen, which it must not`);
+      }
+      for (const view of ['sales', 'returns']) {
+        const answer = await cdp.evaluate(`(async () => { await window.OFFICE.reload(${JSON.stringify(view)}); await new Promise((r) => setTimeout(r, 600)); const active = document.querySelector('[data-view].active'); return active ? active.dataset.view : ''; })()`).catch(() => '');
+        if (answer !== 'sell') fail(`forcing ${view} as the stock account left the app on "${answer}"`);
+        else note(`forcing ${view} as the stock account bounced back to the till`);
+      }
     }
 
     if (cdp.scriptErrors.length) {

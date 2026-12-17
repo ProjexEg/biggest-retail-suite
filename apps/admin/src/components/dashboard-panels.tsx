@@ -312,6 +312,24 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
   const [grossMinor, setGrossMinor] = useState(0);
   const sale = (sales || []).find((row: any) => row.id === form.saleId) || null;
   const saleBranch = sale?.branch_id || branchId || null;
+  // The day is the branch's own window, not a button somebody has to remember: inside the window returns work,
+  // outside it the screen says so. One function decides, so changing the rule later is one edit.
+  const [branchWindow, setBranchWindow] = useState<{ start?: string | null; end?: string | null }>({});
+  useEffect(() => {
+    if (!showCreate || !db || !saleBranch) return;
+    db.from('branches').select('shift_start_time,shift_end_time').eq('id', saleBranch).maybeSingle()
+      .then((r: any) => setBranchWindow({ start: r?.data?.shift_start_time || null, end: r?.data?.shift_end_time || null }));
+  }, [showCreate, db, saleBranch]);
+  const withinWindow = () => {
+    const start = String(branchWindow.start || '').slice(0, 5);
+    const end = String(branchWindow.end || '').slice(0, 5);
+    if (!start || !end) return true;
+    const now = new Date();
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    const toMin = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+    const from = toMin(start); const to = toMin(end);
+    return from <= to ? (minutes >= from && minutes <= to) : (minutes >= from || minutes <= to);
+  };
 
   // The invoice is typed, so it is suggested as it is typed: matching numbers appear under the box and the person
   // picks one. Typing a full number blind and hoping it exists was the wrong way round.
@@ -388,7 +406,8 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
     try { await Promise.resolve(onSave()); if (mode === 'exchange') setTimeout(printReplacement, 600); } finally { clearTimeout(timer); setSaving(false); }
   };
 
-  return <><Panel title="المرتجعات والاستبدال" sub="مرتجع على فاتورة أصلية، أو استبدال: مرتجع وبديل في نفس الشاشة" tools={<button type="button" className="primary-action" onClick={onOpen}>تسجيل مرتجع أو استبدال</button>}><Tbl headers={['رقم المستند','الفرع','الفاتورة الأصلية','السبب','القطع','التاريخ']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.branches?.name), text(row.original_sale_id), text(row.reason), (row.return_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
+  return <><Panel title="المرتجعات والاستبدال" sub="مرتجع على فاتورة أصلية، أو استبدال: مرتجع وبديل في نفس الشاشة" tools={<button type="button" className="primary-action" disabled={dayOpen === false} title={dayOpen === false ? 'المرتجعات تُسجَّل داخل مواعيد عمل الفرع فقط' : undefined} onClick={onOpen}>تسجيل مرتجع أو استبدال</button>}><Tbl headers={['رقم المستند','الفرع','الفاتورة الأصلية','السبب','القطع','التاريخ']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.branches?.name), text(row.original_sale_id), text(row.reason), (row.return_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
+    {dayOpen === false && <div className="notice error" role="status">المرتجعات تُسجَّل داخل مواعيد عمل الفرع فقط{branchWindow.start ? ` (من ${String(branchWindow.start).slice(0, 5)} إلى ${String(branchWindow.end).slice(0, 5)})` : ''}. الشاشة مقفولة الآن، وتفتح من نفسها في المواعيد.</div>}
     {showCreate && <Modal title={mode === 'exchange' ? 'استبدال: مرتجع وبديل' : 'تسجيل مرتجع على فاتورة أصلية'} onClose={onClose}>
       <div className="model-row-actions" style={{marginBottom: 12}}>
         <button type="button" className={mode === 'return' ? 'primary-action' : 'secondary-action'} onClick={() => setMode('return')}>مرتجع فقط</button>
