@@ -125,7 +125,7 @@ function render(){replicaRender();const h=state.health||{},c=state.config;
  const repOn=f.elements.replicaEnabled; if(repOn) repOn.checked=c.replicaEnabled!==false
  const media=f.elements.backupIncludeMedia; if(media){const want=c.backupIncludeMedia?'1':'0';[...media].forEach(r=>{r.checked=r.value===want})}}
 async function replicaRender(){try{const r=await api('/ui/api/replica');const pill=(v,ok)=>`<span class="pill ${ok?'ok':'bad'}">${esc(v)}</span>`;
- const phase={idle:'لم تبدأ',snapshot:'نسخ كامل جارٍ',catchup:'متابعة التغييرات',stopped:'متوقفة',error:'خطأ'}[r.phase]||r.phase;
+ const phase={idle:'لم تبدأ',snapshot:'نسخ كامل جارٍ',catchup:'متابعة التغييرات',needs_resnapshot:'لازم نسخ كامل جديد',stopped:'متوقفة',error:'خطأ'}[r.phase]||r.phase;
  $('#repKv').innerHTML=[['الحالة',pill(phase,r.phase==='catchup')],
   ['رابط القاعدة السحابية',r.cloudConfigured?pill('مضبوط',true):pill('غير مضبوط',false)],
   ['مفتاح التشفير',r.encryptionReady?pill('مضبوط',true):pill('غير مضبوط — لن تبدأ',false)],

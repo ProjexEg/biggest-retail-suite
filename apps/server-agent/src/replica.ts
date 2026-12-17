@@ -1,4 +1,14 @@
+import { hostname } from 'node:os';
 import { existsSync } from 'node:fs';
+/** The change log has been pruned past this machine's position: a catch-up would apply an empty window and call
+ *  itself caught up. The only honest answer is a fresh full copy. */
+export class ReplicaWindowPruned extends Error {
+  constructor(readonly prunedBelow: number, readonly watermark: number) {
+    super(`سجل التغييرات اتقصّ قبل آخر موضع للفرع (${watermark} < ${prunedBelow}) — لازم «نسخ كامل» من جديد.`);
+    this.name = 'ReplicaWindowPruned';
+  }
+}
+
 /** No full copy has been taken yet: the catch-up has nothing to continue from. */
 export class ReplicaNotStarted extends Error {
   constructor() { super('لا توجد نسخة كاملة بعد. اضغط «نسخ كامل» في شاشة النسخ، ثم أعد المحاولة.'); this.name = 'ReplicaNotStarted'; }
@@ -20,7 +30,7 @@ export class ReplicaNotStarted extends Error {
 import { Pool, type PoolClient } from 'pg';
 import { applyLocalSchema } from './localschema.js';
 
-export type ReplicaPhase = 'idle' | 'snapshot' | 'catchup' | 'stopped' | 'error';
+export type ReplicaPhase = 'idle' | 'snapshot' | 'catchup' | 'stopped' | 'error' | 'needs_resnapshot';
 
 export type ReplicaStatus = {
   phase: ReplicaPhase;
@@ -52,6 +62,8 @@ export type ReplicaDeps = {
   intervalSeconds: () => number;
   /** Runs the ordinary encrypted backup pipeline and returns its result. */
   backupNow: () => Promise<{ file: string; bytes: number; verified: boolean }>;
+  /** This machine's name in the cloud's list of consumers: the acknowledgement is written under it. */
+  consumerId?: () => string;
   log?: (message: string) => void;
 };
 
@@ -352,6 +364,13 @@ export class Replica {
     const cloud = await this.cloudPool().connect();
     let triggerTables: string[] = [];
     try {
+      // Tell the cloud where this copy begins, before it begins. The prune may not move past a copy in progress,
+      // or the window this copy means to catch up from would be deleted while it is still reading tables.
+      // This has to run before the transaction opens: the copy is read-only, and an insert inside it would fail.
+      const preMark = await cloud.query('select pg_snapshot_xmin(pg_current_snapshot())::text as mark');
+      await cloud.query('select public.replica_copy_started($1::text,$2::uuid,$3::bigint)',
+        [this.deps.consumerId?.() || hostname(), null, Number(preMark.rows[0].mark)])
+        .catch((error: Error) => this.log('[replica] copy start not recorded: ' + error.message));
       await cloud.query('begin isolation level repeatable read read only');
       // The mark is the OLDEST transaction still running when the copy starts, not the newest one finished.
       // A writer that is already open at this moment is invisible to the copy, and its xid is below xmax — so a
@@ -589,6 +608,14 @@ export class Replica {
     const status = await this.status();
     const watermark = status.watermark;
     if (!watermark) throw new ReplicaNotStarted();
+    // Before a single row is read: has the log been pruned past this machine's position? Applying an empty
+    // window would look exactly like being caught up, and the branch would run on a copy missing sales.
+    const prunedRow = await cloud.query('select coalesce(pruned_below_txid,0)::text as pruned_below from public.replica_retention where id = 1').catch(() => null);
+    const prunedBelow = prunedRow ? Number(prunedRow.rows[0]?.pruned_below || 0) : 0;
+    if (prunedBelow > 0 && Number(watermark) < prunedBelow) {
+      await this.patch({ last_error: 'PRUNED', phase: 'needs_resnapshot', last_apply_at: new Date() });
+      throw new ReplicaWindowPruned(prunedBelow, Number(watermark));
+    }
     const { rows: boundRows } = await cloud.query('select pg_snapshot_xmin(pg_current_snapshot())::text as bound, now() as cloud_now');
     const bound = Number(boundRows[0].bound);
     const mark = Number(watermark);
@@ -639,6 +666,29 @@ export class Replica {
         batches_applied: (BigInt(status.batchesApplied) + (applied ? 1n : 0n)).toString(),
       } : {}),
     });
+    // Acknowledge only now: the window above has been applied and its watermark written. This is the single fact
+    // the cloud's prune is allowed to rely on, so it must never be sent before the local commit, or the prune
+    // will delete changes this machine has not applied.
+    if (failed === 0) {
+      try {
+        const acknowledged = bound > mark ? bound : mark;
+        const ack = await cloud.query('select pruned_below, must_resnapshot from public.replica_ack($1::text,$2::uuid,$3::bigint,$4::bigint)',
+          [this.deps.consumerId?.() || hostname(), null, acknowledged, lastId]);
+        const row = ack.rows[0];
+        if (row?.must_resnapshot) {
+          await this.patch({ phase: 'needs_resnapshot', last_error: 'PRUNED' });
+          this.log('[replica] the change log has moved past this machine: a full copy is needed');
+        }
+      } catch (error) {
+        // An older cloud without the acknowledgement function must not break the catch-up; the prune simply
+        // cannot run there, which is the state we started from.
+        this.log('[replica] acknowledgement not recorded: ' + (error as Error).message);
+      }
+    } else {
+      // A window with a failed row is NOT acknowledged: the prune must keep holding it, and the branch will be
+      // treated as silent if it never gets past the row. A loud error and a big table beat a pruned change.
+      this.log(`[replica] not acknowledged: ${failed} row(s) failed to apply`);
+    }
     if (applied && !failed) this.log(`[replica] applied ${applied} change(s)`);
     return { applied, failed };
   }
