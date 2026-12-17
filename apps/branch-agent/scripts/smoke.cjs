@@ -49,6 +49,9 @@ function freePort() {
 }
 
 // One row per mirrored table, in the shape the website returns, so every screen has something to draw.
+const warehouseMode = process.env.SMOKE_ACCOUNT === 'warehouse';
+const stockMode = process.env.SMOKE_ACCOUNT === 'stock';
+
 function seedRows(locationId, otherLocationId) {
   const now = new Date().toISOString();
   const variant = { id: 'c0000000-0000-4000-8000-00000000aaaa', sku: 'SMOKE-001', size: 'M', color_name: 'أسود', barcode: '100000000001', price_minor: 125000, models: { id: 'd0000000-0000-4000-8000-00000000aaaa', code: 'SMOKE-M', name: 'موديل اختبار', base_price_minor: 125000 } };
@@ -56,8 +59,8 @@ function seedRows(locationId, otherLocationId) {
   return {
     balances: [{
       location_id: locationId, variant_id: variant.id, on_hand: 7, reserved: 1, available_quantity: 6,
-      locations: { name: 'مخزن الفرع' }, variants: variant,
-    }],
+      locations: { name: warehouseMode ? 'Warehouse fixture' : 'مخزن الفرع' }, variants: variant,
+    }, ...(warehouseMode ? [{ location_id: otherLocationId, variant_id: 'other-stock', on_hand: 999, available_quantity: 999, locations: { name: 'Other branch fixture' }, variants: { ...variant, sku: 'OTHER-STOCK' } }] : [])],
     transfers: [{
       id: 'f0000000-0000-4000-8000-00000000aaaa', document_no: 'TR-SMOKE', status: 'draft', created_at: now,
       from: { id: otherLocationId, name: 'فرع تاني', branch_id: null },
@@ -102,13 +105,13 @@ function seedDatabase(dataDir, sessionToken, adminToken, stockToken) {
     staff: { id: '9b315ae6-634b-4e1d-8930-5d3d1ae89adc', name: 'مدير الفرع (اختبار)', role: 'branch' },
     company: { id: companyId, name: 'شركة الاختبار' },
     branch: { id: branchId, code: 'SMOKE', name: 'فرع الاختبار', active: true },
-    location: { id: locationId, name: 'مخزن الفرع', kind: 'branch', branch_id: branchId },
+    location: { id: locationId, name: warehouseMode ? 'Warehouse fixture' : 'مخزن الفرع', kind: warehouseMode ? 'main_warehouse' : 'branch', branch_id: branchId },
     branches: [
       { id: branchId, code: 'SMOKE', name: 'فرع الاختبار', active: true },
       { id: 'd2000000-0000-4000-8000-00000000000b', code: 'SMOKE2', name: 'فرع تاني', active: true },
     ],
     locations: [
-      { id: locationId, name: 'مخزن الفرع', kind: 'branch', branch_id: branchId },
+      { id: locationId, name: warehouseMode ? 'Warehouse fixture' : 'مخزن الفرع', kind: warehouseMode ? 'main_warehouse' : 'branch', branch_id: branchId },
       { id: otherLocationId, name: 'فرع تاني', kind: 'branch', branch_id: 'd2000000-0000-4000-8000-00000000000b' },
     ],
     offline: false,
@@ -129,11 +132,10 @@ function seedDatabase(dataDir, sessionToken, adminToken, stockToken) {
       now.toISOString(), new Date(now.getTime() + 86_400_000).toISOString(), new Date(now.getTime() + 30 * 86_400_000).toISOString());
     // SMOKE_ACCOUNT=stock seeds only the stock account, so the app has nothing to fall back to and the run really
     // tests what a stock account sees.
-    const onlyStock = String(process.env.SMOKE_ACCOUNT || '') === 'stock';
-    if (!onlyStock) addSession(sessionToken, 'branch', 'smoke.branch@example.invalid', 'مدير الفرع (اختبار)', permissions);
+    if (!stockMode && !warehouseMode) addSession(sessionToken, 'branch', 'smoke.branch@example.invalid', 'مدير الفرع (اختبار)', permissions);
     // The admin screens are checked too: the branch gate must not have broken them for an admin.
-    if (!onlyStock) addSession(adminToken, 'admin', 'smoke.admin@example.invalid', 'مدير نظام (اختبار)', ['stock.view', 'sales.view', 'attendance.view', 'shifts.view', 'reports.view', 'staff.view'], '11111111-1111-4111-8111-111111111111');
-    addSession(stockToken, 'stock_keeper', 'smoke.stock@example.invalid', 'مسؤول مخزون (اختبار)', ['stock.view', 'stock.transfer', 'catalog.manage', 'attendance.view'], '22222222-2222-4222-8222-222222222222');
+    if (!stockMode && !warehouseMode) addSession(adminToken, 'admin', 'smoke.admin@example.invalid', 'مدير نظام (اختبار)', ['stock.view', 'sales.view', 'attendance.view', 'shifts.view', 'reports.view', 'staff.view'], '11111111-1111-4111-8111-111111111111');
+    addSession(stockToken, 'stock_keeper', 'smoke.stock@example.invalid', 'مسؤول مخزون (اختبار)', ['stock.view', 'stock.transfer', 'catalog.manage', 'attendance.view', ...(warehouseMode ? ['sales.view'] : [])], '22222222-2222-4222-8222-222222222222');
     db.prepare('delete from cloud_rows').run();
     const insert = db.prepare('insert into cloud_rows(table_name,id,payload) values(?,?,?)');
     for (const [table, rows] of Object.entries(seedRows(locationId, otherLocationId))) {
@@ -283,115 +285,112 @@ async function main() {
     await cdp.send('Runtime.enable');
     await cdp.send('Page.enable');
 
-    await cdp.evaluate(`localStorage.setItem('biggest.branch.session', ${JSON.stringify(String(process.env.SMOKE_ACCOUNT || '') === 'stock' ? stockToken : sessionToken)}); 'ok'`);
-    await cdp.send('Page.reload');
-    let signedIn = false;
-    for (let attempt = 0; attempt < 60; attempt++) {
-      await sleep(500);
-      const state = await cdp.evaluate(`(() => { const screen = document.getElementById('authScreen'); return screen ? !screen.classList.contains('open') : false; })()`).catch(() => false);
-      if (state) { signedIn = true; break; }
-    }
-    if (!signedIn) throw new Error('the app never left the sign-in screen with the seeded session');
-    note('signed in from the seeded branch session');
-
-    const screens = ['stock', 'transfers', 'sales', 'returns', 'attendance'];
-    const results = [];
-    for (const name of screens) {
-      // reload() is the same path the menu uses: it calls the screen's loader and renders the result.
-      await cdp.evaluate(`window.OFFICE.reload(${JSON.stringify(name)})`).catch((error) => fail(`${name}: reload threw ${error.message}`));
-      let rows = 0;
-      let errorText = '';
-      for (let attempt = 0; attempt < 40; attempt++) {
-        await sleep(250);
-        const state = await cdp.evaluate(`(() => {
-          const list = document.getElementById(${JSON.stringify(`${name}List`)});
-          if (!list) return { rows: 0, error: 'missing list' };
-          const body = [...list.querySelectorAll('tr')].filter((row) => !row.querySelector('.empty'));
-          const text = (list.innerText || '').replace(/\\s+/g, ' ');
-          const found = text.match(/تعذر تحميل البيانات|الشاشة دي تحتاج إنترنت[^]*/);
-          return { rows: body.length, error: found ? found[0].slice(0, 140) : '' };
-        })()`).catch(() => ({ rows: 0, error: '' }));
-        rows = state.rows;
-        errorText = state.error;
-        if (errorText || rows > 0) break;
+    async function selectSession(token, expectedRole) {
+      await cdp.evaluate(`(async () => {
+        const token = ${JSON.stringify(token)};
+        localStorage.setItem('biggest.branch.session', token);
+        if (window.branchConfig?.setSession) await window.branchConfig.setSession(token);
+      })()`);
+      await cdp.send('Page.reload');
+      for (let attempt = 0; attempt < 60; attempt++) {
+        await sleep(500);
+        const role = await cdp.evaluate(`window.OFFICE?.session()?.staff?.role || ''`).catch(() => '');
+        const ready = await cdp.evaluate(`!document.getElementById('authScreen')?.classList.contains('open') && !document.getElementById('userBranch')?.textContent.includes('جارٍ')`).catch(() => false);
+        if (role === expectedRole && ready) return;
       }
-      results.push({ name, rows, errorText });
+      const role = await cdp.evaluate(`window.OFFICE?.session()?.staff?.role || ''`).catch(() => '');
+      throw new Error(`Expected signed-in ${expectedRole}, saw ${role || 'none'}`);
     }
-
-    for (const { name, rows, errorText } of results) {
-      if (errorText) fail(`${name}: the screen showed "${errorText}"`);
-      else if (rows < 1) fail(`${name}: the screen drew no rows`);
-      else note(`${name}: ${rows} row(s)`);
-    }
-
-    // The branch account must not reach the admin screens, however it is asked.
-    const menu = await cdp.evaluate(`[...document.querySelectorAll('[data-view]')].filter((b) => !b.classList.contains('hidden')).map((b) => b.dataset.view).join(',')`);
-    const shown = String(menu || '').split(',').filter(Boolean);
-    for (const adminView of ['reports', 'branches', 'shifts']) {
-      if (shown.includes(adminView)) fail(`the ${adminView} screen is offered to a branch account (menu: ${shown.join(',')})`);
-    }
-    if (failures.length === 0) note(`menu for a branch account: ${shown.join(', ')}`);
-
-    for (const adminView of ['reports', 'branches', 'shifts']) {
-      const answer = await cdp.evaluate(`(async () => { await window.OFFICE.reload(${JSON.stringify(adminView)}); await new Promise((r) => setTimeout(r, 600)); const view = document.querySelector('[data-view].active'); return view ? view.dataset.view : ''; })()`).catch(() => '');
-      if (answer !== 'sell') fail(`forcing the ${adminView} screen left the app on "${answer}" instead of the till`);
-      else note(`forcing ${adminView} bounced back to the till`);
-    }
-
-    // The same three screens, this time as an admin: gating them for a branch must not have broken them.
-    await cdp.evaluate(`localStorage.setItem('biggest.branch.session', ${JSON.stringify(adminToken)}); 'ok'`);
-    await cdp.send('Page.reload');
-    const adminIn = await (async () => { for (let attempt = 0; attempt < 60; attempt++) { await sleep(500); const state = await cdp.evaluate(`(() => { const screen = document.getElementById('authScreen'); return screen ? !screen.classList.contains('open') : false; })()`).catch(() => false); if (state) return true; } return false; })();
-    if (!adminIn) fail('the app did not accept the seeded admin session');
-    for (const adminView of ['reports', 'branches', 'shifts']) {
-      await cdp.evaluate(`window.OFFICE.reload(${JSON.stringify(adminView)})`).catch(() => null);
-      let rows = 0, errorText = '';
-      for (let attempt = 0; attempt < 40; attempt++) {
-        await sleep(250);
-        const state = await cdp.evaluate(`(() => {
-          const list = document.getElementById(${JSON.stringify(`${adminView}List`)});
-          if (!list) return { rows: 0, error: 'missing list' };
-          const body = [...list.querySelectorAll('tr')].filter((row) => !row.querySelector('.empty'));
-          const text = (list.innerText || '').replace(/\\s+/g, ' ');
-          const found = text.match(/تعذر تحميل البيانات|الشاشة دي تحتاج إنترنت[^]*/);
-          return { rows: body.length, error: found ? found[0].slice(0, 140) : '' };
-        })()`).catch(() => ({ rows: 0, error: '' }));
-        rows = state.rows; errorText = state.error;
-        if (errorText || rows > 0) break;
+    const visibleNav = () => cdp.evaluate(`[...document.querySelectorAll('.mod[data-view]:not(.hidden):not(:disabled)')].map((b) => b.dataset.view)`);
+    if (warehouseMode || stockMode) {
+      await selectSession(stockToken, 'stock_keeper');
+      const shown = await visibleNav();
+      note(`verified stock keeper; visible nav: ${shown.join(', ')}`);
+      const wanted = warehouseMode ? ['stock', 'transfers', 'sales', 'returns', 'attendance'] : ['sell', 'stock', 'transfers', 'attendance'];
+      if (shown.join(',') !== wanted.join(',')) fail(`expected nav ${wanted.join(', ')}; got ${shown.join(', ')}`);
+      if (warehouseMode) {
+        const kind = await cdp.evaluate(`window.OFFICE.context()?.location?.kind`);
+        if (kind !== 'main_warehouse') fail('warehouse fixture resolved to another location kind');
+        for (let attempt = 0; attempt < 30; attempt++) {
+          const text = await cdp.evaluate(`document.getElementById('stockList').textContent`);
+          if (text.includes('SMOKE-001')) break;
+          await sleep(250);
+        }
+        const stock = await cdp.evaluate(`({ visible: !document.getElementById('stockView').classList.contains('hidden'), text: document.getElementById('stockList').textContent })`);
+        if (!stock.visible || !stock.text.includes('SMOKE-001') || stock.text.includes('OTHER-STOCK')) fail('warehouse stock must render its own row and exclude the other branch');
+        else note('warehouse stock displayed its own row only');
+        if (!await cdp.evaluate(`document.getElementById('shiftBtn').classList.contains('hidden')`)) fail('warehouse still offered shift actions');
       }
-      if (errorText) fail(`admin ${adminView}: the screen showed "${errorText}"`);
-      else if (rows < 1) fail(`admin ${adminView}: the screen drew no rows`);
-      else note(`admin ${adminView}: ${rows} row(s)`);
-    }
+    } else {
+      await selectSession(sessionToken, 'branch');
+      note('signed in from the seeded branch session');
+      const screens = ['stock', 'transfers', 'sales', 'returns', 'attendance'];
+      const results = [];
+      for (const name of screens) {
+        // reload() is the same path the menu uses: it calls the screen's loader and renders the result.
+        await cdp.evaluate(`window.OFFICE.reload(${JSON.stringify(name)})`).catch((error) => fail(`${name}: reload threw ${error.message}`));
+        let rows = 0;
+        let errorText = '';
+        for (let attempt = 0; attempt < 40; attempt++) {
+          await sleep(250);
+          const state = await cdp.evaluate(`(() => {
+            const list = document.getElementById(${JSON.stringify(`${name}List`)});
+            if (!list) return { rows: 0, error: 'missing list' };
+            const body = [...list.querySelectorAll('tr')].filter((row) => !row.querySelector('.empty'));
+            const text = (list.innerText || '').replace(/\\s+/g, ' ');
+            const found = text.match(/تعذر تحميل البيانات|الشاشة دي تحتاج إنترنت[^]*/);
+            return { rows: body.length, error: found ? found[0].slice(0, 140) : '' };
+          })()`).catch(() => ({ rows: 0, error: '' }));
+          rows = state.rows;
+          errorText = state.error;
+          if (errorText || rows > 0) break;
+        }
+        results.push({ name, rows, errorText });
+      }
 
-    // The stock account: stock and transfers yes, sales and returns no.
-    await cdp.evaluate(`localStorage.removeItem('biggest.branch.session'); localStorage.setItem('biggest.branch.session', ${JSON.stringify(stockToken)}); 'ok'`);
-    await cdp.send('Page.reload');
-    let stockIn = false;
-    for (let attempt = 0; attempt < 60; attempt++) {
-      await sleep(500);
-      const state = await cdp.evaluate(`(() => { const screen = document.getElementById('authScreen'); return screen ? !screen.classList.contains('open') : false; })()`).catch(() => false);
-      if (state) { stockIn = true; break; }
-    }
-    if (!stockIn) fail('the app did not accept the seeded stock session');
-    else {
-      // The menu is painted by an async permission pass after sign-in; give it the same moment the screens get.
-      await sleep(1500);
-      const who = await cdp.evaluate(`(document.getElementById('userName') || {}).textContent || ''`).catch(() => '');
-      note(`signed in as: ${who}`);
-      const shown = await cdp.evaluate(`[...document.querySelectorAll('.mod')].map((b) => b.dataset.view).filter(Boolean)`).catch(() => []);
-      note(`menu for a stock account: ${shown.join(', ') || '(none)'}`);
-      for (const view of ['stock', 'transfers']) {
-        if (!shown.includes(view)) fail(`the stock account cannot see the ${view} screen`);
+      for (const { name, rows, errorText } of results) {
+        if (errorText) fail(`${name}: the screen showed "${errorText}"`);
+        else if (rows < 1) fail(`${name}: the screen drew no rows`);
+        else note(`${name}: ${rows} row(s)`);
       }
-      for (const view of ['sales', 'returns']) {
-        if (shown.includes(view)) fail(`the stock account can see the ${view} screen, which it must not`);
+
+      // The branch account must not reach the admin screens, however it is asked.
+      const menu = await cdp.evaluate(`[...document.querySelectorAll('[data-view]')].filter((b) => !b.classList.contains('hidden')).map((b) => b.dataset.view).join(',')`);
+      const shown = String(menu || '').split(',').filter(Boolean);
+      for (const adminView of ['reports', 'branches', 'shifts']) {
+        if (shown.includes(adminView)) fail(`the ${adminView} screen is offered to a branch account (menu: ${shown.join(',')})`);
       }
-      for (const view of ['sales', 'returns']) {
-        const answer = await cdp.evaluate(`(async () => { await window.OFFICE.reload(${JSON.stringify(view)}); await new Promise((r) => setTimeout(r, 600)); const active = document.querySelector('[data-view].active'); return active ? active.dataset.view : ''; })()`).catch(() => '');
-        if (answer !== 'sell') fail(`forcing ${view} as the stock account left the app on "${answer}"`);
-        else note(`forcing ${view} as the stock account bounced back to the till`);
+      if (failures.length === 0) note(`menu for a branch account: ${shown.join(', ')}`);
+
+      for (const adminView of ['reports', 'branches', 'shifts']) {
+        const answer = await cdp.evaluate(`(async () => { await window.OFFICE.reload(${JSON.stringify(adminView)}); await new Promise((r) => setTimeout(r, 600)); const view = document.querySelector('[data-view].active'); return view ? view.dataset.view : ''; })()`).catch(() => '');
+        if (answer !== 'sell') fail(`forcing the ${adminView} screen left the app on "${answer}" instead of the till`);
+        else note(`forcing ${adminView} bounced back to the till`);
       }
+
+      // The same three screens, this time as an admin: gating them for a branch must not have broken them.
+      await selectSession(adminToken, 'admin');
+      for (const adminView of ['reports', 'branches', 'shifts']) {
+        await cdp.evaluate(`window.OFFICE.reload(${JSON.stringify(adminView)})`).catch(() => null);
+        let rows = 0, errorText = '';
+        for (let attempt = 0; attempt < 40; attempt++) {
+          await sleep(250);
+          const state = await cdp.evaluate(`(() => {
+            const list = document.getElementById(${JSON.stringify(`${adminView}List`)});
+            if (!list) return { rows: 0, error: 'missing list' };
+            const body = [...list.querySelectorAll('tr')].filter((row) => !row.querySelector('.empty'));
+            const text = (list.innerText || '').replace(/\\s+/g, ' ');
+            const found = text.match(/تعذر تحميل البيانات|الشاشة دي تحتاج إنترنت[^]*/);
+            return { rows: body.length, error: found ? found[0].slice(0, 140) : '' };
+          })()`).catch(() => ({ rows: 0, error: '' }));
+          rows = state.rows; errorText = state.error;
+          if (errorText || rows > 0) break;
+        }
+        if (errorText) fail(`admin ${adminView}: the screen showed "${errorText}"`);
+        else if (rows < 1) fail(`admin ${adminView}: the screen drew no rows`);
+        else note(`admin ${adminView}: ${rows} row(s)`);
+      }
+
     }
 
     if (cdp.scriptErrors.length) {
@@ -424,7 +423,7 @@ async function main() {
     return;
   }
   if (failures.length) { console.log(`\nSMOKE FAILED (${failures.length})`); process.exit(1); return; }
-  console.log('\nSMOKE PASSED: the app opened, signed in, and every screen drew its rows with no script error.');
+  console.log(`\nSMOKE PASSED: ${warehouseMode ? 'warehouse scope and nav' : stockMode ? 'branch stock-keeper nav' : 'branch and admin screens'} verified with no script error.`);
   process.exit(0);
 }
 

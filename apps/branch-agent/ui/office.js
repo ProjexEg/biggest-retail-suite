@@ -95,7 +95,6 @@ window.OFFICE = (function () {
       if (window.branchConfig?.setSession) await window.branchConfig.setSession(result.token);
       session = { staff: result.staff, offline: !!result.offline };
       $('signinPassword').value = '';
-      hideAuth();
       await afterSignIn();
       if (result.offline) P.message('تم الدخول من البيانات المحفوظة — بعض الشاشات تحتاج إنترنت.', 'error');
     } catch (e) {
@@ -111,7 +110,7 @@ window.OFFICE = (function () {
     try { await api('/v1/auth/logout', { method: 'POST', body: '{}' }); } catch { /* already gone */ }
     localStorage.removeItem(SESSION_KEY);
     if (window.branchConfig?.setSession) await window.branchConfig.setSession('');
-    session = null; context = null;
+    session = null; context = null; permissionCache = null; permissionRun++;
     for (const key of Object.keys(cache)) delete cache[key];
     $('userName').textContent = 'غير مسجل';
     $('userBranch').textContent = 'سجّل الدخول';
@@ -120,21 +119,14 @@ window.OFFICE = (function () {
   };
 
   async function afterSignIn() {
-    hideAuth();
     const staff = session.staff || {};
-    // Reports, the branches list and the shifts report belong to the admin; a branch account never
-    // sees those entries, whatever the permission matrix grants it. The till's own open/close shift
-    // stays: it is the header button, not this screen.
-    if (!['super_admin', 'admin'].includes(staff.role || '')) {
-      for (const key of ['reports', 'branches', 'shifts']) {
-        const button = document.querySelector(`[data-view="${key}"]`);
-        if (button) { button.classList.add('hidden'); button.disabled = true; }
-      }
-    }
     $('userName').textContent = staff.displayName || staff.email || 'مستخدم';
     $('userAvatar').textContent = String(staff.displayName || staff.email || '؟').trim().charAt(0);
     $('userBranch').textContent = 'جارٍ قراءة الفرع…';
     await loadContext();
+    if (isWarehouseAccount()) setView('stock');
+    await applyPermissions();
+    hideAuth();
     await refreshSummaryQuiet();
     await loadView(view);
   }
@@ -157,6 +149,8 @@ window.OFFICE = (function () {
   }
 
   const ownLocation = () => context?.location || null;
+  const isWarehouseAccount = () => ['main_warehouse', 'warehouse'].includes(ownLocation()?.kind);
+  const warehouseViews = new Set(['stock', 'transfers', 'sales', 'returns', 'attendance']);
 
   // Lists page instead of rendering every row: a branch with a year of invoices must not hang.
   const PAGE_SIZE = 25;
@@ -292,10 +286,11 @@ window.OFFICE = (function () {
     if (run !== permissionRun) return; // a newer call already painted; never let an older one win
     document.querySelectorAll('[data-view]').forEach((button) => {
       const need = map[button.dataset.view];
-      const allowed = adminOnly.has(button.dataset.view) ? ['super_admin', 'admin'].includes(session?.staff?.role || '') : allowedWith(keys, need);
+      const allowed = isWarehouseAccount() && !warehouseViews.has(button.dataset.view) ? false : adminOnly.has(button.dataset.view) ? ['super_admin', 'admin'].includes(session?.staff?.role || '') : allowedWith(keys, need);
       button.classList.toggle('hidden', !allowed);
       button.disabled = !allowed;
     });
+    $('shiftBtn').classList.toggle('hidden', isWarehouseAccount());
   }
 
   // --- modules ---------------------------------------------------------------------------
@@ -304,6 +299,7 @@ window.OFFICE = (function () {
   });
 
   function setView(next) {
+    if (isWarehouseAccount() && !warehouseViews.has(next)) next = 'stock';
     view = next;
     void applyPermissions();
     document.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === next));
@@ -320,6 +316,7 @@ window.OFFICE = (function () {
 
   async function loadView(name) {
     if (!session) return;
+    if (isWarehouseAccount() && !warehouseViews.has(name)) { if (view !== 'stock') setView('stock'); return; }
     try {
       if (name === 'stock') await loadStock();
       else if (name === 'transfers') await loadTransfers();
@@ -342,8 +339,7 @@ window.OFFICE = (function () {
   // --- stock -----------------------------------------------------------------------------
   async function loadStock(force) {
     const meta = await fetchMirror('stock', { refresh: force });
-    // This screen is the branch's own stock and nothing else: no other branch, no other location,
-    // no warehouse and no online-store rows, whatever the saved copy happens to hold.
+    // This screen is only the signed-in account's own location, whether it is a branch or warehouse.
     const ownId = ownLocation()?.id;
     const rows = ownId ? (meta.rows || []).filter((row) => !row.location_id || row.location_id === ownId) : (meta.rows || []);
     cache.stock = rows;

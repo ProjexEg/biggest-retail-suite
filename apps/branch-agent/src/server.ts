@@ -173,6 +173,10 @@ function requireCloud(req: express.Request, res: express.Response): StaffSession
 }
 
 /** Everything the screens need about who and where they are; also the copy an offline day runs on. */
+function isWarehouseLocation(kind: unknown) {
+  return kind === 'main_warehouse' || kind === 'warehouse';
+}
+
 async function fetchContext(session: StaffSession) {
   if (!session.accessToken) throw new CloudError('CLOUD_OFFLINE', 503);
   const at = session.accessToken;
@@ -184,7 +188,8 @@ async function fetchContext(session: StaffSession) {
     companyId ? selectRows(`locations?select=id,name,kind,branch_id&company_id=eq.${q(companyId)}&active=eq.true&order=name.asc`, at) : Promise.resolve([]),
   ]);
   const branchId = profile?.branch_id || session.staff.branchId;
-  const ownLocation = (locations || []).find((l: any) => l.branch_id === branchId && l.kind === 'branch') || (locations || []).find((l: any) => l.branch_id === branchId) || null;
+  const ownPlaces = branchId ? (locations || []).filter((l: any) => l.branch_id === branchId) : [];
+  const ownLocation = ownPlaces.find((l: any) => l.kind === 'branch') || ownPlaces.find((l: any) => isWarehouseLocation(l.kind)) || null;
   const context = {
     staff: { id: session.staff.userId, name: profile?.full_name || session.staff.displayName, role: profile?.role || session.staff.role },
     company: company?.[0] || null,
@@ -224,7 +229,12 @@ app.get('/v1/cloud/context', async (req, res) => {
     res.json(await fetchContext(session));
   } catch (error) {
     const cached = cachedContext();
-    if (cached) return res.json({ ...cached, offline: true });
+    // The device cache can outlive a sign-in. Reuse location only for the same branch, and
+    // always paint the current session's identity rather than the previous cached staff member.
+    if (cached && session.staff.branchId && cached.location?.branch_id === session.staff.branchId) {
+      const { userId, displayName, email, role } = session.staff;
+      return res.json({ ...cached, staff: { id: userId, name: displayName || email, role }, offline: true });
+    }
     cloudFailure(res, error);
   }
 });
@@ -331,10 +341,14 @@ app.get('/v1/cloud/availability', async (req, res) => {
   const session = requireCloud(req, res); if (!session) return;
   try {
     const variantId = typeof req.query.variant_id === 'string' ? req.query.variant_id : null;
-    const rows = await rpc('branch_availability', { p_variant: variantId }, session.accessToken);
-    // The database already hides the warehouse from a branch, but this program must never hand a
-    // warehouse quantity to any screen or export, whatever account is signed in on the till.
-    const visible = (Array.isArray(rows) ? rows : []).filter((row: any) => (row.location_kind || 'branch') !== 'main_warehouse');
+    const [rows, context] = await Promise.all([
+      rpc('branch_availability', { p_variant: variantId }, session.accessToken),
+      fetchContext(session).catch(() => null),
+    ]);
+    // Use the signed-in account's own location, not the role or a previous account's cached context.
+    // If context is missing, fail closed on warehouse data.
+    const warehouse = isWarehouseLocation(context?.location?.kind);
+    const visible = (Array.isArray(rows) ? rows : []).filter((row: any) => warehouse === isWarehouseLocation(row.location_kind));
     res.json(visible);
   } catch (error) { cloudFailure(res, error); }
 });
