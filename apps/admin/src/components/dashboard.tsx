@@ -621,7 +621,10 @@ function Labels(_props:{variants?:any[]}) {
     if(!ctx?.db) return;
     setRequesting(true); setSavedNote('');
     try{
-      await ctx.db.rpc('request_permission',{p_permission:'labels.design',p_scope:'company',p_reason:reason.trim()});
+      const {error}=await ctx.db.rpc('request_permission',{p_permission:'labels.design',p_scope:'company',p_reason:reason.trim()});
+      // supabase-js returns the failure instead of throwing it: a request that never reached the database must not show
+      // as pending, or the admin waits for an approval nobody can give.
+      if(error) throw new Error(error.message);
       setSavedNote('تم إرسال الطلب. يفتحه السوبر أدمن من شاشة الموافقات.');
       setGrant({status:'pending'});
     }catch(e:any){ setSavedNote('تعذر إرسال الطلب: '+(e?.message||'')); }
@@ -699,7 +702,7 @@ function Labels(_props:{variants?:any[]}) {
       </div>
     </Panel>}
 
-    {(isSuper||myRole==='admin'||grant) && tpl && <Panel title="تصميم الملصق" sub={canDesign?'يُحفظ مرة واحدة، وكل طباعة بعده تتبعه — الشعار، الحقول الظاهرة، حجم الخط، ومقاس الملصق.':'هذا التصميم يخص السوبر أدمن. اطلب الصلاحية ويفتحها لك، وبعدها تُعدّل وتحفظ كأي إعداد.'}>
+    {myRole && !['branch','cashier'].includes(myRole) && tpl && <Panel title="تصميم الملصق" sub={canDesign?'يُحفظ مرة واحدة، وكل طباعة بعده تتبعه — الشعار، الحقول الظاهرة، حجم الخط، ومقاس الملصق.':'هذا التصميم يخص السوبر أدمن. اطلب الصلاحية ويفتحها لك، وبعدها تُعدّل وتحفظ كأي إعداد.'}>
       <fieldset className={canDesign?'':'locked'} disabled={!canDesign} style={{border:0,padding:0,margin:0}}>
       <div className="label-design">
         <div className="form-field"><span>الشعار</span>
