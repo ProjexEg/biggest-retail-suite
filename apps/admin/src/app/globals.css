@@ -657,3 +657,36 @@ input[aria-invalid="true"]{border-color:#a33d37}
 .perm-admin-table .srv-table td:nth-child(3) .permission-meaning > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .perm-admin-table .decision-actions{display:flex;gap:6px;flex-wrap:nowrap}
 .perm-admin-table .decision-actions button{white-space:nowrap}
+
+/* The chosen label, named in words under the picker: a picker closes and forgets, the label does not. */
+.label-selection{margin:0 18px 18px;padding-top:14px;border-top:1px solid #e7eee7}
+
+/* The A4 order sheet: hidden on screen, the only thing on paper. It is drawn inside the order drawer so it always has
+   the order it belongs to, and print media swaps the console for it. */
+.order-print-sheet{display:none}
+@media print{
+  /* The drawer sits inside a .data-panel, and the label rules above hide those on paper. The sheet needs its ancestors
+     back, but not the drawer itself: the console disappears, the order sheet stays. */
+  .data-panel{display:block!important;box-shadow:none!important;border:0!important;background:#fff!important}
+  .drawer-backdrop{position:static!important;display:block!important;background:none!important;backdrop-filter:none!important}
+  .drawer{display:none!important}
+  body *{visibility:hidden!important}
+  .order-print-sheet,.order-print-sheet *{visibility:visible!important}
+  .order-print-sheet{display:block!important;position:absolute;inset:0;width:100%;padding:14mm 12mm;background:#fff;color:#111;direction:rtl;font-family:Arial,Helvetica,sans-serif}
+  .ops-head{display:flex;justify-content:space-between;gap:18px;border-bottom:2px solid #14251d;padding-bottom:8px;margin-bottom:12px}
+  .ops-brand b{display:block;font-size:20pt;letter-spacing:2px}
+  .ops-brand small{display:block;font-size:9pt;color:#444}
+  .ops-meta{text-align:left;font-size:9.5pt}
+  .ops-meta b{display:block;font-size:13pt;margin-bottom:3px}
+  .ops-meta small{display:block;color:#333}
+  .ops-block h4{margin:0 0 6px;font-size:10pt;border-bottom:1px solid #999;padding-bottom:3px}
+  .ops-kv{display:grid;grid-template-columns:80px 1fr;gap:4px 10px;margin:0 0 12px;font-size:10pt}
+  .ops-kv dt{color:#555}.ops-kv dd{margin:0;font-weight:700}
+  .ops-table{width:100%;border-collapse:collapse;font-size:9.5pt;margin-bottom:12px}
+  .ops-table th,.ops-table td{border:1px solid #999;padding:5px 6px;text-align:right}
+  .ops-table thead th{background:#eee}
+  .ops-table tfoot td{font-weight:700}
+  .ops-tick{width:34px;text-align:center!important}
+  .ops-box{display:inline-block;width:12px;height:12px;border:1.5px solid #333;border-radius:2px}
+  .ops-foot{display:flex;justify-content:space-between;gap:12px;font-size:9pt;color:#333;margin-top:14px}
+}

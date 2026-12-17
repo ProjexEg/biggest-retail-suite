@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {BusyButton} from './busy-button';
-import { AlertTriangle, MessageCircle, RefreshCw, X, ArrowRight } from 'lucide-react';
+import { AlertTriangle, MessageCircle, RefreshCw, X, ArrowRight, Printer } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { fmtMoney } from '@/lib/format';
 
@@ -241,6 +241,8 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
             </section>
 
             {canShip && <div className="drawer-actions"><button type="button" disabled={busy} className="primary-action" onClick={() => move('shipped')}>تم صرف الطلب من المخزن <ArrowRight size={15}/></button></div>}
+            {/* The warehouse picks against paper: one A4 sheet, printed from the browser, and it goes inside the parcel. */}
+            {isWarehouse && <div className="drawer-actions"><button type="button" className="secondary-action" onClick={() => window.print()}><Printer size={15} /> طباعة الطلب على A4</button></div>}
             {canMove && (NEXT_STATUS[order.status] || []).length > 0 && (
               <section className="drawer-section"><h3>حالة الطلب</h3>
                 {(NEXT_STATUS[order.status] || []).includes('cancelled') && <label className="form-field"><span>سبب الإلغاء (مطلوب عند الإلغاء)</span><input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="مثال: العميل ألغى عبر واتساب" /></label>}
@@ -282,6 +284,50 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
           </div>
         )}
       </aside>
+      {order && (
+        <section className="order-print-sheet" aria-hidden="true">
+          <header className="ops-head">
+            <div className="ops-brand"><b>BIGGEST</b><small>ملابس رجالي — مقاسات كبيرة</small><small>ورقة تجهيز وشحن الطلب</small></div>
+            <div className="ops-meta">
+              <b>طلب {order.order_no}</b>
+              <small>تاريخ الطلب: {when(order.created_at)}</small>
+              <small>حالة الطلب: {ORDER_STATUS[order.status] || order.status}</small>
+              <small>حالة الدفع: {PAYMENT_STATUS[order.payment_status] || order.payment_status}</small>
+            </div>
+          </header>
+          <section className="ops-block">
+            <h4>بيانات العميل</h4>
+            <dl className="ops-kv">
+              <dt>الاسم</dt><dd>{customer?.name || '—'}</dd>
+              <dt>الهاتف</dt><dd dir="ltr">{customer?.phone_normalized || '—'}</dd>
+              <dt>المحافظة</dt><dd>{customer?.governorate || '—'}</dd>
+              <dt>العنوان</dt><dd>{customer?.address || '—'}</dd>
+            </dl>
+          </section>
+          <table className="ops-table">
+            <thead><tr><th className="ops-tick">تم</th><th>الصنف</th><th>الكود</th><th>المقاس / اللون</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
+            <tbody>
+              {(order.online_order_lines || []).map((l: any, i: number) => (
+                <tr key={i}>
+                  <td className="ops-tick"><span className="ops-box" /></td>
+                  <td>{l.variants?.models?.name || '—'}</td>
+                  <td className="code-text">{l.variants?.sku || '—'}</td>
+                  <td>{[l.variants?.size, l.variants?.color_name].filter(Boolean).join(' · ') || '—'}</td>
+                  <td>{l.quantity}</td>
+                  <td>{money(l.unit_price_minor)}</td>
+                  <td>{money(Number(l.unit_price_minor) * Number(l.quantity))}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot><tr><td colSpan={6}>الإجمالي</td><td><b>{money(order.total_minor)}</b></td></tr></tfoot>
+          </table>
+          <footer className="ops-foot">
+            <div>المصدر: {order.source || 'direct'}</div>
+            <div>توقيع من جهّز الطلب: ............................</div>
+            <div>توقيع المندوب: ............................</div>
+          </footer>
+        </section>
+      )}
     </div>
   );
 }

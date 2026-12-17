@@ -536,6 +536,8 @@ function Labels(_props:{variants?:any[]}) {
   const [count,setCount]=useState('1');
   const [paper,setPaper]=useState('50x30');
   const amount=Math.min(100,Math.max(1,Number(count)||1));
+  const pieces=(allSizes&&allSizes.length)||1;
+  const totalLabels=pieces*amount;
   return <>
     <Panel title="استوديو ملصقات SKU" sub="الملصق يحمل كود القطعة نفسه في QR وCode 128، ويظل قابلًا للقراءة دون اتصال.">
       <div className="label-toolbar">
@@ -545,9 +547,27 @@ function Labels(_props:{variants?:any[]}) {
         <button className="primary-action" disabled={!selected} onClick={()=>window.print()}>طباعة الملصقات <ArrowLeft size={16}/></button><button className="secondary-action" disabled={!selected||loadingAll} onClick={async()=>{const modelId=(selected as any)?.model_id; if(!ctx?.db||!modelId)return; setLoadingAll(true); try{const {data}=await ctx.db.from('variants').select('id,sku,size,color_name,barcode,model_id').eq('model_id',modelId).eq('active',true).order('size').order('sku'); setAllSizes(data||[]);}finally{setLoadingAll(false);}}}>{loadingAll?'جارٍ التحميل…':'كل مقاسات المنتج'}</button>
       </div>
       <p className="form-hint">استخدمي سكانر 2D لقراءة QR أو سكانر خطي لقراءة Code 128. اختبري أول ورقة على الطابعة الفعلية واضبطي الهوامش على «بدون» قبل طباعة كمية كبيرة.</p>
+      {selected && <dl className="kv label-selection">
+        <dt>الصنف</dt><dd><b>{selected.models?.name || selected.models?.code || '—'}</b></dd>
+        <dt>المقاس / اللون</dt><dd>{[selected.size, selected.color_name].filter(Boolean).join(' · ') || '—'}</dd>
+        <dt>الكود</dt><dd><span className="code-text">{selected.sku || '—'}</span></dd>
+      </dl>}
     </Panel>
     {selected&&<section className={`label-print-area paper-${paper}`} aria-label="معاينة الملصقات">{(allSizes&&allSizes.length?allSizes:[selected]).flatMap((v:any)=>Array.from({length:amount},(_,index)=><ProductLabel key={`${v.id}-${index}`} sku={v.sku} name={selected.models?.name||selected.models?.code||'BIGGEST'} size={v.size} color={v.color_name}/>))}</section>}
     {allSizes&&allSizes.length>0&&<p className="form-hint">المعاينة فيها {allSizes.length} قطعة (مقاس ولون) من {selected?.models?.name||selected?.models?.code} — {allSizes.reduce((n:number)=>n+amount,0)} ملصق. زر الطباعة يطبعهم كلهم.</p>}
+    {selected && <Panel title="ملخص ما سيُطبع" sub="راجع الأرقام قبل أن تدفع ورقة إلى الطابعة.">
+      <dl className="kv">
+        <dt>القطع</dt><dd>{(allSizes&&allSizes.length)||1}</dd>
+        <dt>ملصقات لكل قطعة</dt><dd>{amount}</dd>
+        <dt>إجمالي الملصقات</dt><dd><b>{totalLabels}</b></dd>
+        <dt>مقاس الملصق</dt><dd>{paper==='50x30'?'50 × 30 مم':'40 × 25 مم'}</dd>
+        <dt>الكود المطبوع</dt><dd><span className="code-text">SKU</span> في QR وCode 128</dd>
+      </dl>
+      <div className="drawer-actions">
+        <button type="button" className="primary-action compact" onClick={()=>window.print()}>طباعة {totalLabels} ملصق <ArrowLeft size={15}/></button>
+        <button type="button" className="secondary-action" onClick={()=>{setVariantId('');setSelected(null);setAllSizes(null);setCount('1');}}>إغلاق وإفراغ الاختيار</button>
+      </div>
+    </Panel>}
   </>;
 }
 function ProductLabel({sku,name,size,color}:{sku:string;name:string;size:string;color:string}) {
