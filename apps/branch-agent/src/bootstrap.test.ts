@@ -9,23 +9,25 @@ const { db } = await import('./db.js');
 const { runBootstrap, readProgress, resetBootstrapProgress, getState } = await import('./bootstrap.js');
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-type Counts = { models: number; variants: number; customers: number; quotas: number };
+// The snapshot's own count type, so a new entity cannot leave this fixture silently behind again (it did: the
+// local copy of this type still listed four entities after the snapshot grew to six).
+import type { Counts } from './bootstrap.js';
 
 function wipe() {
   for (const t of ['products', 'variants', 'customers', 'stock_balances', 'sync_state', 'meta']) db.exec(`delete from ${t}`);
 }
 
 /** In-memory fake of the cloud API: same keyset-paging contract as apps/api. */
-function fakeServer(counts: Counts, opts: { failAtPage?: number; mismatch?: boolean; stall?: boolean; noSettings?: boolean } = {}) {
+function fakeServer(counts: Partial<Counts>, opts: { failAtPage?: number; mismatch?: boolean; stall?: boolean; noSettings?: boolean } = {}) {
   const calls = { start: 0, pages: 0, complete: 0 };
   // The snapshot carries six entities now: the office's settings and cashboxes joined the four the till used to
   // download, so a fixture that knows only four throws instead of exercising what the code does with the other two.
-  const all: Counts = { settings: 0, cashboxes: 0, ...counts };
+  const all: Counts = { models: 0, variants: 0, customers: 0, quotas: 0, settings: 0, cashboxes: 0, ...counts };
   const rows = {
-    models: Array.from({ length: counts.models }, (_, i) => ({ id: id(i + 1), code: `M${i}`, name: `Model ${i}`, base_price_minor: 1000 + i, active: true, created_at: '2026-01-01T00:00:00Z' })),
-    variants: Array.from({ length: counts.variants }, (_, i) => ({ id: id(i + 1), model_id: id((i % counts.models) + 1), sku: `SKU-${i}`, size: 'XL', color_name: 'Black', barcode: `BC${i}`, active: true })),
-    customers: Array.from({ length: counts.customers }, (_, i) => ({ id: id(i + 1), name: `C${i}`, phone_normalized: `+2010${String(i).padStart(8, '0')}`, phone_last4: String(i % 10000).padStart(4, '0'), updated_at: '2026-01-01T00:00:00Z' })),
-    quotas: Array.from({ length: counts.quotas }, (_, i) => ({ variantId: id(i + 1), quantity: 5, validUntil: '2027-01-01T00:00:00Z', version: 1 })),
+    models: Array.from({ length: all.models }, (_, i) => ({ id: id(i + 1), code: `M${i}`, name: `Model ${i}`, base_price_minor: 1000 + i, active: true, created_at: '2026-01-01T00:00:00Z' })),
+    variants: Array.from({ length: all.variants }, (_, i) => ({ id: id(i + 1), model_id: id((i % all.models) + 1), sku: `SKU-${i}`, size: 'XL', color_name: 'Black', barcode: `BC${i}`, active: true })),
+    customers: Array.from({ length: all.customers }, (_, i) => ({ id: id(i + 1), name: `C${i}`, phone_normalized: `+2010${String(i).padStart(8, '0')}`, phone_last4: String(i % 10000).padStart(4, '0'), updated_at: '2026-01-01T00:00:00Z' })),
+    quotas: Array.from({ length: all.quotas }, (_, i) => ({ variantId: id(i + 1), quantity: 5, validUntil: '2027-01-01T00:00:00Z', version: 1 })),
     settings: Array.from({ length: all.settings }, (_, i) => ({ key: `setting.${i}`, value: String(i), version: 1, value_type: 'number', default_value: '0', updated_at: '2026-01-01T00:00:00Z' })),
     cashboxes: Array.from({ length: all.cashboxes }, (_, i) => ({ id: id(i + 1), name: `Box ${i}`, branch_id: 'b-1', active: true })),
   } as const;
@@ -110,3 +112,28 @@ test('quota pages subtract sales that are still unsynced so the branch cannot ov
   assert.equal(q(id(3)), 5);
 });
 
+
+test('an older server that has never heard of settings or cashboxes does not fail the bootstrap', async () => {
+  wipe(); resetBootstrapProgress(db);
+  const server = fakeServer({ models: 2, variants: 3, customers: 1, quotas: 1 }, { noSettings: true });
+  await runBootstrap({ db, request: server.request, deviceId: 'd', branchId: 'b' });
+  assert.equal(getState(db, 'bootstrapped'), '1', 'the till still becomes ready');
+  assert.equal(getState(db, 'bootstrap_done_settings'), '1', 'the refused entity is marked done, not retried forever');
+  assert.equal(getState(db, 'bootstrap_done_cashboxes'), '1');
+  assert.equal(count('products'), 2);
+});
+
+test('a server that sends settings but not cashboxes does not claim the settings never arrived', async () => {
+  wipe(); resetBootstrapProgress(db);
+  // Only cashboxes is unknown to this server; settings arrives normally.
+  const server = fakeServer({ models: 1, variants: 1, customers: 1, quotas: 1, settings: 2 });
+  const withCashboxRefusal = async (p: string, init?: any) => {
+    if (p.includes('entity=cashboxes')) throw Object.assign(new Error('unknown entity'), { status: 404 });
+    return server.request(p, init);
+  };
+  await runBootstrap({ db, request: withCashboxRefusal as any, deviceId: 'd', branchId: 'b' });
+  assert.equal(getState(db, 'bootstrapped'), '1');
+  assert.equal(getState(db, 'bootstrap_done_cashboxes'), '1');
+  assert.equal(getState(db, 'bootstrap_settings_unsupported'), undefined, 'settings arrived, so nothing may say they did not');
+  assert.equal(count('products'), 1);
+});

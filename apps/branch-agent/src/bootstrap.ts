@@ -134,7 +134,14 @@ export async function runBootstrap(deps: BootstrapDeps): Promise<void> {
         // A server that predates this entity answers 400/404. That is not a failed bootstrap: the till keeps
         // trading and simply has no settings from this snapshot, which the settings screen shows plainly.
         const status = Number((error as any)?.status || 0);
-        if ((entity === 'settings' || entity === 'cashboxes') && (status === 400 || status === 404)) { setState(db, 'bootstrap_done_settings', '1'); setState(db, 'bootstrap_settings_unsupported', '1'); break; }
+        // Mark the entity that was actually refused. This used to set the settings flags whichever of the two was
+        // missing, so a server that sent settings but not cashboxes left the settings screen saying the server never
+        // sent them, and left cashboxes to be asked for again on every later bootstrap.
+        if ((entity === 'settings' || entity === 'cashboxes') && (status === 400 || status === 404)) {
+          setState(db, `bootstrap_done_${entity}`, '1');
+          if (entity === 'settings') setState(db, 'bootstrap_settings_unsupported', '1');
+          break;
+        }
         throw error;
       }
       const items = Array.isArray(page.items) ? page.items : [];
