@@ -99,11 +99,23 @@ jobs:
           Write-Host 'uninstall after upgrade passed'
           Stop-Transcript | Out-Null
 
+      # A tag on a branch that is not main must never produce a public installer: it is a build of code that has
+      # not been pushed and has not passed the acceptance run. Such a build lands as a draft pre-release instead.
+      - name: Is this commit on main?
+        id: gate
+        shell: pwsh
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE -eq 0) { "on_main=true" >> $env:GITHUB_OUTPUT } else { "on_main=false" >> $env:GITHUB_OUTPUT }
+
       - name: Attach the installer to a release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: branch-agent-v${{ steps.version.outputs.value }}
           name: برنامج الفرع ${{ steps.version.outputs.value }}
+          draft: ${{ steps.gate.outputs.on_main != 'true' }}
+          prerelease: ${{ steps.gate.outputs.on_main != 'true' }}
           body: |
             Windows installer for the BIGGEST branch (till) program.
             Download the .exe and run it on the till PC, then fill the settings window
