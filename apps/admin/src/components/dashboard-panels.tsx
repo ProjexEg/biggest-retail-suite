@@ -122,6 +122,121 @@ export function Transfers({ tableFactory, rows, locations, variants, role, myLoc
   </>;
 }
 
+
+// A person can carry a permission set of their own. When they do, that set is the whole answer - the role matrix
+// stops applying to them - so this screen shows every key with its state and where it came from, and both ticking
+// and unticking take effect.
+export function AccountPermissions({ db, companyId, employees }: { db: any; companyId: string; employees: any[] }) {
+  const [who, setWho] = useState('');
+  const [keys, setKeys] = useState<string[]>([]);
+  const [state, setState] = useState<Record<string, { allowed: boolean; source: 'role' | 'custom' }>>({});
+  const [customRole, setCustomRole] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const staff = (employees || []).filter((row: any) => row.active && row.role !== 'super_admin');
+  const person = staff.find((row: any) => row.id === who);
+
+  useEffect(() => {
+    db.from('role_permissions').select('permission').eq('company_id', companyId).then((r: any) => {
+      setKeys([...new Set(((r.data || []) as any[]).map((row: any) => String(row.permission)))].sort());
+    });
+  }, [db, companyId]);
+
+  useEffect(() => {
+    setState({}); setCustomRole(null); setNote('');
+    if (!person) return;
+    let alive = true;
+    (async () => {
+      const { data: me } = await db.from('profiles').select('id,role,custom_role_id').eq('id', person.id).maybeSingle();
+      if (!alive) return;
+      const custom = me?.custom_role_id || null;
+      setCustomRole(custom);
+      const next: Record<string, { allowed: boolean; source: 'role' | 'custom' }> = {};
+      if (custom) {
+        const { data } = await db.from('role_permission_sets').select('permission,allowed').eq('role_id', custom);
+        for (const row of data || []) next[row.permission] = { allowed: !!row.allowed, source: 'custom' };
+      } else {
+        const { data } = await db.from('role_permissions').select('permission,allowed').eq('company_id', companyId).eq('role', me?.role);
+        for (const row of data || []) next[row.permission] = { allowed: !!row.allowed, source: 'role' };
+      }
+      if (alive) setState(next);
+    })();
+    return () => { alive = false; };
+  }, [db, companyId, who]);
+
+  const startCustom = async () => {
+    if (!person) return;
+    setBusy(true); setNote('');
+    try {
+      const key = 'custom-' + String(person.id).slice(0, 8) + '-' + Date.now().toString(36);
+      const { data: role, error } = await db.from('roles').insert({ company_id: companyId, key, name_ar: 'صلاحيات ' + person.full_name, description: 'مجموعة مخصصة لحساب واحد', branch_scoped: person.role === 'branch', active: true }).select('id').single();
+      if (error) throw error;
+      const rows = Object.entries(state).map(([permission, value]) => ({ role_id: role.id, permission, allowed: value.allowed }));
+      if (rows.length) {
+        const { error: setError } = await db.from('role_permission_sets').insert(rows);
+        if (setError) throw setError;
+      }
+      const { error: linkError } = await db.from('profiles').update({ custom_role_id: role.id }).eq('id', person.id);
+      if (linkError) throw linkError;
+      setCustomRole(role.id);
+      setNote('المجموعة المخصصة اتفعّلت لهذا الحساب. من هنا، التعديلات على المفاتيح هي اللي بتحكم صلاحياته.');
+    } catch (error: any) {
+      setNote('تعذر تفعيل المجموعة: ' + (error?.message || 'خطأ غير معروف'));
+    } finally { setBusy(false); }
+  };
+
+  const toggle = async (permission: string) => {
+    if (!customRole) { setNote('فعّل مجموعة مخصصة الأول، وبعدها المفاتيح بتبقى قابلة للتعديل.'); return; }
+    const current = state[permission]?.allowed ?? false;
+    setBusy(true);
+    try {
+      const { error } = await db.from('role_permission_sets').upsert({ role_id: customRole, permission, allowed: !current }, { onConflict: 'role_id,permission' });
+      if (error) throw error;
+      setState((prev) => ({ ...prev, [permission]: { allowed: !current, source: 'custom' } }));
+    } catch (error: any) {
+      setNote('تعذر حفظ التعديل: ' + (error?.message || 'خطأ غير معروف'));
+    } finally { setBusy(false); }
+  };
+
+  const dropCustom = async () => {
+    if (!person || !customRole) return;
+    setBusy(true);
+    try {
+      const { error } = await db.from('profiles').update({ custom_role_id: null }).eq('id', person.id);
+      if (error) throw error;
+      setCustomRole(null); setState({}); setNote('اتشالت المجموعة المخصصة — الحساب رجع لمصفوفة دوره زي باقي الحسابات.');
+    } catch (error: any) {
+      setNote('تعذر شيل المجموعة: ' + (error?.message || 'خطأ غير معروف'));
+    } finally { setBusy(false); }
+  };
+
+  const allowedCount = Object.values(state).filter((value) => value.allowed).length;
+  return <Panel title="صلاحيات حساب بعينه" sub="كل مفتاح وحالته ومن فين جاء. لو الحساب له مجموعة مخصصة، هي المصدر الوحيد لصلاحياته.">
+    <div className="form-grid">
+      <Field label="الحساب"><SelectOptions options={staff.map((row: any) => ({ id: row.id, label: row.full_name + ' · ' + (ROLE_NAMES[String(row.role)] || row.role) }))} value={who} onChange={setWho} placeholder="اختر الموظف"/></Field>
+      <Field label="حالة الصلاحيات"><div className="form-hint" style={{margin:0}}>{person ? (customRole ? 'مجموعة مخصصة — ' + allowedCount + ' مفتاح مفعّل' : 'مصفوفة الدور — ' + allowedCount + ' مفتاح مفعّل') : 'اختر حسابًا لعرض صلاحياته'}</div></Field>
+    </div>
+    {person && <>
+      <div className="model-row-actions">
+        {!customRole && <BusyButton type="button" className="secondary-action" busy={busy} busyLabel="جارٍ التفعيل…" onClick={startCustom}>فعّل مجموعة مخصصة لهذا الحساب</BusyButton>}
+        {customRole && <button type="button" className="secondary-action" disabled={busy} onClick={dropCustom}>شيل المجموعة ورجّع صلاحيات الدور</button>}
+      </div>
+      {note && <p className="form-hint">{note}</p>}
+      <div className="table-scroll"><table className="data-table"><thead><tr><th>المفتاح</th><th>الحالة</th><th>المصدر</th><th></th></tr></thead><tbody>
+        {keys.map((permission) => {
+          const entry = state[permission] || { allowed: false, source: customRole ? 'custom' as const : 'role' as const };
+          return <tr key={permission}>
+            <td className="code-text" dir="ltr">{permission}</td>
+            <td><span className={`state ${entry.allowed ? 'green' : 'grey'}`}>{entry.allowed ? 'مفعّل' : 'موقوف'}</span></td>
+            <td>{entry.source === 'custom' ? 'مجموعة مخصصة' : 'دور الحساب'}</td>
+            <td><button type="button" className="secondary-action" disabled={busy || !customRole} onClick={() => toggle(permission)}>{entry.allowed ? 'أوقف' : 'فعّل'}</button></td>
+          </tr>;
+        })}
+      </tbody></table></div>
+    </>}
+  </Panel>;
+}
+
 export type ReturnForm = { saleId: string; reason: string; variant: string; quantity: string; docNo: string; lines: Record<string, string> };
 export function Returns({ table, rows, form, setForm, showCreate, sales, variants, onClose, onSave, onOpen, db }: { table?: ReactNode; rows: any[]; form: ReturnForm; setForm: Setter<ReturnForm>; showCreate: boolean; sales: any[]; variants: VariantOption[]; db: any; onClose: () => void; onSave: () => void; onOpen: () => void }) {
   // A return cannot be posted before the branch's day is open. Instead of refusing at the end of the form,

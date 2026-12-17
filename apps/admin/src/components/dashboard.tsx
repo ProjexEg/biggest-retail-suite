@@ -28,6 +28,7 @@ const ShiftWindows=screen(()=>import('./dashboard-panels').then(m=>m.ShiftWindow
 const Finance=screen(()=>import('./dashboard-panels').then(m=>m.Finance));
 const Intake=screen(()=>import('./dashboard-panels').then(m=>m.Intake));
 const Permissions=screen(()=>import('./dashboard-panels').then(m=>m.Permissions));
+const AccountPermissions=screen(()=>import('./dashboard-panels').then(m=>m.AccountPermissions));
 const Quotas=screen(()=>import('./dashboard-panels').then(m=>m.Quotas));
 const Returns=screen(()=>import('./dashboard-panels').then(m=>m.Returns));
 const Stock=screen(()=>import('./dashboard-panels').then(m=>m.Stock));
@@ -427,6 +428,7 @@ export default function Dashboard(){
       {currentModule==='finance'&&<CashboxLedger db={db} refreshKey={version} role={profile.role}/>}
       {currentModule==='reports'&&<ReportsPanel db={db} role={profile.role} branchId={profile.branch_id}/>}
       {currentModule==='permissions'&&<Permissions table={<PermissionGrantsTable db={db} companyId={profile.company_id} refreshKey={version} canDecide={profile.role==='super_admin'} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} />} rows={filtered} profile={profile} form={permissionForm} setForm={setPermissionForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onRequest={()=>runMutation(()=>db.rpc('request_permission',{p_permission:permissionForm.permission,p_scope:permissionForm.scope,p_reason:permissionForm.reason}),'تم إرسال طلب التصريح للسوبر أدمن.')} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} actions={grantableActions} />}
+      {currentModule==='permissions'&&<AccountPermissions db={db} companyId={profile.company_id} employees={employees}/>}
       {currentModule==='audit'&&<AuditPanel db={db} companyId={profile.company_id} role={profile.role}/>}
       {currentModule==='approvals'&&<ApprovalsPanel db={db} profile={profile} notify={notify}/>}
       {currentModule==='team_admin'&&<TeamAdminPanel db={db} profile={profile} notify={notify}/>}
