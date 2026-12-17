@@ -966,10 +966,17 @@ app.get('/v1/store/catalog', async c => {
   const stockByVariant = new Map<string, number>();
   if (variantIds.length && locationIds.length) {
     try {
+      // Never filter by variant id in the URL: the catalogue once carried 1,071 ids in one PostgREST query string,
+      // which the edge refused as "Request headers too large" and the store answered 503 INVENTORY_UNAVAILABLE.
+      // The company and its store locations are a bounded filter; the variants this page needs are matched here.
+      const wanted = new Set(variantIds);
       const balances = await fetchAllRows<any>(() => db.from('inventory_balances')
         .select('variant_id,location_id,available_quantity').eq('company_id', companyId)
-        .in('location_id', locationIds).in('variant_id', variantIds));
-      for (const balance of balances) stockByVariant.set(balance.variant_id, (stockByVariant.get(balance.variant_id) || 0) + Number(balance.available_quantity || 0));
+        .in('location_id', locationIds));
+      for (const balance of balances) {
+        if (!wanted.has(balance.variant_id)) continue;
+        stockByVariant.set(balance.variant_id, (stockByVariant.get(balance.variant_id) || 0) + Number(balance.available_quantity || 0));
+      }
     } catch {
       return c.json(jsonError('INVENTORY_UNAVAILABLE', 503), 503);
     }
