@@ -75,11 +75,13 @@ app.post('/v1/auth/login', async (req, res) => {
     // straight away and the first screen already has data.
     const fresh = await resolveStaff(session.token);
     if (fresh) {
+      // The context first: it resolves the place a company-wide account works from, and the device registers
+      // under that place's branch instead of under none.
+      await fetchContext(fresh).catch(() => null);
       const device = await ensureDeviceRegistered(fresh);
       if (device.registered) {
         // Learn the branch, its stock location and the other branches while the network is here, so an
         // offline day still knows them.
-        await fetchContext(fresh).catch(() => null);
         await refreshMirror(fresh, { force: true });
       }
     }
