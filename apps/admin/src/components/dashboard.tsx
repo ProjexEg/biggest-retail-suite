@@ -1,6 +1,7 @@
 'use client';
 
 import { ComponentType, FormEvent, Fragment, ReactNode, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { withoutOnlineBranch } from '@/lib/branches';
 import dynamic from 'next/dynamic';
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUpFromLine, BarChart3, Bell, Boxes, CalendarClock,
@@ -386,7 +387,7 @@ export default function Dashboard(){
       {currentModule==='orders'&&<OrdersPanel db={db} companyId={profile.company_id} role={profile.role}/>}
       {currentModule==='storefront'&&<section className="data-panel"><div className="panel-heading"><div><b>إدارة المتجر الإلكتروني</b><small>تعديل المنتجات والتصنيفات والصور والصفحة الرئيسية والسياسات وألوان المتجر. كل تعديل هنا يظهر على المتجر مباشرة.</small></div></div><a className="primary-action" href="/storefront">فتح إدارة المتجر <ArrowLeft size={15}/></a></section>}
       {currentModule==='branches'&&<Branches rows={filtered} employees={employees} branches={branches} currentRole={profile.role} busy={busy} showCreate={showCreate} form={branchForm} setForm={setBranchForm} staffForm={staffForm} setStaffForm={setStaffForm} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('create_company_branch',{p_code:branchForm.code,p_name:branchForm.name}),'تم إنشاء الفرع ومخزن الفرع الافتراضي.')} onInvite={()=>runMutation(async()=>{const {data}=await db.auth.getSession();const response=await fetch(`${process.env.NEXT_PUBLIC_API_URL||'http://localhost:8787'}/v1/admin/staff/create`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${data.session?.access_token||''}`},body:JSON.stringify({email:staffForm.email,fullName:staffForm.fullName,password:staffForm.password,role:staffForm.role,branchId:staffForm.branchId||null})});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.message||result.error||'تعذر إنشاء حساب الموظف.');setStaffForm({email:'',fullName:'',password:'',role:'cashier',branchId:''});return result},'تم إنشاء الحساب وتأكيد البريد دون إرسال أي رسالة.')} />}
-      {currentModule==='branches'&&<ShiftWindows branches={branches.filter((b:any)=>b.active)} busy={busy} onSave={async (branchId: string, start: string|null, end: string|null) => {
+      {currentModule==='branches'&&<ShiftWindows branches={withoutOnlineBranch(branches.filter((b:any)=>b.active))} busy={busy} onSave={async (branchId: string, start: string|null, end: string|null) => {
         const branch=branches.find((b:any)=>b.id===branchId);
         const base=process.env.NEXT_PUBLIC_API_URL||'';
         const token=(await db.auth.getSession()).data.session?.access_token||'';
