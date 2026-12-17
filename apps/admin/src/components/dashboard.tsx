@@ -98,7 +98,7 @@ const nav: NavItem2[] = [
   { key: 'purchasing', label: 'المشتريات والتوريدات', icon: Clipboard, group: 'المتجر والمخزون', roles: ['super_admin', 'admin', 'stock_keeper'] },
   { key: 'sales', label: 'الفواتير', icon: ShoppingCart, group: 'البيع', roles: ['super_admin', 'admin', 'branch'] },
   { key: 'returns', label: 'المرتجعات والاستبدال', icon: RefreshCw, group: 'البيع', roles: ['super_admin', 'admin', 'branch'] },
-  { key: 'orders', label: 'الطلبات الإلكترونية', icon: ShoppingBag, group: 'البيع', roles: ['super_admin', 'admin', 'online_manager'],
+  { key: 'orders', label: 'الطلبات الإلكترونية', icon: ShoppingBag, group: 'البيع', roles: ['super_admin', 'admin', 'online_manager', 'stock_keeper'],
     children: [{ key: 'storefront', label: 'المتجر الإلكتروني', roles: ['super_admin', 'admin', 'online_manager'] }] },
   { key: 'customers', label: 'العملاء', icon: Users, group: 'البيع', roles: ['super_admin', 'admin'] },
   { key: 'branches', label: 'الفروع والموظفون', icon: Store, group: 'الفريق', roles: ['super_admin', 'admin'],

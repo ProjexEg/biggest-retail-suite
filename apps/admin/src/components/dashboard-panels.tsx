@@ -602,30 +602,30 @@ export function PermissionRequest({ db, profile }: { db: any; profile: any }) {
     setPermission(''); setReason('');
     load();
   };
-  const statusLabel: Record<string, string> = { pending: 'بانتظار الموافقة', approved: 'موافقة عليها', rejected: 'مرفوضة', used: 'استُخدمت', expired: 'منتهية' };
+  const statusLabel: Record<string, string> = { pending: 'مستنية موافقة المدير', approved: 'المدير وافق عليها', rejected: 'المدير رفضها', used: 'استخدمتها وخلصت', expired: 'انتهت مدتها' };
   return <div className="perm-page">
     <section className="perm-card">
-      <header className="perm-card-head"><div><h2>طلب صلاحية</h2><p>اختر الصلاحية واكتب سببًا واضحًا. المدير يراها في نفس اليوم ويوافق أو يرفض.</p></div></header>
+      <header className="perm-card-head"><div><h2>طلب صلاحية</h2><p>اختار الصلاحية اللي محتاجها واكتب سببها بكلامك. المدير بيشوف الطلب ويرد عليه.</p></div></header>
       {note && <div className="notice success" role="status">{note}</div>}
       {error && <div className="notice error" role="alert">{error}</div>}
       <div className="perm-form">
-        <label className="perm-field"><span>الصلاحية المطلوبة</span>
+        <label className="perm-field"><span>الصلاحية اللي محتاجها</span>
           <select value={permission} onChange={(e) => setPermission(e.target.value)}>
-            <option value="">اختر الصلاحية</option>
+            <option value="">اختار من القائمة</option>
             {groups.map((group) => <optgroup key={group.group} label={group.group}>
               {group.keys.map((key) => { const info = actions?.find((a) => a.key === key); return <option key={key} value={key}>{info?.description || permissionLabel(key)}</option>; })}
             </optgroup>)}
           </select>
         </label>
-        <label className="perm-field perm-field-wide"><span>السبب</span>
-          <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="مثال: محتاج أعدّل صنف على فاتورة اتقفلت عشان خطأ في الكمية."/>
+        <label className="perm-field perm-field-wide"><span>ليه محتاجها؟</span>
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="مثال: محتاج أعدّل صنف على فاتورة اتقفلت عشان الكمية كانت غلط."/>
         </label>
       </div>
       <footer className="perm-card-foot"><button type="button" className="primary-action" disabled={busy || !permission} onClick={() => void submit()}>إرسال الطلب <ShieldCheck size={16}/></button></footer>
     </section>
 
     <section className="perm-card">
-      <header className="perm-card-head"><div><h2>طلباتي</h2><p>كل طلب أرسلته وحالته الآن.</p></div><small className="perm-count">{mine ? mine.length : '—'} طلب</small></header>
+      <header className="perm-card-head"><div><h2>طلباتي</h2><p>كل طلب بعتّه، والمدير رد عليه ولا لسه.</p></div><small className="perm-count">{mine ? mine.length : '—'} طلب</small></header>
       {mine === null && <div className="loading-line"><span/>جارٍ التحميل…</div>}
       {mine && !mine.length && <p className="form-hint">لم ترسل أي طلب بعد. اطلب من النموذج بالأعلى.</p>}
       {mine && mine.length > 0 && <div className="table-scroll"><table className="srv-table perm-table"><thead><tr><th>الصلاحية</th><th>النطاق</th><th>الحالة</th><th className="perm-reason-col">السبب</th><th className="perm-date-col">التاريخ</th></tr></thead><tbody>

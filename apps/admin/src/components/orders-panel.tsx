@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {BusyButton} from './busy-button';
-import { AlertTriangle, MessageCircle, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, MessageCircle, RefreshCw, X, ArrowRight } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { fmtMoney } from '@/lib/format';
 
@@ -116,7 +116,11 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   const activeHolds = reservations.filter((x) => x.status === 'active' && heldNow(x.expires_at));
   const holdEnded = reservations.length > 0 && activeHolds.length === 0 && ['pending','confirmed','preparing','shipped'].includes(String(order?.status || ''));
   // The social account runs the online orders day to day, so it moves them through their states too.
+  // Two accounts work one order: the social account runs it, the warehouse takes the goods out. Each sees only the
+  // steps that belong to it, so the hand-off is visible instead of implied.
+  const isWarehouse = ['stock_keeper', 'branch'].includes(role);
   const canMove = ['super_admin', 'admin', 'online_manager'].includes(role);
+  const canShip = isWarehouse && String(order?.status || '') === 'preparing';
   const canPay = ['super_admin', 'admin'].includes(role);
   const canNote = canMove || canPay || role === 'branch';
 
@@ -233,10 +237,11 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
               <dl className="kv"><dt>الإجمالي</dt><dd><b>{money(order.total_minor)}</b></dd><dt>المصدر</dt><dd>{order.source || '—'}{order.source_campaign ? ` · ${order.source_campaign}` : ''}</dd><dt>أُنشئ</dt><dd>{when(order.created_at)}</dd>{['pending','confirmed','preparing','shipped'].includes(order.status) && activeHolds.length>0 && <><dt>الحجز</dt><dd>{activeHolds.every((x:any)=>!x.expires_at||String(x.expires_at)==='infinity')?'مستمر حتى التسليم أو الإلغاء':`حتى ${when(activeHolds.map((x:any)=>x.expires_at).sort().at(-1))}`} · منذ {hoursSince(order.created_at)} ساعة</dd></>}{holdEnded && <><dt>الحجز</dt><dd><span className="state amber">انتهى الحجز ورجع المخزون للمتاح — استخدم إعادة حجز المخزون أو ألغِ الطلب</span></dd></>}{order.status==='pending' && reservations.some(x=>x.status==='active') && hoursSince(order.created_at)>=48 && <><dt>ملاحظة</dt><dd><span className="state amber">طلب قديم لسه محجوز المخزون — راجعه وأكّده أو ألغيه</span></dd></>}</dl>
             </section>
 
-            {canMove && (NEXT_STATUS[order.status] || []).length > 0 && (
+            {canShip && <div className="drawer-actions"><button type="button" disabled={busy} className="primary-action" onClick={() => move('shipped')}>تم صرف الطلب من المخزن <ArrowRight size={15}/></button></div>}
+            {(canMove || canShip) && (NEXT_STATUS[order.status] || []).length > 0 && (
               <section className="drawer-section"><h3>حالة الطلب</h3>
                 {(NEXT_STATUS[order.status] || []).includes('cancelled') && <label className="form-field"><span>سبب الإلغاء (مطلوب عند الإلغاء)</span><input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="مثال: العميل ألغى عبر واتساب" /></label>}
-                <div className="drawer-actions">{(NEXT_STATUS[order.status] || []).map((to) => <button key={to} type="button" disabled={busy} className={to === 'cancelled' ? 'table-action danger' : 'primary-action compact'} onClick={() => move(to)}>{ACTION_LABEL[to]}</button>)}</div>
+                <div className="drawer-actions">{(NEXT_STATUS[order.status] || []).filter((to) => canMove || to === 'shipped').filter((to) => !(isWarehouse && to !== 'shipped')).map((to) => <button key={to} type="button" disabled={busy} className={to === 'cancelled' ? 'table-action danger' : 'primary-action compact'} onClick={() => move(to)}>{ACTION_LABEL[to]}</button>)}</div>
                 {order.payment_status === 'paid' && (NEXT_STATUS[order.status] || []).includes('cancelled') && <p className="form-hint"><AlertTriangle size={12} /> الطلب مدفوع: لا يمكن إلغاؤه قبل تسجيل الاسترداد.</p>}
               </section>
             )}
