@@ -1,10 +1,10 @@
 'use client';
+import dynamic from 'next/dynamic';
 
 import { attendanceScope, scopeAttendancePeople } from '@/lib/attendance-scope';
 import { CatalogActionMessage, catalogRequest, validateCatalogImage } from "@/lib/catalog-requests";
 import { ComponentType, FormEvent, Fragment, ReactNode, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { withoutOnlineBranch } from '@/lib/branches';
-import dynamic from 'next/dynamic';
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUpFromLine, BarChart3, Bell, Boxes, CalendarClock,
   Check, ChevronDown, CircleHelp, ClipboardCheck, Clock3, Command, FileBarChart, FileText, Filter, Gauge,
@@ -74,6 +74,9 @@ const ReportsPanel=screen(()=>import('./reports-panel').then(m=>m.default));
 
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
 type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications'|'store_insights'|'provider_usage';
+// The storefront module shows the real editor, not a door to it.
+const StorefrontSettingsPage = dynamic(() => import('@/app/storefront/page'), { ssr: false, loading: () => <div className="loading-line"><span/>جارٍ تحميل إدارة المتجر…</div> });
+
 type NavItem = { key:ModuleKey; label:string; icon:any; group:string; roles:string[] };
 const ALL_ROLES=['super_admin','admin','branch','stock_keeper','online_manager'];
 // Five groups, fourteen entries. Screens that belong together sit under one entry and open as tabs, so the
@@ -455,7 +458,7 @@ export default function Dashboard(){
       {currentModule==='returns'&&<PreparedReplacement db={db} rows={rows} />}
       {currentModule==='returns'&&<Returns table={<ReturnsTable db={db} refreshKey={version} role={profile.role}/>} rows={filtered} form={returnForm} setForm={setReturnForm} showCreate={showCreate} onOpen={()=>setShowCreate(true)} sales={rows} variants={variants} db={db} branchId={profile.branch_id||null} onClose={()=>{setShowCreate(false);returnDocNo.current='';setReturnForm(current=>({...current,docNo:''}))}} onSave={()=>runMutation(async()=>{const docNo=returnDocNo.current||(returnDocNo.current='RET-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,6).toUpperCase());const {data,error}=await db.rpc('post_sale_return',{p_sale:returnForm.saleId,p_document_no:docNo,p_reason:returnForm.reason,p_lines:Object.entries(returnForm.lines||{}).map(([variantId,quantity])=>({variantId,quantity:Number(quantity)})).filter((line)=>line.quantity>0)});if(error)throw error;return data},'تم تسجيل المرتجع وحركة المخزون العكسية.')} />}
       {currentModule==='orders'&&<OrdersPanel db={db} companyId={profile.company_id} role={profile.role}/>}
-      {currentModule==='storefront'&&<section className="data-panel"><div className="panel-heading"><div><b>إدارة المتجر الإلكتروني</b><small>تعديل المنتجات والتصنيفات والصور والصفحة الرئيسية والسياسات وألوان المتجر. كل تعديل هنا يظهر على المتجر مباشرة.</small></div></div><a className="primary-action" href="/storefront">فتح إدارة المتجر <ArrowLeft size={15}/></a></section>}
+      {currentModule==='storefront'&&<StorefrontSettingsPage/>}
       {currentModule==='branches'&&<Branches rows={filtered} employees={employees} branches={branches} currentRole={profile.role} busy={busy} showCreate={showCreate} form={branchForm} setForm={setBranchForm} staffForm={staffForm} setStaffForm={setStaffForm} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('create_company_branch',{p_code:branchForm.code,p_name:branchForm.name}),'تم إنشاء الفرع ومخزن الفرع الافتراضي.')} onInvite={()=>runMutation(async()=>{const {data}=await db.auth.getSession();const response=await fetch(`${process.env.NEXT_PUBLIC_API_URL||'http://localhost:8787'}/v1/admin/staff/create`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${data.session?.access_token||''}`},body:JSON.stringify({email:staffForm.email,fullName:staffForm.fullName,password:staffForm.password,role:staffForm.role,branchId:staffForm.branchId||null})});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.message||result.error||'تعذر إنشاء حساب الموظف.');setStaffForm({email:'',fullName:'',password:'',role:'cashier',branchId:''});return result},'تم إنشاء الحساب وتأكيد البريد دون إرسال أي رسالة.')} />}
       {currentModule==='branches'&&<ShiftWindows branches={withoutOnlineBranch(branches.filter((b:any)=>b.active))} busy={busy} onSave={async (branchId: string, start: string|null, end: string|null) => {
         const branch=branches.find((b:any)=>b.id===branchId);
