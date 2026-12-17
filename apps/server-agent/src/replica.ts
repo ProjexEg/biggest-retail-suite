@@ -619,17 +619,27 @@ export class Replica {
         lastId = Math.max(lastId, Number(rows[rows.length - 1].id));
         if (rows.length < APPLY_BATCH) break;
       }
-      await this.patch({ watermark: bound, last_seen_id: lastId, last_apply_at: new Date(), last_error: firstError });
-    } else {
-      await this.patch({ last_apply_at: new Date() });
+    }
+    if (failed) {
+      // Other rows may already have applied, including a parent that makes a failed row retryable.
+      // Keep the whole window unacknowledged: retry from its original txid mark and replay successful
+      // rows by primary key. Do not advance either checkpoint or count tentative successes as committed.
+      await this.patch({ last_error: firstError || 'REPLICA_WINDOW_RETRY' });
+      this.log(`[replica] retained window at ${watermark}; ${failed} change(s) failed and will be retried`);
     }
     const { rows: lagRows } = await cloud.query('select coalesce(extract(epoch from (now() - max(changed_at)))::int, 0) as lag from public.replica_change_log');
     await this.patch({
       lag_seconds: Number(lagRows[0]?.lag ?? 0),
-      rows_applied: Number(status.rowsApplied) + applied,
-      batches_applied: Number(status.batchesApplied) + (applied || failed ? 1 : 0),
+      ...(!failed ? { last_apply_at: new Date() } : {}),
+      ...(!failed && bound > mark ? {
+        watermark: bound,
+        ...(lastId ? { last_seen_id: lastId } : {}),
+        last_error: null,
+        rows_applied: (BigInt(status.rowsApplied) + BigInt(applied)).toString(),
+        batches_applied: (BigInt(status.batchesApplied) + (applied ? 1n : 0n)).toString(),
+      } : {}),
     });
-    if (applied || failed) this.log(`[replica] applied ${applied} change(s), ${failed} failed`);
+    if (applied && !failed) this.log(`[replica] applied ${applied} change(s)`);
     return { applied, failed };
   }
 

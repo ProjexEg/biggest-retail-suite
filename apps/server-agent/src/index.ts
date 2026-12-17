@@ -615,8 +615,11 @@ app.post('/v1/replica/stop', requireServerToken, async (_req, res) => {
 });
 
 app.post('/v1/replica/catch-up', requireServerToken, async (_req, res) => {
-  try { res.json({ ok: true, ...(await replica.catchUpOnce()) }); }
-  catch (error) {
+  try {
+    const result = await replica.catchUpOnce();
+    if (result.failed) return res.status(422).json({ ok: false, error: 'REPLICA_WINDOW_RETRY', message: 'بعض التغييرات لم تُطبّق. لم يتحرك مؤشر النسخ، وستُعاد المحاولة.', ...result });
+    res.json({ ok: true, ...result });
+  } catch (error) {
     // The machine code stays in the payload; the sentence the operator reads is Arabic only.
     if (error instanceof ReplicaNotStarted) return res.status(409).json({ error: 'REPLICA_NOT_STARTED', message: error.message });
     res.status(422).json({ error: 'REPLICA_CATCHUP_FAILED', message: (error as Error).message });
