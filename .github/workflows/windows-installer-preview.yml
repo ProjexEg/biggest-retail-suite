@@ -1,0 +1,110 @@
+name: BIGGEST Windows installer preview
+on:
+  push:
+    tags: ['windows-installer-preview-*']
+permissions:
+  contents: write
+jobs:
+  installers:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.20.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile --filter '@suite/branch-agent...' --filter '@suite/server-agent...'
+      - name: Build app code
+        run: |
+          pnpm --filter @suite/branch-agent build
+          if ($LASTEXITCODE) { throw 'Branch build failed' }
+          pnpm --filter @suite/branch-agent test
+          if ($LASTEXITCODE) { throw 'Branch unit tests failed' }
+          pnpm --filter @suite/server-agent build
+          if ($LASTEXITCODE) { throw 'Server build failed' }
+      - name: Rebuild SQLite for the exact locked Electron
+        working-directory: apps/branch-agent
+        run: |
+          @'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const { createRequire } = require('node:module');
+          const eb = createRequire(require.resolve('electron-builder/package.json'));
+          const builder = createRequire(eb.resolve('app-builder-lib/package.json'));
+          const { rebuild } = builder('@electron/rebuild');
+          const electronVersion = require('electron/package.json').version;
+          console.log(`Rebuilding better-sqlite3 for Electron ${electronVersion}, win32 x64`);
+          const addon = path.resolve('node_modules/better-sqlite3/build/Release/better_sqlite3.node');
+          fs.rmSync(addon, { force: true });
+          rebuild({ buildPath: process.cwd(), electronVersion, arch: 'x64', onlyModules: ['better-sqlite3'], force: true, buildFromSource: true })
+            .then(() => { if (!fs.existsSync(addon)) throw Error('Rebuilt better-sqlite3 not found'); })
+            .catch(error => { console.error(error); process.exitCode = 1; });
+          '@ | Set-Content rebuild-ci.cjs
+          node rebuild-ci.cjs
+          if ($LASTEXITCODE) { throw 'Native rebuild failed' }
+          Remove-Item rebuild-ci.cjs
+      - name: Package NSIS installers
+        run: |
+          pnpm --filter @suite/branch-agent exec electron-builder --win nsis --x64 --publish never '-c.npmRebuild=false' '-c.artifactName=BIGGEST.Branch.Setup.${version}.exe'
+          if ($LASTEXITCODE) { throw 'Branch NSIS package failed' }
+          pnpm --filter @suite/server-agent exec electron-builder --win nsis --x64 --config electron-builder.yml --publish never
+          if ($LASTEXITCODE) { throw 'Server NSIS package failed' }
+      - name: Install and smoke-test the Windows executables
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $branch = @(Get-ChildItem apps/branch-agent/release -File -Filter '*Setup*.exe')
+          $server = @(Get-ChildItem apps/server-agent/release -File -Filter '*Setup*.exe')
+          if ($branch.Count -ne 1 -or $server.Count -ne 1) { throw 'Expected one installer per app' }
+          foreach ($installer in @($branch[0], $server[0])) {
+            $p = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Installer failed: $($installer.Name)" }
+            Get-FileHash -Algorithm SHA256 $installer.FullName
+          }
+          $branchDir = Join-Path $env:ProgramFiles 'Retail Suite Branch'
+          $branchExe = Join-Path $branchDir 'Retail Suite Branch.exe'
+          if (!(Test-Path $branchExe)) { throw 'Branch executable was not installed' }
+          $native = @(Get-ChildItem $branchDir -Filter better_sqlite3.node -File -Recurse)
+          if ($native.Count -ne 1) { throw 'Expected one installed SQLite addon' }
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          $env:CI_SQLITE_PATH = $native[0].FullName
+          $env:CI_ELECTRON_VERSION = node -p "require('./apps/branch-agent/node_modules/electron/package.json').version"
+          try {
+            $code = 'if (process.versions.electron !== process.env.CI_ELECTRON_VERSION) throw Error(JSON.stringify(process.versions)); const addon=require(process.env.CI_SQLITE_PATH); if(typeof addon.Database!=="function") throw Error("SQLite addon registration failed"); console.log(JSON.stringify(process.versions));'
+            & $branchExe -e $code
+            if ($LASTEXITCODE) { throw 'Installed branch failed to load SQLite via its Electron runtime' }
+          } finally {
+            Remove-Item Env:ELECTRON_RUN_AS_NODE, Env:CI_SQLITE_PATH, Env:CI_ELECTRON_VERSION
+          }
+          $serverDir = Join-Path $env:ProgramFiles 'BIGGEST Local Server'
+          if (!(Test-Path (Join-Path $serverDir 'BIGGEST Local Server.exe'))) { throw 'Server executable was not installed' }
+          $boot = Get-ScheduledTask -TaskName 'BIGGEST Local Server'
+          $watchdog = Get-ScheduledTask -TaskName 'BIGGEST Local Server Watchdog'
+          if ($boot.Principal.UserId -notmatch 'SYSTEM|S-1-5-18' -or $watchdog.Principal.UserId -notmatch 'SYSTEM|S-1-5-18' -or $boot.Actions.Arguments -notmatch '--background') { throw 'Server task registration is wrong' }
+          $healthy = $false
+          for ($n = 0; $n -lt 30; $n++) {
+            try { if ((Invoke-RestMethod http://127.0.0.1:4399/health -TimeoutSec 2).ok) { $healthy = $true; break } } catch { }
+            Start-Sleep -Seconds 2
+          }
+          if (!$healthy) { throw 'Server background service failed its localhost health check' }
+          foreach ($dir in @($branchDir, $serverDir)) {
+            $uninstall = @(Get-ChildItem $dir -File -Filter 'Uninstall*.exe')
+            if ($uninstall.Count -ne 1) { throw "Expected one uninstaller in $dir" }
+            $p = Start-Process -FilePath $uninstall[0].FullName -ArgumentList '/S' -WorkingDirectory $env:RUNNER_TEMP -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Uninstall failed: $dir" }
+          }
+          if (Get-ScheduledTask -TaskName 'BIGGEST Local Server','BIGGEST Local Server Watchdog' -ErrorAction SilentlyContinue) { throw 'Server scheduled tasks remained after uninstall' }
+      - name: Publish provisional installers to this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_TAG: ${{ github.ref_name }}
+        run: |
+          $branch = (Get-ChildItem apps/branch-agent/release -File -Filter '*Setup*.exe').FullName
+          $server = (Get-ChildItem apps/server-agent/release -File -Filter '*Setup*.exe').FullName
+          $notes = 'Provisional Windows x64 installer pipeline test. Application source: parent of this workflow commit. Not the final batch. Windows install, branch Electron/SQLite load, server boot/watchdog registration, localhost server health, and uninstall task cleanup are checked in CI. Branch and warehouse role workflows were not verified; do not use this build as the final rollout.'
+          gh release create $env:BUILD_TAG $branch $server --verify-tag --prerelease --latest=false --title 'BIGGEST Windows installer preview' --notes $notes
+          if ($LASTEXITCODE) { throw 'Publishing the private prerelease failed' }
