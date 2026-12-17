@@ -67,7 +67,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/print\/printers$/,
     /^\/v1\/auth\/session$/,
     /^\/v1\/cloud\/context$/,
-    /^\/v1\/cloud\/(?:stock|availability|transfers|returns|attendance|shifts|branches|queue|mirror)(?:\?[^#]*)?$/,
+    /^\/v1\/cloud\/(?:stock|availability|transfers|returns|attendance|employees|schedule|points|shifts|branches|expenses|queue|mirror)(?:\?[^#]*)?$/,
     /^\/v1\/backup\/summary$/,
     /^\/v1\/cloud\/sales(?:\?[^#]*)?$/,
     /^\/v1\/cloud\/sales\/[0-9a-f-]{36}$/i,
@@ -82,9 +82,9 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/print\/(?:receipt|bitmap|test|config)$/,
     /^\/v1\/receipt\/template$/,
     /^\/v1\/auth\/(?:login|logout)$/,
-    /^\/v1\/cloud\/(?:transfers|mirror)$/,
+    /^\/v1\/cloud\/(?:transfers|warehouse-request|mirror)$/,
     /^\/v1\/backup\/snapshot$/,
-    /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/(?:receive|refuse)$/i,
+    /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/(?:receive|refuse|approve|dispatch)$/i,
     /^\/v1\/cloud\/shifts\/[0-9a-f-]{36}\/(?:review|force-close)$/i,
   ].some((rule) => rule.test(pathname));
   return false;
@@ -124,7 +124,9 @@ ipcMain.handle('branch:request', async (event, input) => {
     const data = await response.json().catch(() => ({ error: 'INVALID_LOCAL_RESPONSE' }));
     return { ok: response.ok, status: response.status, data };
   } catch (error) {
-    return { ok: false, status: 503, data: { error: 'LOCAL_SERVICE_UNAVAILABLE', message: error?.message || 'تعذر الاتصال بالخدمة المحلية.' } };
+    // The cashier reads this line. A dropped connection is not a sentence to print in English, and the
+    // machine detail belongs beside it, not in front of the person at the counter.
+    return { ok: false, status: 503, data: { error: 'LOCAL_SERVICE_UNAVAILABLE', message: 'تعذر الوصول للخدمة المحلية على هذا الجهاز. الحركة محفوظة، أعد المحاولة بعد لحظات.', detail: String(error?.message || error || '') } };
   }
 });
 
@@ -351,12 +353,22 @@ app.whenReady().then(async () => {
   // The service keeps a log on the PC: a sync that stops working has to be readable, not guessed.
   const logPath = path.join(currentSettings.dataDir || app.getPath('userData'), 'service.log');
   let logStream = null;
-  try { fs.mkdirSync(path.dirname(logPath), { recursive: true }); logStream = fs.createWriteStream(logPath, { flags: 'a' }); } catch { logStream = null; }
-  server = spawn(process.execPath, [serverPath], {
+  try {
+    fs.mkdirSync(path.dirname(logPath), { recursive: true });
+    logStream = fs.createWriteStream(logPath, { flags: 'a' });
+    // A log that cannot be written must never stop the till from opening: drop the stream and carry on.
+    logStream.on('error', () => { logStream = null; });
+  } catch { logStream = null; }
+  const startService = (stream) => spawn(process.execPath, [serverPath], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_ENV: 'production' },
-    stdio: logStream ? ['ignore', logStream, logStream] : 'ignore',
+    stdio: stream ? ['ignore', stream, stream] : 'ignore',
     windowsHide: true,
   });
+  try {
+    server = startService(logStream);
+  } catch {
+    server = startService(null);
+  }
   server.on('exit', (code) => { if (!quitting && code !== 0) dialog.showMessageBox({ type: 'error', title: 'توقفت خدمة الفرع', message: `تم إيقاف الخدمة المحلية برمز ${code ?? 'غير معروف'}.` }); });
   try {
     await waitForServer();

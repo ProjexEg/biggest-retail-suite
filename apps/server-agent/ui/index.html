@@ -34,6 +34,12 @@ pre{background:#111c15;color:#cfe3d5;padding:14px;border-radius:12px;max-height:
   <div id="app" class="hide">
     <nav id="tabs"><button data-t="status" class="on">الحالة</button><button data-t="backups">النسخ الاحتياطية</button><button data-t="settings">الإعدادات</button><button data-t="logs">السجل</button></nav>
     <section data-p="status"><div class="card"><h3>حالة الجهاز</h3><div class="kv" id="statusKv"></div></div>
+      <div class="card"><h3>النسخة المحلية من قاعدة البيانات</h3>
+        <p style="color:var(--mut);margin-top:0">نسخة كاملة من قاعدة البيانات السحابية على هذا الجهاز، ثم كل تغيير بعدها. بها يشتغل السيرفر بدون إنترنت. تحتاج رابط القاعدة السحابية ومفتاح تشفير النسخ، وبعد أول نسخة كاملة تُؤخذ نسخة مشفّرة تلقائيًا لأن الجهاز يحمل بيانات العملاء.</p>
+        <div class="kv" id="repKv"></div>
+        <div class="row" style="margin-top:12px"><button class="btn pri" id="repStart">بدء النسخ الكامل</button><button class="btn" id="repStop">إيقاف</button><button class="btn" id="repRefresh">تحديث</button></div>
+        <div id="repMsg" style="margin-top:10px"></div>
+      </div>
       <div class="card"><h3>حساب مسؤول السيرفر</h3>
         <p style="color:var(--mut);margin-top:0">حساب منفصل باسم صاحبه، بصلاحيات السيرفر فقط. الأدمن أو السوبر أدمن هو من ينشئه ويغيّر كلمة مروره. من غير إنترنت، كلمة مرور المسؤول المحلي تفتح الواجهة، والصلاحيات تفضل زي آخر مرة.</p>
         <div id="opStatus" class="kv" style="margin-bottom:12px"></div>
@@ -71,6 +77,9 @@ pre{background:#111c15;color:#cfe3d5;padding:14px;border-radius:12px;max-height:
         + صور المنتجات: بيحفظ كمان نسخة حفظ مشفّرة من الصور، والصور الأصلية تفضل على السحابة (R2) — النسخة دي للحفظ فقط، ومش بترجع الصور للمنتجات.</small>
       </label>
       <label style="grid-column:1/-1">رابط قاعدة البيانات المحلية (PostgreSQL)<input name="localDatabaseUrl" dir="ltr" placeholder="postgresql://user:pass@127.0.0.1:5432/retail_mirror"><div class="row"><button type="button" class="btn" id="testDb">اختبار الاتصال</button></div></label>
+        <label style="grid-column:1/-1">رابط قاعدة البيانات السحابية (للنسخة الكاملة)<input name="cloudDatabaseUrl" dir="ltr" placeholder="postgresql://postgres:...@db.xxxx.supabase.co:5432/postgres"><small>الاتصال المباشر بقاعدة Supabase، لا الـ pooler: النسخ الكامل يقرأ تغييرات الجداول من هناك.</small></label>
+        <label>الفاصل بين مزامنات النسخة المحلية (ثانية)<input name="replicaIntervalSeconds" type="number" min="5" max="3600"></label>
+        <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" name="replicaEnabled" value="1" style="width:auto"> تشغيل النسخة المحلية تلقائيًا بعد إعادة التشغيل</label>
         <label style="grid-column:1/-1">مسار pg_dump<input name="pgDumpPath" dir="ltr" placeholder="C:\Program Files\PostgreSQL\17\bin\pg_dump.exe"></label>
         <label>مفتاح تشفير النسخ<input name="backupEncryptionKey" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"><small>32 حرفًا على الأقل. احفظه في مكان آمن: بدونه لا تُفتح النسخ.</small></label>
         <label>رمز الـ API<input name="apiToken" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"></label>
@@ -102,7 +111,7 @@ function showLogin(needs){$('#app').classList.add('hide');$('#logout').classList
  if(needs!==undefined){$('#loginTitle').textContent=needs?'إنشاء كلمة مرور المسؤول':'تسجيل دخول المسؤول';$('#loginHint').textContent=needs?'أول تشغيل: اختر كلمة مرور قوية (8 أحرف على الأقل).':'';$('#loginBtn').textContent=needs?'حفظ ودخول':'دخول'}}
 async function boot(){const s=await fetch('/ui/api/session').then(r=>r.json());if(!s.authenticated)return showLogin(s.needsPassword);await load()}
 async function load(){state=await api('/ui/api/state');$('#loginBox').classList.add('hide');$('#app').classList.remove('hide');$('#logout').classList.remove('hide');render()}
-function render(){const h=state.health||{},c=state.config;
+function render(){replicaRender();const h=state.health||{},c=state.config;
  $('#statusKv').innerHTML=[['الاتصال بالقاعدة',h.databaseConfigured?(h.databaseOk?'<span class="pill ok">متصلة</span>':'<span class="pill bad">فشل الاتصال</span>'):'<span class="pill bad">غير مضبوطة</span>'],
  ['أداة pg_dump',h.backupTool?.available?'<span class="pill ok">جاهزة</span>':'<span class="pill bad">'+esc(h.backupTool?.error||'غير متاحة')+'</span>'],
  ['مكان البيانات','<span dir="ltr">'+esc(h.dataPath)+'</span>'],['مكان النسخ','<span dir="ltr">'+esc(h.backupPath)+'</span>'],
@@ -112,8 +121,24 @@ function render(){const h=state.health||{},c=state.config;
  ['رمز الـ API',c.apiToken?'<span class="pill ok">مضبوط</span>':'<span class="pill bad">غير مضبوط</span>']].map(([a,b])=>`<span>${a}</span><span>${b}</span>`).join('');
  $('#rsFile').innerHTML=state.backups.map(b=>`<option value="${esc(b.file)}">${esc(b.file)}</option>`).join('');
  $('#bkRows').innerHTML=state.backups.length?state.backups.map(b=>`<tr><td dir="ltr">${esc(b.file)}</td><td>${size(b.bytes)}</td><td>${new Date(b.modifiedAt).toLocaleString('ar-EG')}</td><td><button class="btn" data-v="${esc(b.file)}">تحقق</button></td></tr>`).join(''):'<tr><td colspan="4">لا توجد نسخ بعد.</td></tr>';
- $('#cfgPath').textContent=state.runningConfigFile;const f=$('#form');for(const k of ['dataDir','backupDir','offsiteDir','cloudApiUrl','port','timezone','localDatabaseUrl','pgDumpPath','keepDaily','keepWeekly','keepMonthly','dailyCron','weeklyCron','monthlyCron'])f.elements[k].value=c[k]??''
+ $('#cfgPath').textContent=state.runningConfigFile;const f=$('#form');for(const k of ['dataDir','backupDir','offsiteDir','cloudApiUrl','port','timezone','localDatabaseUrl','cloudDatabaseUrl','replicaIntervalSeconds','pgDumpPath','keepDaily','keepWeekly','keepMonthly','dailyCron','weeklyCron','monthlyCron'])f.elements[k].value=c[k]??''
+ const repOn=f.elements.replicaEnabled; if(repOn) repOn.checked=c.replicaEnabled!==false
  const media=f.elements.backupIncludeMedia; if(media){const want=c.backupIncludeMedia?'1':'0';[...media].forEach(r=>{r.checked=r.value===want})}}
+async function replicaRender(){try{const r=await api('/ui/api/replica');const pill=(v,ok)=>`<span class="pill ${ok?'ok':'bad'}">${esc(v)}</span>`;
+ const phase={idle:'لم تبدأ',snapshot:'نسخ كامل جارٍ',catchup:'متابعة التغييرات',stopped:'متوقفة',error:'خطأ'}[r.phase]||r.phase;
+ $('#repKv').innerHTML=[['الحالة',pill(phase,r.phase==='catchup')],
+  ['رابط القاعدة السحابية',r.cloudConfigured?pill('مضبوط',true):pill('غير مضبوط',false)],
+  ['مفتاح التشفير',r.encryptionReady?pill('مضبوط',true):pill('غير مضبوط — لن تبدأ',false)],
+  ['الجداول المنسوخة',`${r.tablesCopied} من ${r.tablesTotal}`],['الصفوف المنسوخة',esc(r.rowsCopied)],
+  ['تغييرات مطبقة',esc(r.rowsApplied)],['آخر متابعة',r.lastApplyAt?new Date(r.lastApplyAt).toLocaleString('ar-EG'):'—'],
+  ['تأخر السحابة',r.lagSeconds===null?'—':esc(r.lagSeconds)+' ثانية'],
+  ['آخر نسخة مشفّرة',r.lastBackupFile?`<span dir="ltr">${esc(r.lastBackupFile)}</span>`:'—'],
+  ['آخر خطأ',r.lastError?pill(r.lastError,false):'—']].map(([a,b])=>`<span>${a}</span><span>${b}</span>`).join('');
+}catch(e){$('#repKv').innerHTML=`<span>الحالة</span><span class="pill bad">${esc(e.message)}</span>`}}
+const repSay=(t,bad)=>{const n=$('#repMsg');n.innerHTML=`<div class="pill ${bad?'bad':'ok'}">${esc(t)}</div>`;setTimeout(()=>{n.innerHTML=''},8000)};
+$('#repStart').onclick=async()=>{if(!confirm('سيبدأ نسخ كامل من قاعدة البيانات السحابية إلى هذا الجهاز، ثم نسخة مشفّرة. قد يستغرق دقائق. متابعة؟'))return;$('#repStart').disabled=true;repSay('جارٍ النسخ الكامل…');try{await api('/ui/api/replica/start',{method:'POST'});repSay('تم النسخ الكامل، والمتابعة شغالة.');await replicaRender()}catch(x){repSay(x.message,true)}$('#repStart').disabled=false};
+$('#repStop').onclick=async()=>{try{await api('/ui/api/replica/stop',{method:'POST'});repSay('تم الإيقاف.');await replicaRender()}catch(x){repSay(x.message,true)}};
+$('#repRefresh').onclick=()=>replicaRender();
 $('#loginBtn').onclick=async()=>{try{await api('/ui/api/login',{method:'POST',body:{password:$('#pw').value}});$('#pw').value='';await load()}catch(e){say(e.message,'err')}};
 $('#pw').addEventListener('keydown',e=>{if(e.key==='Enter')$('#loginBtn').click()});
 $('#logout').onclick=async()=>{await api('/ui/api/logout',{method:'POST'});boot()};
@@ -121,7 +146,7 @@ $('#tabs').onclick=async e=>{const t=e.target.dataset.t;if(!t)return;$$('#tabs b
 document.addEventListener('click',async e=>{const b=e.target.dataset?.b,v=e.target.dataset?.v;
  if(b){e.target.disabled=true;say('جارٍ إنشاء النسخة… قد يستغرق دقائق.');try{const r=await api('/ui/api/backup',{method:'POST',body:{label:b}});say('تمت النسخة: '+esc(r.file||''));await load()}catch(x){say(x.message,'err')}e.target.disabled=false}
  if(v){try{await api('/ui/api/verify',{method:'POST',body:{file:v}});say('النسخة سليمة ويمكن فكّها.')}catch(x){say(x.message,'err')}}});
-$('#form').onsubmit=async e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.target).entries());body.backupIncludeMedia=String(body.backupIncludeMedia||'0')==='1';for(const k of ['port','keepDaily','keepWeekly','keepMonthly'])body[k]=Number(body[k]);
+$('#form').onsubmit=async e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.target).entries());body.backupIncludeMedia=String(body.backupIncludeMedia||'0')==='1';body.replicaEnabled=Boolean(body.replicaEnabled);for(const k of ['port','keepDaily','keepWeekly','keepMonthly'])body[k]=Number(body[k]);
  try{const r=await api('/ui/api/config',{method:'PUT',body});say('تم الحفظ. أعد تشغيل السيرفر لتسري التغييرات.');e.target.elements.newPassword.value='';e.target.elements.currentPassword.value='';e.target.elements.backupEncryptionKey.value='';e.target.elements.apiToken.value='';e.target.elements.cloudReportToken.value='';await load()}catch(x){say(x.message,'err')}};
 $('#testDb').onclick=async()=>{try{const r=await api('/ui/api/test-db',{method:'POST',body:{url:$('#form').elements.localDatabaseUrl.value}});say(esc(r.message))}catch(x){say(x.message,'err')}};
 $('#genKey').onclick=async()=>{const r=await api('/ui/api/generate-secret',{method:'POST'});$('#form').elements.backupEncryptionKey.type='text';$('#form').elements.backupEncryptionKey.value=r.secret;say('انسخ المفتاح واحفظه في مكان آمن قبل الحفظ.')};

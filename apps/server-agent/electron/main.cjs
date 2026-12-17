@@ -18,10 +18,40 @@ function port() {
   return Number(process.env.SERVER_AGENT_PORT || 4399);
 }
 
+// --background: started by the machine itself (scheduled task at boot) instead of by a person. No
+// window, no tray, no dialogs - a dialog nobody can see would hang the start - and everything goes to
+// a log file. The Express service is kept alive here, so the machine has the server running even when
+// nobody is signed in.
+const BACKGROUND = process.argv.includes('--background');
+
+// A start that nobody can see must still leave a trace. This runs before anything else, so the next
+// person to look at a machine where the server "did not start" has the first line of the story even if
+// the program dies during startup, and even when ProgramData is not writable (it falls back to temp).
+function bootstrapLog(message) {
+  const line = `${new Date().toISOString()} [bootstrap] ${message}\n`;
+  for (const target of [path.join(CONFIG_DIR, 'bootstrap.log'), path.join(os.tmpdir(), 'biggest-server-agent-bootstrap.log')]) {
+    try { fs.mkdirSync(path.dirname(target), { recursive: true }); fs.appendFileSync(target, line); return; } catch { /* try the next place */ }
+  }
+}
+// No GPU work is needed for a server, and skipping it avoids GPU failures on a machine with nobody
+// signed in. This has to run before the app is ready, not inside whenReady, or Electron throws and the
+// service is never started.
+if (BACKGROUND) app.disableHardwareAcceleration();
+bootstrapLog(`start argv=${JSON.stringify(process.argv.slice(1))} background=${BACKGROUND} config=${CONFIG_FILE} exe=${process.execPath}`);
+process.on('uncaughtException', (error) => bootstrapLog(`uncaught: ${error && error.stack ? error.stack : String(error)}`));
+process.on('unhandledRejection', (reason) => bootstrapLog(`unhandled rejection: ${String(reason)}`));
 let win = null;
 let tray = null;
 let child = null;
 let quitting = false;
+let restartDelay = 2000;
+let restartTimer = null;
+
+function logLine(message) {
+  const line = `${new Date().toISOString()} ${message}\n`;
+  try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); fs.appendFileSync(path.join(CONFIG_DIR, 'server-agent.log'), line); } catch { /* logging must never stop the server */ }
+  if (!BACKGROUND) console.log(line.trim());
+}
 const url = () => `http://127.0.0.1:${port()}/`;
 
 async function waitForServer(timeoutMs = 25000) {
@@ -37,19 +67,47 @@ async function waitForServer(timeoutMs = 25000) {
 }
 
 function startServer() {
-  const entry = path.join(ROOT, 'dist', 'index.js');
+  // Inside the installer the program lives in app.asar, which is an archive, not a folder: it cannot be a
+  // working directory, and a plain Node process cannot run a script from inside it. The service's files
+  // are unpacked next to it (see asarUnpack), so the service starts from real files on disk.
+  const unpacked = ROOT.includes('app.asar') ? ROOT.replace('app.asar', 'app.asar.unpacked') : ROOT;
+  const entry = path.join(unpacked, 'dist', 'index.js');
   if (!fs.existsSync(entry)) {
-    dialog.showMessageBox({ type: 'error', title: 'ملفات البرنامج غير مكتملة', message: 'لم يتم العثور على dist/index.js داخل البرنامج.' });
+    logLine(`service entry missing: ${entry}`);
+    if (!BACKGROUND) dialog.showMessageBox({ type: 'error', title: 'ملفات البرنامج غير مكتملة', message: 'لم يتم العثور على dist/index.js داخل البرنامج.' });
     return;
   }
+  bootstrapLog(`spawning the service: ${entry}`);
+  // The service's own words go to its log too. With stdio ignored, a service that dies on a missing
+  // module or a bad config left nothing behind but "service exited with 1".
+  const serviceLog = fs.createWriteStream(path.join(CONFIG_DIR, 'service-output.log'), { flags: 'a' });
   child = spawn(process.execPath, [entry], {
-    cwd: ROOT,
+    cwd: unpacked,
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_ENV: 'production' },
-    stdio: 'ignore',
+    stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
+  child.stdout.pipe(serviceLog);
+  child.stderr.pipe(serviceLog);
+  child.on('error', (error) => bootstrapLog(`the service could not be started: ${error && error.message ? error.message : String(error)}`));
+  logLine(`service started (pid ${child.pid})`);
   child.on('exit', (code) => {
-    if (!quitting) dialog.showMessageBox({ type: 'error', title: 'توقفت خدمة النسخ الاحتياطي', message: `توقف السيرفر برمز ${code ?? 'غير معروف'}. افتح السجل من الواجهة أو أعد التشغيل.` });
+    bootstrapLog(`service exited with ${code ?? 'unknown'}`);
+    if (quitting) return;
+    logLine(`service exited with ${code ?? 'unknown'}`);
+    if (!BACKGROUND) {
+      dialog.showMessageBox({ type: 'error', title: 'توقفت خدمة النسخ الاحتياطي', message: `توقف السيرفر برمز ${code ?? 'غير معروف'}. افتح السجل من الواجهة أو أعد التشغيل.` });
+      return;
+    }
+    // Nobody is watching in background mode, so the program brings the service back itself, backing
+    // off when it keeps dying so a broken configuration cannot spin the machine.
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => {
+      if (quitting) return;
+      logLine(`restarting the service after ${restartDelay} ms`);
+      startServer();
+      restartDelay = Math.min(restartDelay * 2, 60_000);
+    }, restartDelay);
   });
 }
 
@@ -72,7 +130,21 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url: target }) => { shell.openExternal(target); return { action: 'deny' }; });
 }
 
+// One program per machine. The boot task starts it, and a person double-clicking the shortcut must not
+// start a second copy that fights for the port - that copy just wakes the running one.
+const singleInstance = app.requestSingleInstanceLock();
+app.on('second-instance', () => { if (!BACKGROUND) showWindow(); });
+
 app.whenReady().then(async () => {
+  bootstrapLog(`ready: singleInstance=${singleInstance} port=${port()}`);
+  if (!singleInstance) { bootstrapLog('another copy is already running; this one exits'); app.quit(); return; }
+  if (BACKGROUND) {
+    // Started by the machine: run the service and stay out of the way.
+    startServer();
+    const ready = await waitForServer();
+    logLine(ready ? 'background start: service answering' : 'background start: service did not answer yet');
+    return;
+  }
   app.setLoginItemSettings({ openAtLogin: true });
   startServer();
   const ready = await waitForServer();
@@ -92,5 +164,5 @@ app.whenReady().then(async () => {
   tray.on('double-click', showWindow);
 });
 
-app.on('before-quit', () => { quitting = true; try { child?.kill(); } catch {} if (tray) tray.destroy(); });
+app.on('before-quit', () => { quitting = true; clearTimeout(restartTimer); try { child?.kill(); } catch {} if (tray) tray.destroy(); });
 app.on('window-all-closed', () => {});

@@ -23,8 +23,16 @@ create table if not exists mirror_state(key text primary key, value text not nul
 const state = (key: string) => (db.prepare('select value from mirror_state where key=?').get(key) as any)?.value as string | undefined;
 const setState = (key: string, value: string) => db.prepare('insert into mirror_state(key,value) values(?,?) on conflict(key) do update set value=excluded.value').run(key, value);
 
-type MirrorTable = 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances';
+type MirrorTable = 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees' | 'schedule' | 'points';
 
+/** Today's rota: which shift each person is on, so the attendance card can show its window. */
+export function scheduleQuery(weekday: number) {
+  return `employee_weekly_schedule?select=employee_id,off_day,weekday,attendance_schedules(name,start_time,end_time)&weekday=eq.${weekday}&limit=500`;
+}
+/** The branch's own staff, so the attendance screen lists people who never clocked in as the website does. */
+export function employeesQuery(branchId: string) {
+  return `profiles?select=id,full_name,role,branch_id,active&branch_id=eq.${branchId}&order=full_name.asc&limit=500`;
+}
 /** The branch's own stock rows; the location comes from the context saved at sign-in. */
 export function balancesQuery(locationId: string, withSizePrice = true) {
   const sizePrice = withSizePrice ? 'price_minor,' : '';
@@ -43,7 +51,26 @@ const QUERIES: Record<MirrorTable, string> = {
   shifts: 'cash_shifts?select=id,cashier_id,opened_at,closed_at,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor,reviewed_at,review_note,force_closed,profiles!cash_shifts_cashier_id_fkey(full_name),branches(name)&order=opened_at.desc&limit=100',
   transfers: 'transfers?select=id,document_no,status,created_at,from:locations!transfers_from_location_fkey(id,name,branch_id),to:locations!transfers_to_location_fkey(id,name,branch_id),transfer_lines(variant_id,quantity_sent,quantity_received,variants(sku,size,color_name,models(name)))&order=created_at.desc&limit=100',
   balances: '', // built per branch at refresh time: balancesQuery(locationId)
+  employees: '', // built per branch at refresh time: employeesQuery(branchId)
+  schedule: '', // built per day at refresh time: scheduleQuery(weekday)
+  points: '', // read through the attendance_month_report function, not a select
 };
+
+// A screen that only ever sees the newest 200 rows is not the same screen as the website: the branch's
+// own invoices run past that. Read every page the account is allowed to see, up to a sane ceiling.
+const PAGE_SIZE = 500;
+const MAX_ROWS = 5000;
+async function selectAllRows(query: string, accessToken: string): Promise<any[]> {
+  const bare = query.replace(/&limit=\d+/, '');
+  const out: any[] = [];
+  for (let offset = 0; offset < MAX_ROWS; offset += PAGE_SIZE) {
+    const rows = await selectRows(`${bare}&limit=${PAGE_SIZE}&offset=${offset}`, accessToken);
+    if (!Array.isArray(rows)) throw new Error('MIRROR_BAD_RESPONSE');
+    out.push(...rows);
+    if (rows.length < PAGE_SIZE) break;
+  }
+  return out;
+}
 
 let running: Promise<{ ok: boolean; error?: string }> | null = null;
 
@@ -53,9 +80,15 @@ export function mirrorAge(): { ageMs: number | null; fetchedAt: string | null; e
   return { ageMs, fetchedAt, error: state('last_error') || null };
 }
 
+/** The refresh window is a request budget, not a correctness rule: a stale copy is still usable. */
+export function mirrorRefreshWindowMs() {
+  const minutes = Number(process.env.BRANCH_MIRROR_REFRESH_MINUTES || 10);
+  return Math.max(1, Number.isFinite(minutes) ? minutes : 10) * 60_000;
+}
+
 export function mirrorIsStale() {
   const { ageMs } = mirrorAge();
-  return ageMs === null || ageMs > MIRROR_TTL_MS;
+  return ageMs === null || ageMs > mirrorRefreshWindowMs();
 }
 
 /** Rows of one mirrored table, exactly the shape the website returned. */
@@ -90,12 +123,17 @@ function store(table: MirrorTable, rows: any[]) {
 
 /** Replay what was recorded offline: transfer requests, in the order they were made. */
 async function replayQueued(session: StaffSession): Promise<{ sent: number; rejected: number }> {
-  const pending = db.prepare("select id,payload,attempts from cloud_outbox where status='pending' order by created_at limit ?").all(REPLAY_LIMIT) as any[];
+  const pending = db.prepare("select id,kind,payload,attempts from cloud_outbox where status='pending' order by created_at limit ?").all(REPLAY_LIMIT) as any[];
   let sent = 0, rejected = 0;
   for (const item of pending) {
     const payload = JSON.parse(item.payload);
     try {
-      await rpc('create_stock_transfer', {
+      if (item.kind === 'transfer.request.warehouse') await rpc('request_from_warehouse', { p_variant: payload.variantId, p_quantity: payload.quantity }, session.accessToken);
+      else if (item.kind === 'transfer.approve') await rpc('approve_stock_transfer', { p_transfer: payload.transferId }, session.accessToken);
+      else if (item.kind === 'transfer.dispatch') await rpc('dispatch_stock_transfer', { p_transfer: payload.transferId }, session.accessToken);
+      else if (item.kind === 'transfer.receive') await rpc('receive_stock_transfer', { p_transfer: payload.transferId, p_lines: payload.lines }, session.accessToken);
+      else if (item.kind === 'transfer.refuse') await rpc('refuse_stock_transfer', { p_transfer: payload.transferId, p_reason: payload.reason || null }, session.accessToken);
+      else await rpc('create_stock_transfer', {
         p_from: payload.fromLocationId, p_to: payload.toLocationId, p_document_no: null,
         p_lines: payload.lines,
       }, session.accessToken);
@@ -138,15 +176,26 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
           db.prepare("insert into meta(key,value) values('branch_location_id',?) on conflict(key) do update set value=excluded.value").run(own.id);
         }
       }
-      const tables = (Object.keys(QUERIES) as MirrorTable[]).filter((table) => table !== 'balances' || locationId);
+      const branchId = session.staff.branchId || '';
+      const weekday = new Date().getDay();
+      const tables = (Object.keys(QUERIES) as MirrorTable[]).filter((table) => (table !== 'balances' || locationId) && (table !== 'employees' || branchId));
       const results = await Promise.all(tables.map(async (table) => {
-        const query = table === 'balances' ? balancesQuery(locationId) : QUERIES[table];
+        if (table === 'points') {
+          // The month's points come from the website's own report function: same numbers, same meaning.
+          const now = new Date();
+          const rows = await rpc('attendance_month_report', { p_year: now.getFullYear(), p_month: now.getMonth() + 1, p_branch: null, p_cumulative: false }, session.accessToken);
+          return { table, rows: Array.isArray(rows) ? rows : [] };
+        }
+        const query = table === 'balances' ? balancesQuery(locationId)
+          : table === 'employees' ? employeesQuery(branchId)
+          : table === 'schedule' ? scheduleQuery(weekday)
+          : QUERIES[table];
         let rows: any;
         try {
-          rows = await selectRows(query, session.accessToken);
+          rows = await selectAllRows(query, session.accessToken);
         } catch (error) {
           if (table !== 'balances' || !missingSizePrice(error)) throw error;
-          rows = await selectRows(balancesQuery(locationId, false), session.accessToken);
+          rows = await selectAllRows(balancesQuery(locationId, false), session.accessToken);
         }
         if (!Array.isArray(rows)) throw new Error(`MIRROR_BAD_RESPONSE:${table}`);
         return { table, rows };
@@ -166,6 +215,25 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
     }
   })();
   return running;
+}
+
+/**
+ * A transfer decision taken while offline: recorded now, sent when the network is back. Receiving and
+ * refusing are here too - a branch that cannot record what arrived has to open a paper book, which is
+ * exactly what this program exists to replace.
+ */
+export function queueTransferAction(action: 'approve' | 'dispatch' | 'receive' | 'refuse', transferId: string, extra: { lines?: Array<{ variantId: string; quantity: number }>; reason?: string } = {}) {
+  const id = crypto.randomUUID();
+  db.prepare("insert into cloud_outbox(id,kind,payload,created_at) values(?,?,?,?)")
+    .run(id, `transfer.${action}`, JSON.stringify({ transferId, ...extra }), new Date().toISOString());
+  return id;
+}
+
+/** A blind request for the warehouse, recorded while offline and sent on reconnect. */
+export function queueWarehouseRequest(variantId: string, quantity: number) {
+  const id = crypto.randomUUID();
+  db.prepare("insert into cloud_outbox(id,kind,payload,created_at) values(?,?,?,?)").run(id, 'transfer.request.warehouse', JSON.stringify({ variantId, quantity }), new Date().toISOString());
+  return id;
 }
 
 export function queueTransfer(payload: { fromLocationId: string; toLocationId: string; lines: Array<{ variantId: string; quantity: number }> }) {

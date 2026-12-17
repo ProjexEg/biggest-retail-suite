@@ -53,7 +53,10 @@ function upsertPage(deps: BootstrapDeps, entity: BootstrapEntity, items: any[], 
     const st = db.prepare(`insert into variants(id,product_id,sku,size,color,barcode,active,price_minor) values(?,?,?,?,?,?,?,?)
       on conflict(id) do update set product_id=excluded.product_id,sku=excluded.sku,size=excluded.size,color=excluded.color,barcode=excluded.barcode,active=excluded.active,price_minor=excluded.price_minor`);
     for (const v of items) {
-      const sizePrice = v.price_minor === null || v.price_minor === undefined || v.price_minor === '' ? null : Number(v.price_minor);
+      // priceMinor in the page payload, price_minor in the table: take whichever is there, and treat
+      // absent or null as "no size price" while keeping 0 as a real price.
+      const rawPrice = v.priceMinor ?? v.price_minor;
+      const sizePrice = rawPrice === null || rawPrice === undefined || rawPrice === '' ? null : Number(rawPrice);
       st.run(v.id, v.model_id, v.sku, v.size, v.color_name, v.barcode || null, v.active ? 1 : 0, Number.isFinite(sizePrice as number) ? sizePrice : null);
     }
   } else if (entity === 'customers') {

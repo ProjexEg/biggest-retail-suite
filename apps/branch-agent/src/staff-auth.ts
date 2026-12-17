@@ -9,6 +9,7 @@
  * Nothing here is a second account system: one person, one branch account, one set of data.
  */
 import crypto from 'node:crypto';
+import * as clock from './clock.js';
 import { db } from './db.js';
 import { supabaseAnonKey, supabaseUrl, userAgent } from './config.js';
 
@@ -26,9 +27,18 @@ export type StaffSession = {
 };
 
 const SESSION_HOURS = 12;
-// How long a cached password keeps working with no internet. Short on purpose: a password changed
-// on the website has to win within a week, not a month.
-const OFFLINE_DAYS = 7;
+// How long a cached password keeps working with no internet.
+//
+// A branch machine can be offline for weeks. Locking the till out of its own data because a password
+// was changed at head office while the shop had no internet is worse than the risk it guards against,
+// so the default is a year and BRANCH_OFFLINE_CREDENTIAL_DAYS can shorten or lengthen it. Past the
+// window the person still signs in - the till keeps trading - and the answer says the credential is
+// old so the screen can ask for a fresh sign-in at the first chance.
+const OFFLINE_DAYS_DEFAULT = 365;
+function offlineDays(): number {
+  const configured = Number(process.env.BRANCH_OFFLINE_CREDENTIAL_DAYS || OFFLINE_DAYS_DEFAULT);
+  return Number.isFinite(configured) && configured > 0 ? configured : OFFLINE_DAYS_DEFAULT;
+}
 
 export const STAFF_SIGNIN_ENABLED = process.env.BRANCH_STAFF_SIGNIN !== '0';
 
@@ -51,15 +61,27 @@ export function rememberCredential(staff: StaffIdentity, password: string) {
     .run(staff.userId, staff.email.toLowerCase(), staff.displayName, staff.role, staff.branchId, hash, salt, iterations, new Date().toISOString());
 }
 
-export function verifyCachedCredential(email: string, password: string): StaffIdentity | null {
+export type CachedCredential = StaffIdentity & { credentialAgeDays?: number; credentialExpired?: boolean };
+
+/** Whether this machine has ever signed this person in, regardless of the password offered now. */
+export function hasCachedCredential(email: string): boolean {
+  return Boolean(db.prepare('select 1 from staff_credentials where email=?').get(email.toLowerCase()));
+}
+
+export function verifyCachedCredential(email: string, password: string): CachedCredential | null {
   const row = db.prepare('select * from staff_credentials where email=?').get(email.toLowerCase()) as any;
   if (!row) return null;
-  const verifiedAt = Date.parse(row.verified_at || '');
-  if (!Number.isFinite(verifiedAt) || Date.now() - verifiedAt > OFFLINE_DAYS * 86_400_000) return null;
   const candidate = Buffer.from(hashPassword(password, row.salt, Number(row.iterations)), 'hex');
   const expected = Buffer.from(row.password_hash, 'hex');
   if (candidate.length !== expected.length || !crypto.timingSafeEqual(candidate, expected)) return null;
-  return { userId: row.user_id, email: row.email, displayName: row.display_name, role: row.role, branchId: row.branch_id, companyId: null };
+  const identity: StaffIdentity = { userId: row.user_id, email: row.email, displayName: row.display_name, role: row.role, branchId: row.branch_id, companyId: null };
+  const verifiedAt = Date.parse(row.verified_at || '');
+  const ageDays = Number.isFinite(verifiedAt) ? (Date.now() - verifiedAt) / 86_400_000 : null;
+  if (ageDays !== null && ageDays > offlineDays()) {
+    // The password still matches; it is only old. The shop keeps selling and the screen says so.
+    return { ...identity, credentialAgeDays: Math.round(ageDays), credentialExpired: true };
+  }
+  return ageDays === null ? identity : { ...identity, credentialAgeDays: Math.round(ageDays) };
 }
 
 type Tokens = { accessToken: string; refreshToken: string; accessExpiresAt: string };
@@ -73,13 +95,13 @@ export function openSession(staff: StaffIdentity, tokens?: Tokens) {
   }
   const token = crypto.randomBytes(32).toString('hex');
   const id = crypto.randomUUID();
-  const now = new Date();
+  const now = clock.now();
   db.prepare(`insert into staff_sessions(id,user_id,email,display_name,role,branch_id,company_id,permissions,token_hash,access_token,refresh_token,access_expires_at,created_at,expires_at,offline_until,revoked_at)
     values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,null)`)
     .run(id, staff.userId, staff.email, staff.displayName, staff.role, staff.branchId, staff.companyId, JSON.stringify(staff.permissions || []),
       sha256(token), tokens?.accessToken || null, tokens?.refreshToken || null, tokens?.accessExpiresAt || null,
       now.toISOString(), new Date(now.getTime() + SESSION_HOURS * 3_600_000).toISOString(),
-      new Date(now.getTime() + OFFLINE_DAYS * 86_400_000).toISOString());
+      new Date(now.getTime() + Math.max(offlineDays(), 1) * 86_400_000).toISOString());
   return { token, expiresAt: new Date(now.getTime() + SESSION_HOURS * 3_600_000).toISOString(), staff: publicStaff(staff) };
 }
 
@@ -96,7 +118,8 @@ function sessionRow(token?: string) {
   if (!token) return null;
   const row = db.prepare('select * from staff_sessions where token_hash=? and revoked_at is null').get(sha256(token)) as any;
   if (!row) return null;
-  if (Date.parse(row.expires_at) <= Date.now()) return null;
+  // Judged by the shop's time: a PC whose clock is fast must not throw the cashier out mid-shift.
+  if (Date.parse(row.expires_at) <= clock.now().getTime()) return null;
   return row;
 }
 
@@ -110,13 +133,13 @@ export async function resolveStaff(token?: string): Promise<StaffSession | null>
   let accessToken = row.access_token as string | null;
   const expiresAt = row.access_expires_at ? Date.parse(row.access_expires_at) : 0;
   let offline = false;
-  if (row.refresh_token && (!accessToken || !expiresAt || expiresAt - Date.now() < 60_000)) {
+  if (row.refresh_token && (!accessToken || !expiresAt || expiresAt - clock.now().getTime() < 60_000)) {
     const refreshed = await refreshTokens(row.refresh_token);
     if (refreshed) {
       accessToken = refreshed.accessToken;
       db.prepare('update staff_sessions set access_token=?,refresh_token=?,access_expires_at=? where id=?')
         .run(refreshed.accessToken, refreshed.refreshToken, refreshed.accessExpiresAt, row.id);
-    } else if (!accessToken || (expiresAt && expiresAt <= Date.now())) {
+    } else if (!accessToken || (expiresAt && expiresAt <= clock.now().getTime())) {
       offline = true;
     }
   }
@@ -133,6 +156,7 @@ async function refreshTokens(refreshToken: string): Promise<Tokens | null> {
       body: JSON.stringify({ refresh_token: refreshToken }),
       signal: AbortSignal.timeout(10_000),
     });
+    clock.noteServerTime(response.headers.get('date'));
     if (!response.ok) return null;
     const body = await response.json() as { access_token?: string; refresh_token?: string; expires_in?: number };
     if (!body.access_token) return null;

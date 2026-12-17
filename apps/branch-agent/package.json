@@ -1,6 +1,6 @@
 {
   "name": "@suite/branch-agent",
-  "version": "2.8.6",
+  "version": "2.9.2",
   "private": true,
   "type": "module",
   "main": "main.cjs",
@@ -9,7 +9,7 @@
     "build": "node ../../scripts/sync-brand-assets.mjs && tsc -p tsconfig.json",
     "start": "electron .",
     "repair:electron": "node ./node_modules/electron/install.js",
-    "rebuild:native": "electron-builder install-app-deps",
+    "rebuild:native": "node ../../scripts/rebuild-native-for-electron.mjs",
     "package:win": "node scripts/package-win.cjs",
     "lint": "tsc --noEmit -p tsconfig.json",
     "test": "tsx --test src/*.test.ts",

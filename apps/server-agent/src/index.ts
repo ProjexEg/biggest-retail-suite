@@ -14,7 +14,9 @@ import { loadConfig, saveConfig } from './config.js';
 import { apiFetch } from './http.js';
 import { signIn as operatorSignIn, refresh as operatorRefresh, logAction } from './auth.js';
 import { uiRouter } from './ui.js';
+import { lanRouter, localPool } from './lan.js';
 import { decryptEnvelope, encryptEnvelope } from './envelope.js';
+import { Replica, ReplicaNotStarted } from './replica.js';
 
 dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
 
@@ -40,6 +42,21 @@ if (serverToken.length < 32) setupIssues.push('رمز الـ API غير مضبو
 if (backupSecret.length < 32) setupIssues.push('مفتاح تشفير النسخ غير مضبوط أو أقصر من 32 حرفًا');
 if (!pool) setupIssues.push('رابط قاعدة البيانات المحلية غير مضبوط');
 if (setupIssues.length) console.warn('[setup required] ' + setupIssues.join(' | ') + ' — افتح واجهة السيرفر لإكمال الإعداد.');
+
+// The shop machine's full copy of the cloud database: a complete copy once, then every change after it.
+// Off unless a cloud database is configured; a machine that holds customer data must also have the backup
+// encryption key set, or it will not start.
+const replica = new Replica({
+  localPool: () => pool,
+  cloudUrl: () => cfg.cloudDatabaseUrl,
+  backupKeySet: () => cfg.backupEncryptionKey.length >= 32,
+  intervalSeconds: () => cfg.replicaIntervalSeconds,
+  backupNow: async () => {
+    const result = await performBackup('daily');
+    return { file: result.file, bytes: result.bytes, verified: result.verified === true };
+  },
+  log: (message) => console.log(message),
+});
 
 const logBuffer: string[] = [];
 for (const level of ['log', 'warn', 'error'] as const) {
@@ -219,10 +236,17 @@ async function createEncryptedBackup(label: string = 'daily', startedAt = new Da
 }
 
 async function readDump(fileName: string): Promise<Buffer> {
-  if (!/^[a-zA-Z0-9._-]+\.enc$/.test(fileName)) throw new Error('Invalid backup filename.');
-  const envelope = await fs.promises.readFile(path.join(backupDir, fileName));
+  if (!/^[a-zA-Z0-9._-]+\.enc$/.test(fileName)) throw new Error('اسم ملف النسخة غير صحيح.');
+  let envelope: Buffer;
+  try {
+    envelope = await fs.promises.readFile(path.join(backupDir, fileName));
+  } catch (error) {
+    // An operator reads this, so it says what happened and where, in Arabic.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(`ملف النسخة «${fileName}» غير موجود في مجلد النسخ. راجع قائمة النسخ المتاحة.`);
+    throw new Error(`تعذر قراءة ملف النسخة «${fileName}»: ${(error as Error).message}`);
+  }
   const dump = await gunzip(decryptEnvelope(backupSecret, envelope));
-  if (dump.length < 100 || dump.subarray(0, 5).toString('binary') !== 'PGDMP') throw new Error('Decrypted content is not a valid PostgreSQL custom dump.');
+  if (dump.length < 100 || dump.subarray(0, 5).toString('binary') !== 'PGDMP') throw new Error('محتوى النسخة غير صالح: الملف لا يحتوي نسخة PostgreSQL سليمة.');
   return dump;
 }
 
@@ -328,6 +352,7 @@ async function performBackup(label: BackupLabel) {
     await reportToCloud({ status: 'ok', label, file: path.basename(created.file), bytes: created.bytes, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), verified: true, error: offsiteError ? `offsite copy failed: ${offsiteError}` : undefined,
       parts: [{ kind: 'database', name: path.basename(created.file), bytes: created.bytes }, ...(media ? [{ kind: 'media', name: path.basename(media.folder), bytes: media.bytes, files: media.count, failed: media.failed, bytesOfImages: media.total }] : [])],
       note: media ? 'نسخة حفظ للصور فقط — الصور الأصلية على السحابة ولم تُرجع للمنتجات.' : 'قاعدة البيانات فقط.' });
+    try { await replica.recordBackup(created.file, new Date()); } catch { /* the backup is on disk; the status can lag */ }
     return { file: created.file, bytes: created.bytes, startedAt: startedAt.toISOString(), encrypted: true, verified: true, structural: verification.structural, tocEntries: verification.tocEntries, offsite, offsiteError, media };
   } catch (error) {
     if (created) await fs.promises.rm(created.file, { force: true }).catch(() => undefined);
@@ -355,6 +380,16 @@ async function restoreBackup(input: { file: string; targetUrl: string; confirm?:
       const listing = await spawnCapture(tool, ['--list', temporary], process.env);
       if (listing.code !== 0) throw new Error(listing.stderr.trim().slice(0, 400) || 'pg_restore --list failed');
       return { dryRun: true, file: input.file, tocEntries: listing.stdout.split('\n').filter(l => l && !l.startsWith(';')).length };
+    }
+    // The target has to exist already; pg_restore does not create it, and its own message is unreadable.
+    {
+      const probe = new Pool({ connectionString: input.targetUrl, max: 1, connectionTimeoutMillis: 5000 });
+      try { await probe.query('select 1'); }
+      catch (error) {
+        const code = (error as { code?: string }).code;
+        if (code === '3D000') throw new Error(`قاعدة الهدف «${targetName}» غير موجودة. أنشئها أولًا ثم أعد المحاولة، أو استعد إلى قاعدة أخرى.`);
+        throw new Error(`تعذر الوصول إلى قاعدة الهدف «${targetName}»: ${(error as Error).message}`);
+      } finally { await probe.end().catch(() => undefined); }
     }
     let safetyBackup: string | undefined;
     if (live) { const safety = await createEncryptedBackup('pre-restore'); safetyBackup = path.basename(safety.file); }
@@ -400,6 +435,28 @@ async function exportWeekly() {
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '256kb' }));
+
+// The shop's own database and the local network sync, both off unless a local database is configured.
+// Nothing about the existing backup/restore work changes when they are off.
+const localDatabaseUrl = (process.env.LOCAL_DATABASE_URL || '').trim();
+if (localDatabaseUrl && process.env.LAN_SYNC === '1') {
+  const pool = localPool(localDatabaseUrl);
+  app.use(lanRouter({ pool }));
+  console.log('[lan] local network sync mounted on the shop database');
+}
+// A body that is not JSON used to fall through to Express's HTML error page with a stack in it. The
+// server answers its own screens with JSON, so a bad body must come back as JSON too.
+app.use((error: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (error?.type === 'entity.parse.failed' || error instanceof SyntaxError) {
+    res.status(400).json({ error: 'BAD_JSON', message: 'تعذر قراءة الطلب — تأكد من صيغة البيانات.' });
+    return;
+  }
+  if (error?.type === 'entity.too.large') {
+    res.status(413).json({ error: 'BODY_TOO_LARGE', message: 'حجم الطلب أكبر من المسموح.' });
+    return;
+  }
+  next(error);
+});
 async function healthSnapshot() {
   let databaseOk = false;
   if (pool) {
@@ -454,14 +511,24 @@ function storeSession(session: any) { cfg.operatorSession = session; try { saveC
 app.post('/v1/auth/sign-in', requireServerToken, async (req, res) => {
   const email = String(req.body?.email || cfg.operatorEmail || '').trim();
   const password = String(req.body?.password || '');
-  if (!email || password.length < 8) return res.status(400).json({ error: 'CREDENTIALS_REQUIRED', message: 'اكتب بريد حساب مسؤول السيرفر وكلمة المرور.' });
+  // Two different problems, two different answers: an empty field is not the same as a short password,
+  // and the person at the server PC should not have to guess which one they hit.
+  if (!email || !password) return res.status(400).json({ error: 'CREDENTIALS_REQUIRED', message: 'اكتب بريد حساب مسؤول السيرفر وكلمة المرور.' });
+  if (password.length < 8) return res.status(400).json({ error: 'PASSWORD_TOO_SHORT', message: 'كلمة المرور قصيرة — 8 أحرف على الأقل.' });
   try {
     const session = await operatorSignIn(authConfig(), email, password);
     storeSession(session);
     await logAction(authConfig(), session, 'server.signin', 'server_agent', os.hostname(), { userAgent: 'RetailSuiteServer' });
     res.json({ ok: true, email: session.email, permissions: session.permissions });
   } catch (error) {
-    res.status(401).json({ error: 'SIGNIN_FAILED', message: error instanceof Error ? error.message : 'تعذر الدخول.' });
+    const raw = error instanceof Error ? error.message : '';
+    // The website's own wording is English; the person in front of this PC reads Arabic.
+    const message = /invalid login credentials/i.test(raw)
+      ? 'البريد أو كلمة المرور غير صحيحة.'
+      : /fetch failed|network|ENOTFOUND|ECONN|timeout/i.test(raw)
+        ? 'تعذر الوصول للإنترنت. راجع الاتصال وحاول تاني.'
+        : (raw || 'تعذر الدخول.');
+    res.status(401).json({ error: 'SIGNIN_FAILED', message });
   }
 });
 
@@ -490,16 +557,29 @@ app.use(uiRouter({
   restoreBackup: input => restoreBackup(input),
   testDatabase: async url => { const probe = new Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 5000 }); try { const { rows } = await probe.query('select current_database() as db, version() as v'); return `متصل بقاعدة ${rows[0].db}`; } finally { await probe.end().catch(() => undefined); } },
   logs: () => logBuffer,
+  replicaStatus: () => replica.status(),
+  replicaStart: () => replica.start(),
+  replicaStop: () => replica.stop(),
   restart: () => { console.log('[restart requested from UI]'); process.exit(0); },
 }));
 
 app.post('/admin/backup', requireServerToken, async (req, res) => {
   const label = req.body?.label;
-  if (label !== undefined && !['daily', 'weekly', 'monthly'].includes(label)) return res.status(400).json({ error: 'INVALID_BACKUP_LABEL' });
+  if (label !== undefined && !['daily', 'weekly', 'monthly'].includes(label)) {
+    return res.status(400).json({ error: 'INVALID_BACKUP_LABEL', message: 'نوع النسخة لازم يكون daily أو weekly أو monthly.' });
+  }
   try {
     res.json({ ok: true, ...(await performBackup(label || 'daily')) });
   } catch (error) {
-    res.status(503).json({ error: error instanceof Error ? error.message : 'BACKUP_FAILED' });
+    const raw = error instanceof Error ? error.message : 'BACKUP_FAILED';
+    // The screen in front of the operator is Arabic; pg_dump's own words go to the log, not the screen.
+    console.error(`[backup] failed: ${raw.slice(0, 400)}`);
+    const message = /connection refused|could not connect|could not translate host|timeout|no route to host|ENOTFOUND/i.test(raw)
+      ? 'تعذر الاتصال بقاعدة البيانات. راجع رابط القاعدة في الإعدادات واتأكد إن سيرفر القاعدة شغال.'
+      : /pg_dump|pg_restore/i.test(raw)
+        ? 'أداة النسخ الاحتياطي رجّعت خطأ. التفاصيل في سجل السيرفر.'
+        : raw;
+    res.status(503).json({ error: 'BACKUP_FAILED', message });
   }
 });
 
@@ -516,6 +596,31 @@ app.post('/admin/backup/restore', requireServerToken, async (req, res) => {
 app.post('/admin/export-weekly', requireServerToken, async (_req, res) => {
   try { res.json({ ok: true, file: await exportWeekly() }); }
   catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : 'EXPORT_FAILED' }); }
+});
+
+// ---- the local copy of the cloud database ----
+app.get('/v1/replica/status', requireServerToken, async (_req, res) => {
+  try { res.json(await replica.status()); }
+  catch (error) { res.status(503).json({ error: 'REPLICA_STATUS_FAILED', message: (error as Error).message }); }
+});
+
+app.post('/v1/replica/start', requireServerToken, async (_req, res) => {
+  try { res.json({ ok: true, ...(await replica.start()) }); }
+  catch (error) { res.status(422).json({ error: 'REPLICA_START_FAILED', message: (error as Error).message }); }
+});
+
+app.post('/v1/replica/stop', requireServerToken, async (_req, res) => {
+  try { res.json({ ok: true, ...(await replica.stop()) }); }
+  catch (error) { res.status(422).json({ error: 'REPLICA_STOP_FAILED', message: (error as Error).message }); }
+});
+
+app.post('/v1/replica/catch-up', requireServerToken, async (_req, res) => {
+  try { res.json({ ok: true, ...(await replica.catchUpOnce()) }); }
+  catch (error) {
+    // The machine code stays in the payload; the sentence the operator reads is Arabic only.
+    if (error instanceof ReplicaNotStarted) return res.status(409).json({ error: 'REPLICA_NOT_STARTED', message: error.message });
+    res.status(422).json({ error: 'REPLICA_CATCHUP_FAILED', message: (error as Error).message });
+  }
 });
 
 cron.schedule(cfg.dailyCron, async () => {
@@ -535,6 +640,11 @@ cron.schedule(cfg.monthlyCron, async () => {
 }, { timezone });
 
 const server = app.listen(port, '127.0.0.1', () => console.log(`Server Agent listening on 127.0.0.1:${port} (${timezone})`));
+
+// A copy that was already complete keeps catching up after a restart, without anyone opening the screen.
+if (cfg.replicaEnabled && cfg.cloudDatabaseUrl && pool) {
+  replica.resumeIfReady().catch((error) => console.error('[replica] resume failed', error instanceof Error ? error.message : error));
+}
 async function shutdown() {
   server.close();
   await pool?.end().catch(() => undefined);

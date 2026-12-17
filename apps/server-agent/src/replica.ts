@@ -1,0 +1,694 @@
+import { existsSync } from 'node:fs';
+/** No full copy has been taken yet: the catch-up has nothing to continue from. */
+export class ReplicaNotStarted extends Error {
+  constructor() { super('لا توجد نسخة كاملة بعد. اضغط «نسخ كامل» في شاشة النسخ، ثم أعد المحاولة.'); this.name = 'ReplicaNotStarted'; }
+}
+// The shop machine's full copy of the cloud database.
+//
+// The shop server has to answer the admin screens with no internet, so it keeps everything the cloud has:
+// a complete copy taken once, then every change after it. The cloud side is the change feed added in
+// migration 0046 (one trigger on every table, one row per change); this module is the reader.
+//
+// How consistency is kept: the copy is taken inside one repeatable-read transaction on the cloud, and the
+// point it was taken at is the transaction id Postgres had not handed out yet (pg_snapshot_xmax). Catching
+// up then reads change rows from that id up to the oldest transaction still in flight
+// (pg_snapshot_xmin) and only then moves the mark forward - so a transaction that commits late cannot be
+// skipped. Every applied row is an upsert by primary key, so re-reading a range is harmless.
+//
+// This machine holds customer names and phone numbers, so replication will not run without the backup
+// encryption key, and it takes an encrypted, verified backup as soon as the first full copy lands.
+import { Pool, type PoolClient } from 'pg';
+import { applyLocalSchema } from './localschema.js';
+
+export type ReplicaPhase = 'idle' | 'snapshot' | 'catchup' | 'stopped' | 'error';
+
+export type ReplicaStatus = {
+  phase: ReplicaPhase;
+  cloudConfigured: boolean;
+  encryptionReady: boolean;
+  intervalSeconds: number;
+  watermark: string | null;
+  lastSeenId: string | null;
+  tablesTotal: number;
+  tablesCopied: number;
+  rowsCopied: string;
+  batchesApplied: string;
+  rowsApplied: string;
+  startedAt: string | null;
+  lastApplyAt: string | null;
+  lagSeconds: number | null;
+  lastBackupFile: string | null;
+  /** True when the backup the state names is no longer on disk. */
+  backupMissing?: boolean;
+  lastBackupAt: string | null;
+  lastError: string | null;
+  problems: string[];
+};
+
+export type ReplicaDeps = {
+  localPool: () => Pool | null;
+  cloudUrl: () => string;
+  backupKeySet: () => boolean;
+  intervalSeconds: () => number;
+  /** Runs the ordinary encrypted backup pipeline and returns its result. */
+  backupNow: () => Promise<{ file: string; bytes: number; verified: boolean }>;
+  log?: (message: string) => void;
+};
+
+const COPY_BATCH = 500;
+const APPLY_BATCH = 500;
+const STATE_TABLE = 'replica_state';
+
+const q = (identifier: string) => `"${identifier.replace(/"/g, '""')}"`;
+
+/** A row whose parent row is not in the local copy yet; retried once the rest of the copy is in. */
+class MissingParentRow extends Error {
+  constructor(readonly table: string, readonly row: Record<string, unknown>, readonly constraint?: string) {
+    super(`MISSING_PARENT:${table}:${constraint || ''}`);
+  }
+}
+
+type TableInfo = { name: string; pk: string[] };
+type ChangeRow = { id: string; table_name: string; operation: 'INSERT' | 'UPDATE' | 'DELETE'; pk: Record<string, unknown>; row_data: Record<string, unknown> | null };
+
+function needsSsl(url: string): boolean {
+  if (/sslmode=disable/i.test(url)) return false;
+  try {
+    const host = new URL(url).hostname;
+    return !(host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.local'));
+  } catch { return false; }
+}
+
+export class Replica {
+  private timer: NodeJS.Timeout | null = null;
+  private running = false;
+  private cloud: Pool | null = null;
+  private meta = new Map<string, { pk: string[]; columns: string[] }>();
+
+  constructor(private deps: ReplicaDeps) {}
+
+  /** The shop's own database; replication is meaningless without it, so this is a hard stop. */
+  private get local(): Pool {
+    const pool = this.deps.localPool();
+    if (!pool) throw new Error('LOCAL_DATABASE_URL_MISSING');
+    return pool;
+  }
+
+  private log(message: string) { this.deps.log?.(message); }
+
+  private async ensureState(): Promise<void> {
+    await this.local.query(`
+      create table if not exists public.${STATE_TABLE} (
+        id integer primary key default 1,
+        phase text not null default 'idle',
+        watermark bigint,
+        last_seen_id bigint,
+        tables_total integer not null default 0,
+        tables_copied integer not null default 0,
+        rows_copied bigint not null default 0,
+        batches_applied bigint not null default 0,
+        rows_applied bigint not null default 0,
+        started_at timestamptz,
+        last_apply_at timestamptz,
+        lag_seconds integer,
+        last_backup_file text,
+        last_backup_at timestamptz,
+        last_error text,
+        constraint ${STATE_TABLE}_single check (id = 1))`);
+    await this.local.query(`insert into public.${STATE_TABLE}(id) values(1) on conflict (id) do nothing`);
+  }
+
+  private async patch(fields: Record<string, unknown>): Promise<void> {
+    const keys = Object.keys(fields);
+    if (!keys.length) return;
+    const sets = keys.map((key, index) => `${q(key)} = $${index + 1}`).join(', ');
+    await this.local.query(`update public.${STATE_TABLE} set ${sets} where id = 1`, keys.map((key) => fields[key]));
+  }
+
+  async status(): Promise<ReplicaStatus> {
+    await this.ensureState();
+    const { rows } = await this.local.query(`select * from public.${STATE_TABLE} where id = 1`);
+    const row = rows[0] ?? {};
+    const problems: string[] = [];
+    if (!this.deps.cloudUrl()) problems.push('رابط قاعدة البيانات السحابية غير مضبوط في الإعدادات.');
+    if (!this.deps.backupKeySet()) problems.push('مفتاح تشفير النسخ غير مضبوط: لن يبدأ النسخ الكامل قبل ضبطه، لأن الجهاز سيحمل بيانات العملاء.');
+    if (row.phase === 'error' && row.last_error) problems.push(String(row.last_error));
+    return {
+      phase: (row.phase ?? 'idle') as ReplicaPhase,
+      cloudConfigured: Boolean(this.deps.cloudUrl()),
+      encryptionReady: this.deps.backupKeySet(),
+      intervalSeconds: this.deps.intervalSeconds(),
+      watermark: row.watermark === null || row.watermark === undefined ? null : String(row.watermark),
+      lastSeenId: row.last_seen_id === null || row.last_seen_id === undefined ? null : String(row.last_seen_id),
+      tablesTotal: Number(row.tables_total ?? 0),
+      tablesCopied: Number(row.tables_copied ?? 0),
+      rowsCopied: String(row.rows_copied ?? 0),
+      batchesApplied: String(row.batches_applied ?? 0),
+      rowsApplied: String(row.rows_applied ?? 0),
+      startedAt: row.started_at ? new Date(row.started_at).toISOString() : null,
+      lastApplyAt: row.last_apply_at ? new Date(row.last_apply_at).toISOString() : null,
+      lagSeconds: row.lag_seconds === null || row.lag_seconds === undefined ? null : Number(row.lag_seconds),
+      lastBackupFile: row.last_backup_file ?? null,
+      // A status that names a backup file which is no longer there is worse than no status: say it is missing.
+      backupMissing: row.last_backup_file ? !existsSync(String(row.last_backup_file)) : false,
+      lastBackupAt: row.last_backup_at ? new Date(row.last_backup_at).toISOString() : null,
+      lastError: row.last_error ?? null,
+      problems,
+    };
+  }
+
+  private cloudPool(): Pool {
+    if (!this.cloud) {
+      const url = this.deps.cloudUrl();
+      if (!url) throw new Error('CLOUD_DATABASE_URL_MISSING');
+      this.cloud = new Pool({
+        connectionString: url,
+        max: 2,
+        idleTimeoutMillis: 30_000,
+        connectionTimeoutMillis: 15_000,
+        ...(needsSsl(url) ? { ssl: { rejectUnauthorized: false } } : {}),
+      });
+    }
+    return this.cloud;
+  }
+
+  /** Every public table the copy carries, with the primary key that identifies a row. */
+  private async cloudTables(client: PoolClient): Promise<TableInfo[]> {
+    const { rows } = await client.query(`
+      select c.relname as name,
+             array(select a.attname::text
+                     from pg_index i
+                     join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+                    where i.indrelid = c.oid and i.indisprimary
+                    order by array_position(i.indkey, a.attnum))::text[] as pk
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public' and c.relkind = 'r' and c.relname not like 'replica\\_%'
+       order by c.relname`);
+    return rows.filter((row) => Array.isArray(row.pk) && row.pk.length > 0).map((row) => ({ name: row.name as string, pk: row.pk as string[] }));
+  }
+
+  /**
+   * Parents before children. A table that references another is copied after it, so a fresh local database
+   * never sees a child row before the row it points at. Cycles (and self-references) are ignored here and
+   * left to the retry pass in the copy.
+   */
+  private async orderByDependencies(client: PoolClient, tables: TableInfo[]): Promise<TableInfo[]> {
+    const { rows } = await client.query(`
+      select child.relname as child, parent.relname as parent
+        from pg_constraint con
+        join pg_class child on child.oid = con.conrelid
+        join pg_namespace cn on cn.oid = child.relnamespace
+        join pg_class parent on parent.oid = con.confrelid
+        join pg_namespace pn on pn.oid = parent.relnamespace
+       where con.contype = 'f' and cn.nspname = 'public' and pn.nspname = 'public' and child.relname <> parent.relname`);
+    const parents = new Map<string, Set<string>>();
+    for (const table of tables) parents.set(table.name, new Set());
+    const names = new Set(tables.map((table) => table.name));
+    for (const edge of rows) {
+      const set = parents.get(edge.child as string);
+      // A reference to a table that is not part of the copy (another schema) cannot hold anything up.
+      if (set && names.has(edge.parent as string)) set.add(edge.parent as string);
+    }
+    const ordered: TableInfo[] = [];
+    const placed = new Set<string>();
+    const byName = new Map(tables.map((table) => [table.name, table]));
+    let remaining = [...tables];
+    while (remaining.length) {
+      const ready = remaining.filter((table) => [...(parents.get(table.name) || [])].every((parent) => placed.has(parent)));
+      // A cycle has no ready table; the one with the fewest unplaced parents goes next and the rest follow.
+      const batch = ready.length ? ready : [[...remaining].sort((a, b) =>
+        [...(parents.get(a.name) || [])].filter((p) => !placed.has(p)).length -
+        [...(parents.get(b.name) || [])].filter((p) => !placed.has(p)).length)[0]];
+      for (const table of batch) { ordered.push(table); placed.add(table.name); }
+      remaining = remaining.filter((table) => !placed.has(table.name));
+    }
+    return ordered;
+  }
+
+  private async tableMeta(client: Pool | PoolClient, table: string) {
+    const cached = this.meta.get(table);
+    if (cached) return cached;
+    const { rows } = await client.query(
+      `select column_name from information_schema.columns
+        where table_schema = 'public' and table_name = $1 and is_generated = 'NEVER' order by ordinal_position`, [table]);
+    const columns = rows.map((row) => row.column_name as string);
+    const { rows: pkRows } = await client.query(`
+      select array(select a.attname::text
+                     from pg_index i
+                     join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+                    where i.indrelid = c.oid and i.indisprimary
+                    order by array_position(i.indkey, a.attnum))::text[] as pk
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public' and c.relname = $1`, [table]);
+    const info = { pk: (pkRows[0]?.pk as string[]) || [], columns };
+    this.meta.set(table, info);
+    return info;
+  }
+
+  /**
+   * Side-effect triggers on this machine (the order-event log, the storefront audit) fire on every row a
+   * bulk write inserts and invent rows the cloud never had: a "created/fulfilled" event for every copied
+   * order, an audit row for every copied setting. They are turned off for the duration of the write and
+   * back on afterwards, so the copy is an exact copy and not a replay of history.
+   */
+  private async setUserTriggers(tables: string[], enabled: boolean): Promise<void> {
+    for (const table of tables) {
+      try {
+        await this.local.query(`alter table public.${q(table)} ${enabled ? 'enable' : 'disable'} trigger user`);
+      } catch {
+        // No triggers on the table, or this account may not alter it: nothing to switch.
+      }
+    }
+  }
+
+  /** Turns back on any user trigger a crashed copy left disabled on this machine. */
+  async restoreTriggers(): Promise<number> {
+    const { rows } = await this.local.query(
+      `select distinct c.relname as name
+         from pg_trigger t
+         join pg_class c on c.oid = t.tgrelid
+         join pg_namespace n on n.oid = c.relnamespace
+        where not t.tgisinternal and t.tgenabled = 'D' and n.nspname = 'public'`);
+    const off = rows.map((row) => String(row.name));
+    if (off.length) {
+      await this.setUserTriggers(off, true);
+      this.log(`[replica] turned triggers back on for ${off.join(', ')}`);
+    }
+    return off.length;
+  }
+
+  /** Copies one table, page by page, ordered by its primary key. Safe to run again over rows already there. */
+  private async copyTable(cloud: PoolClient, table: TableInfo, deferred: Array<{ table: string; row: Record<string, unknown> }>): Promise<number> {
+    const name = q(table.name);
+    const order = table.pk.map(q).join(', ');
+    const conflict = table.pk.map(q).join(', ');
+    let copied = 0;
+    let cursor: string[] | null = null;
+    for (;;) {
+      const where = cursor ? `where (${order}) > (${table.pk.map((_, index) => `$${index + 1}`).join(', ')})` : '';
+      const values = cursor ? [...cursor, COPY_BATCH] : [COPY_BATCH];
+      const { rows } = await cloud.query(
+        `select to_jsonb(page) as row from (select * from public.${name} ${where} order by ${order} limit $${values.length}) page`,
+        values);
+      if (!rows.length) break;
+      const payload = rows.map((row) => row.row);
+      let written: { deferred: Record<string, unknown>[] };
+      try {
+        written = await this.writeRows(table.name, payload as Record<string, unknown>[]);
+      } catch (error) {
+        throw new Error(`${table.name}: ${(error as Error).message}`);
+      }
+      for (const row of written.deferred) deferred.push({ table: table.name, row });
+      copied += payload.length - written.deferred.length;
+      const last = payload[payload.length - 1] as Record<string, unknown>;
+      cursor = table.pk.map((column) => String(last[column]));
+      if (payload.length < COPY_BATCH) break;
+    }
+    return copied;
+  }
+
+  /**
+   * The people rows the staff table points at. Only what the mirror needs to show a name and keep the
+   * reference intact: no password hash, no tokens, nothing that would let this machine sign anyone in.
+   */
+  private async copyAuthUsers(cloud: PoolClient): Promise<number> {
+    let copied = 0;
+    let cursor: string | null = null;
+    for (;;) {
+      const { rows }: { rows: Array<Record<string, any>> } = await cloud.query(
+        `select id, email, phone, raw_user_meta_data, email_confirmed_at, created_at, updated_at
+           from auth.users ${cursor ? 'where id > $1' : ''} order by id limit $${cursor ? 2 : 1}`,
+        cursor ? [cursor, COPY_BATCH] : [COPY_BATCH]);
+      if (!rows.length) break;
+      const payload = rows.map((row) => ({
+        id: row.id,
+        email: row.email,
+        phone: row.phone,
+        raw_user_meta_data: row.raw_user_meta_data,
+        email_confirmed_at: row.email_confirmed_at,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        aud: 'authenticated',
+        role: 'authenticated',
+      }));
+      await this.local.query(
+        `insert into auth.users(id, email, phone, raw_user_meta_data, email_confirmed_at, created_at, updated_at, aud, role)
+         select id, email, phone, raw_user_meta_data, email_confirmed_at, created_at, updated_at, aud, role
+           from jsonb_populate_recordset(null::auth.users, $1::jsonb)
+         on conflict (id) do update set email = excluded.email, phone = excluded.phone,
+           raw_user_meta_data = excluded.raw_user_meta_data, email_confirmed_at = excluded.email_confirmed_at,
+           updated_at = excluded.updated_at`,
+        [JSON.stringify(payload)]);
+      copied += payload.length;
+      cursor = String(payload[payload.length - 1].id);
+      if (payload.length < COPY_BATCH) break;
+    }
+    return copied;
+  }
+
+  /** The full first copy. One cloud transaction, so the rows and the mark they were taken at agree. */
+  private async snapshot(): Promise<string> {
+    const cloud = await this.cloudPool().connect();
+    let triggerTables: string[] = [];
+    try {
+      await cloud.query('begin isolation level repeatable read read only');
+      const mark = await cloud.query('select pg_snapshot_xmax(pg_current_snapshot())::text as mark');
+      const watermark = String(mark.rows[0].mark);
+      const tables = await this.orderByDependencies(cloud, await this.cloudTables(cloud));
+      await this.patch({ phase: 'snapshot', tables_total: tables.length, tables_copied: 0, rows_copied: 0, started_at: new Date(), last_error: null, watermark: null, last_seen_id: null });
+      // Off for the whole copy, including the rows that wait for a parent: any write here must land the
+      // cloud's rows, not the rows this machine's own triggers would write for them.
+      triggerTables = tables.map((table) => table.name);
+      await this.setUserTriggers(triggerTables, false);
+      let copied = 0;
+      let done = 0;
+      const deferred: Array<{ table: string; row: Record<string, unknown> }> = [];
+      // Staff rows point at the auth table, so it goes in first (the same snapshot, same transaction).
+      copied += await this.copyAuthUsers(cloud);
+      for (const table of tables) {
+        const count = await this.copyTable(cloud, table, deferred);
+        // Straight after each table: the next table's rows may reference it, and its own counter must
+        // already be past the data or the next insert on this machine collides with a copied id.
+        await this.syncSequences([table]);
+        copied += count;
+        done += 1;
+        await this.patch({ tables_copied: done, rows_copied: copied });
+        this.log(`[replica] ${table.name}: ${count} rows`);
+      }
+      // Rows whose parent was written later (or in a cycle) get another chance now that everything is in.
+      let pending = deferred;
+      for (let round = 0; pending.length && round < 6; round += 1) {
+        const again: Array<{ table: string; row: Record<string, unknown> }> = [];
+        for (const item of pending) {
+          try { await this.writeRow(this.local, item.table, item.row); copied += 1; }
+          catch (error) {
+            if (error instanceof MissingParentRow) again.push(item);
+            else throw new Error(`${item.table}: ${(error as Error).message}`);
+          }
+        }
+        if (again.length === pending.length) { pending = again; break; }
+        pending = again;
+      }
+      if (pending.length) {
+        throw new Error(`${pending.length} صفًا لم يُنسخ لأن الصف الأب غير موجود في السحابة (مثال: ${pending[0].table}).`);
+      }
+      await cloud.query('commit');
+      return watermark;
+    } catch (error) {
+      await cloud.query('rollback').catch(() => undefined);
+      throw error;
+    } finally {
+      await this.setUserTriggers(triggerTables, true).catch(() => undefined);
+      cloud.release();
+    }
+  }
+
+  /**
+   * A copied table brings its ids but not the counter that makes new ones. Left alone, the next insert on
+   * this machine would try an id that already exists, so every copied sequence is moved past the data.
+   */
+  private async syncSequences(tables: TableInfo[]): Promise<void> {
+    for (const table of tables) {
+      const { rows } = await this.local.query(
+        `select column_name from information_schema.columns where table_schema='public' and table_name=$1 and column_default like 'nextval(%'`,
+        [table.name]);
+      for (const row of rows) {
+        const column = row.column_name as string;
+        await this.local.query(
+          `select setval(pg_get_serial_sequence($1, $2), coalesce((select max(${q(column)}) from public.${q(table.name)}), 1), true)`,
+          [`public.${table.name}`, column]).catch((error) => this.log(`[replica] sequence ${table.name}.${column}: ${(error as Error).message}`));
+      }
+    }
+  }
+
+  /** The columns a unique constraint covers, so a clashing row can be found and replaced. */
+  private async uniqueColumns(runner: Pool | PoolClient, constraint: string): Promise<string[]> {
+    const cached = this.meta.get(`unique:${constraint}`);
+    if (cached) return cached.columns;
+    const { rows } = await runner.query(`
+      select array(select a.attname::text from pg_constraint c
+                     join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+                    where c.oid = con.oid order by array_position(c.conkey, a.attnum))::text[] as columns
+        from pg_constraint con where con.conname = $1 limit 1`, [constraint]);
+    const columns = (rows[0]?.columns as string[]) || [];
+    this.meta.set(`unique:${constraint}`, { pk: columns, columns });
+    return columns;
+  }
+
+  /**
+   * Writes a row into the local copy. The primary key decides insert-or-update; a clash on any other unique
+   * constraint means this machine already holds a different row for the same natural key (the migration
+   * seeds do this), so that row is removed and the cloud's row takes its place.
+   */
+  private async writeRow(runner: Pool | PoolClient, table: string, data: Record<string, unknown>): Promise<void> {
+    const { pk, columns } = await this.tableMeta(runner, table);
+    if (!pk.length) throw new Error(`NO_PRIMARY_KEY:${table}`);
+    // Only the columns the cloud row actually carries are named, so a column this machine's schema added and
+    // the cloud does not have yet takes its own default instead of being written as a null.
+    const keys = Object.keys(data).filter((key) => columns.includes(key));
+    if (!keys.length) throw new Error(`NO_SHARED_COLUMNS:${table}`);
+    const list = keys.map(q).join(', ');
+    const writable = keys.filter((key) => !pk.includes(key));
+    const update = writable.length ? `do update set ${writable.map((column) => `${q(column)} = excluded.${q(column)}`).join(', ')}` : 'do nothing';
+    const sql = `insert into public.${q(table)} (${list}) select ${list} from jsonb_populate_record(null::public.${q(table)}, $1::jsonb) on conflict (${pk.map(q).join(', ')}) ${update}`;
+    try {
+      await runner.query(sql, [JSON.stringify(data)]);
+      return;
+    } catch (error) {
+      const failure = error as { code?: string; constraint?: string; column?: string; message?: string };
+      if (failure.code === '23502') {
+        // A column this machine's schema requires and the cloud row does not carry: say so plainly instead of
+        // passing the database's own wording up as the reason a copy stopped.
+        throw new Error(`${table}: the local schema requires ${failure.column || 'a column'} and the cloud row does not carry it (this machine's schema is ahead of the cloud)`);
+      }
+      if (failure.code === '23503') throw new MissingParentRow(table, data, failure.constraint);
+      if (failure.code !== '23505' || !failure.constraint) throw error;
+      const clashing = await this.uniqueColumns(runner, failure.constraint);
+      if (!clashing.length) throw error;
+      const where = clashing.map((column, index) => `${q(column)} = $${index + 1}`).join(' and ');
+      const values = clashing.map((column) => data[column]);
+      const notSame = pk.map((column, index) => `${q(column)} is distinct from $${clashing.length + index + 1}`).join(' or ');
+      await runner.query(`delete from public.${q(table)} where ${where} and (${notSame})`, [...values, ...pk.map((column) => data[column])]);
+      await runner.query(sql, [JSON.stringify(data)]);
+    }
+  }
+
+  /**
+   * A batch through one statement per row; the batch form is tried first and falls back row by row. Rows
+   * whose parent row is not on this machine yet are returned instead of thrown: in a schema with cycles no
+   * order puts every parent first, so those rows are written at the end once everything else is in.
+   */
+  private async writeRows(table: string, rows: Record<string, unknown>[]): Promise<{ deferred: Record<string, unknown>[] }> {
+    const { pk, columns } = await this.tableMeta(this.local, table);
+    if (!pk.length) throw new Error(`NO_PRIMARY_KEY:${table}`);
+    // The batch names only the columns the cloud rows carry, and only when every row carries the same set, so a
+    // column this machine's schema added and the cloud does not have yet takes its own default rather than a null.
+    const keySets = rows.map((row) => Object.keys(row).filter((key) => columns.includes(key)).sort().join(','));
+    const sameShape = keySets.every((set) => set === keySets[0]) && keySets[0] !== '';
+    if (!sameShape) {
+      const deferred: Record<string, unknown>[] = [];
+      for (const row of rows) {
+        try { await this.writeRow(this.local, table, row); }
+        catch (error) {
+          if (error instanceof MissingParentRow) deferred.push(row);
+          else throw error;
+        }
+      }
+      return { deferred };
+    }
+    const keys = keySets[0].split(',');
+    const list = keys.map(q).join(', ');
+    const writable = keys.filter((column) => !pk.includes(column));
+    const update = writable.length ? `do update set ${writable.map((column) => `${q(column)} = excluded.${q(column)}`).join(', ')}` : 'do nothing';
+    try {
+      await this.local.query(
+        `insert into public.${q(table)} (${list}) select ${list} from jsonb_populate_recordset(null::public.${q(table)}, $1::jsonb) on conflict (${pk.map(q).join(', ')}) ${update}`,
+        [JSON.stringify(rows)]);
+      return { deferred: [] };
+    } catch {
+      const deferred: Record<string, unknown>[] = [];
+      for (const row of rows) {
+        try { await this.writeRow(this.local, table, row); }
+        catch (error) {
+          if (error instanceof MissingParentRow) deferred.push(row);
+          else throw error;
+        }
+      }
+      return { deferred };
+    }
+  }
+
+  private async applyOne(runner: Pool | PoolClient, change: ChangeRow): Promise<void> {
+    const { pk, columns } = await this.tableMeta(runner, change.table_name);
+    if (!pk.length) throw new Error(`NO_PRIMARY_KEY:${change.table_name}`);
+    const name = q(change.table_name);
+    if (change.operation === 'DELETE') {
+      const keys = Object.keys(change.pk);
+      const where = keys.map((key, index) => `${q(key)} = $${index + 1}`).join(' and ');
+      await runner.query(`delete from public.${name} where ${where}`, keys.map((key) => change.pk[key]));
+      return;
+    }
+    await this.writeRow(runner, change.table_name, change.row_data || {});
+  }
+
+  /**
+   * Applies a batch. One transaction when it is clean; if anything fails, each row is tried on its own so
+   * one bad row cannot hold up the rest, and the rows that still fail are reported instead of hidden.
+   */
+  private async applyBatch(changes: ChangeRow[]): Promise<{ applied: number; failed: number; firstError: string | null }> {
+    // Same reason as the full copy: a change replayed here must not re-invent the rows its own triggers
+    // wrote on the cloud.
+    const tables = [...new Set(changes.map((change) => change.table_name))];
+    await this.setUserTriggers(tables, false);
+    try {
+      return await this.applyBatchRows(changes);
+    } finally {
+      await this.setUserTriggers(tables, true);
+    }
+  }
+
+  private async applyBatchRows(changes: ChangeRow[]): Promise<{ applied: number; failed: number; firstError: string | null }> {
+    const client = await this.local.connect();
+    try {
+      await client.query('begin');
+      for (const change of changes) await this.applyOne(client, change);
+      await client.query('commit');
+      return { applied: changes.length, failed: 0, firstError: null };
+    } catch {
+      await client.query('rollback').catch(() => undefined);
+    } finally {
+      client.release();
+    }
+    let applied = 0;
+    let failed = 0;
+    let firstError: string | null = null;
+    for (const change of changes) {
+      try { await this.applyOne(this.local, change); applied += 1; }
+      catch (error) {
+        failed += 1;
+        if (!firstError) firstError = `${change.table_name}/${change.operation}: ${(error as Error).message}`;
+      }
+    }
+    return { applied, failed, firstError };
+  }
+
+  /** One catch-up pass: every change committed after the mark, up to the oldest transaction still open. */
+  /** A backup taken by hand is the last backup too; the status must say so. */
+  async recordBackup(file: string, at: Date): Promise<void> {
+    await this.patch({ last_backup_file: file, last_backup_at: at });
+  }
+
+  async catchUpOnce(): Promise<{ applied: number; failed: number }> {
+    const cloud = this.cloudPool();
+    const status = await this.status();
+    const watermark = status.watermark;
+    if (!watermark) throw new ReplicaNotStarted();
+    const { rows: boundRows } = await cloud.query('select pg_snapshot_xmin(pg_current_snapshot())::text as bound, now() as cloud_now');
+    const bound = Number(boundRows[0].bound);
+    const mark = Number(watermark);
+    let applied = 0;
+    let failed = 0;
+    let lastId = status.lastSeenId ? Number(status.lastSeenId) : 0;
+    let firstError: string | null = null;
+    if (bound > mark) {
+      for (;;) {
+        const { rows } = await cloud.query(
+          `select id, table_name, operation, pk, row_data from public.replica_change_log
+            where txid >= $1 and txid < $2 order by id limit $3`, [mark, bound, APPLY_BATCH]);
+        if (!rows.length) break;
+        const result = await this.applyBatch(rows as ChangeRow[]);
+        applied += result.applied;
+        failed += result.failed;
+        if (!firstError && result.firstError) firstError = result.firstError;
+        lastId = Math.max(lastId, Number(rows[rows.length - 1].id));
+        if (rows.length < APPLY_BATCH) break;
+      }
+      await this.patch({ watermark: bound, last_seen_id: lastId, last_apply_at: new Date(), last_error: firstError });
+    } else {
+      await this.patch({ last_apply_at: new Date() });
+    }
+    const { rows: lagRows } = await cloud.query('select coalesce(extract(epoch from (now() - max(changed_at)))::int, 0) as lag from public.replica_change_log');
+    await this.patch({
+      lag_seconds: Number(lagRows[0]?.lag ?? 0),
+      rows_applied: Number(status.rowsApplied) + applied,
+      batches_applied: Number(status.batchesApplied) + (applied || failed ? 1 : 0),
+    });
+    if (applied || failed) this.log(`[replica] applied ${applied} change(s), ${failed} failed`);
+    return { applied, failed };
+  }
+
+  /** Starts (or resumes) replication: full copy if there is none, then the catch-up loop. */
+  async start(): Promise<ReplicaStatus> {
+    if (this.running) return this.status();
+    const problems: string[] = [];
+    if (!this.deps.cloudUrl()) problems.push('CLOUD_DATABASE_URL_MISSING');
+    if (!this.deps.backupKeySet()) problems.push('BACKUP_ENCRYPTION_KEY_MISSING');
+    if (problems.length) {
+      await this.ensureState();
+      await this.patch({ phase: 'error', last_error: problems.join(' ') });
+      throw new Error(problems.join(' '));
+    }
+    this.running = true;
+    try {
+      const schema = await applyLocalSchema(this.local);
+      if (!schema.ok) throw new Error(`LOCAL_SCHEMA_FAILED: ${schema.error}`);
+      await this.restoreTriggers();
+      await this.ensureState();
+      const before = await this.status();
+      if (!before.watermark) {
+        this.log('[replica] full copy from the cloud database');
+        const watermark = await this.snapshot();
+        // The copy is on this machine now: take the encrypted backup before anything else uses it.
+        const backup = await this.deps.backupNow();
+        if (!backup.verified) throw new Error('BACKUP_AFTER_COPY_UNVERIFIED');
+        await this.patch({ phase: 'catchup', watermark, last_seen_id: 0, last_backup_file: backup.file, last_backup_at: new Date(), last_error: null, last_apply_at: new Date() });
+        this.log(`[replica] full copy done, encrypted backup ${backup.file}`);
+      } else {
+        await this.patch({ phase: 'catchup', last_error: null });
+      }
+      this.startLoop();
+      return this.status();
+    } catch (error) {
+      this.running = false;
+      await this.ensureState().catch(() => undefined);
+      await this.patch({ phase: 'error', last_error: (error as Error).message }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private startLoop(): void {
+    if (this.timer) clearInterval(this.timer);
+    const every = Math.max(5, this.deps.intervalSeconds()) * 1000;
+    this.timer = setInterval(() => {
+      void this.catchUpOnce().catch(async (error) => {
+        this.log(`[replica] catch-up failed: ${(error as Error).message}`);
+        await this.patch({ last_error: (error as Error).message }).catch(() => undefined);
+      });
+    }, every);
+    this.timer.unref?.();
+  }
+
+  async stop(): Promise<ReplicaStatus> {
+    this.running = false;
+    if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    if (this.cloud) { await this.cloud.end().catch(() => undefined); this.cloud = null; }
+    await this.ensureState();
+    await this.patch({ phase: 'stopped' });
+    return this.status();
+  }
+
+  /** Resumes the loop for a copy that is already complete, at process start. */
+  async resumeIfReady(): Promise<void> {
+    await this.ensureState();
+    await this.restoreTriggers();
+    const status = await this.status();
+    if (status.phase !== 'catchup' || !status.watermark) return;
+    if (!this.deps.cloudUrl() || !this.deps.backupKeySet()) {
+      await this.patch({ phase: 'error', last_error: 'CLOUD_DATABASE_URL_MISSING_OR_KEY_MISSING' });
+      return;
+    }
+    this.running = true;
+    this.startLoop();
+  }
+}

@@ -14,7 +14,19 @@ a({t:'rule'});
 a({t:'row',k:LB.inv,v:sale.invoice_no,b:1});
 a({t:'row',k:LB.date,v:new Date(sale.occurred_at).toLocaleString('ar-EG')});
 a({t:'rule',d:0});
-for(const x of sale.lines){a({t:'item',x:x.name});a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'x '+x.quantity,p:fmt(x.quantity*x.unit_price_minor)});}
+for(const x of sale.lines){
+  a({t:'item',x:x.name});
+  // The discount is per unit, so the paper shows the gross for the line and then the discount taken off it:
+  // 840 - 60 = 780 is arithmetic a customer can check. Showing the net and the discount beside it reads
+  // like a discount that was never applied.
+  const perUnit=Number(x.discount_minor||0);
+  const gross=(Number(x.list_price_minor??x.unit_price_minor)*Number(x.quantity));
+  const shown=gross>0?gross:Number(x.quantity)*Number(x.unit_price_minor);
+  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'x '+x.quantity,p:fmt(shown)});
+  if(perUnit>0)a({t:'line',m:LB.discount,q:'',p:'\u200E-'+fmt(perUnit*Number(x.quantity))});
+}
+const discountTotal=sale.lines.reduce((n,x)=>n+Number(x.discount_minor||0)*Number(x.quantity||0),0);
+if(discountTotal>0)a({t:'row',k:LB.discounts,v:'\u200E-'+fmt(discountTotal)});
 a({t:'rule'});
 if(t.showTotal!==false)a({t:'total',k:LB.total,v:fmt(sale.total_minor)});
 if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]||p.method),v:fmt(p.amount_minor)});
@@ -24,7 +36,11 @@ return L;}
 const HH={brand:50,branch:32,meta:24,row:30,item:32,line:28,rule:20,total:50,foot:28};
 const isAr=s=>/[\u0600-\u06FF]/.test(String(s));
 function put(c,s,x,y){c.direction=isAr(s)?'rtl':'ltr';c.fillText(s,x,y);}
-function draw(L,W,M){const H=L.reduce((s,o)=>s+(o.h||HH[o.t]||0),0)+28;
+function wrap(c,text,maxWidth){const words=String(text||'').split(/\s+/);const out=[];let line='';for(const w of words){const next=line?line+' '+w:w;if(c.measureText(next).width<=maxWidth||!line){line=next;}else{out.push(line);line=w;}}if(line)out.push(line);return out.length?out:[''];}
+function draw(L,W,M){const measure=document.createElement('canvas').getContext('2d');measure.font='600 18px "Segoe UI",Tahoma,Arial';
+const fitted=[];for(const o of L){if(o.t==='item'){for(const part of wrap(measure,o.x,W-2*M))fitted.push({t:'item',x:part});}else fitted.push(o);}
+L=fitted;
+const H=L.reduce((s,o)=>s+(o.h||HH[o.t]||0),0)+28;
 const S=2;const cv=document.createElement('canvas');cv.width=W*S;cv.height=H*S;const c=cv.getContext('2d');c.scale(S,S);c.imageSmoothingEnabled=false;
 c.fillStyle='#fff';c.fillRect(0,0,W,H);c.fillStyle='#000';c.direction='rtl';c.textBaseline='middle';
 let y=18;
@@ -55,19 +71,91 @@ if(t.showBranch!==false&&b.name&&b.name!=='BIGGEST')a({t:'branch',x:b.name});
 if(t.showAddress!==false&&b.address)a({t:'meta',x:b.address});
 if(t.showPhone!==false&&b.phone)a({t:'meta',x:b.phone});
 if(reprint)a({t:'meta',x:LB.copy||''});
+// A receipt printed before the invoice was cancelled is the paper a shop argues over: it has to say so.
+if(sale.status==='void'){a({t:'meta',x:'✖ '+LB.void});if(sale.voidReason)a({t:'meta',x:LB.voidWhy+': '+sale.voidReason});}
 a({t:'rule'});
 a({t:'row',k:LB.inv,v:sale.invoice_no,b:1});
 a({t:'row',k:LB.date,v:new Date(sale.occurred_at).toLocaleString('ar-EG')});
 if(t.showCashier&&b.cashier)a({t:'row',k:LB.cashier,v:b.cashier});
 if(t.showCustomer&&sale.customer)a({t:'row',k:LB.customer,v:sale.customer.name});
 a({t:'rule',d:0});
-for(const x of sale.lines){a({t:'item',x:x.name});a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'x '+x.quantity,p:fmt(x.quantity*x.unit_price_minor)});}
+for(const x of sale.lines){
+  a({t:'item',x:x.name});
+  // The discount is per unit: the paper shows the line's gross, then the discount taken off it, so
+  // 840 - 60 = 780 is arithmetic a customer can check.
+  const perUnit=Number(x.discount_minor||0);
+  const gross=Number(x.list_price_minor??x.unit_price_minor)*Number(x.quantity);
+  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'x '+x.quantity,p:fmt(gross||Number(x.quantity)*Number(x.unit_price_minor))});
+  if(perUnit>0)a({t:'line',m:LB.discount,q:'',p:'\u200E-'+fmt(perUnit*Number(x.quantity))});
+}
+const discountTotal=sale.lines.reduce((n,x)=>n+Number(x.discount_minor||0)*Number(x.quantity||0),0);
+if(discountTotal>0)a({t:'row',k:LB.discounts,v:'\u200E-'+fmt(discountTotal)});
 a({t:'rule'});
 if(t.showTotal!==false)a({t:'total',k:LB.total,v:fmt(sale.total_minor)});
 if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]||p.method),v:fmt(p.amount_minor)});
 a({t:'rule',d:0});
 for(const f of (t.footer||[]))a({t:'foot',x:f});
 const d=draw(L,W,M);return pack(d.cv,W,d.H);}
-LB.cashier='الكاشير';LB.customer='العميل';LB.copy='نسخة - إعادة طباعة';
-return {render:render,load:load,defaults:DEF};
+LB.opened='فتح الوردية';LB.closed='إغلاق الوردية';LB.opening='رصيد الافتتاح';LB.cashSales='المبيعات النقدية';LB.expected='النقدية المتوقعة';LB.actual='النقدية الفعلية';LB.variance='الفرق';LB.reportTitle='تقرير إغلاق الوردية';LB.cashier='فتحها';LB.closedBy='أغلقها';LB.drop='توريد للخزنة';LB.payout='دفع لمورد';LB.topup='إضافة للدرج';LB.expense='مصروف';LB.customer='العميل';LB.copy='نسخة - إعادة طباعة';
+LB.void='فاتورة ملغية';LB.voidWhy='سبب الإلغاء';LB.discount='خصم';LB.discounts='إجمالي الخصم';
+LB.returnTitle='إيصال مرتجع';LB.returnNo='رقم المرتجع';LB.original='الفاتورة الأصلية';LB.reason='السبب';LB.refundTotal='إجمالي المبلغ المرتجع';LB.refundCash='نقدي';LB.refundCard='بطاقة';LB.takenBy='استلمه';
+
+// A negative amount inside a right-to-left line loses its sign to the other side of the digits,
+// so the signed amount is isolated as one left-to-right run.
+function signed(v){const n=Number(v||0);const s=(n<0?'\u200E-':'')+fmt(Math.abs(n));return s;}
+// A return is a document of its own: the customer walks out with it, and the shop keeps it against the
+// invoice it belongs to.
+async function renderReturn(ret,reprint,width){
+  const t=await load();const W=(width===384?384:576);const M=W===384?20:36;
+  const L=[];const a=o=>L.push(o);const b=ret.branch||{};
+  // Same head as a sale receipt: the logo, not the brand name twice.
+  const im=await logoImg();
+  const useLogo=(t.showLogo!==false)&&!!im;
+  if(useLogo)a({t:'logo',im:im,w:(W===384?110:150),h:(W===384?72:99)});
+  (t.header||['BIGGEST']).forEach((h,i)=>{if(i===0&&useLogo)return;a({t:'brand',x:h});});
+  if(t.showBranch!==false&&b.name&&b.name!=='BIGGEST')a({t:'branch',x:b.name});
+  a({t:'meta',x:LB.returnTitle});
+  if(reprint)a({t:'meta',x:LB.copy||''});
+  a({t:'rule'});
+  a({t:'row',k:LB.returnNo,v:ret.document_no||'',b:1});
+  a({t:'row',k:LB.date,v:new Date(ret.created_at).toLocaleString('ar-EG')});
+  if(ret.original)a({t:'row',k:LB.original,v:ret.original.invoiceNo||''});
+  if(ret.cashier_name)a({t:'row',k:LB.takenBy,v:ret.cashier_name});
+  if(ret.reason)a({t:'row',k:LB.reason,v:ret.reason});
+  a({t:'rule',d:0});
+  for(const x of ret.lines||[]){
+    a({t:'item',x:x.name});
+    a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'x '+x.quantity,p:fmt(Number(x.refund_minor||0))});
+  }
+  a({t:'rule'});
+  a({t:'total',k:LB.refundTotal,v:fmt(Number(ret.refund?.totalMinor||0))});
+  // How the money went back, in the customer's own terms: cash out of the drawer, or back to the card.
+  if(Number(ret.refund?.cashMinor||0)>0)a({t:'row',k:LB.refundCash,v:fmt(Number(ret.refund.cashMinor))});
+  if(Number(ret.refund?.cardMinor||0)>0)a({t:'row',k:LB.refundCard,v:fmt(Number(ret.refund.cardMinor))});
+  a({t:'rule',d:0});
+  for(const f of (t.footer||[]))a({t:'foot',x:f});
+  const d=draw(L,W,M);return pack(d.cv,W,d.H);
+}
+
+async function renderReport(rep,width){const t=await load();const W=(width===384?384:576);const M=W===384?20:36;
+const L=[];const a=o=>L.push(o);const b=rep.branch||{};
+a({t:'brand',x:(t.header&&t.header[0])||'BIGGEST'});
+a({t:'meta',x:LB.reportTitle});
+if(b.name)a({t:'branch',x:b.name});
+if(rep.cashier)a({t:'row',k:LB.cashier,v:String(rep.cashier)});
+if(rep.closedBy&&rep.closedBy!==rep.cashier)a({t:'row',k:LB.closedBy,v:String(rep.closedBy)});
+if(rep.openedAt)a({t:'row',k:LB.opened,v:new Date(rep.openedAt).toLocaleString('ar-EG')});
+if(rep.closedAt)a({t:'row',k:LB.closed,v:new Date(rep.closedAt).toLocaleString('ar-EG')});
+a({t:'rule'});
+a({t:'row',k:LB.opening,v:fmt(rep.openingCashMinor)});
+a({t:'row',k:LB.cashSales,v:fmt(rep.cashSalesMinor)});
+a({t:'row',k:LB.expected,v:fmt(rep.expectedCashMinor)});
+a({t:'row',k:LB.actual,v:fmt(rep.actualCashMinor)});
+// Money that left or joined the drawer without a sale, line by line: the cashier signs the paper.
+const mv=Array.isArray(rep.cashMovements)?rep.cashMovements:[];
+for(const m of mv){const label=m.kind==='drop'?LB.drop:m.kind==='payout'?LB.payout:m.kind==='topup'?LB.topup:LB.expense;a({t:'row',k:label,v:fmt(m.amount_minor)})}
+a({t:'rule'});
+a({t:'total',k:LB.variance,v:signed(rep.varianceMinor)});
+const d=draw(L,W,M);return pack(d.cv,W,d.H);}
+return {render:render,renderReturn:renderReturn,renderReport:renderReport,load:load,defaults:DEF};
 })();

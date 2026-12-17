@@ -11,7 +11,10 @@ files:
   - electron/**/*
   - assets/**/*
   - package.json
-asar: true
+# No archive: the program runs its service as a separate plain Node process, and that process cannot read
+# a script or its dependencies from inside app.asar. Unpacking only some folders left the service unable
+# to find express and pg, so the whole program stays as real files on disk.
+asar: false
 win:
   target:
     - target: nsis
@@ -26,3 +29,6 @@ nsis:
   shortcutName: BIGGEST السيرفر المحلي
   artifactName: Retail.Suite.Local.Server.Setup.${version}.exe
   runAfterFinish: true
+  # Registers the boot task and its watchdog on install, removes both on uninstall. The path is
+  # relative to buildResources (assets/), which is where electron-builder looks for the include.
+  include: installer.nsh
