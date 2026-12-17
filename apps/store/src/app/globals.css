@@ -453,3 +453,8 @@ html,body{overflow-x:hidden}
 .catalog-pager .pager-step:disabled{opacity:.4;cursor:default}
 .catalog-pager .pager-note{width:100%;text-align:center;font-size:12px;color:#95978f;margin-top:6px}
 @media(max-width:760px){.catalog-pager{margin-top:24px;gap:5px}.catalog-pager .pager-page{min-width:32px;height:32px;font-size:12px}.catalog-pager .pager-step{height:32px;padding:0 11px;font-size:12px}}
+
+/* The mark sits at the right end of the header; it reads as the brand, not a badge beside the links. */
+@media(min-width:761px){.store-header{grid-template-columns:240px 1fr 190px}.store-logo img{height:54px;width:auto;max-width:220px}}
+@media(min-width:761px) and (max-width:1050px){.store-header{grid-template-columns:190px 1fr 170px}.store-logo img{height:46px;max-width:170px}}
+@media(max-width:760px){.store-logo img{height:36px;width:auto;max-width:150px}}
