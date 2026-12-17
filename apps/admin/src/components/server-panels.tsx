@@ -39,7 +39,17 @@ export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: an
     }
     printInvoice(invoiceFrom(row, branchInfo), undefined, kind);
   }
-  const printWithCap = (kind: 'a4' | 'receipt') => { if (open) return printGuarded(open, kind); };
+  // A printed invoice is recorded like every other document: the log says who printed it, when, and whether this copy is
+  // the first or a repeat, so a reprint can be told apart from the original.
+  const [invoicePrints, setInvoicePrints] = useState<{ invoice: number; receipt: number }>({ invoice: 0, receipt: 0 });
+  const printWithCap = async (kind: 'a4' | 'receipt') => {
+    if (!open) return;
+    const printKind = kind === 'a4' ? 'invoice' : 'receipt';
+    await db.rpc('log_print', { p_kind: printKind, p_reference: String(open.id), p_meta: { invoice_no: open.invoice_no, total_minor: open.total_minor, format: kind } });
+    const { data } = await db.rpc('print_count', { p_kind: printKind, p_reference: String(open.id) });
+    if (typeof data === 'number') setInvoicePrints((n) => ({ ...n, [printKind]: data }));
+    printGuarded(open, kind);
+  };
   const [voidReason, setVoidReason] = useState('');
   const [voidBusy, setVoidBusy] = useState(false);
   const [voidError, setVoidError] = useState('');
@@ -85,8 +95,9 @@ export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: an
             {(open.sale_lines || []).map((l: any, i: number) => <tr key={i}><td data-label="الصنف">{l.variants?.models?.name} <span className="code-text">{l.variants?.sku}</span><br /><small>{l.variants?.color_name} · {l.variants?.size}</small></td><td data-label="الكمية">{l.quantity}</td><td data-label="السعر">{money(l.unit_price_minor)}</td></tr>)}
           </tbody></table></div>
           <div className="model-row-actions" style={{ marginTop: 10 }}>
-            <button type="button" className="primary-action" onClick={() => printWithCap('a4')}>طباعة A4</button>
-            <button type="button" className="secondary-action" onClick={() => printWithCap('receipt')}>طباعة إيصال</button>
+            <button type="button" className="primary-action" onClick={() => void printWithCap('a4')}>{invoicePrints.invoice > 0 ? 'إعادة طباعة A4' : 'طباعة A4'}</button>
+            <button type="button" className="secondary-action" onClick={() => void printWithCap('receipt')}>{invoicePrints.receipt > 0 ? 'إعادة طباعة إيصال' : 'طباعة إيصال'}</button>
+            {(invoicePrints.invoice > 0 || invoicePrints.receipt > 0) && <span className="print-count">طُبعت {invoicePrints.invoice + invoicePrints.receipt} مرة</span>}
             {canVoid && open.status !== 'void' && <>
               <input value={voidReason} onChange={(e) => setVoidReason(e.target.value)} placeholder="سبب الإلغاء" style={{ minWidth: 220 }} />
               <button type="button" className="secondary-action" disabled={voidBusy} aria-busy={voidBusy || undefined} onClick={async () => {
