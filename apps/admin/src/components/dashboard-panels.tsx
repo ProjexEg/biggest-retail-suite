@@ -567,7 +567,8 @@ export function Permissions({ table, rows, profile, form, setForm, showCreate, o
 /** A branch asks for one named permission; the admin answers it on the same table. */
 export function PermissionRequest({ db, profile }: { db: any; profile: any }) {
   const [permission, setPermission] = useState('');
-  const [scope, setScope] = useState('branch');
+  // The scope is the account's, never a choice on the form: a branch request is always its own branch.
+  const scope = profile?.role === 'branch' ? 'branch' : 'company';
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
@@ -614,12 +615,6 @@ export function PermissionRequest({ db, profile }: { db: any; profile: any }) {
             {groups.map((group) => <optgroup key={group.group} label={group.group}>
               {group.keys.map((key) => { const info = actions?.find((a) => a.key === key); return <option key={key} value={key}>{info?.description || permissionLabel(key)}</option>; })}
             </optgroup>)}
-          </select>
-        </label>
-        <label className="perm-field"><span>النطاق</span>
-          <select value={scope} onChange={(e) => setScope(e.target.value)}>
-            <option value="branch">فرعي فقط</option>
-            <option value="company">الشركة</option>
           </select>
         </label>
         <label className="perm-field perm-field-wide"><span>السبب</span>

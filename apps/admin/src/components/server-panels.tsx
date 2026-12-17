@@ -819,13 +819,9 @@ export function PermissionGrantsTable({ db, companyId, refreshKey, canDecide, on
   const grantState = (r: any) => r.status === 'approved' && r.expires_at && new Date(r.expires_at).getTime() < Date.now() ? 'expired' : r.status;
   const columns: Col[] = [
     { key: 'perm', header: 'الصلاحية', sort: 'permission', render: (r) => <div className="permission-meaning"><b>{permissionLabel(r.permission)}</b><span>{permissionInfo(r.permission).meaning}</span></div>, exportValue: (r) => permissionLabel(r.permission) },
-    { key: 'scope', header: 'النطاق', sort: 'scope', render: (r) => r.scope === 'branch' ? 'الفرع' : 'الشركة', exportValue: (r) => r.scope },
-    { key: 'st', header: 'الحالة', sort: 'status', render: (r) => { const state = grantState(r); return <span className={`state ${state === 'approved' ? 'green' : state === 'pending' ? 'amber' : state === 'rejected' ? 'red' : 'grey'}`}>{stateLabel[state] || state}</span>; }, exportValue: (r) => stateLabel[grantState(r)] || grantState(r) },
+    { key: 'req', header: 'مقدم الطلب', render: (r) => <div className="permission-meaning"><b>{dash(r.requester?.full_name)}</b><span>{r.scope === 'branch' ? 'الفرع' : 'الشركة'}{r.approver?.full_name ? ' · اعتمدها ' + r.approver.full_name : ''}</span></div>, exportValue: (r) => r.requester?.full_name },
+    { key: 'st', header: 'الحالة', sort: 'status', render: (r) => { const state = grantState(r); return <div className="permission-meaning"><span className={`state ${state === 'approved' ? 'green' : state === 'pending' ? 'amber' : state === 'rejected' ? 'red' : 'grey'}`}>{stateLabel[state] || state}</span><span>{grantState(r) === 'expired' ? 'انتهت' : (r.remaining_uses ?? 1) + ' استخدام'} · تنتهي {when(r.expires_at)}</span></div>; }, exportValue: (r) => stateLabel[grantState(r)] || grantState(r) },
     { key: 'why', header: 'السبب', render: (r) => dash(r.reason), exportValue: (r) => r.reason },
-    { key: 'req', header: 'مقدم الطلب', render: (r) => dash(r.requester?.full_name), exportValue: (r) => r.requester?.full_name },
-    { key: 'app', header: 'المعتمد', render: (r) => dash(r.approver?.full_name), exportValue: (r) => r.approver?.full_name },
-    { key: 'uses', header: 'الاستخدامات المتبقية', sort: 'remaining_uses', render: (r) => grantState(r) === 'expired' ? 0 : r.remaining_uses, exportValue: (r) => grantState(r) === 'expired' ? 0 : r.remaining_uses },
-    { key: 'exp', header: 'تنتهي', sort: 'expires_at', render: (r) => when(r.expires_at), exportValue: (r) => r.expires_at },
     { key: 'act', header: 'إجراء', render: (r) => r.status === 'pending' && canDecide ? <span className="decision-actions"><button type="button" className="table-action" onClick={() => onDecision(r.id, true)}>موافقة</button><button type="button" className="table-action danger" onClick={() => onDecision(r.id, false)}>رفض</button></span> : '—' },
   ];
   const filters: FilterDef[] = [

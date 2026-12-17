@@ -636,3 +636,12 @@ input[aria-invalid="true"]{border-color:#a33d37}
 /* Any table wider than its card scrolls inside the card, never past its edge. */
 .panel,.data-panel,.srv-table-wrap,.table-scroll{overflow-x:auto;max-width:100%}
 .panel .srv-table,.srv-table-wrap .srv-table{min-width:0}
+/* The approvals table fits its card: fixed layout, wrapping cells, no hidden columns. */
+.perm-admin-table{width:100%;max-width:100%;overflow-x:auto}
+.perm-admin-table .srv-table{table-layout:fixed;width:100%;min-width:0}
+.perm-admin-table .srv-table th,.perm-admin-table .srv-table td{white-space:normal;overflow-wrap:anywhere;font-size:12.5px}
+/* Natural column widths once the table carries six columns instead of nine. */
+.perm-admin-table .srv-table{table-layout:auto}
+.perm-admin-table .srv-table th,.perm-admin-table .srv-table td{white-space:normal}
+.perm-admin-table .permission-meaning{display:flex;flex-direction:column;gap:2px;line-height:1.5}
+.perm-admin-table .permission-meaning > span{font-size:11.5px;color:#7d8177}
