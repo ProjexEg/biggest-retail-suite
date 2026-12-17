@@ -444,3 +444,61 @@ html,body{overflow-x:hidden}
 .fashion-newsletter .fashion-kicker{color:#d8c3a8}
 /* Fit the full photo at rest and when hovered. Enlarging a 4:5 photo within its frame cuts off its edges. */
 .collection-card-pro:hover img,.fashion-product-card:hover .fashion-product-image img,.category-tile:hover img,.product-photo:hover img{transform:none}
+
+/* Page numbers sit under the grid: the list asks for one page and the address bar keeps which one. */
+.catalog-pager{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin-top:34px;padding-top:20px;border-top:1px solid var(--store-line)}
+.catalog-pager .pager-page{min-width:36px;height:36px;display:grid;place-items:center;border:1px solid var(--store-line);color:#20241f;font-size:13px;background:transparent}
+.catalog-pager .pager-page.active{background:#20241f;color:#fff;border-color:#20241f}
+.catalog-pager .pager-step{height:36px;padding:0 14px;border:1px solid var(--store-line);background:transparent;color:#20241f;font-size:13px}
+.catalog-pager .pager-step:disabled{opacity:.4;cursor:default}
+.catalog-pager .pager-note{width:100%;text-align:center;font-size:12px;color:#95978f;margin-top:6px}
+@media(max-width:760px){.catalog-pager{margin-top:24px;gap:5px}.catalog-pager .pager-page{min-width:32px;height:32px;font-size:12px}.catalog-pager .pager-step{height:32px;padding:0 11px;font-size:12px}}
+
+/* The mark sits at the right end of the header; it reads as the brand, not a badge beside the links. */
+@media(min-width:761px){.store-header{grid-template-columns:240px 1fr 190px}.store-logo img{height:54px;width:auto;max-width:220px}}
+@media(min-width:761px) and (max-width:1050px){.store-header{grid-template-columns:190px 1fr 170px}.store-logo img{height:46px;max-width:170px}}
+@media(max-width:760px){.store-logo img{height:36px;width:auto;max-width:150px}}
+
+/* How many pieces a page shows, chosen by the customer and remembered. */
+.catalog-page-size{display:flex;align-items:center;gap:6px;font-size:12px;color:#95978f;margin-bottom:10px}
+.catalog-page-size button{min-width:38px;height:30px;border:1px solid var(--store-line);background:transparent;color:#20241f;font-size:12px}
+.catalog-page-size button.active{background:#20241f;color:#fff;border-color:#20241f}
+@media(max-width:760px){.catalog-page-size button{min-width:34px;height:28px}}
+
+/* One row, never wrapped: the shopping destinations first, the service pages behind one grouped entry. */
+.store-nav{flex-wrap:nowrap;white-space:nowrap;min-width:0}
+.store-nav a{white-space:nowrap}
+.nav-more{position:relative;display:flex;align-items:center}
+.nav-more-toggle{display:inline-flex;align-items:center;gap:5px;background:transparent;border:0;font:inherit;font-size:14px;color:#50544c;padding:12px 0;white-space:nowrap;cursor:pointer}
+.nav-more.open .nav-more-toggle,.nav-more-toggle:hover{color:#20241f}
+.nav-more-panel{position:absolute;top:100%;right:0;min-width:230px;background:#f8f7f3;border:1px solid var(--store-line);box-shadow:0 18px 40px rgba(32,36,31,.12);padding:8px 0;display:none;z-index:40}
+.nav-more.open .nav-more-panel{display:block}
+.nav-more-panel a{display:block;padding:10px 16px;font-size:13px;color:#3c403a;white-space:nowrap}
+.nav-more-panel a:hover{background:#efece5}
+@media(max-width:760px){.nav-more{display:contents}.nav-more-toggle{display:none}.nav-more-panel{position:static;display:block;border:0;box-shadow:none;padding:0;background:transparent;min-width:0}.nav-more-panel a{padding:9px 0;font-size:14px}}
+
+/* Keep the row on one line at the narrow desktop widths too. */
+@media(min-width:761px) and (max-width:1180px){.store-nav{gap:12px}.store-nav a,.nav-more-toggle{font-size:13px}.store-header{grid-template-columns:200px 1fr 165px}}
+@media(min-width:761px) and (max-width:980px){.store-nav{gap:9px}.store-nav a,.nav-more-toggle{font-size:12.5px}.store-header{grid-template-columns:180px 1fr 150px;padding:0 clamp(12px,2.5vw,28px)}.store-logo img{height:42px;max-width:150px}}
+
+/* The icon group and the links never touch: a real gap between the header's three columns at every width. */
+.store-header{column-gap:clamp(14px,2.2vw,32px)}
+.store-nav{justify-content:center;min-width:0}
+@media(max-width:760px){.store-header{column-gap:8px}}
+
+/* Room for the icon group: the optional destinations step into the grouped entry below the wide desktop,
+   and the icon group keeps its own padding so the magnifier never sits on the text. */
+.store-tools{padding-inline-start:16px}
+@media(max-width:1180px){.store-nav .nav-optional{display:none}}
+@media(max-width:760px){.store-tools{padding-inline-start:0}}
+
+/* The icon group needs its own column width, or it spills into the links on tablet widths. */
+@media(min-width:761px) and (max-width:980px){.store-header{grid-template-columns:150px 1fr 175px}.store-logo img{max-width:140px}.store-tools{padding-inline-start:10px}.store-nav{gap:8px}}
+
+/* One hierarchy in the row: every item the same size and rhythm, the grouped entry reading as one of them. */
+.store-nav{align-items:center;gap:clamp(14px,1.9vw,30px)}
+.store-nav a,.nav-more-toggle{font:500 14px/1 'Alexandria',sans-serif;letter-spacing:.1px;color:#4c5049;padding:10px 0;display:inline-flex;align-items:center}
+.store-nav a:hover,.nav-more-toggle:hover{color:#20241f}
+.nav-more-toggle svg{width:12px;height:12px;opacity:.7}
+.store-nav .nav-optional{display:none}
+@media(min-width:1181px){.store-nav .nav-optional{display:inline-flex}}

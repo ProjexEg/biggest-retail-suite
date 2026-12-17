@@ -85,11 +85,10 @@ const nav: NavItem2[] = [
   { key: 'models', label: 'المنتجات والصور', icon: Package, group: 'المتجر والمخزون', roles: ['super_admin', 'admin', 'stock_keeper', 'online_manager'],
     children: [
       { key: 'labels', label: 'طباعة QR والباركود', roles: ['super_admin', 'admin', 'stock_keeper'] },
-      { key: 'intake', label: 'إدخال البضاعة', roles: ['super_admin', 'admin', 'stock_keeper'] },
     ] },
-  { key: 'stock', label: 'المخزون', icon: Boxes, group: 'المتجر والمخزون', roles: ['super_admin', 'admin', 'stock_keeper', 'branch'],
-    children: [{ key: 'purchasing', label: 'المشتريات والتوريدات', roles: ['super_admin', 'admin', 'stock_keeper'] }] },
-  { key: 'transfers', label: 'التحويلات', icon: Truck, group: 'المتجر والمخزون', roles: ['super_admin', 'admin', 'stock_keeper', 'branch'] },
+  // One page for stock: the list, the transfers, the intake documents and the purchasing sit behind four tabs.
+  // The old keys stay as aliases, so every saved link still lands on the right tab.
+  { key: 'stock', label: 'المخزون والتحويلات', icon: Boxes, group: 'المتجر والمخزون', roles: ['super_admin', 'admin', 'stock_keeper', 'branch'] },
   { key: 'sales', label: 'الفواتير', icon: ShoppingCart, group: 'البيع', roles: ['super_admin', 'admin', 'branch'] },
   { key: 'returns', label: 'المرتجعات والاستبدال', icon: RefreshCw, group: 'البيع', roles: ['super_admin', 'admin', 'branch'] },
   { key: 'orders', label: 'الطلبات الإلكترونية', icon: ShoppingBag, group: 'البيع', roles: ['super_admin', 'admin', 'online_manager'],
@@ -388,6 +387,17 @@ export default function Dashboard(){
     if(fallback&&window.location.hash!=='#/'+fallback)window.location.hash='#/'+fallback;
   },[active,allowed]);
   const groups=[...new Set(allowed.map(x=>x.group))];
+  // Always visible, never behind a menu: the four faces of the stock page.
+  const stockTabs: { key: ModuleKey; label: string; roles: string[] }[] = [
+    { key: 'stock', label: 'المخزون', roles: ['super_admin', 'admin', 'stock_keeper', 'branch'] },
+    { key: 'transfers', label: 'التحويلات', roles: ['super_admin', 'admin', 'stock_keeper', 'branch'] },
+    { key: 'intake', label: 'إدخال البضائع', roles: ['super_admin', 'admin', 'stock_keeper'] },
+    { key: 'purchasing', label: 'المشتريات والتوريدات', roles: ['super_admin', 'admin', 'stock_keeper'] },
+  ];
+  const stockTabKeys: ModuleKey[] = ['stock', 'transfers', 'intake', 'purchasing'];
+  const currentRole = profile?.role || '';
+  const visibleStockTabs = stockTabs.filter(tab => tab.roles.includes(currentRole));
+  const onStockPage = stockTabKeys.includes(currentModule);
 
   const loginCard=(checking:boolean)=><div className="auth-stage">
     <div className="auth-card auth-card-wide auth-pre auth-in"><img src="/brand/logo-black-2.webp" alt="BIGGEST"/><span className="eyebrow">BIGGEST · RETAIL OPERATIONS</span><h1>تسجيل الدخول</h1><p>ادخل إلى مساحة إدارة الشركة والفروع.</p><form onSubmit={signIn} className="auth-form" noValidate><label>البريد الإلكتروني<input name="email" required type="email" defaultValue={login.email} placeholder="name@company.com" autoComplete="username"/></label><label>كلمة المرور<input name="password" required type="password" defaultValue={login.password} placeholder="••••••••••" autoComplete="current-password"/></label>{loginError&&<div className="inline-error" role="alert">{loginError}</div>}<button className="primary-action" disabled={loginBusy||checking}>{loginBusy||checking?'جارٍ التحقق…':'دخول آمن'} <ArrowLeft size={16}/></button></form><small>لا يوجد تسجيل ذاتي أو رسائل تفعيل. يتم إنشاء أول سوبر أدمن يدويًا، والحسابات التالية من لوحة الإدارة.</small></div>
@@ -411,7 +421,7 @@ export default function Dashboard(){
     </aside>
     {mobileOpen&&<button type="button" className="mobile-scrim" onClick={()=>setMobileOpen(false)} tabIndex={-1} aria-hidden="true"/>}
     <main className="admin-main"><header className="admin-topbar"><div className="topbar-left"><button className="mobile-nav-toggle" aria-label="القائمة" aria-expanded={mobileOpen} onClick={()=>setMobileOpen(true)}><Menu size={20}/></button><div className="breadcrumbs">BIGGEST <span>/</span> {meta.title}</div></div><div className="topbar-right"><span className="secure-label"><Wifi size={14}/> اتصال آمن</span><NotificationBell db={db} role={profile.role} validModules={allowed.map(x=>x.key)} onNavigate={(k)=>{if(allowed.some(x=>x.key===k))go(k as ModuleKey)}}/><div className="user-chip"><span>{profile.full_name.slice(0,1)}</span><div><b>{profile.full_name}</b>{showRole&&<small>{roleLabel}</small>}</div><ChevronDown size={14}/></div></div></header>
-      <div className="admin-content"><div className="page-intro"><div><div className="eyebrow">{meta.code}</div><h1>{meta.title}</h1><p>{meta.description}</p></div><div className="intro-actions"><div className="last-updated"><span className="status-dot"/> اتصال مباشر بقاعدة البيانات</div>{['models','intake','stock','transfers','permissions','attendance','quotas','finance','branches','settings'].includes(currentModule)&&!(profile.role==='branch'&&currentModule==='stock')&&!(currentModule==='attendance'&&!attendanceScope(profile).admin)&&<button className="primary-action compact" onClick={()=>setShowCreate(v=>!v)}><Plus size={16}/> إجراء جديد</button>}</div></div>
+      <div className="admin-content">{onStockPage && <div className="module-tabs" role="tablist" aria-label="أقسام المخزون">{visibleStockTabs.map(tab => <button key={tab.key} type="button" role="tab" aria-selected={currentModule === tab.key} className={`module-tab ${currentModule === tab.key ? 'active' : ''}`} onClick={() => go(tab.key)}>{tab.label}</button>)}</div>}<div className="page-intro"><div><div className="eyebrow">{meta.code}</div><h1>{meta.title}</h1><p>{meta.description}</p></div><div className="intro-actions"><div className="last-updated"><span className="status-dot"/> اتصال مباشر بقاعدة البيانات</div>{['models','intake','stock','transfers','permissions','attendance','quotas','finance','branches','settings'].includes(currentModule)&&!(profile.role==='branch'&&currentModule==='stock')&&!(currentModule==='attendance'&&!attendanceScope(profile).admin)&&<button className="primary-action compact" onClick={()=>setShowCreate(v=>!v)}><Plus size={16}/> إجراء جديد</button>}</div></div>
       {error&&<div className="notice error" role="alert"><X size={16}/>{error}{loadFailed && <button type="button" className="secondary-action" onClick={()=>{setError('');void loadData()}}>إعادة التحميل</button>}<button type="button" aria-label="إخفاء الرسالة" onClick={()=>setError('')}><X size={14}/></button></div>}{success&&<div className="notice success"><Check size={16}/>{success}</div>}
       {allowed.length===0&&<section className="data-panel" style={{ padding: 20 }}><b>حسابك مفعّل، ومفيش شاشات مخصصة لدورك في لوحة الإدارة.</b><p className="form-hint" style={{ marginTop: 8 }}>دور «{(roleLabel||'')}» بيشتغل من التطبيق المخصص له. لو محتاج تشوف شاشة هنا، مدير النظام يضيفها لدورك من الصلاحيات.</p></section>}
       {allowed.length>0&&currentModule==='overview'&&<OverviewPanel db={db} role={profile.role} onNavigate={(k)=>go(k as ModuleKey)}/>}

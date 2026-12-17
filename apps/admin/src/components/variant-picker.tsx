@@ -37,7 +37,7 @@ export async function searchVariants(db: any, companyId: string, term: string, f
   return { rows: merged.slice(0, size), more: (own.data || []).length > size || (byModel.data || []).length > size || merged.length > size };
 }
 
-export default function VariantPicker({ value, onChange, placeholder = 'ابحث بالـ SKU أو الباركود أو اسم الموديل' }: { value: string; onChange: (id: string, row?: VariantRow) => void; placeholder?: string }) {
+export default function VariantPicker({ value, onChange, placeholder = 'ابحث بالـ SKU أو الباركود أو اسم الموديل', autoFocus = false }: { value: string; onChange: (id: string, row?: VariantRow) => void; placeholder?: string; autoFocus?: boolean }) {
   const ctx = useContext(DbContext);
   const [term, setTerm] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -87,7 +87,7 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
       ) : (
         <>
           <label className="table-search"><Search size={14} />
-            <input value={term} placeholder={placeholder} aria-label="بحث عن صنف" dir="auto" autoComplete="off"
+            <input value={term} placeholder={placeholder} aria-label="بحث عن صنف" dir="auto" autoComplete="off" autoFocus={autoFocus}
               onFocus={() => setOpen(true)} onChange={(e) => { setTerm(e.target.value); setOpen(true); }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void onEnter(); } if (e.key === 'Escape') setOpen(false); }} />
           </label>

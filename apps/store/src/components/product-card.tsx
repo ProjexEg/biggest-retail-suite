@@ -14,7 +14,7 @@ export function ProductCard({ product, index = 0, variantId }: { product: Produc
   // Distinct sizes, not variant rows: a model carrying two SKUs for one size used to advertise twice the sizes it has.
   const availableVariants = new Set(product.variants.filter(variant => (variant.available || 0) > 0).map(variant => variant.size)).size;
   return <article className="fashion-product-card" style={{ ['--card-index' as any]: index }}>
-    <div className="fashion-product-image"><Link href={href}><Image src={image} alt={product.name} fill sizes="(max-width:760px) 50vw, 25vw" style={{objectFit:'contain'}}/></Link>
+    <div className="fashion-product-image"><Link href={href}><Image src={image} alt={product.name} fill sizes="(max-width:760px) 50vw, 25vw" priority={index < 4} loading={index < 4 ? 'eager' : 'lazy'} style={{objectFit:'contain'}}/></Link>
       {product.badge && <span className="fashion-product-badge">{product.badge}</span>}
       <button className={`fashion-wishlist ${saved ? 'saved' : ''}`} onClick={() => toggleWishlist(product.id)} aria-label={saved ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}><Heart size={18} fill={saved ? 'currentColor' : 'none'}/></button>
       <Link className="fashion-quick-link" href={href}>عرض التفاصيل <ArrowUpLeft size={15}/></Link>

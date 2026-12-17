@@ -666,7 +666,7 @@ export function IntakeTable({ db, companyId, locations, refreshKey, role }: { db
     { key: 'date', header: 'التاريخ', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
   ];
   return <ServerTable db={db} table="stock_intakes" select="id,document_no,status,created_at,location_id,locations(name),stock_intake_lines(quantity,variants(sku,size,color_name))" base={[['company_id', 'eq', companyId]]}
-    columns={columns} filters={[{ key: 'loc', label: 'الموقع', kind: 'select', column: 'location_id', options: locations.map((l) => ({ value: l.id, label: l.name })) }, { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'created_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'created_at' }]}
+    columns={columns} filters={[{ key: 'loc', label: 'الموقع', kind: 'select', column: 'location_id', options: locations.map((l) => ({ value: l.id, label: l.name })) }, { key: 'from', label: 'استُلم من', kind: 'date_from', column: 'created_at' }, { key: 'to', label: 'استُلم إلى', kind: 'date_to', column: 'created_at' }]}
     searchColumns={['document_no']} searchPlaceholder="رقم المستند…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="stock-intakes" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper' || role === 'branch'} emptyTitle="لا توجد مستندات إدخال" emptyHint="سجّل أول إدخال بضاعة من زر «إضافة»." />;
 }
 

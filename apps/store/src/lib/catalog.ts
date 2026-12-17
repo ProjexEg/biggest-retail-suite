@@ -112,20 +112,35 @@ function similarity(a: string, b: string): number {
  * nonsense query returns an empty list rather than the whole catalogue.
  */
 export function searchScore(query: string, product: { name: string; code: string; category?: string; variants?: { color?: string; size?: string; sku?: string }[] }): number {
-  const needle = normalizeArabic(query).trim();
+  // A shopper types extra spaces and still means the words: collapse them before anything is compared.
+  const needle = normalizeArabic(query).replace(/\s+/g, ' ').trim();
   if (!needle) return 0;
-  const name = normalizeArabic(product.name || '');
+  const name = normalizeArabic(product.name || '').replace(/\s+/g, ' ').trim();
   const code = normalizeArabic(product.code || '');
-  const rest = normalizeArabic(`${product.category || ''} ${(product.variants || []).map(v => `${v.color || ''} ${v.size || ''} ${v.sku || ''}`).join(' ')}`);
+  const category = normalizeArabic(product.category || '');
+  const colors = (product.variants || []).map(variant => normalizeArabic(variant.color || '')).filter(Boolean);
+  const sizes = (product.variants || []).map(variant => normalizeArabic(variant.size || '')).filter(Boolean);
+  const skus = (product.variants || []).map(variant => normalizeArabic(variant.sku || '')).filter(Boolean);
+  // Colour, size, SKU and category are all searchable: a colour on its own has to find the pieces in it.
+  const rest = [category, ...colors, ...sizes, ...skus].join(' ');
+  const words = `${name} ${code} ${rest}`.split(' ').filter(Boolean);
   if (code === needle) return 100;
   if (name === needle) return 95;
   if (name.startsWith(needle)) return 85;
-  if (name.split(/\s+/).some(word => word.startsWith(needle))) return 75;
-  if (name.includes(needle)) return 65;
+  if (name.includes(needle)) return 70;
   if (code.includes(needle)) return 60;
+  // Two words count whether they sit next to each other or not, as long as every one of them is found.
+  const tokens = needle.split(' ').filter(Boolean);
+  if (tokens.length > 1 && tokens.every(token => words.some(word => word.startsWith(token)))) return 55;
+  if (colors.some(color => color === needle)) return 52;
+  if (words.some(word => word.startsWith(needle))) return 50;
   if (rest.includes(needle)) return 45;
-  const words = name.split(/\s+/);
-  const near = Math.max(similarity(needle, name), similarity(needle, code), ...words.map(word => similarity(needle, word)));
+  // A near miss in spelling still finds the piece; nonsense scores nothing and returns nothing.
+  const near = Math.max(
+    similarity(needle, name), similarity(needle, code),
+    ...words.map(word => similarity(needle, word)),
+    ...colors.map(color => similarity(needle, color)),
+  );
   return near >= 0.45 ? 40 * near : 0;
 }
 
