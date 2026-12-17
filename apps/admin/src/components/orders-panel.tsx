@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {BusyButton} from './busy-button';
 import { AlertTriangle, MessageCircle, RefreshCw, X } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
@@ -155,10 +155,38 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   const wa = order ? orderWhatsApp(order) : { url: '', text: '' };
   const nextPay = order ? NEXT_PAYMENT[order.payment_status] || [] : [];
 
+  // A drawer that is only painted is invisible to a keyboard and to a screen reader: nothing announces it, Tab walks the
+  // list behind it, and Escape does nothing. This makes it a dialog in behaviour as well as in markup: focus moves in on
+  // open, Tab cycles inside it, Escape closes it, and focus goes back to the row that opened it.
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    returnFocusRef.current = document.activeElement as HTMLElement | null;
+    const node = drawerRef.current;
+    if (!node) return;
+    const focusables = () => Array.from(node.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter((el) => el.offsetParent !== null);
+    (focusables()[0] || node).focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
+      if (e.key !== 'Tab') return;
+      const items = focusables();
+      if (items.length === 0) { e.preventDefault(); return; }
+      const first = items[0]; const last = items[items.length - 1];
+      const current = document.activeElement as HTMLElement | null;
+      if (e.shiftKey && (current === first || !node.contains(current))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (current === last || !node.contains(current))) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      returnFocusRef.current?.focus?.();
+    };
+  }, [onClose]);
+
   return (
     <div className="drawer-backdrop">
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label="تفاصيل الطلب">
-        <header className="drawer-head"><div><small>طلب إلكتروني</small><h2>{order?.order_no || '…'}</h2></div><button type="button" className="modal-close static" onClick={onClose} aria-label="إغلاق"><X size={16} /></button></header>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="order-drawer-title" tabIndex={-1} ref={drawerRef}>
+        <header className="drawer-head"><div><small>طلب إلكتروني</small><h2 id="order-drawer-title">{order?.order_no || '…'}</h2></div><button type="button" className="modal-close static" onClick={onClose} aria-label="إغلاق"><X size={16} /></button></header>
         {loading && !order && <div className="loading-line"><span />جارٍ التحميل…</div>}
         {order && (
           <div className="drawer-body">
