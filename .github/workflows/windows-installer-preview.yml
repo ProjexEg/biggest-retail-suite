@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 10.20.0
@@ -52,8 +54,22 @@ jobs:
         run: |
           pnpm --filter @suite/branch-agent exec electron-builder --win nsis --x64 --publish never '-c.npmRebuild=false' '-c.artifactName=BIGGEST.Branch.Setup.${version}.exe'
           if ($LASTEXITCODE) { throw 'Branch NSIS package failed' }
-          pnpm --filter @suite/server-agent exec electron-builder --win nsis --x64 --config electron-builder.yml --publish never
-          if ($LASTEXITCODE) { throw 'Server NSIS package failed' }
+          Push-Location apps/server-agent
+          try {
+            Copy-Item electron-builder.yml electron-builder.preview.yml
+            @'
+
+          extraResources:
+            - from: ../../supabase/migrations
+              to: app/supabase/migrations
+              filter: ['**/*.sql']
+          '@ | Add-Content electron-builder.preview.yml
+            pnpm exec electron-builder --win nsis --x64 --config electron-builder.preview.yml --publish never
+            if ($LASTEXITCODE) { throw 'Server NSIS package failed' }
+          } finally {
+            Remove-Item electron-builder.preview.yml -ErrorAction SilentlyContinue
+            Pop-Location
+          }
       - name: Install and smoke-test the Windows executables
         run: |
           $ErrorActionPreference = 'Stop'
@@ -91,6 +107,125 @@ jobs:
             Start-Sleep -Seconds 2
           }
           if (!$healthy) { throw 'Server background service failed its localhost health check' }
+          $fixture = Join-Path $env:RUNNER_TEMP 'biggest-installer-fixture'
+          New-Item -ItemType Directory -Force $fixture | Out-Null
+          npm install --prefix $fixture --no-audit --no-fund embedded-postgres@16.16.0-beta.19
+          if ($LASTEXITCODE) { throw 'Could not provision isolated PostgreSQL' }
+          @'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import crypto from 'node:crypto';
+          import os from 'node:os';
+          import { spawn, spawnSync } from 'node:child_process';
+          import EmbeddedPostgres from 'embedded-postgres';
+
+          const installed = process.env.CI_SERVER_INSTALL_DIR;
+          const app = path.join(installed, 'resources', 'app');
+          const expected = fs.readdirSync(path.resolve('supabase/migrations')).filter(f => /^\d+.*\.sql$/.test(f)).sort();
+          assert(expected.length > 0);
+          const packaged = path.join(app, 'supabase', 'migrations');
+          assert.deepEqual(fs.readdirSync(packaged).filter(f => /^\d+.*\.sql$/.test(f)).sort(), expected);
+          for (const name of expected) assert(fs.readFileSync(path.join(packaged, name)).equals(fs.readFileSync(path.join('supabase/migrations', name))), `Packaged SQL differs: ${name}`);
+
+          const windows = process.platform === 'win32';
+          const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'biggest-installer-test-'));
+          const configDir = windows ? path.join(process.env.PROGRAMDATA, 'BIGGEST', 'server-agent') : path.join(scratch, 'config');
+          const port = windows ? 4399 : 18499;
+          const base = `http://127.0.0.1:${port}`;
+          const token = crypto.randomBytes(32).toString('hex');
+          const pgPort = 15439;
+          const password = crypto.randomBytes(24).toString('hex');
+          const pg = new EmbeddedPostgres({ databaseDir: path.join(scratch, 'pg'), user: 'postgres', password, port: pgPort, persistent: false, postgresFlags: ['-c', 'listen_addresses=127.0.0.1'] });
+          const wait = ms => new Promise(r => setTimeout(r, ms));
+          let child;
+          let db;
+          const taskName = 'BIGGEST Local Server';
+          function task(verb, optional = false) {
+            const r = spawnSync('schtasks.exe', [verb, '/TN', taskName], { windowsHide: true, encoding: 'utf8' });
+            if (!optional && r.status !== 0) throw new Error(`Task ${verb} failed: ${r.stderr}`);
+          }
+          function start() {
+            if (windows) { task('/Run'); return; }
+            child = spawn(process.execPath, [path.join(app, 'dist', 'index.js')], { cwd: app, env: { ...process.env, SERVER_CONFIG_DIR: configDir, SERVER_DATA_DIR: path.join(scratch, 'data'), SERVER_AGENT_PORT: String(port) }, stdio: 'inherit' });
+          }
+          async function stop() {
+            if (windows) {
+              task('/End', true);
+              spawnSync('taskkill.exe', ['/F', '/T', '/IM', 'BIGGEST Local Server.exe'], { windowsHide: true });
+              for (let n = 0; n < 30; n++) {
+                try { await fetch(`${base}/health`, { signal: AbortSignal.timeout(500) }); } catch { return; }
+                await wait(400);
+              }
+              throw Error('Installed server did not stop before reconfiguration');
+            }
+            if (child) { const c = child; child = undefined; await new Promise(r => { c.once('exit', r); c.kill(); }); }
+          }
+          async function healthy(configured) {
+            for (let n = 0; n < 50; n++) {
+              try {
+                const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(1000) });
+                const data = await r.json();
+                if (r.ok && data.databaseConfigured === configured && (!configured || data.databaseOk)) return;
+              } catch {}
+              await wait(800);
+            }
+            throw Error('Installed server never reached its expected health state');
+          }
+          try {
+            if (!windows) start();
+            await healthy(false);
+            const page = await fetch(`${base}/`);
+            assert(page.ok && /<html lang="ar"/.test(await page.text()), 'First-run screen did not load');
+            const session = await (await fetch(`${base}/ui/api/session`)).json();
+            assert(session.needsPassword && !session.authenticated, 'First-run setup is not available');
+            console.log('PASS: installed app served its first-run HTML and setup state');
+
+            await pg.initialise();
+            await pg.start();
+            await pg.createDatabase('biggest_ci');
+            db = pg.getPgClient('biggest_ci', '127.0.0.1');
+            await db.connect();
+            assert.equal((await db.query("select to_regclass('public.companies')::text as result")).rows[0].result, null, 'Fixture is not empty');
+
+            await stop();
+            fs.mkdirSync(configDir, { recursive: true });
+            fs.writeFileSync(path.join(configDir, 'server-config.json'), JSON.stringify({
+              localDatabaseUrl: `postgresql://postgres:${password}@127.0.0.1:${pgPort}/biggest_ci?sslmode=disable`,
+              // Deliberately unreachable local-only fixture: test the schema stage, not cloud replication or backup.
+              cloudDatabaseUrl: 'postgresql://postgres:fixture@127.0.0.1:1/fixture?sslmode=disable',
+              replicaEnabled: false, apiToken: token, backupEncryptionKey: crypto.randomBytes(32).toString('hex'),
+            }));
+            start();
+            await healthy(true);
+            const request = await fetch(`${base}/v1/replica/start`, { method: 'POST', headers: { 'x-server-token': token }, signal: AbortSignal.timeout(90000) });
+            const body = await request.json();
+            assert.equal(request.status, 422);
+            assert.equal(body.error, 'REPLICA_START_FAILED');
+            assert.match(body.message, /ECONNREFUSED/, 'Expected schema bootstrap to finish before the isolated cloud connection is refused');
+            const { rows } = await db.query('select name from public.local_schema_migrations order by name');
+            assert.deepEqual(rows.map(r => r.name).sort(), expected, 'Installed server did not apply all bundled migrations');
+            assert.equal((await db.query("select to_regclass('public.companies')::text as result")).rows[0].result, 'companies');
+            if (expected.some(name => /replica_change_log/.test(name))) {
+              assert.equal((await db.query("select to_regclass('public.replica_change_log')::text as result")).rows[0].result, 'replica_change_log');
+              assert.equal((await db.query("select count(*)::int as n from pg_trigger where tgname='replica_capture'")).rows[0].n, 0);
+            }
+            console.log(`PASS: installed service applied all ${rows.length} bundled migrations to an empty PostgreSQL database (last: ${expected.at(-1)})`);
+          } finally {
+            await stop().catch(() => undefined);
+            await db?.end().catch(() => undefined);
+            await pg.stop().catch(() => undefined);
+          }
+          '@ | Set-Content (Join-Path $fixture 'server-bootstrap-ci.mjs')
+          $env:CI_SERVER_INSTALL_DIR = $serverDir
+          Disable-ScheduledTask -TaskName 'BIGGEST Local Server Watchdog' | Out-Null
+          try {
+            node (Join-Path $fixture 'server-bootstrap-ci.mjs')
+            if ($LASTEXITCODE) { throw 'Installed server first-run/bootstrap gate failed' }
+          } finally {
+            Enable-ScheduledTask -TaskName 'BIGGEST Local Server Watchdog' | Out-Null
+            Remove-Item Env:CI_SERVER_INSTALL_DIR
+          }
           foreach ($dir in @($branchDir, $serverDir)) {
             $uninstall = @(Get-ChildItem $dir -File -Filter 'Uninstall*.exe')
             if ($uninstall.Count -ne 1) { throw "Expected one uninstaller in $dir" }
@@ -105,6 +240,6 @@ jobs:
         run: |
           $branch = (Get-ChildItem apps/branch-agent/release -File -Filter '*Setup*.exe').FullName
           $server = (Get-ChildItem apps/server-agent/release -File -Filter '*Setup*.exe').FullName
-          $notes = 'Provisional Windows x64 installer pipeline test. Application source: parent of this workflow commit. Not the final batch. Windows install, branch Electron/SQLite load, server boot/watchdog registration, localhost server health, and uninstall task cleanup are checked in CI. Branch and warehouse role workflows were not verified; do not use this build as the final rollout.'
+          $notes = 'Provisional Windows x64 installer pipeline test. Application source commit: 56dec849. Not the final batch. Windows install, branch Electron/SQLite load, server boot/watchdog registration, first-run UI, installed server schema bootstrap on an empty PostgreSQL database, and uninstall task cleanup are checked in CI. Cloud replication, backup and restore are not checked here. Branch and warehouse role workflows were not verified; do not use this build as the final rollout.'
           gh release create $env:BUILD_TAG $branch $server --verify-tag --prerelease --latest=false --title 'BIGGEST Windows installer preview' --notes $notes
           if ($LASTEXITCODE) { throw 'Publishing the private prerelease failed' }
