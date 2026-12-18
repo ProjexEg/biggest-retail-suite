@@ -127,7 +127,7 @@ window.PARITY = (function () {
       grid.innerHTML = catalogue.models.map((model, index) => {
         const cover = (model.images || [])[0];
         const extra = Math.max(0, (model.images || []).length - 1);
-        const price = money(model.price_minor);
+        const price = window.__warehouseAccount ? '' : money(model.price_minor);
         const picture = cover
           ? `<img class="model-pic" data-pic="${index}" alt="${esc(model.name)}" loading="lazy" src="${esc(mediaUrl(cover.key))}"/>`
           : '<div class="model-pic model-pic-empty">مفيش صورة</div>';
@@ -135,7 +135,7 @@ window.PARITY = (function () {
           ${picture}
           <div class="card-body"><div style="display:grid;grid-template-columns:auto 1fr;gap:5px 10px;font-size:12.5px">
             <span style="color:#7b897f">الكود</span><span dir="ltr" style="text-align:start">${esc(model.code || '')}</span>
-            <span style="color:#7b897f">السعر</span><span style="text-align:start">${esc(price)}</span>
+            ${price ? `<span style="color:#7b897f">السعر</span><span style="text-align:start">${esc(price)}</span>` : ''}
             <span style="color:#7b897f">المقاسات</span><span dir="ltr" style="text-align:start">${esc((model.sizes || []).join(' · ') || '—')}</span>
             ${extra ? `<span style="color:#7b897f">صور إضافية</span><span style="text-align:start">${extra}</span>` : ''}
           </div>
@@ -185,6 +185,9 @@ window.PARITY = (function () {
     $('modelDialogTitle').textContent = model.name || 'تعديل المنتج';
     $('mdName').value = model.name || '';
     $('mdPrice').value = (Number(model.price_minor || 0) / 100).toFixed(2);
+    // Money is not this account's to see or to set; the field is not on the form at all.
+    const moneyFields = ['mdPrice', 'mdCompare'];
+    moneyFields.forEach((id) => { const field = $(id); if (field) field.closest('.field')?.classList.toggle('hidden', window.__warehouseAccount === true); });
     $('mdCompare').value = '';
     $('mdDescription').value = '';
     $('mdPublished').value = '1';

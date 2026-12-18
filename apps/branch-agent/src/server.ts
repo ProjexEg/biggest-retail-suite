@@ -997,6 +997,76 @@ app.post('/v1/catalog/size-price', async (req, res) => {
   }
 });
 
+/** Put one picture first, or move it along. The office's own ordering call, so both surfaces agree on the order. */
+app.post('/v1/catalog/models/:id/images/order', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const order = Array.isArray((req.body || {}).imageIds) ? (req.body.imageIds as unknown[]).map(String) : [];
+  if (!order.length) return res.status(400).json({ error: 'ORDER_EMPTY', message: 'مفيش صور ترتبها.' });
+  try {
+    await rpc('set_model_image_order', { p_model: String(req.params.id), p_image_ids: order }, session.accessToken);
+    res.json({ ok: true });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
+});
+
+/** Remove one picture from a product and from the office's storage. */
+app.post('/v1/catalog/models/:id/images/:imageId/delete', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  try {
+    await callApi(`/v1/admin/models/${encodeURIComponent(String(req.params.id))}/images/${encodeURIComponent(String(req.params.imageId))}`, session.accessToken, { method: 'DELETE' });
+    res.json({ ok: true });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
+});
+
+/**
+ * Add pictures to a product. The page cannot read a file from the disk - it is sandboxed on purpose - so the shell
+ * picks the files and hands their bytes here, and this builds the multipart body the office's upload expects.
+ */
+app.post('/v1/catalog/models/:id/images', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const files = Array.isArray((req.body || {}).files) ? (req.body.files as any[]).slice(0, 8) : [];
+  if (!files.length) return res.status(400).json({ error: 'NO_FILES', message: 'مفيش صور مختارة.' });
+  const base = apiUrl();
+  if (!base) return res.status(503).json({ error: 'CLOUD_NOT_CONFIGURED', message: 'لم تُضبط بيانات الاتصال بالخادم.' });
+  const saved: string[] = [];
+  const failed: { name: string; message: string }[] = [];
+  for (const file of files) {
+    const name = String(file?.name || 'image.jpg').slice(0, 120);
+    const bytes = Buffer.from(String(file?.base64 || ''), 'base64');
+    if (!bytes.byteLength) { failed.push({ name, message: 'ملف فاضي' }); continue; }
+    if (bytes.byteLength > 8 * 1024 * 1024) { failed.push({ name, message: 'أكبر من 8 ميجا' }); continue; }
+    try {
+      const form = new FormData();
+      form.append('files', new Blob([bytes], { type: String(file?.type || 'image/jpeg') }), name);
+      const response = await fetch(`${base}/v1/admin/models/${encodeURIComponent(String(req.params.id))}/images`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${session.accessToken}`, 'user-agent': userAgent() },
+        body: form,
+        signal: AbortSignal.timeout(30_000),
+      });
+      const text = await response.text();
+      if (!response.ok) {
+        let message = `تعذر رفع الصورة (${response.status})`;
+        try { const parsed = JSON.parse(text); message = String(parsed?.message || parsed?.error || message); } catch { /* the status is enough */ }
+        failed.push({ name, message });
+        continue;
+      }
+      saved.push(name);
+    } catch (error) {
+      failed.push({ name, message: /timed out|aborted/i.test(String((error as Error).message)) ? 'الرفع خد وقت أطول من المسموح' : 'تعذر رفع الصورة' });
+    }
+  }
+  res.json({ ok: failed.length === 0, saved, failed });
+});
+
 app.get('/v1/catalog/search', async (req, res) => {
   const text = String(req.query.q || '').trim().slice(0, 80);
   if (!text) return res.json([]);

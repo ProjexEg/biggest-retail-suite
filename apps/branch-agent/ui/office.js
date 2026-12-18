@@ -347,6 +347,10 @@ window.OFFICE = (function () {
       button.disabled = !allowed;
     });
     const warehouse = isWarehouseAccount();
+    // One flag, set once, read by every screen: the warehouse account sees no money anywhere - no price, no total, no
+    // revenue - and what it does see is its own warehouse's stock. A single switch is the only way that stays true as
+    // screens are added.
+    window.__warehouseAccount = warehouse;
     $('shiftBtn').classList.toggle('hidden', warehouse);
     $('cashBtn').classList.toggle('hidden', warehouse);
     $('returnSave').closest('.card')?.classList.toggle('hidden', warehouse);
@@ -752,7 +756,7 @@ window.OFFICE = (function () {
       <td>${esc(row.branches?.name || context?.branch?.name || '—')}</td>
       <td>${esc(row.customers?.name || 'عميل نقدي')}</td>
       <td>${pieces}</td>
-      <td>${money(row.total_minor)}</td>
+      <td>${window.__warehouseAccount ? '—' : money(row.total_minor)}</td>
       <td>${money(row.paid_minor)}</td>
       <td>${stateHtml(row.status)}</td>
       <td>${date(row.occurred_at)}</td>
