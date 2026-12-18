@@ -1,7 +1,9 @@
 # Migrations: numbering, ownership, and the rules that keep them safe
 
 `supabase/migrations/` is the single definition of the database. Both the cloud copy and a shop server built from
-scratch read this directory; there is no second schema anywhere else in the repository. 122 files as of 0126.
+scratch read this directory; there is no second schema anywhere else in the repository. 212 files as of 0211, and this
+sentence is not the count: `ls supabase/migrations | wc -l` is, and the highest number in the directory is the one that
+matters. Exactly one file per number, 0001 upward, no gaps and no duplicates.
 
 ## Numbering and who owns what
 
