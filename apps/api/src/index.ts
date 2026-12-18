@@ -801,11 +801,15 @@ app.post('/v1/admin/storefront/purge', async c => {
   return c.json({ ok: true, purged }, 200);
 });
 
+const MEDIA_SCOPES = ['brand', 'homepage', 'seo', 'catalog', 'branches'];
+
 app.post('/v1/admin/storefront/media', async c => {
   const body = (await c.req.parseBody().catch(() => ({}))) as Record<string, string | File>;
   const file = body.file;
   const settingKey = String(body.settingKey || '');
-  if (!['brand', 'homepage', 'seo'].includes(settingKey)) return c.json(jsonError('INVALID_MEDIA_SCOPE', 400), 400);
+  // 'catalog' and 'branches' are the scopes the console uploads category covers and branch photos under; they were
+  // missing from this list, so those two uploads were refused with INVALID_MEDIA_SCOPE every time.
+  if (!MEDIA_SCOPES.includes(settingKey)) return c.json(jsonError('INVALID_MEDIA_SCOPE', 400), 400);
   const auth = await authorizedStorefrontEditor(c, settingKey);
   if ('error' in auth) return authFailure(c, auth.error);
   const publicBase = publicMediaBase(c.env.R2_PUBLIC_URL);
@@ -833,6 +837,40 @@ app.post('/v1/admin/storefront/media', async c => {
   } catch (error) {
     logMediaFailure(c, 'storefront_upload', error);
     return c.json(jsonError('STOREFRONT_MEDIA_UPLOAD_FAILED', 503, 'تعذر رفع الصورة إلى التخزين. حاول مرة أخرى.'), 503);
+  }
+});
+
+// Removing a storefront picture that was replaced. The object lives in the bucket under
+// <company>/storefront/<scope>/<name>, so the key itself says which company and which permission it belongs to: a key
+// from another company, another prefix or a traversing name is refused before the bucket is touched, and a picture the
+// console still points at is refused too, because deleting it would blank the shop rather than tidy it.
+app.delete('/v1/admin/storefront/media', async c => {
+  const key = String(c.req.query('key') || '').trim();
+  const match = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/storefront\/([a-z_]+)\/([A-Za-z0-9-]{8,64})\.(jpg|png|webp)$/.exec(key);
+  if (!match) return c.json(jsonError('INVALID_MEDIA_KEY', 400, 'مفتاح الصورة غير صالح.'), 400);
+  const [, companyId, scope] = match;
+  if (!MEDIA_SCOPES.includes(scope)) return c.json(jsonError('INVALID_MEDIA_KEY', 400, 'مفتاح الصورة غير صالح.'), 400);
+  const auth = await authorizedStorefrontEditor(c, scope);
+  if ('error' in auth) return authFailure(c, auth.error);
+  if (companyId !== auth.profile.company_id) return c.json(jsonError('FORBIDDEN', 403, 'هذه الصورة ليست من صور متجرك.'), 403);
+  if (!c.env.PRODUCT_MEDIA) return c.json(jsonError('STOREFRONT_MEDIA_NOT_CONFIGURED', 503, 'تخزين صور المتجر غير مهيأ.'), 503);
+  const publicBase = publicMediaBase(c.env.R2_PUBLIC_URL);
+  const url = publicBase ? `${publicBase}/${key}` : '';
+  const [{ data: categories }, { data: settings }] = await Promise.all([
+    auth.db.from('categories').select('id,cover_image_url').eq('company_id', auth.profile.company_id).eq('cover_image_url', url).limit(1),
+    auth.db.from('storefront_settings').select('setting_key,value').eq('company_id', auth.profile.company_id),
+  ]);
+  const usedBySetting = (settings || []).find(row => JSON.stringify(row.value || {}).includes(key));
+  if ((categories || []).length || usedBySetting) {
+    return c.json(jsonError('MEDIA_IN_USE', 409, 'الصورة لسه مستخدمة في المتجر. استبدلها في مكانها الأول ثم احذفها.'), 409);
+  }
+  try {
+    await c.env.PRODUCT_MEDIA.delete(key);
+    await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'storefront.media_deleted', entity: 'storefront_media', entity_id: key, before_data: { storageKey: key, scope } });
+    return c.json({ ok: true, deleted: true, storageKey: key });
+  } catch (error) {
+    logMediaFailure(c, 'storefront_media_delete', error);
+    return c.json(jsonError('STOREFRONT_MEDIA_DELETE_FAILED', 503, 'تعذر حذف الصورة من التخزين. حاول مرة أخرى.'), 503);
   }
 });
 
