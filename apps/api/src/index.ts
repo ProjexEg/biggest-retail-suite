@@ -832,9 +832,13 @@ app.post('/v1/admin/staff/create', async c => {
   return c.json({ ok: true, userId, email: parsed.data.email.toLowerCase(), role: parsed.data.role, emailSent: false }, 201);
 });
 
-// Removing an account: the login goes first, so nobody can sign in with it from the moment it answers, and the
-// profile row follows. A profile whose login is gone cannot be used at all, which is why that order is safe even if
-// the second step fails - the route then says so plainly instead of leaving the caller to guess.
+// Removing an account: the profile row goes first, and the login follows.
+//
+// It used to be the other way round, and that never worked: profiles.id references auth.users on delete restrict
+// (0001_core.sql), so deleting the login while the profile still points at it fails inside the database and the route
+// answered LOGIN_DELETE_FAILED for every account. With the profile gone the account has no role, no company and no
+// screen, so it cannot be used even in the moment before its login is removed. A profile that owns rows elsewhere
+// (a transfer, a shift, an attendance record) is refused by the same foreign keys, and the route says which way.
 app.delete('/v1/admin/staff/:id', async c => {
   const auth = await authorizedCompanyAdmin(c);
   if ('error' in auth) return authFailure(c, auth.error);
@@ -847,14 +851,17 @@ app.delete('/v1/admin/staff/:id', async c => {
   if (['super_admin','admin'].includes(target.role) && auth.profile.role !== 'super_admin') {
     return c.json(jsonError('SUPER_ADMIN_REQUIRED', 403, 'حذف حساب مدير نظام أو سوبر أدمن متاح للسوبر أدمن فقط.'), 403);
   }
-  const { error: loginError } = await auth.db.auth.admin.deleteUser(userId);
-  // A login that was already gone is not a failure: the outcome the caller asked for is that it cannot sign in.
-  const loginGone = !loginError || /not found|does not exist/i.test(loginError.message || '');
-  if (!loginGone) return c.json(jsonError('LOGIN_DELETE_FAILED', 422, 'تعذر حذف بيانات الدخول: ' + loginError.message), 422);
   const { error: profileError } = await auth.db.from('profiles').delete().eq('id', userId);
   if (profileError) {
     return c.json(jsonError('PROFILE_DELETE_FAILED', 409,
-      'اتشال الدخول ومابقاش الحساب يقدر يسجّل، لكن سجل الموظف نفسه مااتحذفش: ' + profileError.message + ' — أوقف الحساب من شاشة الموظفين.'), 409);
+      'الحساب مااتحذفش: سجل الموظف لسه مربوط بشغل عمله في النظام (' + profileError.message + '). راجع الشغل المربوط بيه، أو أوقف الحساب من شاشة الموظفين.'), 409);
+  }
+  const { error: loginError } = await auth.db.auth.admin.deleteUser(userId);
+  // A login that was already gone is not a failure: the outcome the caller asked for is that it cannot sign in.
+  const loginGone = !loginError || /not found|does not exist/i.test(loginError.message || '');
+  if (!loginGone) {
+    return c.json(jsonError('LOGIN_DELETE_FAILED', 422,
+      'سجل الموظف اتشال ومابقاش له أي صلاحية، لكن بيانات الدخول نفسها لسه في Auth: ' + loginError.message), 422);
   }
   await auth.db.from('audit_logs').insert({
     company_id: auth.profile.company_id,
