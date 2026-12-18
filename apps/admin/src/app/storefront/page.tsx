@@ -85,9 +85,6 @@ export default function StorefrontSettingsPage() {
       setBranchEdits(Object.fromEntries((branchRows || []).map((branch: BranchRow) => [branch.id, { name: branch.name, active: branch.active }])));
       const activeGrantRows = (grantRows || []).filter((grant: any) => grant.profile_id === userId && !grant.revoked_at && new Date(grant.expires_at).getTime() > Date.now());
       const permissions: Record<string, boolean> = {};
-      // One call instead of eleven. This screen asked the database once per group - eleven round trips on a phone,
-      // which is why it sat on «جارٍ تحميل إعدادات المتجر والصلاحيات…» long enough to look stuck. The permission list
-      // comes back in one answer; the per-key check stays as the fallback for a database without that function.
       // The per-group answer comes from the database's own rule, not from the permission list. `storefront.<group>`
       // is a sensitive-action key that no role holds as a permission, so asking the permission list answered "no"
       // for every group and every account, the super admin included — the editor was read-only on every screen.
