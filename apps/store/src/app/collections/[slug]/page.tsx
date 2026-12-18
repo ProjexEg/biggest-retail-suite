@@ -2,8 +2,6 @@ import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CatalogView } from '@/components/catalog-view';
-import { ShareButton } from '@/components/share-button';
-import { SaveCollection } from '@/components/collection-ratings';
 import { getServerStoreData, getServerStorefront } from '@/lib/store-api';
 // The middleware generates a fresh CSP nonce per document. Only the data fetches are cached.
 function normalizeSlug(raw: string): string {
@@ -32,10 +30,5 @@ export default async function CollectionPage({ params }: { params: Promise<{ slu
   if (!category) notFound();
   const brand = config.brand?.name || 'BIGGEST';
   return <CatalogView title={category.name} subtitle={category.description || `تسوق ${category.name} الرجالي بمقاسات كبيرة من ${brand}.`} initialCategory={category.slug} initial={initial}
-    headingExtra={<>
-      <div className="collection-share-row">
-        <SaveCollection slug={category.slug} title={category.name} />
-        <ShareButton path={`/collections/${category.slug}`} title={`${category.name} من ${brand}`} label="شارك التجميعة" />
-      </div>
-    </>} />;
+  />;
 }

@@ -398,36 +398,6 @@ html,body{overflow-x:hidden}
   .catalog-search input,.catalog-select select{height:44px;min-height:44px;font-size:14px}
 }
 
-/* Share action on a collection: sits above the grid, never over the products. */
-.collection-share-row { display: flex; justify-content: flex-start; padding: 0 clamp(16px, 4vw, 48px); margin: 6px 0 2px; }
-.share-button { display: inline-flex; align-items: center; gap: 6px; }
-
-/* Collection ratings and saving */
-.collection-share-row { gap: 10px; flex-wrap: wrap; align-items: center; }
-.collection-ratings { padding: 0 clamp(16px, 4vw, 48px); margin: 4px 0 10px; }
-.collection-ratings-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.collection-rating-score { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.collection-rating-stars { display: inline-flex; gap: 2px; color: #b58a63; }
-.collection-rating-count { color: #6b6b6b; }
-.collection-rating-empty { color: #6b6b6b; }
-.collection-rating-form { margin-top: 12px; display: grid; gap: 10px; max-width: 520px; }
-.collection-rating-form label { display: grid; gap: 4px; font-size: 13px; }
-.collection-rating-form input, .collection-rating-form textarea { padding: 10px 12px; border: 1px solid #dcd8d0; border-radius: 8px; font: inherit; }
-.collection-rating-picker { display: flex; gap: 4px; }
-.collection-rating-picker button { background: none; border: 0; padding: 2px; color: #c9c4bb; cursor: pointer; }
-.collection-rating-picker button.is-on { color: #b58a63; }
-.collection-rating-actions { display: flex; align-items: center; gap: 10px; }
-.collection-rating-actions small { color: #8a8a8a; }
-.collection-rating-error { color: #a52a2a; font-size: 13px; }
-.collection-rating-ok { display: inline-flex; align-items: center; gap: 6px; color: #1f6f4a; font-size: 13px; }
-.collection-rating-list { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 12px; }
-.collection-rating-list li { border-top: 1px solid #eee; padding-top: 10px; }
-.collection-rating-item-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.collection-rating-item-head small { color: #8a8a8a; }
-.collection-rating-list p { margin: 6px 0 0; font-size: 13px; color: #333; }
-.save-collection { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.save-collection small { color: #8a8a8a; font-size: 11px; max-width: 320px; }
-
 /* ============================================================
    Phone pass 2 (2026-12-15)
    - cart line delete and the search close button given a real hit area
