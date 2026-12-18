@@ -17,6 +17,7 @@ type Env = ProviderUsageEnv & {
   STORE_WHATSAPP_NUMBER?: string;
   BACKUP_REPORT_TOKEN?: string;
   /** Optional operator token: with it, /v1/health returns the detailed checks. Without it, the endpoint only answers "alive". */
+  SUPABASE_JWT_SECRET?: string;
   SERVER_API_TOKEN?: string;
   R2_PUBLIC_URL?: string;
   STORE_MAX_ORDER_ITEMS?: string;
@@ -196,19 +197,71 @@ function sessionFailure(authError: any) {
   return status && status !== 400 && status !== 401 && status !== 403 ? 'PERMISSION_CHECK_FAILED' as const : 'INVALID_SESSION' as const;
 }
 
+function base64UrlBytes(value: string) {
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/');
+  const binary = atob(padded + '='.repeat((4 - (padded.length % 4)) % 4));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+// The worker asked Supabase who a token belongs to on every single call. That is one round trip to the auth service per
+// request, it is rate limited, and when the limit answered 429 the worker told the person their session had ended while
+// the token was still good for the better part of an hour. A token this project signed is checked here instead:
+// signature, expiry, audience. When the project signs with the shared JWT secret that is the whole check; otherwise one
+// answer per token is kept for a minute, so a burst of saves is one lookup rather than one per request.
+const sessionCache = new Map<string, { id: string; until: number }>();
+
+async function verifyLocalJwt(token: string, secret: string) {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    const valid = await crypto.subtle.verify('HMAC', key, base64UrlBytes(parts[2]), new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
+    if (!valid) return null;
+    const payload = JSON.parse(new TextDecoder().decode(base64UrlBytes(parts[1])));
+    const now = Math.floor(Date.now() / 1000);
+    if (payload.exp && Number(payload.exp) + 30 < now) return null;
+    if (payload.nbf && Number(payload.nbf) - 30 > now) return null;
+    if (payload.aud && payload.aud !== 'authenticated') return null;
+    if (typeof payload.sub !== 'string') return null;
+    return { id: payload.sub as string, exp: Number(payload.exp || 0) };
+  } catch { return null; }
+}
+
+async function resolveSession(env: Env, db: any, token: string): Promise<{ id: string } | { error: 'INVALID_SESSION' | 'PERMISSION_CHECK_FAILED' }> {
+  const cacheKey = await sha256Hex(token);
+  const cached = sessionCache.get(cacheKey);
+  if (cached && cached.until > Date.now()) return { id: cached.id };
+  if (env.SUPABASE_JWT_SECRET) {
+    const local = await verifyLocalJwt(token, env.SUPABASE_JWT_SECRET);
+    if (local) {
+      const until = local.exp ? Math.min(local.exp * 1000 - 5_000, Date.now() + 5 * 60_000) : Date.now() + 60_000;
+      if (sessionCache.size > 500) sessionCache.clear();
+      sessionCache.set(cacheKey, { id: local.id, until });
+      return { id: local.id };
+    }
+  }
+  const { data, error } = await db.auth.getUser(token);
+  if (error || !data?.user) return { error: sessionFailure(error) };
+  if (sessionCache.size > 500) sessionCache.clear();
+  sessionCache.set(cacheKey, { id: data.user.id, until: Date.now() + 60_000 });
+  return { id: data.user.id };
+}
+
 async function authorizedCompanyAdmin(c: any) {
   const authorization = c.req.header('Authorization') || '';
   const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) return { error: 'AUTH_REQUIRED' as const };
   const db = dbFor(c.env);
-  const { data: authData, error: authError } = await db.auth.getUser(match[1]);
-  if (authError || !authData.user) return { error: sessionFailure(authError) };
+  const session = await resolveSession(c.env, db, match[1]);
+  if ('error' in session) return { error: session.error };
   const { data: profile, error: profileError } = await db.from('profiles')
     .select('id,company_id,branch_id,full_name,role,active')
-    .eq('id', authData.user.id).eq('active', true).maybeSingle();
+    .eq('id', session.id).eq('active', true).maybeSingle();
   if (profileError || !profile || !['super_admin','admin'].includes(profile.role)) return { error: 'FORBIDDEN' as const };
   const typedProfile = profile as { id: string; company_id: string; branch_id: string | null; full_name: string; role: string; active: boolean };
-  return { db, user: authData.user, profile: typedProfile };
+  return { db, user: { id: session.id }, profile: typedProfile };
 }
 
 async function authorizedStorefrontEditor(c: any, settingKey: string) {
@@ -216,18 +269,18 @@ async function authorizedStorefrontEditor(c: any, settingKey: string) {
   const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) return { error: 'AUTH_REQUIRED' as const };
   const db = dbFor(c.env);
-  const { data: authData, error: authError } = await db.auth.getUser(match[1]);
-  if (authError || !authData.user) return { error: sessionFailure(authError) };
+  const session = await resolveSession(c.env, db, match[1]);
+  if ('error' in session) return { error: session.error };
   const { data: profile, error: profileError } = await db.from('profiles')
     .select('id,company_id,branch_id,full_name,role,active')
-    .eq('id', authData.user.id).eq('active', true).maybeSingle();
+    .eq('id', session.id).eq('active', true).maybeSingle();
   if (profileError) { logMediaFailure(c, 'editor_profile_lookup', profileError); return { error: 'PERMISSION_CHECK_FAILED' as const }; }
   if (!profile) return { error: 'FORBIDDEN' as const };
   // Single source of truth: the database decides (super admin | admin with permission and 'free' level | time-boxed grant).
   const { data: allowed, error: allowError } = await db.rpc('can_edit_storefront_setting_for', { p_user: profile.id, p_company: profile.company_id, p_key: settingKey });
   if (allowError) { logMediaFailure(c, 'catalog_permission_lookup', allowError); return { error: 'PERMISSION_CHECK_FAILED' as const }; }
   if (allowed !== true) return { error: 'FORBIDDEN' as const };
-  return { db, user: authData.user, profile };
+  return { db, user: { id: session.id }, profile };
 }
 
 const AUTH_MESSAGES: Record<string, string> = {
