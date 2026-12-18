@@ -68,10 +68,23 @@ try {
     $uninstaller = Get-ChildItem $dir -File -Filter 'Uninstall*.exe' | Select-Object -First 1
     if (-not $uninstaller) { throw "Uninstaller missing: $dir" }
     if ($App -eq 'branch') { Get-Process -Name $name -ErrorAction SilentlyContinue | Stop-Process -Force }
+    # A silent uninstall must keep the branch's data: that is the default answer to the uninstaller's question, and the
+    # path an upgrade takes. A marker file in the data folder proves the folder was not deleted.
+    $dataDir = Join-Path $env:ProgramData 'RetailSuite\Branch'
+    $marker = Join-Path $dataDir 'uninstall-marker.txt'
+    if ($App -eq 'branch') {
+      New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+      Set-Content -Path $marker -Value 'kept across uninstall' -NoNewline
+    }
     Invoke-Setup $uninstaller.FullName
     $deadline = (Get-Date).AddSeconds(75)
     while ((Test-Path $dir) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
     if (Test-Path $dir) { throw "Uninstall left behind $dir" }
     Write-Host 'Uninstall removed the install directory'
+    if ($App -eq 'branch') {
+      if (-not (Test-Path $marker -PathType Leaf)) { throw "Uninstall deleted the branch data folder: $dataDir" }
+      Write-Host 'Uninstall kept the branch data folder'
+      Remove-Item $marker -Force -ErrorAction SilentlyContinue
+    }
   }
 }
