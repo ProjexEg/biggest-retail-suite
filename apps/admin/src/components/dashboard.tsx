@@ -267,6 +267,8 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
  settings:{title:'إعدادات النظام',description:'إعدادات الشركة والسياسات وقوالب الأكواد والفواتير.',code:'SYSTEM SETTINGS'},
 };
 // Money on this screen goes through the shared formatter, so a figure reads the same here as on the printed invoice.
+// The screens whose save can change what a shopper sees. Everything else saves without waking the shop.
+const STOREFRONT_SCREENS:ModuleKey[]=['models','storefront','settings'];
 const fmt=(minor:number)=>fmtMoney(minor);
 const date=(value:string)=>fmtDateTime(value);
 const friendlySupabaseAuthError=(message:string,status?:number)=>{
@@ -462,9 +464,13 @@ export default function Dashboard(){
           const text=typeof raw==='string'?raw:(raw?.message||raw?.details||raw?.hint||JSON.stringify(raw));
           throw new Error(String(text));
         }notify(message);setShowCreate(false);await loadData();setVersion(v=>v+1);
-        // A price or a product just changed: clear the store's copy now, and say so if the shop did not take it.
-        const live=await revalidateStore(db,profile?.company_id||'');
-        if(!live)notify('تم الحفظ، لكن المتجر لم يؤكد التحديث — التغيير يظهر خلال ثوانٍ على أي حال.');
+        // Only the screens whose change the shop can show ask it to refresh, and only a real failure is worth
+        // a warning. Stock, transfers and the till do not publish anything a shopper reads directly, and asking
+        // for them only earned a refusal: the warning fired on every successful save by every non-editor.
+        if(STOREFRONT_SCREENS.includes(active)){
+          const outcome=await revalidateStore(db,profile?.company_id||'');
+          if(outcome==='failed')notify('تم الحفظ، لكن تعذر إبلاغ المتجر الآن — التغيير يظهر خلال ثوانٍ على أي حال.');
+        }
         return true}catch(e){
         // A refused RPC arrives as a plain object ({message, code, details}), not an Error: read its message
         // instead of stringifying the object to "[object Object]", which hid the real reason.
