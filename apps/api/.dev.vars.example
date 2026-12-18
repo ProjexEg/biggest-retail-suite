@@ -11,6 +11,8 @@ STORE_LOCATION_ID=
 STORE_WHATSAPP_NUMBER=
 R2_PUBLIC_URL=https://images.example.com
 STORE_MAX_ORDER_ITEMS=15
+# Extra hosts a linked (not copied) product picture may come from, comma separated. The media bucket is always allowed.
+STORE_IMAGE_HOSTS=
 
 # Backup reporting: the local server agent POSTs the result of every backup to /v1/backup/report with this shared secret (32+ chars).
 # Generate one in the server agent UI (Settings -> "توليد رمز إبلاغ السحابة") and put the same value in the agent.

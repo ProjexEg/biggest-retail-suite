@@ -21,6 +21,8 @@ type Env = ProviderUsageEnv & {
   SERVER_API_TOKEN?: string;
   R2_PUBLIC_URL?: string;
   STORE_MAX_ORDER_ITEMS?: string;
+  /** Extra hosts a linked product picture may come from, comma separated (the media bucket is always allowed). */
+  STORE_IMAGE_HOSTS?: string;
   PRODUCT_MEDIA?: { put: (key: string, value: ArrayBuffer, options?: any) => Promise<unknown>; delete: (key: string) => Promise<void> };
 };
 const app = new Hono<{ Bindings: Env }>();
@@ -67,6 +69,19 @@ function resolveImageUrl(base: string, key: string) {
   return base ? `${base}/${key}` : '';
 }
 
+// A linked picture is not copied into the bucket: the storefront hands its URL to the browser and to the image
+// optimizer, which only render hosts they are configured for. A link to anything else is an image the page cannot show
+// and, in a product gallery, a request from every visitor to somebody else's server. Only the media bucket and the
+// hosts an operator names in STORE_IMAGE_HOSTS are accepted.
+function linkedImageAllowed(env: Env, url: URL): boolean {
+  const allowed = new Set<string>();
+  const add = (value?: string) => { try { const host = new URL(String(value || '')).hostname.toLowerCase(); if (host) allowed.add(host); } catch { /* not a URL */ } };
+  add(publicMediaBase(env.R2_PUBLIC_URL));
+  add(env.SUPABASE_URL);
+  for (const entry of String(env.STORE_IMAGE_HOSTS || '').split(',')) { const host = entry.trim().toLowerCase(); if (host) allowed.add(host); }
+  return allowed.has(url.hostname.toLowerCase());
+}
+
 function publicMediaBase(value?: string) {
   try {
     const parsed = new URL(value || '');
@@ -109,6 +124,13 @@ function isEgyptMobile(normalized: string) {
 // client writes, so a caller could send a different one per request and mint a fresh budget each time.
 function clientIp(c: any): string {
   return c.req.header('cf-connecting-ip') || 'unknown';
+}
+
+// A setting that does not parse is the default, not "no limit": Number('abc') is NaN, and max(NaN) let an order carry
+// any number of lines.
+function maxOrderItems(env: Env): number {
+  const configured = Number(env.STORE_MAX_ORDER_ITEMS);
+  return Number.isInteger(configured) && configured >= 1 && configured <= 100 ? configured : 15;
 }
 
 // A device token is 32 random bytes in hex (branch-agent writes it), and it is also the per-device rate-limit key.
@@ -431,9 +453,39 @@ app.delete('/v1/admin/models/:modelId', async c => {
 // ---------------------------------------------------------------------------------------------
 // Product import: fetch a public product page, return a normalised DRAFT, then record provenance on finalize.
 // ---------------------------------------------------------------------------------------------
+// The URL check reads the name, not what the name resolves to: a public-looking host that answers 127.0.0.1 or
+// 169.254.169.254 would walk straight past it. Every hop is resolved through Cloudflare's DNS-over-HTTPS first, and a
+// name that answers with a private, loopback, link-local or carrier-grade address is refused before it is fetched.
+const PRIVATE_V4 = [/^0\./, /^10\./, /^127\./, /^169\.254\./, /^172\.(1[6-9]|2\d|3[01])\./, /^192\.168\./, /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, /^192\.0\.0\./, /^198\.(18|19)\./, /^22[3-9]\./, /^2[3-5]\d\./];
+function privateV6(address: string): boolean {
+  const value = address.toLowerCase();
+  if (value === '::' || value === '::1') return true;
+  if (/^f[cd][0-9a-f]{2}:/.test(value)) return true;
+  if (/^fe[89ab][0-9a-f]:/.test(value)) return true;
+  if (value.startsWith('::ffff:')) return PRIVATE_V4.some((pattern) => pattern.test(value.slice(7)));
+  return false;
+}
+async function assertPublicDns(url: URL): Promise<void> {
+  for (const type of ['A', 'AAAA'] as const) {
+    let answer: any;
+    try {
+      const response = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(url.hostname)}&type=${type}`, { headers: { accept: 'application/dns-json' }, signal: AbortSignal.timeout(4000) });
+      if (!response.ok) throw new Error('DNS_LOOKUP_FAILED');
+      answer = await response.json();
+    } catch { throw new Error('DNS_LOOKUP_FAILED'); }
+    const wanted = type === 'A' ? 1 : 28;
+    for (const record of (answer?.Answer || []) as any[]) {
+      if (Number(record?.type) !== wanted) continue;
+      const address = String(record?.data || '');
+      if (type === 'A' ? PRIVATE_V4.some((pattern) => pattern.test(address)) : privateV6(address)) throw new Error('PRIVATE_ADDRESS');
+    }
+  }
+}
+
 async function safeFetch(rawUrl: string, opts: { maxBytes: number; accept: string; timeoutMs?: number }) {
   let url = assertSafeImportUrl(rawUrl);
   for (let hop = 0; hop < 4; hop++) {
+    await assertPublicDns(url);
     const res = await fetch(url.toString(), { redirect: 'manual', headers: { Accept: opts.accept, 'User-Agent': 'BIGGEST-Product-Importer/1.0 (+admin initiated)' }, signal: AbortSignal.timeout(opts.timeoutMs ?? 8000) });
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get('location');
@@ -520,6 +572,7 @@ app.post('/v1/admin/import/finalize', async c => {
     try {
       assertSafeImportUrl(imageUrl);
       if (input.imagesMode === 'link') {
+        if (!linkedImageAllowed(c.env, assertSafeImportUrl(imageUrl))) throw new Error('LINK_HOST_NOT_ALLOWED');
         const { error } = await auth.db.from('model_images').insert({ model_id: input.modelId, storage_key: imageUrl, alt: String(model.name).slice(0, 160), sort_order: order++, origin: 'external_link', source_url: imageUrl });
         if (error) throw error; stored.push(imageUrl); continue;
       }
@@ -1285,6 +1338,11 @@ app.get('/v1/store/catalog', async c => {
   if (Number.isFinite(minMinor) && minMinor > 0) filtered = filtered.filter((m: any) => Number(m.priceMinor) >= minMinor);
   if (Number.isFinite(maxMinor) && maxMinor > 0) filtered = filtered.filter((m: any) => Number(m.priceMinor) <= maxMinor);
   if (textWanted) filtered = filtered.filter((m: any) => [m.name, m.code, m.category].some((field: any) => String(field || '').toLowerCase().includes(textWanted)));
+  // One product for the product page: it used to download the whole catalogue, twice per page, to find a single slug.
+  const slugWanted = String(c.req.query('slug') || '').trim().toLowerCase();
+  if (slugWanted) filtered = filtered.filter((m: any) => String(m.slug || '').toLowerCase() === slugWanted || String(m.code || '').toLowerCase() === slugWanted);
+  // "وصل حديثًا" asks the same question the shop does, so the answer is filtered here rather than in the browser.
+  if (c.req.query('new') === '1') filtered = filtered.filter((m: any) => m.isNewArrival);
   const pageParam = Number(c.req.query('page'));
   const sizeParam = Number(c.req.query('size'));
   const paged = Number.isInteger(pageParam) && pageParam >= 1;
@@ -1312,22 +1370,12 @@ app.get('/v1/store/availability', async c => {
   let db: ReturnType<typeof dbFor>;
   try { db = dbFor(c.env); } catch { return c.json(jsonError('SUPABASE_NOT_CONFIGURED', 503, 'SUPABASE_URL أو المفتاح السري غير مضبوط في .dev.vars.'), 503); }
   const companyId = company.id;
-  const { data: policy, error: policyError } = await db.from('inventory_policy')
-    .select('mode,included_locations,safety_stock').eq('company_id', companyId).maybeSingle();
-  if (policyError || !policy) return c.json(jsonError('INVENTORY_POLICY_NOT_CONFIGURED', 503, 'سياسة مخزون المتجر غير مهيأة.'), 503);
-  let locationIds: string[] = [];
-  let locationQuery = db.from('locations').select('id').eq('company_id', companyId).eq('active', true);
-  if (policy.mode === 1) locationQuery = locationQuery.eq('kind', 'main_warehouse');
-  if (policy.mode === 2) locationQuery = locationQuery.in('id', (policy.included_locations || []).filter((id: unknown) => typeof id === 'string'));
-  if (policy.mode === 5) locationQuery = locationQuery.eq('kind', 'branch');
-  if (policy.mode === 4) {
-    const selected = c.env.STORE_LOCATION_ID || policy.included_locations?.[0];
-    if (!selected) return c.json(jsonError('STORE_LOCATION_NOT_CONFIGURED', 503, 'لم يتم تحديد الموقع الذي يمد المتجر بالمخزون.'), 503);
-    locationQuery = locationQuery.eq('id', selected);
-  }
-  const { data: locations, error: locationsError } = await locationQuery;
-  if (locationsError) return c.json(jsonError('INVENTORY_LOCATIONS_UNAVAILABLE', 503, 'تعذر التحقق من مواقع المخزون.'), 503);
-  locationIds = [...new Set((locations || []).map((location: any) => location.id))];
+  // The same rule the catalogue uses for "what the shop sells": one copy of it, so a mode added there is answered
+  // here too instead of quietly disagreeing.
+  const scope = await resolveStoreScope(db, companyId, c.env);
+  if ('error' in scope) return c.json(jsonError(scope.error.code, scope.error.status as any, scope.error.message), scope.error.status as any);
+  const policy = scope.policy;
+  const locationIds = scope.locationIds;
   if (!locationIds.length) return c.json(jsonError('INVENTORY_LOCATIONS_NOT_CONFIGURED', 503, 'لا توجد مواقع مخزون نشطة مرتبطة بسياسة المتجر.'), 503);
   const { data: balances, error: balancesError } = await db.from('inventory_balances')
     .select('variant_id,available_quantity').eq('company_id', companyId)
@@ -1347,7 +1395,7 @@ app.post('/v1/store/orders', async c => {
   if ('error' in orderCompany) return c.json(jsonError(orderCompany.error, 503, orderCompany.message), 503);
   const schema = z.object({
     customer: z.object({ name: z.string().trim().min(2).max(100), phone: z.string().min(8).max(30), address: z.string().trim().min(5).max(500), governorate: z.string().max(80).optional().default('') }),
-    items: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(10), priceMinor: z.number().int().nonnegative().optional() })).min(1).max(Number(c.env.STORE_MAX_ORDER_ITEMS || 15)),
+    items: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(10), priceMinor: z.number().int().nonnegative().optional() })).min(1).max(maxOrderItems(c.env)),
     source: z.string().max(80).optional().default('direct'), campaign: z.string().max(120).optional(), website: z.string().max(0).optional(),
   }).strict();
   const parsed = schema.safeParse(await c.req.json().catch(() => null));

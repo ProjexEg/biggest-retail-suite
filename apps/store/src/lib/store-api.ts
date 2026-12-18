@@ -18,10 +18,15 @@ async function loadPublicData(path: string) {
 }
 
 // A listing page asks the API for the page it shows: the first paint must not carry the whole catalogue.
-// Product lookup still uses the full catalogue, because it has to find any piece by slug.
-export async function getServerStoreData(slice?: { page: number; size: number }): Promise<{ products: Product[]; categories: StoreCategory[]; config: StorefrontConfig; branches: StoreBranch[]; returnsWindowDays: number; live: boolean; total?: number; pages?: number }> {
+export async function getServerStoreData(slice?: { page: number; size: number; newOnly?: boolean; category?: string }): Promise<{ products: Product[]; categories: StoreCategory[]; config: StorefrontConfig; branches: StoreBranch[]; returnsWindowDays: number; live: boolean; total?: number; pages?: number }> {
   void releaseExpiredReservations();
-  const path = slice ? `/v1/store/catalog?page=${slice.page}&size=${slice.size}` : '/v1/store/catalog';
+  const query = new URLSearchParams();
+  if (slice) { query.set('page', String(slice.page)); query.set('size', String(slice.size)); }
+  // "وصل حديثًا" is a filtered view of the same catalogue, so the API filters it: a page-one slice of everything is
+  // the wrong list for it, and the count it prints before the browser catches up is wrong with it.
+  if (slice?.newOnly) query.set('new', '1');
+  if (slice?.category) query.set('category', slice.category);
+  const path = `/v1/store/catalog${query.toString() ? `?${query}` : ''}`;
   const [catalog, storefront] = await Promise.all([loadPublicData(path), getServerStorefront()]);
   return { products: normalizeProducts(catalog?.products), categories: normalizeCategories(catalog?.categories), ...storefront, live: Array.isArray(catalog?.products), total: typeof catalog?.total === 'number' ? catalog.total : undefined, pages: typeof catalog?.pages === 'number' ? catalog.pages : undefined };
 }
@@ -35,9 +40,11 @@ export async function getServerStorefront(): Promise<{ config: StorefrontConfig;
 }
 
 export async function getServerProduct(slug: string): Promise<Product | undefined> {
-  const { products, live } = await getServerStoreData();
-  if (!live) throw new Error('CATALOG_PRODUCT_LOOKUP_UNAVAILABLE');
-  return products.find(product => product.slug === slug || product.id === slug || product.code.toLowerCase() === slug.toLowerCase());
+  // The API answers for one slug. The lookup used to download the whole catalogue, and it runs on every product page
+  // and again inside generateMetadata.
+  const catalog = await loadPublicData(`/v1/store/catalog?slug=${encodeURIComponent(slug)}`);
+  if (!Array.isArray(catalog?.products)) throw new Error('CATALOG_PRODUCT_LOOKUP_UNAVAILABLE');
+  return normalizeProducts(catalog.products)[0];
 }
 
 export function getStoreBaseUrl() {

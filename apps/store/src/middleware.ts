@@ -38,8 +38,11 @@ export const config = {
   // /collections itself is prerendered and carries build-time hashes; only its sub-pages are dynamic, so
   // the nonce policy must not be attached to the index (two policies would fight and block the chunks).
   // The dynamic store routes plus the eight light pages that render per request for the nonce.
+  // /offers, /collections and /checkout render per request like the rest of these, and they were the only dynamic
+  // pages left out: they answered with no Content-Security-Policy at all.
   matcher: [
-    '/shop/:path*', '/products/:path*', '/search/:path*', '/collections/:slug+',
+    '/shop/:path*', '/products/:path*', '/search/:path*', '/collections', '/collections/:slug+',
+    '/offers', '/checkout',
     '/about', '/contact', '/size-guide', '/cart', '/branches', '/shipping-returns', '/account', '/wishlist',
   ],
 };
