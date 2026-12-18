@@ -4,6 +4,7 @@ import { PERMISSION_GROUPS, groupedPermissions, permissionInfo, permissionLabel,
 import { withoutOnlineBranch } from '@/lib/branches';
 import { Fragment, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import {BusyButton} from './busy-button';
+import { TablePager, usePager } from './table-pager';
 import VariantPicker, { BusyContext } from './variant-picker';
 import { useContext } from 'react';
 import {
@@ -26,14 +27,19 @@ export function Panel({ title, sub, tools, children }: { title: string; sub?: st
 export function Table({ headers, rows, details, empty = 'لا توجد بيانات مسجلة حتى الآن' }: { headers: string[]; rows: ReactNode[][]; details?: (ReactNode | null)[]; empty?: string }) {
   const loading = useContext(BusyContext);
   const [openRow, setOpenRow] = useState<number | null>(null);
-  return <div className="table-scroll"><table className="pro-table"><thead><tr>{details && <th className="srv-expand" aria-label="تفاصيل" />}{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{rows.length ? rows.map((row, rowIndex) => {
-    const hasDetail = !!details && !!details[rowIndex];
+  // A panel with 300 rows is paged like every other list: 25 by default, and the pager sits under the table.
+  const pager = usePager(rows);
+  const visible = pager.slice;
+  const offset = (pager.page - 1) * pager.size;
+  useEffect(() => { setOpenRow(null); }, [pager.page, pager.size]);
+  return <><div className="table-scroll"><table className="pro-table"><thead><tr>{details && <th className="srv-expand" aria-label="تفاصيل" />}{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{rows.length ? visible.map((row, rowIndex) => {
+    const hasDetail = !!details && !!details[offset + rowIndex];
     const open = openRow === rowIndex;
     return <Fragment key={rowIndex}>
-      <tr>{details && <td className="srv-expand">{hasDetail && <button type="button" className={open ? 'open' : ''} aria-expanded={open} aria-label={open ? 'إخفاء التفاصيل' : 'عرض التفاصيل'} onClick={() => setOpenRow(open ? null : rowIndex)}><ChevronDown size={14}/></button>}</td>}{row.map((cell, cellIndex) => <td key={cellIndex} data-label={headers[cellIndex]}>{cell ?? '—'}</td>)}</tr>
-      {hasDetail && open && <tr className="srv-detail"><td className="srv-detail-cell" colSpan={headers.length + 1}>{details[rowIndex]}</td></tr>}
+      <tr>{details && <td className="srv-expand">{hasDetail && <button type="button" className={open ? 'open' : ''} aria-expanded={open} aria-label={open ? 'إخفاء التفاصيل' : 'عرض التفاصيل'} onClick={() => setOpenRow(open ? null : rowIndex)}><ChevronDown size={14}/></button>}</td>}{row.map((cell: ReactNode, cellIndex: number) => <td key={cellIndex} data-label={headers[cellIndex]}>{cell ?? '—'}</td>)}</tr>
+      {hasDetail && open && <tr className="srv-detail"><td className="srv-detail-cell" colSpan={headers.length + 1}>{details[offset + rowIndex]}</td></tr>}
     </Fragment>;
-  }) : loading ? <tr><td colSpan={headers.length}><div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div></td></tr> : <tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>;
+  }) : loading ? <tr><td colSpan={headers.length}><div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div></td></tr> : <tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>{rows.length > 0 && <TablePager pager={pager}/>}</>;
 }
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="form-field"><span>{label}</span>{children}</label>;

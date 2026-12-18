@@ -7,6 +7,7 @@ import { CatalogActionMessage, catalogRequest, validateCatalogImage } from "@/li
 import { printDocument } from "@/lib/print-document";
 import { ComponentType, FormEvent, Fragment, ReactNode, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { withoutOnlineBranch } from '@/lib/branches';
+import { TablePager, usePager } from './table-pager';
 import {
   Activity, Clipboard, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUpFromLine, BarChart3, Bell, Boxes, CalendarClock,
   Check, ChevronDown, CircleHelp, ClipboardCheck, Clock3, Command, FileBarChart, FileText, Filter, Gauge,
@@ -706,14 +707,20 @@ function Panel({children,title,sub,tools}:{children:any;title:string;sub?:string
 function Table({headers,rows,details,empty='لا توجد بيانات مسجلة حتى الآن'}:{headers:string[];rows:any[][];details?:(ReactNode|null)[];empty?:string}){
   const loading=useContext(BusyContext);
   const [openRow,setOpenRow]=useState<number|null>(null);
-  return <div className="table-scroll"><table className="pro-table"><thead><tr>{details&&<th className="srv-expand" aria-label="تفاصيل"/>}{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.length?rows.map((row,i)=>{
-    const hasDetail=!!details&&!!details[i];
+  // Every list in the console pages: 25 rows by default, the count and the page numbers under the table.
+  const pager=usePager(rows);
+  const visible=pager.slice;
+  const offset=(pager.page-1)*pager.size;
+  // Turning the page closes whatever detail was open: an open row belongs to the row it was opened on.
+  useEffect(()=>{setOpenRow(null)},[pager.page,pager.size]);
+  return <><div className="table-scroll"><table className="pro-table"><thead><tr>{details&&<th className="srv-expand" aria-label="تفاصيل"/>}{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.length?visible.map((row,i)=>{
+    const hasDetail=!!details&&!!details[offset+i];
     const open=openRow===i;
     return <Fragment key={i}>
-      <tr>{details&&<td className="srv-expand">{hasDetail&&<button type="button" className={open?'open':''} aria-expanded={open} aria-label={open?'إخفاء التفاصيل':'عرض التفاصيل'} onClick={()=>setOpenRow(open?null:i)}><ChevronDown size={14}/></button>}</td>}{row.map((cell,j)=><td key={j} data-label={headers[j]}>{typeof cell==='number'?fmt(cell):(cell??'—')}</td>)}</tr>
-      {hasDetail&&open&&<tr className="srv-detail"><td className="srv-detail-cell" colSpan={headers.length+1}>{details![i]}</td></tr>}
+      <tr>{details&&<td className="srv-expand">{hasDetail&&<button type="button" className={open?'open':''} aria-expanded={open} aria-label={open?'إخفاء التفاصيل':'عرض التفاصيل'} onClick={()=>setOpenRow(open?null:i)}><ChevronDown size={14}/></button>}</td>}{row.map((cell:any,j:number)=><td key={j} data-label={headers[j]}>{typeof cell==='number'?fmt(cell):(cell??'—')}</td>)}</tr>
+      {hasDetail&&open&&<tr className="srv-detail"><td className="srv-detail-cell" colSpan={headers.length+1}>{details![offset+i]}</td></tr>}
     </Fragment>;
-  }):loading?<tr><td colSpan={headers.length}><div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div></td></tr>:<tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>;
+  }):loading?<tr><td colSpan={headers.length}><div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div></td></tr>:<tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>{rows.length>0&&<TablePager pager={pager}/>}</>;
 }
 function SearchBar({value,onChange,placeholder='ابحث في السجلات…'}:{value:string;onChange:(v:string)=>void;placeholder?:string}){return <label className="table-search"><Search size={16}/><input value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder}/></label>}
 function FormField({label,children}:{label:string;children:any}){return <label className="form-field"><span>{label}</span>{children}</label>}

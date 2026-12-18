@@ -200,8 +200,50 @@ window.OFFICE = (function () {
   const isCompanyWide = () => context?.companyWide === true;
 
   // Lists page instead of rendering every row: a branch with a year of invoices must not hang.
-  const PAGE_SIZE = 25;
-  const pages = {};
+  // One pager for every table in the program: a page size the cashier picks, numbered pages, and a count. The old
+  // one was prev/next at a fixed 25, which told nobody how many rows there were or how to jump.
+  const PAGE_SIZES = [25, 50, 100];
+  const paging = {};
+  const pageState = (listId) => (paging[listId] = paging[listId] || { page: 1, size: PAGE_SIZES[0] });
+  function pageWindow(page, pages) {
+    const window = 2, out = new Set([1, pages]);
+    for (let i = page - window; i <= page + window; i += 1) if (i >= 1 && i <= pages) out.add(i);
+    const list = [...out].sort((a, b) => a - b);
+    const withGaps = [];
+    list.forEach((n, i) => { if (i && n - list[i - 1] > 1) withGaps.push('…'); withGaps.push(n); });
+    return withGaps;
+  }
+  /** Paints the pager under a table and wires it. `go` re-renders the list with the new page or size. */
+  function paintPager(listId, total, go) {
+    const state = pageState(listId);
+    const pages = Math.max(1, Math.ceil(total / state.size));
+    const page = Math.min(Math.max(1, state.page), pages);
+    state.page = page;
+    const host = pagerHost(listId);
+    const numbers = pageWindow(page, pages).map((n) => (n === '…'
+      ? '<span class="pager-gap">…</span>'
+      : `<button class="btn small${n === page ? ' primary' : ''}" data-page="${n}">${n}</button>`)).join('');
+    host.innerHTML = `<div class="pager-info">${total.toLocaleString('ar-EG')} نتيجة · صفحة ${page} من ${pages}</div>
+      <div class="pager-pages">
+        <button class="btn small" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>السابق</button>
+        ${numbers}
+        <button class="btn small" data-page="${page + 1}" ${page >= pages ? 'disabled' : ''}>التالي</button>
+      </div>
+      <label class="pager-size">صفوف في الصفحة
+        <select>${PAGE_SIZES.map((size) => `<option value="${size}"${size === state.size ? ' selected' : ''}>${size}</option>`).join('')}</select>
+      </label>`;
+    host.querySelectorAll('[data-page]').forEach((button) => {
+      button.onclick = () => {
+        const next = Number(button.dataset.page);
+        if (!Number.isFinite(next) || next < 1 || next > pages || next === page) return;
+        state.page = next;
+        go();
+      };
+    });
+    const select = host.querySelector('select');
+    if (select) select.onchange = () => { state.size = Number(select.value) || PAGE_SIZES[0]; state.page = 1; go(); };
+    return { page, pages, size: state.size };
+  }
   function pagerHost(listId) {
     const table = $(listId)?.closest('.card');
     let host = document.getElementById(`${listId}Pager`);
@@ -253,20 +295,13 @@ window.OFFICE = (function () {
   }
 
   function renderPaged(listId, rows, rowFn, emptyHtml, reload) {
-    const total = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-    const page = Math.min(Math.max(1, pages[listId] || 1), total);
-    pages[listId] = page;
-    const slice = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+    const state = pageState(listId);
+    const pages = Math.max(1, Math.ceil(rows.length / state.size));
+    if (state.page > pages) state.page = pages;
+    const page = state.page;
+    const slice = rows.slice((page - 1) * state.size, page * state.size);
     $(listId).innerHTML = slice.length ? slice.map(rowFn).join('') : emptyHtml;
-    const host = pagerHost(listId);
-    host.innerHTML = rows.length <= PAGE_SIZE
-      ? `<span>${rows.length} صف</span>`
-      : `<button class="btn small" data-page="prev" ${page <= 1 ? 'disabled' : ''}>السابق</button>
-         <span>صفحة ${page} من ${total} · ${rows.length} صف</span>
-         <button class="btn small" data-page="next" ${page >= total ? 'disabled' : ''}>التالي</button>`;
-    host.querySelectorAll('[data-page]').forEach((button) => {
-      button.onclick = () => { pages[listId] = button.dataset.page === 'next' ? page + 1 : page - 1; reload(); };
-    });
+    paintPager(listId, rows.length, reload);
     return slice;
   }
 
@@ -626,20 +661,14 @@ window.OFFICE = (function () {
       ...queued.filter((item) => !status && !text && !range.from && !range.to).map((item) => ({ queued: item })),
       ...sortedRows.map((row) => ({ row, index: rows.indexOf(row) })),
     ];
-    const totalPages = Math.max(1, Math.ceil(combined.length / PAGE_SIZE));
-    const page = Math.min(Math.max(1, pages.transfersList || 1), totalPages);
-    pages.transfersList = page;
-    const slice = combined.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+    const state = pageState('transfersList');
+    const totalPages = Math.max(1, Math.ceil(combined.length / state.size));
+    if (state.page > totalPages) state.page = totalPages;
+    const slice = combined.slice((state.page - 1) * state.size, state.page * state.size);
     $('transfersList').innerHTML = slice.length
       ? slice.map((entry) => (entry.queued ? queuedHtml(entry.queued) : rowHtml(entry.row, entry.index))).join('')
       : '<tr><td colspan="7"><div class="empty"><b>لا توجد تحويلات</b>اطلب صنفًا من شاشة المخازن أو من زر «طلب تحويل جديد».</div></td></tr>';
-    const host = pagerHost('transfersList');
-    host.innerHTML = combined.length <= PAGE_SIZE
-      ? `<span>${combined.length} صف</span>`
-      : `<button class="btn small" data-page="prev" ${page <= 1 ? 'disabled' : ''}>السابق</button><span>صفحة ${page} من ${totalPages} · ${combined.length} صف</span><button class="btn small" data-page="next" ${page >= totalPages ? 'disabled' : ''}>التالي</button>`;
-    host.querySelectorAll('[data-page]').forEach((button) => {
-      button.onclick = () => { pages.transfersList = button.dataset.page === 'next' ? page + 1 : page - 1; loadTransfers().catch(() => {}); };
-    });
+    paintPager('transfersList', combined.length, () => loadTransfers().catch(() => {}));
 
     const visible = slice.filter((entry) => entry.row).map((entry) => entry.row);
     $('transfersList').querySelectorAll('[data-view-transfer]').forEach((button) => { button.onclick = () => showTransfer(visible[Number(button.dataset.viewTransfer)]); });
@@ -1533,19 +1562,19 @@ window.OFFICE = (function () {
     try { rows = await api('/v1/prints/recent?limit=100'); } catch (error) { $('printsMeta').textContent = error.message || 'تعذر قراءة سجل الطباعة'; return; }
     cache.prints = rows || [];
     $('printsMeta').textContent = `${cache.prints.length} عملية طباعة · الأحدث فوق`;
-    const body = $('printsList');
-    if (!cache.prints.length) { body.innerHTML = '<tr><td colspan="7"><div class="empty"><b>لا طباعة مسجلة</b>أول مستند يتطبع هيظهر هنا، وتقدر تعيد طباعته من نفس المكان.</div></td></tr>'; return; }
-    body.innerHTML = cache.prints.map((row, index) => `<tr>
+    const indexed = cache.prints.map((row, index) => ({ row, index }));
+    const slice = renderPaged('printsList', indexed, ({ row }, position) => `<tr>
       <td>${esc(PRINT_KIND_LABELS[row.kind] || row.kind)}</td>
       <td><b class="code">${esc(row.ref || '—')}</b></td>
       <td>${esc(row.title || '—')}</td>
       <td>${date(row.printed_at)}</td>
       <td>${esc(row.printed_name || '—')}</td>
       <td>${Number(row.reprint) ? '<span class="state amber">نسخة</span>' : '<span class="state green">أول طباعة</span>'}</td>
-      <td class="row-actions"><button class="btn small" data-reprint="${index}">إعادة طباعة</button></td>
-    </tr>`).join('');
-    body.querySelectorAll('[data-reprint]').forEach((button) => {
-      button.onclick = () => { void reprintDocument(cache.prints[Number(button.dataset.reprint)]); };
+      <td class="row-actions"><button class="btn small" data-reprint="${position}">إعادة طباعة</button></td>
+    </tr>`, '<tr><td colspan="7"><div class="empty"><b>لا طباعة مسجلة</b>أول مستند يتطبع هيظهر هنا، وتقدر تعيد طباعته من نفس المكان.</div></td></tr>', () => loadPrints().catch(() => {}));
+    $('printsList').querySelectorAll('[data-reprint]').forEach((button) => {
+      const entry = slice[Number(button.dataset.reprint)];
+      button.onclick = () => { if (entry) void reprintDocument(entry.row); };
     });
   }
 
@@ -1806,6 +1835,9 @@ window.OFFICE = (function () {
     reload: (name) => loadView(name),
     loadReturns,
     loadSales,
+    // The catalogue and the documents list live in parity.js and share this pager, so every table pages the same way.
+    renderPaged,
+    paintPager,
     context: () => context,
     session: () => session,
   };

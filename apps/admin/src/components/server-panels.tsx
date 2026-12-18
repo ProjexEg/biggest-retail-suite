@@ -4,6 +4,7 @@ import { scopedAttendanceFilters, attendanceScope, type AttendanceProfile } from
 import { permissionLabel, permissionInfo } from '@/lib/permission-labels';
 import { isOnlineBranch } from '@/lib/branches';
 import { useEffect, useState } from 'react';
+import { CollapsibleBox } from './collapsible';
 import {BusyButton} from './busy-button';
 import { Copy, Plus, Search, Users, X } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
@@ -311,6 +312,9 @@ export function StockTable({ db, companyId, locations, locationIds, hideLocation
   if (locationIds && locationIds.length) base.push(['location_id', 'in', locationIds]);
   // Reads the rollup view: same columns and same numbers as inventory_balances, which stays as the definition of the truth,
   // without re-adding the whole movement ledger on every page of the screen.
+  // An account with no locations would otherwise sit on the loading skeleton forever: the table never runs its query
+  // until the location list arrives. Say that instead of looking like a slow screen.
+  if (!ready) return <div className="notice error" role="status">الحساب ده مش مربوط بأي موقع أو فرع، فمفيش أرصدة تتعرض. راجع شركة الحساب أو الفرع بتاعه من «الفروع والموظفون».</div>;
   return <ServerTable db={db} table="stock_balances" select="location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants!inner(sku,size,color_name,models(name,code))" base={base}
     columns={columns} filters={filters} resolveSearchIds={async (term: string) => {
       // The stock screen has to find a row from what a person actually knows: the SKU, the barcode, the
@@ -1071,7 +1075,9 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
   const shown = filtered.slice(0, limit);
   // Until migration 0036 runs the function does not exist; the section stays out of the way instead of showing a raw error.
   if (err === '__NO_RPC__') return null;
-  return <Panel title="اطلب صنف من فرع تاني" sub="ابحث بكود الصنف أو اسم الموديل أو اسم الفرع، وبعدها اطلبه من الفرع اللي عنده رصيد. الأرقام هنا متاح المخزون بس، من غير أي مبيعات أو عملاء.">
+  // Closed until someone is actually asking for stock: the search box and its results used to take the top of the
+  // screen away from the transfers list every time.
+  return <CollapsibleBox title="اطلب صنف من فرع تاني" sub="ابحث بكود الصنف أو اسم الموديل أو اسم الفرع، وبعدها اطلبه من الفرع اللي عنده رصيد. الأرقام هنا متاح المخزون بس، من غير أي مبيعات أو عملاء." openLabel="اطلب صنف" className="data-panel mb-16" bodyClassName="pad-16">
     <label className="availability-search" htmlFor="availability-q"><Search size={16} aria-hidden="true"/><input id="availability-q" value={query} onChange={(e) => { setQuery(e.target.value); setLimit(12); }} placeholder="ابحث بكود الصنف أو اسمه أو اسم الفرع…" aria-label="بحث المتاح في الفروع" dir="auto" autoComplete="off"/></label>
     {err && <div className="notice error" role="alert">{err}</div>}
     {!err && !rows.length && <p className="form-hint">لا يوجد رصيد متاح في أي فرع أو في المخزن الرئيسي الآن.</p>}
@@ -1095,7 +1101,7 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
       </div>)}
     </div>}
     {!err && filtered.length > limit && <button type="button" className="table-action mt-12" onClick={() => setLimit((current) => current + 12)}>عرض {fmt(Math.min(12, filtered.length - limit))} نتيجة كمان</button>}
-  </Panel>;
+  </CollapsibleBox>;
 }
 
 /* ============================== Purchasing: entry + what the branch sent ============================== */
@@ -1103,10 +1109,8 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
 // database, not a second one in the browser. Each form shows the effect before it is saved: the running total and the
 // per-unit cost a delivery will produce, the quantity a return will leave behind, the adjustment a count will post.
 function PcBox({ title, sub, children }: { title: string; sub?: string; children: any }) {
-  return <section className="data-panel mb-16">
-    <div className="panel-heading"><div><b>{title}</b>{sub && <small>{sub}</small>}</div></div>
-    <div className="pad-16">{children}</div>
-  </section>;
+  // A document form opens when there is a document to write: closed by default, one button in the header.
+  return <CollapsibleBox title={title} sub={sub}>{children}</CollapsibleBox>;
 }
 const PC_ERRORS: Record<string, string> = {
   RETURN_EXCEEDS_ON_HAND: 'الكمية أكبر من رصيد الفرع. راجع الرصيد الظاهر بجانب الصنف.',
