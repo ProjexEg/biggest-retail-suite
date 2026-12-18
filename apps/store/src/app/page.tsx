@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import HomePageClient from '@/components/home-page-client';
 import { getServerStoreData, getServerStorefront } from '@/lib/store-api';
+import { homeCatalogSlice } from '@/lib/catalog';
 export const revalidate = 15;
 export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
@@ -15,5 +16,6 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 export default async function HomePage() {
   const initial = await getServerStoreData();
-  return <HomePageClient initial={initial}/>;
+  // Only the products the home page draws go into the HTML; the rest belongs to /shop.
+  return <HomePageClient initial={{ ...initial, products: homeCatalogSlice(initial.products) }}/>;
 }

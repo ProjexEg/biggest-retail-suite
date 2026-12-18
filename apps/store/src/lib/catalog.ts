@@ -152,3 +152,25 @@ export function formatPhoneDisplay(raw?: string): string {
   if (local.length === 10 && local.startsWith('1')) return `0${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}`;
   return value;
 }
+
+/**
+ * The home page draws four featured cards, four new arrivals and one cover per collection, yet the server
+ * used to hand it the whole catalogue: 432 KB of HTML on a first visit with every product's photo list
+ * inlined, and the browser then fetched the whole catalogue again to replace it. This keeps only the
+ * products the home page can actually show. Category covers borrow a photo, so one photo-bearing product
+ * per collection is kept for that.
+ */
+export function homeCatalogSlice(products: Product[]): Product[] {
+  const keep = new Map<string, Product>();
+  const add = (product?: Product) => { if (product && !keep.has(product.id)) keep.set(product.id, product); };
+  const featured = products.filter(product => product.featured).slice(0, 4);
+  (featured.length ? featured : products.slice(0, 4)).forEach(add);
+  products.filter(product => product.isNewArrival).slice(0, 4).forEach(add);
+  const covered = new Set<string>();
+  for (const product of products) {
+    if (!product.images.length || covered.has(product.categorySlug)) continue;
+    covered.add(product.categorySlug);
+    add(product);
+  }
+  return [...keep.values()];
+}

@@ -16,7 +16,7 @@ function CollectionCard({ category, image, index }: { category: import('@/lib/ca
 }
 
 export default function HomePageClient({ initial }: { initial: { products: import('@/lib/catalog').Product[]; categories: import('@/lib/catalog').StoreCategory[]; config: import('@/lib/storefront').StorefrontConfig; branches: import('@/lib/storefront').StoreBranch[]; live: boolean } }) {
-  const { products, categories, live, loading, error } = useCatalog(initial);
+  const { products, categories, live, loading, error } = useCatalog(initial, undefined, { fetchOnMount: false });
   // A category with no products is a dead end for a shopper, so the home page only offers ones they can browse.
   const browsableCategories = categories.filter(category => products.some(product => product.category === category.name || product.categorySlug === category.slug));
   const { config, loading: configLoading, error: configError } = useStorefront(initial);

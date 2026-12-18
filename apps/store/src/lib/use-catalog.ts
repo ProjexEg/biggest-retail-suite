@@ -4,7 +4,7 @@ import { normalizeCategories, normalizeProducts, Product, StoreCategory } from '
 import { getPublicApiBase } from './store-env';
 
 type InitialCatalog = { products?: Product[]; categories?: StoreCategory[]; live?: boolean; total?: number; pages?: number };
-export function useCatalog(initial?: InitialCatalog, slice?: { page: number; size: number }) {
+export function useCatalog(initial?: InitialCatalog, slice?: { page: number; size: number }, options?: { fetchOnMount?: boolean }) {
   const [products, setProducts] = useState<Product[]>(initial?.products || []);
   const [categories, setCategories] = useState<StoreCategory[]>(initial?.categories || []);
   const [live, setLive] = useState(!!initial?.live);
@@ -16,6 +16,9 @@ export function useCatalog(initial?: InitialCatalog, slice?: { page: number; siz
   const [attempt,setAttempt] = useState(0);
   const retry = () => setAttempt(n => n + 1);
   useEffect(() => {
+    // A page whose server render already carries exactly what it draws keeps it; refetching the whole
+    // catalogue here is what doubled the home page's cost in the browser.
+    if (options?.fetchOnMount === false) { setLoading(false); return; }
     const base = getPublicApiBase();
     setLoading(!initial?.live);setError('');
     if (!base) { setLoading(false); if (!initial?.live) { console.error('[store] catalog base unavailable'); setError('المنتجات مش متاحة حاليًا. أعد المحاولة بعد قليل.'); } return; }
@@ -35,6 +38,6 @@ export function useCatalog(initial?: InitialCatalog, slice?: { page: number; siz
       .catch(reason => { if (!controller.signal.aborted && !initial?.live) { console.error('[store] catalog unavailable',reason); setError('تعذر تحميل المنتجات. تحقق من اتصال الإنترنت وأعد المحاولة.'); } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [initial?.live, attempt, slice?.page, slice?.size]);
+  }, [initial?.live, attempt, slice?.page, slice?.size, options?.fetchOnMount]);
   return { products, categories, live, loading, error, retry, total, pages };
 }
