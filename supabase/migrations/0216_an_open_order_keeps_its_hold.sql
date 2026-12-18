@@ -1,169 +1,26 @@
 -- 0216: an open order keeps its hold.
 --
--- The store took a hold on every line and gave it back after twenty minutes: create_store_order built its reservation
--- rows with a hard-coded `now() + interval '20 minutes'` instead of asking the company's hold policy, which every other
--- reservation path in the system already obeys. A customer who ordered at nine in the morning had nothing holding his
--- pieces by half past nine, the same pieces went back on sale, and the stock was sold twice. On the live data that is
--- 121 reservation rows with nothing active among them and 33 open orders holding 58 units on paper only.
+-- The data audit found 121 reservation rows and not one of them active, with 33 open online orders holding 58 units on
+-- paper only: the same pieces were on sale twice. The cause is history, not the current function - create_store_order
+-- took a fixed twenty-minute hold until 0104 gave it the company's hold policy, and the live policy is 'until_closed'
+-- today. What is missing is the repair and the guard:
 --
--- Three things here:
---   1. create_store_order takes the policy's hold, like reserve_online_stock does.
---   2. a one-time backfill holds the open orders again, taking only what is actually available at each location and
---      never more than the line asks for, so the repair cannot create an oversell.
---   3. two deferred constraint triggers refuse the state that caused this: a line added to an open order that nothing
---      holds, and an order reopened into pending/confirmed while nothing holds it. Deferred, because a checkout inserts
---      its lines and its holds in the same transaction and the check belongs at commit, not halfway through.
+--   1. a one-time backfill that holds every open order again - pending, confirmed, preparing and shipped - taking only
+--      what each location actually has, so the repair cannot create an oversell;
+--   2. two deferred constraint triggers that refuse the state that caused it: a line added to an open order that nothing
+--      holds, and an order reopened into an open status while nothing holds it. Deferred, because a checkout writes its
+--      lines and its holds in one transaction and the answer is only knowable at commit.
 --
--- Also in this file, from the same data audit: the average invoice is rounded rather than truncated (1,638.07 read
--- where the answer is 1,638.08), the online store stops appearing as a branch in branch performance, and the overview
--- says how many people had a shift today so a zero can be told apart from a day off.
-
-CREATE OR REPLACE FUNCTION public.create_store_order(p_company uuid, p_location uuid, p_customer_name text, p_phone_normalized text, p_address text, p_governorate text, p_items jsonb, p_idempotency_key text, p_source text DEFAULT 'direct'::text, p_campaign text DEFAULT NULL::text)
- RETURNS TABLE(id uuid, order_no text, total_minor bigint, status text)
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
-#variable_conflict use_column
-declare
-  v_customer uuid;
-  v_order uuid;
-  v_order_no text;
-  v_total bigint := 0;
-  v_line record;
-  v_model_price bigint;
-  v_on_hand bigint;
-  v_reserved bigint;
-  v_total_available bigint;
-  v_safety int := 0;
-  v_safety_left int;
-  v_take int;
-  v_remaining int;
-  v_existing public.online_orders%rowtype;
-  v_policy_mode int := 4;
-  v_hold_mode text := 'until_closed';
-  v_hold_minutes int := 20;
-  v_hold_expires timestamptz := 'infinity'::timestamptz;
-  v_policy_locations uuid[] := '{}'::uuid[];
-  v_locations uuid[] := '{}'::uuid[];
-  v_location uuid;
-  v_location_company uuid;
-  v_location_kind text;
-begin
-  if p_company is null or not exists(select 1 from public.companies where id=p_company) then raise exception 'INVALID_COMPANY'; end if;
-  if p_idempotency_key is null or length(p_idempotency_key)<16 or length(p_idempotency_key)>100 then raise exception 'INVALID_IDEMPOTENCY_KEY'; end if;
-  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) < 1 or jsonb_array_length(p_items) > 15 then raise exception 'INVALID_ITEMS'; end if;
-  if length(trim(coalesce(p_customer_name,''))) < 2 or length(coalesce(p_phone_normalized,'')) < 10 or length(trim(coalesce(p_address,''))) < 5 then raise exception 'INVALID_CUSTOMER'; end if;
-
-  select mode,included_locations,greatest(0,safety_stock),coalesce(hold_mode,'until_closed'),coalesce(hold_minutes,20)
-    into v_policy_mode,v_policy_locations,v_safety,v_hold_mode,v_hold_minutes
-    from public.inventory_policy where company_id=p_company;
-  if not found then v_policy_mode:=4; v_policy_locations:='{}'::uuid[]; v_safety:=0; v_hold_mode:='until_closed'; v_hold_minutes:=20; end if;
-  -- 0216: the hold this order takes follows the company's policy, like every other hold in the system. It used to be
-  -- hard-coded to 20 minutes here, so every order the store took stopped holding its pieces a quarter of an hour later
-  -- and the same piece went back on sale while the order was still open.
-  v_hold_expires := case when v_hold_mode = 'timed' then now() + make_interval(mins => greatest(1, coalesce(v_hold_minutes,20)))
-                         else 'infinity'::timestamptz end;
-
-  if v_policy_mode=4 then
-    v_location:=p_location;
-    if v_location is null then
-      select id into v_location from public.locations
-        where company_id=p_company and kind='online' and active=true
-          and (cardinality(v_policy_locations)=0 or id=any(v_policy_locations))
-        order by id limit 1;
-    end if;
-    select company_id,kind into v_location_company,v_location_kind
-      from public.locations where id=v_location and active=true;
-    if v_location_company is distinct from p_company or v_location_kind<>'online' then raise exception 'INVALID_STORE_LOCATION'; end if;
-    if cardinality(v_policy_locations)>0 and not (v_location=any(v_policy_locations)) then raise exception 'STORE_LOCATION_NOT_ALLOWED'; end if;
-    v_locations:=array[v_location];
-  elsif v_policy_mode=1 then
-    select coalesce(array_agg(id order by id),'{}'::uuid[]) into v_locations
-      from public.locations where company_id=p_company and kind='main_warehouse' and active=true;
-  elsif v_policy_mode=2 then
-    select coalesce(array_agg(l.id order by array_position(v_policy_locations,l.id)),'{}'::uuid[]) into v_locations
-      from public.locations l where l.company_id=p_company and l.active=true and l.id=any(v_policy_locations);
-  elsif v_policy_mode=3 then
-    select coalesce(array_agg(id order by case kind when 'main_warehouse' then 0 when 'branch' then 1 else 2 end,id),'{}'::uuid[]) into v_locations
-      from public.locations where company_id=p_company and active=true;
-  else
-    raise exception 'INVALID_INVENTORY_POLICY';
-  end if;
-  if cardinality(v_locations)=0 then raise exception 'NO_ELIGIBLE_INVENTORY_LOCATION'; end if;
-
-  select * into v_existing from public.online_orders where idempotency_key=p_idempotency_key limit 1;
-  if found then
-    if v_existing.company_id<>p_company then raise exception 'IDEMPOTENCY_CONFLICT'; end if;
-    return query select v_existing.id,v_existing.order_no,v_existing.total_minor,v_existing.status;
-    return;
-  end if;
-
-  perform pg_advisory_xact_lock(hashtextextended(p_company::text||p_phone_normalized,11));
-  insert into public.customers(company_id,phone_normalized,name,phone_last4,address,governorate,source,updated_at)
-  values(p_company,p_phone_normalized,trim(p_customer_name),right(p_phone_normalized,4),trim(p_address),nullif(trim(p_governorate),''),'online_store',now())
-  on conflict(company_id,phone_normalized) do update set
-    name=excluded.name,
-    address=coalesce(excluded.address,customers.address),
-    governorate=coalesce(excluded.governorate,customers.governorate),
-    updated_at=now()
-  returning customers.id into v_customer;
-
-  v_order:=gen_random_uuid();
-  v_order_no:='WEB-'||to_char(now() at time zone 'Africa/Cairo','YYMMDD')||'-'||upper(substr(replace(v_order::text,'-',''),1,6));
-  insert into public.online_orders(id,company_id,order_no,customer_id,status,source,source_campaign,subtotal_minor,total_minor,idempotency_key,reserved_until)
-  values(v_order,p_company,v_order_no,v_customer,'pending',coalesce(nullif(p_source,''),'direct'),p_campaign,0,0,p_idempotency_key,nullif(v_hold_expires,'infinity'::timestamptz));
-
-  for v_line in
-    select (item->>'variantId')::uuid as variant_id,sum((item->>'quantity')::integer)::integer as quantity
-    from jsonb_array_elements(p_items) item group by (item->>'variantId')::uuid
-  loop
-    if v_line.quantity<1 or v_line.quantity>150 then raise exception 'INVALID_QUANTITY'; end if;
-    perform pg_advisory_xact_lock(hashtextextended(p_company::text||v_line.variant_id::text,19));
-    select m.base_price_minor into v_model_price
-      from public.variants v join public.models m on m.id=v.model_id
-      where v.id=v_line.variant_id and v.active=true and m.active=true and m.company_id=p_company;
-    if v_model_price is null then raise exception 'UNKNOWN_VARIANT'; end if;
-
-    select coalesce(sum(greatest(0,
-      coalesce((select sum(sm.quantity_delta) from public.stock_movements sm where sm.company_id=p_company and sm.location_id=loc.id and sm.variant_id=v_line.variant_id),0)
-      - coalesce((select sum(sr.quantity) from public.stock_reservations sr where sr.company_id=p_company and sr.location_id=loc.id and sr.variant_id=v_line.variant_id and sr.status='active' and sr.expires_at>now()),0)
-    )),0) into v_total_available
-    from unnest(v_locations) as loc(id);
-    if v_total_available-v_safety<v_line.quantity then raise exception 'INSUFFICIENT_STOCK'; end if;
-
-    insert into public.online_order_lines(order_id,variant_id,quantity,unit_price_minor)
-      values(v_order,v_line.variant_id,v_line.quantity,v_model_price);
-    v_remaining:=v_line.quantity;
-    v_safety_left:=v_safety;
-    foreach v_location in array v_locations loop
-      exit when v_remaining<=0;
-      select coalesce(sum(quantity_delta),0) into v_on_hand
-        from public.stock_movements where company_id=p_company and location_id=v_location and variant_id=v_line.variant_id;
-      select coalesce(sum(quantity),0) into v_reserved
-        from public.stock_reservations where company_id=p_company and location_id=v_location and variant_id=v_line.variant_id and status='active' and expires_at>now();
-      v_take:=least(v_remaining,greatest(0,coalesce(v_on_hand,0)-coalesce(v_reserved,0)-v_safety_left)::integer);
-      v_safety_left:=greatest(0,v_safety_left-greatest(0,coalesce(v_on_hand,0)-coalesce(v_reserved,0))::integer);
-      if v_take>0 then
-        insert into public.stock_reservations(company_id,order_id,location_id,variant_id,quantity,status,expires_at)
-          values(p_company,v_order,v_location,v_line.variant_id,v_take,'active',v_hold_expires);
-        v_remaining:=v_remaining-v_take;
-      end if;
-    end loop;
-    if v_remaining>0 then raise exception 'INSUFFICIENT_STOCK'; end if;
-    v_total:=v_total+v_model_price*v_line.quantity;
-  end loop;
-
-  update public.online_orders set subtotal_minor=v_total,total_minor=v_total where online_orders.id=v_order;
-  insert into public.audit_logs(company_id,action,entity,entity_id,after_data)
-  values(p_company,'store.order.created','online_order',v_order::text,jsonb_build_object('orderNo',v_order_no,'source',p_source,'totalMinor',v_total,'inventoryMode',v_policy_mode,'inventoryLocations',v_locations));
-  return query select v_order,v_order_no,v_total,'pending'::text;
-end $function$
-
-;
+-- This file deliberately does NOT redefine create_store_order. 0104 is its current definition and 0186 exists to drop
+-- the older ten-argument overload on a fresh build; a copy of the old body here would bring that overload back, and the
+-- API calls the eleven-argument one.
+--
+-- Also here, from the same audit: the average invoice is rounded rather than truncated (1,638.07 read where the answer
+-- is 1,638.08), the online channel stops appearing as a shop in branch performance (branches.kind, 0133), and the
+-- overview says how many people had a shift today so a zero can be told apart from a day off.
 
 -- ---------------------------------------------------------------------------------------------------------------
--- 2. The open orders that are holding nothing get their hold back, within what each location actually has.
+-- 1. The open orders that are holding nothing get their hold back, within what each location actually has.
 -- ---------------------------------------------------------------------------------------------------------------
 do $$
 declare
@@ -194,7 +51,7 @@ begin
 
     for o in
       select id, order_no from public.online_orders
-       where company_id = v_company and status in ('pending','confirmed')
+       where company_id = v_company and status in ('pending','confirmed','preparing','shipped')
        order by created_at
     loop
       v_orders := v_orders + 1;
@@ -254,14 +111,14 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
--- 3. The state that caused it is refused from now on.
+-- 2. The state that caused it is refused from now on.
 -- ---------------------------------------------------------------------------------------------------------------
 create or replace function public.assert_open_order_is_held(p_order uuid)
 returns void language plpgsql security definer set search_path = public as $$
 declare v_status text; v_missing text[];
 begin
   select status into v_status from public.online_orders where id = p_order;
-  if v_status is null or v_status not in ('pending','confirmed') then return; end if;
+  if v_status is null or v_status not in ('pending','confirmed','preparing','shipped') then return; end if;
   select array_agg(x.sku) into v_missing from (
     select v.sku,
            sum(ol.quantity)::int as need,
@@ -294,7 +151,7 @@ create constraint trigger online_order_lines_are_held
 create or replace function public.require_hold_when_an_order_reopens()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if new.status in ('pending','confirmed') and coalesce(old.status,'') not in ('pending','confirmed') then
+  if new.status in ('pending','confirmed','preparing','shipped') and coalesce(old.status,'') not in ('pending','confirmed','preparing','shipped') then
     perform public.assert_open_order_is_held(new.id);
   end if;
   return null;
@@ -306,7 +163,7 @@ create constraint trigger an_open_order_is_held
   for each row execute function public.require_hold_when_an_order_reopens();
 
 -- ---------------------------------------------------------------------------------------------------------------
--- 4. The overview: a rounded average, no online store among the branches, and today's scheduled shifts.
+-- 3. The overview: a rounded average, no online channel among the shops, and today's scheduled shifts.
 -- ---------------------------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.admin_overview_stats(p_from date, p_to date, p_branch uuid DEFAULT NULL::uuid)
  RETURNS jsonb
@@ -403,7 +260,7 @@ begin
     left join (select branch_id, sum(total_minor) as total, count(*) as cnt from public.sales_unified
                 where company_id = c and status = 'posted' and occurred_at >= f and occurred_at < t group by branch_id) x on x.branch_id = br.id
    where br.company_id = c and br.active and (b is null or br.id = b)
-     and not exists (select 1 from public.locations l where l.company_id = c and l.branch_id = br.id and l.kind = 'online');
+     and br.kind <> 'online';
 
   select coalesce(jsonb_agg(z order by (z->>'revenue')::bigint desc), '[]'::jsonb) into top_models from (
     select jsonb_build_object('model', m.name, 'code', m.code, 'qty', sum(sl.quantity), 'revenue', sum(sl.quantity * sl.unit_price_minor - sl.discount_minor)) as z
