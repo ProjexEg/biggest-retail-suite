@@ -14,7 +14,7 @@ import { revalidateStore } from '@/lib/revalidate-store';
 import NotificationBell from './notification-bell';
 import VariantPicker, { DbContext, BusyContext } from './variant-picker';
 import { fetchAllPages } from '../lib/table-utils';
-import { fmt as fmtNumber, fmtMoney } from '@/lib/format';
+import { fmt as fmtNumber, fmtMoney, fmtDateTime } from '@/lib/format';
 
 // Every screen below is its own chunk, fetched the first time it is opened. The login screen and the
 // shell used to ship the whole console (panels, tables, charts, barcode and QR encoders) before the
@@ -37,6 +37,7 @@ const Transfers=screen(()=>import('./dashboard-panels').then(m=>m.Transfers));
 const ApprovalsPanel=screen(()=>import('./governance-panels').then(m=>m.ApprovalsPanel));
 const SystemAdminPanel=screen(()=>import('./governance-panels').then(m=>m.SystemAdminPanel));
 const TeamAdminPanel=screen(()=>import('./governance-panels').then(m=>m.TeamAdminPanel));
+const CustomRolesPanel=screen(()=>import('./custom-roles-panel').then(m=>m.default));
 const OverviewPanel=screen(()=>import('./overview-panel').then(m=>m.default));
 const OrdersPanel=screen(()=>import('./orders-panel').then(m=>m.default));
 const NotificationSettings=screen(()=>import('./notification-settings').then(m=>m.default));
@@ -65,13 +66,36 @@ const AttendanceBoard=screen(()=>import('./attendance-board').then(m=>m.default)
 const ReportsPanel=screen(()=>import('./reports-panel').then(m=>m.default));
 
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
-type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications';
+type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'audit'|'settings'|'approvals'|'team_admin'|'roles'|'system_admin'|'attendance_ops'|'notifications';
 type NavItem = { key:ModuleKey; label:string; icon:any; group:string; roles:string[] };
 const ALL_ROLES=['super_admin','admin','branch','stock_keeper','online_manager'];
 // Five groups, fourteen entries. Screens that belong together sit under one entry and open as tabs, so the
 // sidebar stops being twenty-six lines while every screen stays one click away.
 type NavChild = { key: ModuleKey; label: string; roles: string[] };
 type NavItem2 = NavItem & { children?: NavChild[] };
+/**
+ * Which permission opens which screen, for accounts whose access comes from a custom role.
+ * Only screens with an existing permission key are listed; anything absent here is never opened by a
+ * custom role, which is deliberate - a permission that nobody defined should not open a door.
+ */
+const MODULE_PERMISSION:Partial<Record<ModuleKey,string>>={
+  reports:'reports.view',
+  sales:'sales.view',
+  returns:'sales.return',
+  orders:'orders.manage',
+  storefront:'storefront.manage',
+  customers:'customers.manage',
+  models:'catalog.manage',
+  stock:'stock.transfer',
+  transfers:'stock.transfer',
+  audit:'audit.view',
+  settings:'settings.manage',
+  branches:'branches.view',
+  team_admin:'staff.manage',
+  attendance:'attendance.manage',
+  attendance_ops:'attendance.manage',
+};
+
 const nav: NavItem2[] = [
   { key: 'overview', label: 'نظرة عامة', icon: LayoutDashboard, group: 'الرئيسية', roles: ['super_admin', 'admin', 'stock_keeper', 'online_manager'] },
   { key: 'models', label: 'المنتجات والصور', icon: Package, group: 'المتجر والمخزون', roles: ['super_admin', 'admin', 'stock_keeper', 'online_manager'],
@@ -90,6 +114,7 @@ const nav: NavItem2[] = [
   { key: 'branches', label: 'الفروع والموظفون', icon: Store, group: 'الفريق', roles: ['super_admin', 'admin'],
     children: [
       { key: 'team_admin', label: 'الموظفون والحضور (إدارة)', roles: ['super_admin', 'admin'] },
+      { key: 'roles', label: 'الأدوار المخصصة', roles: ['super_admin', 'admin'] },
       { key: 'quotas', label: 'حصص البيع دون اتصال', roles: ['super_admin', 'admin'] },
     ] },
   { key: 'attendance', label: 'الحضور والوردية', icon: CalendarClock, group: 'الفريق', roles: ['super_admin', 'admin', 'branch', 'stock_keeper'],
@@ -169,6 +194,7 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
  reports:{title:'التقارير والتحليلات',description:'تقارير حقيقية حسب الفترة والفرع والصنف من البيانات المسجلة.',code:'REPORTING'},
  permissions:{title:'طلبات التصريح',description:'الموافقات الحساسة لمرة واحدة مع وقت انتهاء وعدد استخدامات.',code:'ACCESS GOVERNANCE'},
  notifications:{title:'إعدادات الإشعارات',description:'اختيار الأحداث اللي توصلك بإشعار واللي ما توصلكش، نوع بنوع.',code:'NOTIFICATIONS'},
+ roles:{title:'الأدوار المخصصة',description:'دور باسم تختاره ومجموعة صلاحيات تحددها، وإسناده إلى حساب فوق دوره الأساسي.',code:'CUSTOM ROLES'},
  audit:{title:'سجل النشاط',description:'أثر تدقيقي للعمليات المهمة قبل وبعد التغيير.',code:'AUDIT TRAIL'},
  approvals:{title:'الموافقات والصلاحيات',description:'صندوق التصاريح ومصفوفة الصلاحيات ومستويات العمليات الحساسة.',code:'APPROVALS & ROLES'},
  team_admin:{title:'إدارة الموظفين والحضور',description:'الأدوار والورديات والجداول وقواعد الألوان والنقاط وتقرير الحضور.',code:'TEAM & ATTENDANCE ADMIN'},
@@ -178,7 +204,7 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
 };
 // Money on this screen goes through the shared formatter, so a figure reads the same here as on the printed invoice.
 const fmt=(minor:number)=>fmtMoney(minor);
-const date=(value:string)=>value?new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
+const date=(value:string)=>fmtDateTime(value);
 const friendlySupabaseAuthError=(message:string,status?:number)=>{
   const value=message.toLowerCase();
   if(value.includes('invalid api key')||value.includes('no api key')||value.includes('apikey')) return 'مفتاح Supabase غير صحيح. تأكد أن Project URL ومفتاح Publishable من نفس المشروع، وانسخ المفتاح كاملًا دون مسافات.';
@@ -214,6 +240,12 @@ export default function Dashboard(){
   // answers with the expense it already wrote rather than taking the money out of the cashbox twice.
   const [expenseKey,setExpenseKey]=useState(()=>newClientKey());
   const [showCreate,setShowCreate]=useState(false);const [filters,setFilters]=useState('all');const [canEditCatalog,setCanEditCatalog]=useState(false);
+  // Permissions that come from a custom role and nothing else. Empty for every account without one, which is
+  // what keeps the menu exactly as it is today for everyone else.
+  const [customPerms,setCustomPerms]=useState<string[]>([]);
+  // Permissions arrive one request after the first paint. Until they are in, the shell must not "correct"
+  // the address to a fallback screen: that rewrite is what made a custom-role screen unreachable by link.
+  const [permsReady,setPermsReady]=useState(false);
   const go=(key:ModuleKey)=>{setActive(key);setShowCreate(false);setSearch('');setMobileOpen(false);if(typeof window!=='undefined'&&window.location.hash!=='#/'+key)window.location.hash='#/'+key};
   useEffect(()=>{const read=()=>{const key=window.location.hash.replace(/^#\/?/,'');if(key&&(titleMap as any)[key])setActive(key as ModuleKey)};read();window.addEventListener('hashchange',read);return()=>window.removeEventListener('hashchange',read)},[]);
 
@@ -265,6 +297,7 @@ export default function Dashboard(){
         overview:async()=>{const [sales,models,customers,orders,stock]=await Promise.all([db.from('sales').select('id,total_minor,status').eq('company_id',profile.company_id).order('occurred_at',{ascending:false}).limit(200),db.from('models').select('id').eq('company_id',profile.company_id).eq('active',true),db.from('customers').select('id').eq('company_id',profile.company_id),db.from('online_orders').select('id').eq('company_id',profile.company_id),db.from('inventory_balances').select('on_hand').eq('company_id',profile.company_id)]);const sum=(sales.data||[]).reduce((n:number,x:any)=>n+Number(x.total_minor||0),0);setOverview({sales:sum,invoices:sales.data?.length||0,models:models.data?.length||0,customers:customers.data?.length||0,orders:orders.data?.length||0,stockUnits:(stock.data||[]).reduce((n:number,x:any)=>n+Number(x.on_hand||0),0),pendingSync:0});return {data:sales.data||[],error:sales.error||models.error||customers.error||orders.error||stock.error};},
         purchasing:()=>Promise.resolve({data:[],error:null}),
         notifications:()=>Promise.resolve({data:[],error:null}),
+        roles:()=>Promise.resolve({data:[],error:null}),
         storefront:()=>Promise.resolve({data:[],error:null}),
         // The label studio searches for its product with the shared picker and reads a model's sizes on demand, so this
         // thousand-row list was fetched on every open and passed to a component that never read it.
@@ -306,6 +339,9 @@ export default function Dashboard(){
   },[db,profile,active]);
   useEffect(()=>{void loadData()},[loadData]);
   useEffect(()=>{if(!db||!profile){setCanEditCatalog(false);return}let on=true;db.rpc('can_edit_storefront_setting',{p_company:profile.company_id,p_key:'catalog'}).then(({data}:any)=>{if(on)setCanEditCatalog(data===true)}).catch(()=>{if(on)setCanEditCatalog(false)});return()=>{on=false}},[db,profile]);
+  // A custom role only ever adds. Read the permissions whose source is the custom role, never the union:
+  // an account with no custom role gets an empty list, and the menu below falls back to the core role alone.
+  useEffect(()=>{if(!db||!profile){setCustomPerms([]);setPermsReady(false);return}let on=true;db.rpc('effective_permissions',{p_profile:profile.id}).then(({data}:any)=>{if(!on)return;const rows=Array.isArray(data)?data:[];setCustomPerms(rows.filter((r:any)=>r&&r.allowed===true&&r.source==='custom').map((r:any)=>String(r.permission)));setPermsReady(true)}).catch(()=>{if(on){setCustomPerms([]);setPermsReady(true)}});return()=>{on=false}},[db,profile]);
   useEffect(()=>{if(active==='models')void loadData()},[modelPage,modelSearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function signIn(e:FormEvent){
@@ -343,8 +379,15 @@ export default function Dashboard(){
         setError(friendlyDbError(String(text)));return false}finally{setBusy(false)}}
   const filtered=useMemo(()=>rows.filter((row:any)=>JSON.stringify(row).toLowerCase().includes(search.toLowerCase())),[rows,search]);
   const sessionRole=profile?.role||'';
-  const childrenOf=(item:NavItem2)=>(item.children||[]).filter(child=>child.roles.includes(sessionRole));
-  const allowed=nav.filter(item=>item.roles.includes(sessionRole)||childrenOf(item).length>0)
+  // A screen a custom role may open: the screen is mapped to the permission that guards it, and that
+  // permission must have been granted by the custom role itself. With no custom role the list is empty and
+  // this adds nothing, so every account sees exactly the screens its core role shows today.
+  const maySeeByPermission=(item:{key:string})=>{
+    const needed=MODULE_PERMISSION[item.key as ModuleKey];
+    return !!needed && customPerms.includes(needed);
+  };
+  const childrenOf=(item:NavItem2)=>(item.children||[]).filter(child=>child.roles.includes(sessionRole)||maySeeByPermission(child));
+  const allowed=nav.filter(item=>item.roles.includes(sessionRole)||childrenOf(item).length>0||maySeeByPermission(item))
     .map(item=>({ ...item, children: childrenOf(item) }));
   const flatKeys:ModuleKey[]=allowed.flatMap(item=>[item.key,...(item.children||[]).map(child=>child.key)]);
   // المخازن والأرصدة lists branches. The main warehouse is a stock location, not a branch, so it is not offered there.
@@ -367,9 +410,21 @@ export default function Dashboard(){
     // A tab is a real destination too: without flatKeys here, opening a child screen bounced straight back to
     // the first entry and the tab could never be used.
     if(flatKeys.includes(active))return;
+    // Wait for the custom-role permissions before deciding the screen is not allowed: otherwise a link to a
+    // screen the role grants is rewritten to the first screen a moment before the grant arrives.
+    if(!permsReady)return;
     const fallback=allowed[0]?.key;
     if(fallback&&window.location.hash!=='#/'+fallback)window.location.hash='#/'+fallback;
-  },[active,allowed]);
+  },[active,allowed,permsReady]);
+  // Once the custom-role permissions are in, adopt the screen the address actually names. Without this, a link
+  // to a screen the role grants was rewritten to the fallback before the grant arrived, and the person landed
+  // on a different screen than the one they asked for.
+  useEffect(()=>{
+    if(typeof window==='undefined'||!permsReady)return;
+    const key=window.location.hash.replace(/^#\/?/,'');
+    if(!key||key===active)return;
+    if(flatKeys.includes(key as ModuleKey))setActive(key as ModuleKey);
+  },[permsReady,flatKeys,active]);
   const groups=[...new Set(allowed.map(x=>x.group))];
 
   const loginCard=(checking:boolean)=><div className="auth-stage">
@@ -396,7 +451,7 @@ export default function Dashboard(){
     <main className="admin-main"><header className="admin-topbar"><div className="topbar-left"><button className="mobile-nav-toggle" aria-label="القائمة" aria-expanded={mobileOpen} onClick={()=>setMobileOpen(true)}><Menu size={20}/></button><div className="breadcrumbs">BIGGEST <span>/</span> {meta.title}</div></div><div className="topbar-right"><span className="secure-label"><Wifi size={14}/> اتصال آمن</span><NotificationBell db={db} role={profile.role} validModules={allowed.map(x=>x.key)} onNavigate={(k)=>{if(allowed.some(x=>x.key===k))go(k as ModuleKey)}}/><div className="user-chip"><span>{profile.full_name.slice(0,1)}</span><div><b>{profile.full_name}</b>{showRole&&<small>{roleLabel}</small>}</div><ChevronDown size={14}/></div></div></header>
       <div className="admin-content"><div className="page-intro"><div><div className="eyebrow">{meta.code}</div><h1>{meta.title}</h1><p>{meta.description}</p></div><div className="intro-actions"><div className="last-updated"><span className="status-dot"/> اتصال مباشر بقاعدة البيانات</div>{['models','intake','stock','transfers','permissions','attendance','quotas','finance','branches','settings'].includes(currentModule)&&!(profile.role==='branch'&&currentModule==='stock')&&<button className="primary-action compact" onClick={()=>setShowCreate(v=>!v)}><Plus size={16}/> إجراء جديد</button>}</div></div>
       {error&&<div className="notice error"><X size={16}/>{error}<button onClick={()=>setError('')}><X size={14}/></button></div>}{success&&<div className="notice success"><Check size={16}/>{success}</div>}
-      {allowed.length===0&&<section className="data-panel" style={{ padding: 20 }}><b>حسابك مفعّل، ومفيش شاشات مخصصة لدورك في لوحة الإدارة.</b><p className="form-hint" style={{ marginTop: 8 }}>دور «{(roleLabel||'')}» بيشتغل من التطبيق المخصص له. لو محتاج تشوف شاشة هنا، مدير النظام يضيفها لدورك من الصلاحيات.</p></section>}
+      {allowed.length===0&&<section className="data-panel pad-20"><b>حسابك مفعّل، ومفيش شاشات مخصصة لدورك في لوحة الإدارة.</b><p className="form-hint mt-8">دور «{(roleLabel||'')}» بيشتغل من التطبيق المخصص له. لو محتاج تشوف شاشة هنا، مدير النظام يضيفها لدورك من الصلاحيات.</p></section>}
       {allowed.length>0&&currentModule==='overview'&&<OverviewPanel db={db} role={profile.role} onNavigate={(k)=>setActive(k as ModuleKey)}/>}
       {currentModule==='labels'&&<Labels variants={variants}/> }
       {currentModule==='models'&&<ModelsPager page={modelPage} setPage={setModelPage} search={modelSearch} setSearch={setModelSearch} count={modelCount} size={24} busy={busy} loading={busy}/>}
@@ -439,6 +494,7 @@ export default function Dashboard(){
       {currentModule==='audit'&&<AuditPanel db={db} companyId={profile.company_id} role={profile.role}/>}
       {currentModule==='approvals'&&<ApprovalsPanel db={db} profile={profile} notify={notify}/>}
       {currentModule==='team_admin'&&<TeamAdminPanel db={db} profile={profile} notify={notify}/>}
+      {currentModule==='roles'&&<CustomRolesPanel db={db} profile={profile} notify={notify}/>}
       {currentModule==='attendance_ops'&&<AttendanceOpsPanel db={db} profile={profile}/>}
       {currentModule==='notifications'&&<NotificationSettings db={db}/>}
       {currentModule==='system_admin'&&<SystemAdminPanel db={db} profile={profile} notify={notify}/>}
