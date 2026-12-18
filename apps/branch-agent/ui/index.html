@@ -58,7 +58,7 @@ button{cursor:pointer}
 .page-intro h1{font-size:24px;line-height:1.4;margin:3px 0 4px;font-weight:600;letter-spacing:-.6px}
 .page-intro p{margin:0;color:var(--muted);font-size:11px}
 .eyebrow{color:#92704f;font-size:9px;letter-spacing:1.7px;font-weight:700}
-.summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px;margin-bottom:15px}
+.summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:11px;margin-bottom:15px}
 .metric{border:1px solid var(--line);border-radius:14px;background:#fff;padding:13px 15px;box-shadow:var(--shadow)}
 .metric span{font-size:9.5px;color:var(--muted)}
 .metric b{display:block;font-size:19px;font-weight:700;margin-top:4px;letter-spacing:-.4px}
@@ -168,7 +168,7 @@ table.grid tr:last-child td{border-bottom:0}
 .request-available span{font-size:9px;color:#6a7c70}
 #requestSearch:focus{outline:none;border-color:#2f7d55;box-shadow:0 0 0 3px rgba(47,125,85,.15)}
 @media (max-width:560px){.request-card{flex-direction:column;align-items:stretch;gap:10px}.request-card-side{justify-content:space-between}.request-card-side .btn{flex:1 1 auto}}
-@media (max-width:700px){.workspace{grid-template-columns:minmax(0,1fr);min-width:0}.card{min-width:0}.table-wrap{max-width:100%;overflow-x:auto}.summary{grid-template-columns:1fr 1fr}.card-head{flex-wrap:wrap;gap:6px}.search-row{flex-wrap:wrap;gap:6px}.search-row .search-box{flex:1 1 100%}.search-row .date-box,.search-row .status-select{flex:1 1 auto}}
+@media (max-width:700px){.workspace{grid-template-columns:minmax(0,1fr);min-width:0}.card{min-width:0}.table-wrap{max-width:100%;overflow-x:auto}.summary{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.summary::-webkit-scrollbar{display:none}.summary .metric{flex:0 0 auto;min-width:118px;padding:10px 12px}.summary .metric b{font-size:17px}.card-head{flex-wrap:wrap;gap:6px}.search-row{flex-wrap:wrap;gap:6px}.search-row .search-box{flex:1 1 100%}.search-row .date-box,.search-row .status-select{flex:1 1 auto}}
 .veil{position:fixed;inset:0;background:#12251dc4;display:none;align-items:center;justify-content:center;padding:20px;z-index:30;backdrop-filter:blur(3px)}
 .veil.open{display:flex}
 .dialog{background:#fff;width:min(480px,100%);max-height:calc(100vh - 32px);overflow:hidden;display:flex;flex-direction:column;border-radius:17px;padding:20px;box-shadow:0 30px 80px #0004}
@@ -227,7 +227,7 @@ table.grid tr:last-child td{border-bottom:0}
 .auth-card input{border:1px solid #e1e7e1;border-radius:9px;padding:11px;outline:0;font-size:12px;width:100%}
 .auth-card small{font-size:9.5px;color:#909b93;line-height:1.8}
 .hidden{display:none!important}
-@media(max-width:1250px){.workspace{grid-template-columns:minmax(0,1fr) 340px}.products{grid-template-columns:repeat(2,minmax(0,1fr))}.summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1250px){.workspace{grid-template-columns:minmax(0,1fr) 340px}.products{grid-template-columns:repeat(2,minmax(0,1fr))}.summary{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:980px){.workspace{grid-template-columns:1fr;padding:13px}.cart{position:static;height:auto;min-height:0}.topbar{flex-wrap:wrap;padding:9px 13px}.mods{top:auto;position:static;padding:7px 13px}}
 @media print{body{background:#fff}.app,.veil{display:none!important}.print-only{display:block!important}.receipt{display:block!important}}
 .date-box{display:flex;align-items:center;gap:6px;border:1px solid #e3e9e3;border-radius:10px;padding:6px 10px;background:#fff;font-size:12px;color:#3d5246}
@@ -249,6 +249,9 @@ table.grid tr:last-child td{border-bottom:0}
 .label-toolbar input,.label-toolbar select{border:1px solid #dfe7df;border-radius:9px;padding:8px 9px;background:#fff;color:#29382f;min-width:120px}
 .label-count-line{margin:0;padding:10px 12px;border-radius:10px;background:#eef5ef;color:#14251d;font-size:12px}
 .label-count-line b{font-size:14px}
+
+    .sync-note{padding:8px 14px;background:#f6f8f5;border-bottom:1px solid #eef1ed;color:#5d665e;font-size:12.5px}
+    .sync-note.warn{background:#fff7e6;color:#8a5a00}
 </style>
 </head>
 <body>
@@ -268,24 +271,14 @@ table.grid tr:last-child td{border-bottom:0}
   </div>
 </header>
 <nav class="mods" id="mods">
-  <!-- One order for both surfaces: the same names, the same drawings and the same sequence as the website's sidebar,
-       so an account that signs in here finds the work where the office put it. The counter's own screens (نقطة البيع,
-       سجل الطباعة) sit at the two ends, because they exist only on this machine. -->
   <button class="mod active" data-view="sell"><span class="ico-slot" data-icon="scan-barcode"></span> نقطة البيع</button>
-  <button class="mod" data-view="overview"><span class="ico-slot" data-icon="layout-dashboard"></span> نظرة عامة</button>
-  <button class="mod" data-view="models"><span class="ico-slot" data-icon="package"></span> المنتجات والصور</button>
-  <button class="mod" data-view="labels"><span class="ico-slot" data-icon="qr-code"></span> طباعة QR والباركود</button>
   <button class="mod" data-view="stock"><span class="ico-slot" data-icon="boxes"></span> المخزون</button>
   <button class="mod" data-view="transfers"><span class="ico-slot" data-icon="truck"></span> التحويلات</button>
-  <button class="mod" data-view="intake"><span class="ico-slot" data-icon="arrow-down-to-line"></span> إدخال البضائع</button>
-  <button class="mod" data-view="purchasing"><span class="ico-slot" data-icon="clipboard"></span> المشتريات والتوريدات</button>
+  <button class="mod" data-view="purchasing"><span class="ico-slot" data-icon="clipboard"></span> الاستلام والتوريد</button>
   <button class="mod" data-view="sales"><span class="ico-slot" data-icon="shopping-cart"></span> الفواتير</button>
   <button class="mod" data-view="returns"><span class="ico-slot" data-icon="refresh-cw"></span> المرتجعات والاستبدال</button>
-  <button class="mod" data-view="orders"><span class="ico-slot" data-icon="shopping-bag"></span> الطلبات الإلكترونية</button>
   <button class="mod" data-view="attendance"><span class="ico-slot" data-icon="calendar-clock"></span> الحضور والوردية</button>
   <button class="mod" data-view="requests"><span class="ico-slot" data-icon="shield-check"></span> الصلاحيات والموافقات</button>
-  <button class="mod" data-view="reports"><span class="ico-slot" data-icon="file-bar-chart"></span> التقارير</button>
-  <button class="mod" data-view="prints"><span class="ico-slot" data-icon="printer"></span> سجل الطباعة</button>
 </nav>
 <div class="workspace" id="workspace">
   <main class="main">
@@ -294,6 +287,7 @@ table.grid tr:last-child td{border-bottom:0}
       <div class="metric"><span>مبيعات اليوم (الجهاز)</span><b id="todaySales">—</b></div>
       <div class="metric"><span>عدد الفواتير</span><b id="todayCount">—</b></div>
       <div class="metric"><span>في انتظار المزامنة</span><b id="pendingCount">—</b></div>
+      <div class="metric"><span>مرتجعات النهاردة</span><b id="todayReturns">—</b></div>
       <div class="metric"><span>أصناف محمّلة</span><b id="productCount">—</b></div>
     </section>
     <div id="notice"></div><div id="lastSaleBar" class="notice" style="display:none"></div><div id="lastReturnBar" class="notice" style="display:none"></div><div id="syncIssues" class="notice error" style="display:none"></div>
@@ -304,41 +298,71 @@ table.grid tr:last-child td{border-bottom:0}
       <div class="products" id="products"><div class="empty"><b>جاهز للبحث عن منتج</b>ابدأ بمسح الباركود أو كتابة اسم الموديل أو كود الصنف.</div></div>
     </section>
 
-    <section id="overviewView" class="hidden">
-      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>نظرة عامة</h2><small id="overviewMeta">من بيانات الجهاز ونسخة الموقع المحفوظة عليه</small><button class="btn small" id="overviewReload">تحديث</button></div>
-        <div class="card-body"><div class="summary" id="overviewMetrics"><div class="metric"><span>جارٍ التحميل…</span><b>—</b></div></div></div></div>
-      <div class="card"><div class="card-head"><h2>اللي مستني شغل</h2><small>تحويلات واردة، طلبات، وحركات واقفة في المزامنة</small></div>
-        <div class="card-body"><div id="overviewWork"></div></div></div>
-    </section>
 
-    <section id="modelsView" class="hidden">
-      <div class="card"><div class="card-head"><h2>المنتجات والصور</h2><small id="modelsMeta">كتالوج الجهاز</small><div class="row-actions"><button class="btn small" id="modelsNew">منتج جديد</button><button class="btn small" id="modelsReload">تحديث</button></div></div>
-        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row"><label class="search-box"><span>⌕</span><input id="modelsSearch" placeholder="ابحث بكود الموديل أو الاسم…"/></label></div></div>
-        <div class="card-body"><div class="models-grid" id="modelsGrid"></div></div>
-        <div class="pager" id="modelsPager"></div></div>
-    </section>
 
-    <section id="intakeView" class="hidden">
-      <div class="card"><div class="card-head"><h2>إدخال البضائع</h2><small>استلام من مورد بمستند وتكلفة وحدة — نفس مستند الموقع</small></div>
-        <div class="card-body"><div id="intakeHost"></div>
-          <div class="row-actions" style="margin-top:10px"><button class="btn primary" id="intakeSave">حفظ الاستلام</button></div>
-          <div id="intakeHint" class="notice" style="display:none"></div></div></div>
-    </section>
 
     <section id="purchasingView" class="hidden">
-      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>المشتريات والتوريدات</h2><small>مرتجع للمورد، وجرد بمقارنة رف الفرع برف النظام</small>
-        <div class="row-actions"><button class="btn small" data-purch-tab="return">مرتجع للمورد</button><button class="btn small" data-purch-tab="count">جرد</button></div></div>
-        <div class="card-body"><div id="purchasingHost"></div>
-          <div class="row-actions" style="margin-top:10px"><button class="btn primary" id="purchasingSave">حفظ المستند</button></div>
-          <div id="purchasingHint" class="notice" style="display:none"></div></div></div>
+      <div class="row-actions" style="margin:0 0 12px">
+        <button class="btn small primary" data-purch-tab="intake">استلام من مورد</button>
+        <button class="btn small" data-purch-tab="return">مرتجع للمورد</button>
+        <button class="btn small" data-purch-tab="count">جرد</button>
+      </div>
+      <div id="purchIntakePanel" class="hidden">
+        <div class="card"><div class="card-head"><h2>استلام من مورد</h2><small>استلام بمستند وتكلفة وحدة — نفس مستند الموقع</small></div>
+          <div class="card-body"><div id="intakeHost"></div>
+            <div class="row-actions" style="margin-top:10px"><button class="btn primary" id="intakeSave">حفظ الاستلام</button></div>
+            <div id="intakeHint" class="notice" style="display:none"></div></div></div>
+      </div>
+      <div id="purchasingPanel">
+        <div class="card" style="margin-bottom:14px"><div class="card-head"><h2 id="purchasingTitle">مرتجع للمورد</h2><small>مرتجع للمورد، وجرد بمقارنة رف الفرع برف النظام</small></div>
+          <div class="card-body"><div id="purchasingHost"></div>
+            <div class="row-actions" style="margin-top:10px"><button class="btn primary" id="purchasingSave">حفظ المستند</button></div>
+            <div id="purchasingHint" class="notice" style="display:none"></div></div></div>
+      </div>
       <div class="card"><div class="card-head"><h2>المستندات المسجلة</h2><small>التوريدات ومرتجعات المورد والجرد، من بيانات الموقع</small><button class="btn small" id="purchasesReload">تحديث</button></div>
         <div class="table-wrap"><table class="grid"><thead><tr><th>المستند</th><th>النوع</th><th>المورد أو سبب الجرد</th><th>القطع</th><th>التاريخ</th></tr></thead><tbody id="purchasesList"></tbody></table></div></div>
     </section>
 
     <section id="stockView" class="hidden">
+      <div class="row-actions" style="margin:0 0 12px">
+        <button class="btn small primary" data-stock-tab="balances">الأرصدة</button>
+        <button class="btn small" data-stock-tab="catalogue">الكتالوج</button>
+        <button class="btn small" data-stock-tab="labels">الملصقات</button>
+      </div>
+      <div id="stockBalancesPanel">
       <div class="card"><div class="card-head"><h2>المخازن والأرصدة</h2><small id="stockMeta">أرصدة مخزن الفرع من نفس قاعدة بيانات الموقع</small></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row"><label class="search-box"><span>⌕</span><input id="stockSearch" placeholder="ابحث بكود الصنف أو الباركود…"/></label><label class="date-box">المقاس <input id="stockSize" style="width:90px" placeholder="مثال M"/></label><button class="btn icon" id="stockReload" title="تحديث" aria-label="تحديث">↻</button></div></div>
         <div class="table-wrap"><table class="grid" id="stockTable"><thead><tr><th>الموقع</th><th>SKU</th><th>الموديل</th><th>المقاس / اللون</th><th>الرصيد الفعلي</th><th>المحجوز</th><th>المتاح</th></tr></thead><tbody id="stockList"></tbody></table></div>
+      </div>
+      </div>
+      <div id="stockCataloguePanel" class="hidden">
+      <div class="card"><div class="card-head"><h2>المنتجات والصور</h2><small id="modelsMeta">كتالوج الجهاز</small><div class="row-actions"><button class="btn small" id="modelsNew">منتج جديد</button><button class="btn small" id="modelsReload">تحديث</button></div></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row"><label class="search-box"><span>⌕</span><input id="modelsSearch" placeholder="ابحث بكود الموديل أو الاسم…"/></label></div></div>
+        <div class="card-body"><div class="models-grid" id="modelsGrid"></div></div>
+        <div class="pager" id="modelsPager"></div></div>
+      </div>
+      <div id="stockLabelsPanel" class="hidden">
+      <div class="card">
+        <div class="card-head"><h2>ملصقات المنتجات</h2><small id="labelsMeta">ابحث باسم المنتج أو بكوده، اختر المقاسات، وحدّد عدد النسخ</small><button class="btn small" id="labelsReload">تحديث</button></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed">
+          <div class="search-row">
+            <label class="search-box"><span>⌕</span><input id="labelsSearch" placeholder="اسم المنتج أو الكود أو الباركود…"/></label>
+          </div>
+          <div id="labelsResults" class="label-results"></div>
+        </div>
+        <div class="card-body">
+          <div id="labelsSizes" class="label-sizes"></div>
+          <div class="label-toolbar">
+            <label>عدد النسخ لكل مقاس<input id="labelsCount" type="number" min="1" max="100" value="1"/></label>
+            <button class="btn small" id="labelsAll">تحديد كل المقاسات</button>
+            <label>طابعة الملصقات<select id="labelsPrinter"></select></label>
+            <button class="btn small" id="labelsSavePrinter">حفظ الطابعة</button>
+            <button class="btn small" id="labelsReprint">إعادة طباعة الملصق</button>
+            <button class="btn primary" id="labelsPrint">طباعة الملصقات</button>
+          </div>
+          <p id="labelsCountLine" class="label-count-line" aria-live="polite">اختَر منتجًا أولًا.</p>
+        </div>
+      </div>
       </div>
     </section>
 
@@ -353,8 +377,8 @@ table.grid tr:last-child td{border-bottom:0}
       <div class="card"><div class="card-head"><h2>التحويلات</h2><small>الطلبات الصادرة والواردة لفرعك</small><div class="row-actions"><button class="btn small" id="transfersCsv">تصدير CSV</button><button class="btn small icon" id="transfersReload" title="تحديث" aria-label="تحديث">↻</button></div></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
           <label class="search-box"><span>⌕</span><input id="transfersSearch" placeholder="رقم المستند…"/></label><select id="transfersStatus" class="status-select"><option value="">كل الحالات</option><option value="draft">مسودة</option><option value="approved">معتمد</option><option value="preparing">قيد التجهيز</option><option value="in_transit">في الطريق</option><option value="partially_received">استلام جزئي</option><option value="completed">مكتمل</option><option value="cancelled">ملغي</option></select>
-          <label class="date-box">من <input type="date" lang="ar-EG" id="transfersFrom"/></label>
-          <label class="date-box">إلى <input type="date" lang="ar-EG" id="transfersTo"/></label>
+          <label class="date-box">من <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="transfersFrom"/></label>
+          <label class="date-box">إلى <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="transfersTo"/></label>
           <button class="btn" data-clear="transfers">مسح</button>
         </div></div>
         <div class="table-wrap"><table class="grid" id="transfersTable"><thead><tr><th>المستند</th><th>من</th><th>إلى</th><th>الحالة</th><th>مرسل / مستلم</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody id="transfersList"></tbody></table></div>
@@ -362,14 +386,27 @@ table.grid tr:last-child td{border-bottom:0}
     </section>
 
     <section id="salesView" class="hidden">
+      <div class="row-actions" style="margin:0 0 12px">
+        <button class="btn small primary" data-sales-tab="invoices">الفواتير</button>
+        <button class="btn small" data-sales-tab="prints">سجل الطباعة</button>
+      </div>
+      <div id="salesListPanel">
       <div class="card"><div class="card-head"><h2 id="salesTitle">الفواتير والمبيعات</h2><small id="salesMeta">فواتير الفرع من نفس قاعدة بيانات الموقع</small><button class="btn small" id="salesReload">تحديث</button></div>
+        <div class="sync-note" id="salesSyncNote" style="display:none"></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
           <label class="search-box"><span>⌕</span><input id="salesSearch" placeholder="رقم الفاتورة…"/></label><select id="salesBranch" class="status-select hidden" disabled aria-label="الفرع"><option value="">كل الفروع</option></select><select id="salesStatus" class="status-select"><option value="">كل الحالات</option><option value="posted">مرحّلة</option><option value="voided">ملغاة</option></select>
-          <label class="date-box">من <input type="date" lang="ar-EG" id="salesFrom"/></label>
-          <label class="date-box">إلى <input type="date" lang="ar-EG" id="salesTo"/></label>
+          <label class="date-box">من <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="salesFrom"/></label>
+          <label class="date-box">إلى <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="salesTo"/></label>
           <button class="btn" data-clear="sales">مسح</button>
         </div></div>
         <div class="table-wrap"><table class="grid"><thead><tr><th>رقم الفاتورة</th><th>الفرع</th><th>العميل</th><th>القطع</th><th>الإجمالي</th><th>المدفوع</th><th>الحالة</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody id="salesList"></tbody></table></div>
+      </div>
+      </div>
+      <div id="salesPrintsPanel" class="hidden">
+      <div class="card">
+        <div class="card-head"><h2>سجل الطباعة</h2><small id="printsMeta">كل مستند اتطبع من الجهاز</small><button class="btn small" id="printsReload">تحديث</button></div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>النوع</th><th>المستند</th><th>العنوان</th><th>التاريخ</th><th>اللي طبع</th><th>أول طباعة/نسخة</th><th>إعادة طباعة</th></tr></thead><tbody id="printsList"></tbody></table></div>
+      </div>
       </div>
     </section>
 
@@ -380,8 +417,8 @@ table.grid tr:last-child td{border-bottom:0}
       <div class="card"><div class="card-head"><h2>المرتجعات المسجلة</h2><small>كل مرتجعات الفرع</small><button class="btn small" id="returnsReload">تحديث</button></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
           <label class="search-box"><span>⌕</span><input id="returnsSearch" placeholder="رقم المستند أو السبب…"/></label>
-          <label class="date-box">من <input type="date" lang="ar-EG" id="returnsFrom"/></label>
-          <label class="date-box">إلى <input type="date" lang="ar-EG" id="returnsTo"/></label>
+          <label class="date-box">من <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="returnsFrom"/></label>
+          <label class="date-box">إلى <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="returnsTo"/></label>
           <button class="btn" data-clear="returns">مسح</button>
         </div></div>
         <div class="table-wrap"><table class="grid"><thead><tr><th>رقم المستند</th><th>الفرع</th><th>الفاتورة الأصلية</th><th>السبب</th><th>القطع</th><th>طباعة</th></tr></thead><tbody id="returnsList"></tbody></table></div>
@@ -406,8 +443,8 @@ table.grid tr:last-child td{border-bottom:0}
         <div class="card-head"><h2>سجل الحركات</h2><small>كل أحداث الحضور المسجلة</small></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
           <label class="search-box"><span>⌕</span><input id="attendanceSearch" placeholder="اسم الموظف…"/></label><select id="attendanceSource" class="status-select"><option value="">كل المصادر</option><option value="clock_in">حضور</option><option value="clock_out">انصراف</option></select>
-          <label class="date-box">من <input type="date" lang="ar-EG" id="attendanceFrom"/></label>
-          <label class="date-box">إلى <input type="date" lang="ar-EG" id="attendanceTo"/></label>
+          <label class="date-box">من <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="attendanceFrom"/></label>
+          <label class="date-box">إلى <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="attendanceTo"/></label>
           <button class="btn" data-clear="attendance">مسح</button>
         </div></div>
         <div class="table-wrap"><table class="grid"><thead><tr><th>الموظف</th><th>الفرع</th><th>الحدث</th><th>النقاط</th><th>مصدر التسجيل</th><th>السبب</th><th>التاريخ</th></tr></thead><tbody id="attendanceList"></tbody></table></div>
@@ -416,41 +453,15 @@ table.grid tr:last-child td{border-bottom:0}
       <div class="card" style="margin-top:14px"><div class="card-head"><h2>الورديات</h2><small id="shiftsMeta">الوردية المفتوحة على هذا الجهاز تُغلق من هنا</small><div class="row-actions"><button class="btn small" id="shiftsReload">تحديث</button></div></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
           <label class="search-box"><span>⌕</span><input id="shiftsSearch" placeholder="اسم الكاشير…"/></label><select id="shiftsStatus" class="status-select"><option value="">كل الورديات</option><option value="open">مفتوحة</option><option value="closed">مغلقة</option><option value="forced">إغلاق إداري</option></select>
-          <label class="date-box">من <input type="date" lang="ar-EG" id="shiftsFrom"/></label>
-          <label class="date-box">إلى <input type="date" lang="ar-EG" id="shiftsTo"/></label>
+          <label class="date-box">من <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="shiftsFrom"/></label>
+          <label class="date-box">إلى <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="shiftsTo"/></label>
           <button class="btn" data-clear="shifts">مسح</button>
         </div></div>
         <div class="table-wrap"><table class="grid"><thead><tr><th>الكاشير</th><th>الفرع</th><th>الفتح</th><th>الإغلاق</th><th>رصيد البداية</th><th>المتوقع</th><th>الفعلي</th><th>الفرق</th><th>المراجعة</th></tr></thead><tbody id="shiftsList"></tbody></table></div>
       </div>
     </section>
 
-    <section id="ordersView" class="hidden">
-      <div class="card"><div class="card-head"><h2>الطلبات الإلكترونية</h2><small id="ordersMeta">طلبات المتجر الإلكتروني وحالة كل طلب</small><button class="btn small" id="ordersReload">تحديث</button></div>
-        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
-          <label class="search-box"><span>⌕</span><input id="ordersSearch" placeholder="رقم الطلب أو اسم العميل…"/></label>
-          <select id="ordersStatus" class="status-select"><option value="">كل الحالات</option><option value="pending">في انتظار التأكيد</option><option value="confirmed">مؤكد</option><option value="preparing">قيد التجهيز</option><option value="shipped">تم الشحن</option><option value="fulfilled">تم التسليم</option><option value="cancelled">ملغي</option></select>
-        </div></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>الطلب</th><th>العميل</th><th>القطع</th><th>الإجمالي</th><th>الحالة</th><th>الدفع</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody id="ordersList"></tbody></table></div>
-      </div>
-    </section>
 
-    <section id="reportsView" class="hidden">
-      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>التقارير</h2><small id="reportsMeta">تقارير الفرع من بياناته المسجلة</small><div class="row-actions"><button class="btn small" id="reportsPrint">طباعة التقرير</button> <button class="btn small" id="reportsReload">تحديث</button><button class="btn small" id="reportsCsv">تصدير CSV</button></div></div>
-        <div class="card-body" style="border-bottom:1px solid #eef1ed">
-          <div class="tabs-row" id="reportsTabs">
-            <button class="tab active" data-report="sales">المبيعات والأرباح</button>
-            <button class="tab" data-report="attendance">الحضور والنقاط</button>
-            <button class="tab" data-report="expenses">المصروفات</button>
-          </div>
-          <div class="search-row" style="margin-top:10px">
-            <label class="date-box">من <input type="date" lang="ar-EG" id="reportsFrom"/></label>
-            <label class="date-box">إلى <input type="date" lang="ar-EG" id="reportsTo"/></label>
-            <button class="btn" data-clear="reports">مسح</button>
-          </div>
-        </div>
-        <div class="table-wrap"><table class="grid"><thead id="reportsHead"></thead><tbody id="reportsList"></tbody></table></div>
-      </div>
-    </section>
 
     <section id="requestsView" class="hidden">
       <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>طلب صلاحية</h2><small>اطلب صلاحية بسببها، والإدارة هي اللي توافق</small></div>
@@ -466,36 +477,7 @@ table.grid tr:last-child td{border-bottom:0}
       </div>
     </section>
 
-    <section id="labelsView" class="hidden">
-      <div class="card">
-        <div class="card-head"><h2>ملصقات المنتجات</h2><small id="labelsMeta">ابحث باسم المنتج أو بكوده، اختر المقاسات، وحدّد عدد النسخ</small><button class="btn small" id="labelsReload">تحديث</button></div>
-        <div class="card-body" style="border-bottom:1px solid #eef1ed">
-          <div class="search-row">
-            <label class="search-box"><span>⌕</span><input id="labelsSearch" placeholder="اسم المنتج أو الكود أو الباركود…"/></label>
-          </div>
-          <div id="labelsResults" class="label-results"></div>
-        </div>
-        <div class="card-body">
-          <div id="labelsSizes" class="label-sizes"></div>
-          <div class="label-toolbar">
-            <label>عدد النسخ لكل مقاس<input id="labelsCount" type="number" min="1" max="100" value="1"/></label>
-            <button class="btn small" id="labelsAll">تحديد كل المقاسات</button>
-            <label>طابعة الملصقات<select id="labelsPrinter"></select></label>
-            <button class="btn small" id="labelsSavePrinter">حفظ الطابعة</button>
-            <button class="btn small" id="labelsReprint">إعادة طباعة الملصق</button>
-            <button class="btn primary" id="labelsPrint">طباعة الملصقات</button>
-          </div>
-          <p id="labelsCountLine" class="label-count-line" aria-live="polite">اختَر منتجًا أولًا.</p>
-        </div>
-      </div>
-    </section>
 
-    <section id="printsView" class="hidden">
-      <div class="card">
-        <div class="card-head"><h2>سجل الطباعة</h2><small id="printsMeta">كل مستند اتطبع من الجهاز</small><button class="btn small" id="printsReload">تحديث</button></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>النوع</th><th>المستند</th><th>العنوان</th><th>التاريخ</th><th>اللي طبع</th><th>أول طباعة/نسخة</th><th>إعادة طباعة</th></tr></thead><tbody id="printsList"></tbody></table></div>
-      </div>
-    </section>
   </main>
 
   <aside class="card cart" id="cartAside">
