@@ -46,10 +46,12 @@ export const setCurrency = (code?: string) => {
   currencyLabel = CURRENCY_LABELS[value.toUpperCase()] || value || CURRENCY_LABELS.EGP;
 };
 export const currencyLabelOf = () => currencyLabel;
-export const money = (minor: number) => {
+/** The amount alone, with no currency: an old price is struck through on its digits, and the currency stays clean. */
+export const moneyNumber = (minor: number) => {
   const amount = (Number(minor) || 0) / 100;
-  return `${Number.isInteger(amount) ? integerFormat.format(amount) : decimalFormat.format(amount)} ${currencyLabel}`;
+  return Number.isInteger(amount) ? integerFormat.format(amount) : decimalFormat.format(amount);
 };
+export const money = (minor: number) => `${moneyNumber(minor)} ${currencyLabel}`;
 /**
  * The discount a product actually carries, as a whole percent. It is derived from the two prices and nothing else,
  * so a card can never advertise a discount the shop is not giving: no old price, or an old price that is not
