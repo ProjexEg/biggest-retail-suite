@@ -115,8 +115,9 @@ for(const x of sale.lines){
 // One discount on the roll too: what the pieces cost before it, then the single figure the offer and the cashier's own
 // discount make together. A sale with no discount prints no row, exactly as before.
 const sums=totalsOf(sale.lines);
-const oneDiscount=sums.before-sums.charged;
-if(oneDiscount>0){a({t:'row',k:LB.beforeDiscount,v:fmt(sums.before)});a({t:'row',k:LB.totalDiscount,v:'\u200E-'+fmt(oneDiscount)});}
+const mirrorBefore=Math.max(sums.before,Number(sale.total_minor||0));
+const oneDiscount=Math.max(0,mirrorBefore-Number(sale.total_minor||0));
+if(oneDiscount>0){a({t:'row',k:LB.beforeDiscount,v:fmt(mirrorBefore)});a({t:'row',k:LB.totalDiscount,v:'\u200E-'+fmt(oneDiscount)});}
 a({t:'rule'});
 if(t.showTotal!==false)a({t:'total',k:LB.total,v:fmt(sale.total_minor)});
 if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]||p.method),v:fmt(p.amount_minor)});
