@@ -73,7 +73,7 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
     .filter((item, index, all) => all.findIndex(other => other.href === item.href) === index);
   function search() { const value = query.trim(); if (value) window.location.href = `/search?q=${encodeURIComponent(value)}`; }
   return <>
-    <div className="store-announcement"><span>{config.homepage?.announcement || 'ملابس رجالي بمقاسات كبيرة — BIG & TALL'}</span><i/><span>اعرف مقاسك قبل الطلب من دليل المقاسات</span></div>
+    <div className="store-announcement"><span>{config.homepage?.announcement || 'ملابس رجالي بمقاسات كبيرة — BIG & TALL'}</span>{config.homepage?.announcementSecondary ? <><i/><span>{config.homepage.announcementSecondary}</span></> : null}{config.contact?.phone ? <><i/><a className="store-announcement-phone" href={`tel:${config.contact.phone}`} dir="ltr">{formatPhoneDisplay(config.contact.phone)}</a></> : null}</div>
     <header className="store-header" dir="rtl">
       <button className="store-mobile-toggle" onClick={() => { setMenuOpen(v => !v); setMoreOpen(false); }} aria-label="فتح القائمة" aria-expanded={menuOpen}>{menuOpen ? <X/> : <Menu/>}</button>
       <Link href="/" className="store-logo" aria-label={brandName}><img src={logoSource(config.brand?.logoUrl, '/brand/logo-black.png')} alt={brandName}/></Link>
@@ -113,9 +113,9 @@ export function StoreFooter({ initial }: { initial?: { config: import('@/lib/sto
   const configuredFooter = (config.navigation?.footerLinks || []).filter(item => item && item.href && item.href.startsWith('/') && item.label);
   const footerLinks = configuredFooter.length ? configuredFooter : defaultNav.map(item => ({ ...item, group: 'shop' as const }));
   const groups = [
-    { key: 'shop', title: 'تسوق' },
-    { key: 'service', title: 'خدمة العملاء' },
-    { key: 'brand', title: 'عن البراند' },
+    { key: 'shop', title: config.navigation?.footerGroups?.shop || 'تسوق' },
+    { key: 'service', title: config.navigation?.footerGroups?.service || 'خدمة العملاء' },
+    { key: 'brand', title: config.navigation?.footerGroups?.brand || 'عن البراند' },
   ] as const;
   return <footer className="store-footer" dir="rtl">
     <div className="store-footer-top">
@@ -149,7 +149,7 @@ export function StoreFooter({ initial }: { initial?: { config: import('@/lib/sto
     </div>}
     <div className="store-footer-bottom">
       <span>© {brandName} {new Date().getFullYear()} · جميع الحقوق محفوظة</span>
-      <span className="store-footer-trust">الدفع عند الاستلام · شحن لكل المحافظات · استبدال واسترجاع خلال {initial?.returnsWindowDays ?? DEFAULT_RETURN_WINDOW_DAYS} يومًا</span>
+      <span className="store-footer-trust">{config.homepage?.footerTrustLine || `الدفع عند الاستلام · شحن لكل المحافظات · استبدال واسترجاع خلال ${initial?.returnsWindowDays ?? DEFAULT_RETURN_WINDOW_DAYS} يومًا`}</span>
     </div>
   </footer>;
 }

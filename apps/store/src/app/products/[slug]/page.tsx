@@ -58,7 +58,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
       offers: {
         '@type': 'Offer',
         url: `${baseProductUrl}?variant=${encodeURIComponent(variant.id)}`,
-        priceCurrency: 'EGP',
+        priceCurrency: storeData.config.brand?.currency || 'EGP',
         price: ((variant.priceMinor ?? product.priceMinor) / 100).toFixed(2),
         availability: (variant.available || 0) > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
         itemCondition: 'https://schema.org/NewCondition',

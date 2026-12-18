@@ -1064,6 +1064,26 @@ function Models({rows,categories,busy,actionIssue,showCreate,form,setForm,onSave
         {discountPreview&&<small style={{color:'#8c3b31'}}>{discountPreview}</small>}
         {discountNote&&<small style={{color:'#a33'}} role="alert">{discountNote}</small>}
       </div>
+      <FormField label="صور المنتج">
+        <div className="model-detail-images edit-product-images">
+          <div className="model-images">{(() => {
+            // The pictures come from the row, not from the snapshot the dialog opened on: an upload lands on the
+            // saved product, and the dialog has to show it without being reopened.
+            const live = rows.find((row: any) => row.id === editing.id) || editing;
+            const images = [...(live.model_images || [])].sort((a: any, b: any) => Number(a.sort_order) - Number(b.sort_order));
+            return <>{images.map((image: any, i: number) => <div className="model-image-thumb" key={image.id}>
+              {mediaBase ? <img src={`${mediaBase}/${String(image.storage_key || '').replace(/^\/+/, '')}`} alt={image.alt || live.name} loading="lazy" /> : <span>صورة</span>}
+              {i === 0 && <i className="cover-tag">الغلاف</i>}
+              {canEdit && <span className="image-tools">
+                <button type="button" title={i === 0 ? 'دي الغلاف بالفعل' : 'اجعلها صورة الغلاف'} aria-label="اجعلها صورة الغلاف" disabled={i === 0} onClick={() => onReorderImage(live.id, [image.id, ...images.filter((x: any) => x.id !== image.id).map((x: any) => x.id)])}><Star size={10} /></button>
+                <button type="button" title="حذف الصورة" aria-label="حذف الصورة" onClick={() => { if (window.confirm('حذف صورة المنتج نهائيًا؟')) onDeleteImage(live.id, image.id); }}><Trash2 size={11} /></button>
+              </span>}
+            </div>)}{!images.length && <span className="muted">لا توجد صور بعد.</span>}</>;
+          })()}</div>
+          <label className="upload-control">رفع صور من الجهاز<input type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={!canEdit} onChange={event => { const files = Array.from(event.currentTarget.files || []); if (files.length) onUploadImage(editing.id, files); event.currentTarget.value = ''; }} /></label>
+          <small className="muted">الصورة الأولى هي غلاف المنتج في المتجر. JPG أو PNG أو WebP.</small>
+        </div>
+      </FormField>
       <FormField label="التصنيف"><select value={editForm.category_id} onChange={e=>setEditForm({...editForm,category_id:e.target.value})}><option value="">بدون تصنيف</option>{categories.map(category=><option key={category.id} value={category.id}>{category.name}</option>)}</select></FormField>
       <FormField label="عنوان SEO"><input maxLength={70} value={editForm.seo_title} onChange={e=>setEditForm({...editForm,seo_title:e.target.value})}/></FormField>
       <FormField label="وصف SEO"><textarea maxLength={170} value={editForm.seo_description} onChange={e=>setEditForm({...editForm,seo_description:e.target.value})}/></FormField>

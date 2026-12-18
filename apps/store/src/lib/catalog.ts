@@ -36,9 +36,19 @@ export type CartLine = { product: Product; variant: Variant; quantity: number };
 const integerFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const decimalFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 export const formatNumber = (value: number) => integerFormat.format(Number.isFinite(Number(value)) ? Number(value) : 0);
+/** The currency the office sets in the storefront settings, as the label the store prints. */
+const CURRENCY_LABELS: Record<string, string> = { EGP: 'ج.م', SAR: 'ر.س', AED: 'د.إ', USD: '$', EUR: '€' };
+// One shop, one currency. The label is set by the server render and by the settings hook, so no page
+// carries its own copy of «ج.م» and changing the currency in the console changes every price on the store.
+let currencyLabel = CURRENCY_LABELS.EGP;
+export const setCurrency = (code?: string) => {
+  const value = String(code || '').trim();
+  currencyLabel = CURRENCY_LABELS[value.toUpperCase()] || value || CURRENCY_LABELS.EGP;
+};
+export const currencyLabelOf = () => currencyLabel;
 export const money = (minor: number) => {
   const amount = (Number(minor) || 0) / 100;
-  return `${Number.isInteger(amount) ? integerFormat.format(amount) : decimalFormat.format(amount)} ج.م`;
+  return `${Number.isInteger(amount) ? integerFormat.format(amount) : decimalFormat.format(amount)} ${currencyLabel}`;
 };
 /**
  * The discount a product actually carries, as a whole percent. It is derived from the two prices and nothing else,

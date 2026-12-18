@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
   const brand = config.brand?.name || 'BIGGEST';
-  return { title: `تواصل معنا`, description: `قنوات التواصل الرسمية وفروع ${brand} لملابس الرجال بمقاسات كبيرة.`, alternates: { canonical: '/contact' } };
+  return { title: config.seo?.pages?.contact?.title || 'تواصل معنا', description: config.seo?.pages?.contact?.description || `قنوات التواصل الرسمية وفروع ${brand} لملابس الرجال بمقاسات كبيرة.`, alternates: { canonical: '/contact' } };
 }
 
 export default async function ContactPage() {

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import type { StoreBranch, StorefrontConfig } from './storefront';
+import { setCurrency } from './catalog';
 
 type InitialStorefront = { config?: StorefrontConfig; branches?: StoreBranch[] };
 
@@ -36,6 +37,8 @@ export function useStorefront(initial?: InitialStorefront) {
   // Depend on whether a server-rendered seed was handed in, not on the object itself: a fresh object literal on every
   // render re-ran this effect and fired the request again.
   const seeded = Boolean(initial);
+  // The office's currency reaches every price formatter the moment the settings arrive.
+  useEffect(() => { setCurrency(config.brand?.currency); }, [config.brand?.currency]);
   useEffect(() => {
     const base = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '');
     if (!base) { setLoading(false); if (!seeded) setError('إعداد الاتصال بالمتجر غير مكتمل.'); return; }
