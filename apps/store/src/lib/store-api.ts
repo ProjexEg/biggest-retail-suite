@@ -1,4 +1,4 @@
-import { normalizeCategories, normalizeProducts } from './catalog';
+import { normalizeCategories, normalizeProducts, setCurrency } from './catalog';
 import type { Product, StoreCategory } from './catalog';
 import { DEFAULT_RETURN_WINDOW_DAYS } from './storefront';
 import type { StoreBranch, StorefrontConfig } from './storefront';
@@ -28,6 +28,8 @@ export async function getServerStoreData(slice?: { page: number; size: number })
 
 export async function getServerStorefront(): Promise<{ config: StorefrontConfig; branches: StoreBranch[]; returnsWindowDays: number }> {
   const data = await loadPublicData('/v1/storefront/public');
+  // Every price on a server-rendered page is formatted after this point, so the currency is settled here.
+  setCurrency(data?.config?.brand?.currency);
   const days = Number(data?.returnsWindowDays);
   return { config: data?.config || {}, branches: Array.isArray(data?.branches) ? data.branches : [], returnsWindowDays: Number.isFinite(days) && days >= 0 ? days : DEFAULT_RETURN_WINDOW_DAYS };
 }

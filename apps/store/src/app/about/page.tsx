@@ -6,8 +6,9 @@ export const dynamic = 'force-dynamic';
 export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
   const brand = config.brand?.name || 'BIGGEST';
-  const description = config.brand?.description || 'ملابس رجالي بمقاسات كبيرة، مع اهتمام براحة اللبس ووضوح المقاس.';
-  return { title: `من نحن`, description, alternates: { canonical: '/about' }, openGraph: { title: `من نحن`, description, type: 'website', locale: 'ar_EG', url: '/about', images: [{ url: '/brand/logo-black.png', alt: 'BIGGEST' }] } };
+  const description = config.seo?.pages?.about?.description || config.brand?.description || 'ملابس رجالي بمقاسات كبيرة، مع اهتمام براحة اللبس ووضوح المقاس.';
+  const title = config.seo?.pages?.about?.title || 'من نحن';
+  return { title, description, alternates: { canonical: '/about' }, openGraph: { title, description, type: 'website', locale: 'ar_EG', url: '/about', images: [{ url: '/brand/logo-black.png', alt: 'BIGGEST' }] } };
 }
 export default async function AboutPage() {
   const { config, branches } = await getServerStorefront();

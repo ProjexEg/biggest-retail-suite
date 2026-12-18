@@ -324,7 +324,7 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
    the toggle and a repeated save button collided on one line. */
 .branch-head-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .storefront-branch-list{display:grid;gap:0;padding:4px 0}
-.storefront-branch-list article{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:16px;padding:14px 19px;border-bottom:1px solid #f0f2ef}
+.storefront-branch-list article{display:grid;grid-template-columns:auto minmax(160px,320px) auto;justify-content:start;align-items:center;gap:12px;padding:12px 19px;border-bottom:1px solid #f0f2ef}
 .storefront-branch-list article:last-child{border-bottom:0}
 .storefront-branch-list label{display:grid;gap:6px;font-size:12px;color:#66736a;min-width:0}
 .storefront-branch-list input[type=text],.storefront-branch-list label>input:not([type=checkbox]){width:100%;border:1px solid #e1e7e1;border-radius:8px;padding:10px 12px;font-size:12px;color:#303932;background:#fff}
