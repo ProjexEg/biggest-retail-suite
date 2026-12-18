@@ -34,6 +34,10 @@ if (process.env.NODE_ENV === 'production' && token.length < 32) {
 }
 app.use((req, res, next) => {
   if (req.path === '/health') return next();
+  // A picture cannot carry a header: an <img> asks for its address and nothing else. This one route is answered
+  // without the token, and what that can expose is bounded by construction - it is bound to loopback, and the only
+  // thing it can ever return is a picture file from this machine's own cache folder, named by a storage key.
+  if (req.path === '/v1/media') return next();
   if (!token || !req.get('x-branch-token') || !safeEqual(req.get('x-branch-token')!, token)) return res.status(401).json({ error: 'UNAUTHORIZED' });
   next();
 });
