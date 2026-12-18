@@ -681,12 +681,28 @@ async function detectLocalDatabase(): Promise<string | null> {
   return null;
 }
 
-/** The first backup a machine ever takes, so a fresh install ends with a file on the disk instead of a red badge. */
+/** Whether the database has anything of the shop's in it yet. An install that has just created its database has none. */
+async function hasUserTables(): Promise<boolean> {
+  if (!pool) return false;
+  try {
+    const { rows } = await pool.query("select count(*)::int as n from information_schema.tables where table_schema not in ('pg_catalog','information_schema')");
+    return Number(rows[0]?.n || 0) > 0;
+  } catch { return false; }
+}
+
+/**
+ * The first backup a machine ever takes, so a fresh install ends with a file on the disk instead of a red badge.
+ *
+ * An empty database is not a failed backup: pg_dump refuses to write an archive with no objects in it, and recording
+ * that as a failure put a red row on a brand-new install and made the daily guard see no backup at all. There is
+ * nothing to protect yet, so the run is skipped and nothing is recorded.
+ */
 async function firstBackupIfNone(): Promise<void> {
   try {
     let tool = true;
     try { resolvePgDumpExecutable(); } catch { tool = false; }
     if (!tool || !pool || listBackupFiles().length) return;
+    if (!(await hasUserTables())) { console.log('[setup] first backup skipped: the database has no tables yet'); return; }
     const result = await performBackup('daily');
     console.log('[setup] first backup taken:', result.file);
   } catch (error) { console.error('[setup] first backup failed:', error instanceof Error ? error.message : error); }
