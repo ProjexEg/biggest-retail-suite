@@ -320,7 +320,7 @@ function Absences({ db, profile, branches, isAdmin, call, refresh }: { db: any; 
         }}>{busy ? 'جارٍ التوليد…' : 'توليد الغياب للفترة'}</button>
         {last !== null && <span className="soft-tag">أُنشئ {last} سجل جديد</span>}
       </div>
-      <ServerTable db={db} table="attendance_absences" select="id,absence_date,kind,points,reason,employee:profiles!attendance_absences_employee_id_fkey(full_name),branches(name)" base={[['company_id', 'eq', profile.company_id]]}
+      <ServerTable db={db} table="attendance_absences" select="id,absence_date,kind,points,reason,employee:profiles!attendance_absences_employee_id_fkey(full_name),branches(name)" base={scopedAttendanceFilters(profile)}
         columns={columns} filters={[{ key: 'kind', label: 'النوع', kind: 'select', column: 'kind', options: Object.entries(ABS_KIND).map(([value, label]) => ({ value, label })) }, { key: 'from', label: 'من', kind: 'date_from', column: 'absence_date' }, { key: 'to', label: 'إلى', kind: 'date_to', column: 'absence_date' }]}
         defaultSort={{ column: 'absence_date', asc: false }} refreshKey={refresh + bump} exportName="absences" canExport emptyTitle="لا توجد سجلات غياب" />
     </Panel>
