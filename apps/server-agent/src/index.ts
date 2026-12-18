@@ -495,6 +495,8 @@ async function healthSnapshot() {
     // The database that lives inside the program, and whether it answers right now: a restart shows as not answering
     // and then as answering again, which is what the setup card reads.
     embeddedDatabase: cfg.embeddedDatabase === true,
+    // The reason the embedded database is not answering, when the program knows it (e.g. started as administrator).
+    embeddedError: cfg.embeddedError || null,
     restoreTool: (() => { try { return { available: true, executable: resolvePgRestoreExecutable() }; } catch (error) { return { available: false, error: error instanceof Error ? error.message : 'pg_restore غير متاحة' }; } })(),
     offsiteDir: cfg.offsiteDir || null,
     // The history row is written over the database connection, so it does not depend on the cloud API or its token.

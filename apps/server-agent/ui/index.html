@@ -126,7 +126,7 @@ function setupRender(){
   ['قاعدة البيانات المحلية',dbReady
     ? `<span class="pill ok">متصلة</span><small style="color:var(--mut)"> ${h.embeddedDatabase?'القاعدة اللي جوه البرنامج شغالة على 127.0.0.1 — مفيش حاجة تثبّتها.':'متوصلة بالرابط المحفوظ في الإعدادات.'}</small>`
     : (h.embeddedDatabase
-      ? '<span class="pill bad">مش شغالة دلوقتي</span><small style="color:var(--mut)"> البرنامج بيشغّلها بنفسه؛ لو مش راضية تقوم، شوف آخر سطور في سجل PostgreSQL من تاب السجلات.</small>'
+      ? '<span class="pill bad">مش شغالة دلوقتي</span><small style="color:var(--mut)"> ' + esc(h.embeddedError || 'البرنامج بيشغّلها بنفسه؛ لو مش راضية تقوم، شوف آخر سطور في سجل PostgreSQL من تاب السجلات.') + '</small>'
       : '<span class="pill bad">غير مضبوطة</span><small style="color:var(--mut)"> ثبّت PostgreSQL على نفس الجهاز — البرنامج بيلاقيه لوحده على 127.0.0.1 — أو اكتب الرابط في الإعدادات.</small>')],
   ['أدوات PostgreSQL (pg_dump و pg_restore)',toolsReady
     ? `<span class="pill ok">جاهزة</span><small style="color:var(--mut)" dir="ltr"> ${esc(h.backupTool?.executable||'')}</small>`

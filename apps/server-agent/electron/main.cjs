@@ -111,6 +111,8 @@ function chooseBackupFolderOnFirstRun() {
  * His own database, if he has one, always wins: a configured LOCAL_DATABASE_URL is never overwritten.
  */
 let pgChild = null;
+/** Why the embedded database is not running, in the words the screen shows. Null when it is fine. */
+let embeddedFailure = null;
 let pgRestartDelay = 3000;
 
 function readConfig() {
@@ -166,11 +168,39 @@ function ensureEmbeddedDatabase() {
   } catch (error) { logLine(`embedded database setup failed: ${error.message}`); }
 }
 
+/**
+ * Whether this process is running with an administrator token.
+ *
+ * PostgreSQL refuses to start under one - «execution of PostgreSQL by a user with administrative permissions is not
+ * permitted» - and it exits in about forty milliseconds. That is not a transient failure, so retrying seven times with
+ * backoff only turns a clear problem into a silent one. The check is Windows' own mandatory-integrity SID: High
+ * (S-1-16-12288) or System (S-1-16-16384) means elevated. The SIDs are language-independent, unlike the tool's text.
+ */
+function isElevatedWindows() {
+  if (process.platform !== 'win32') return false;
+  try {
+    const out = require('node:child_process').spawnSync('whoami', ['/groups'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    const text = String(out.stdout || '');
+    return /S-1-16-(12288|16384)/.test(text);
+  } catch { return false; }
+}
+
+const ELEVATED_DB_MESSAGE = 'قاعدة البيانات اللي جوه البرنامج مش بتشتغل لما البرنامج يتفتح «كمسؤول» (Run as administrator) — ده منع من PostgreSQL نفسه. اقفل البرنامج وافتحه بشكل عادي، ومش هتحتاج تعمل حاجة تانية.';
+
 function startPgProcess(exePath, pgData, port) {
   const logFile = path.join(CONFIG_DIR, 'postgres.log');
   // An open descriptor, not a stream: a stream has no descriptor yet when spawn reads its stdio, and spawn refuses it.
   let fd = null;
   try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); fd = fs.openSync(logFile, 'a'); } catch { fd = null; }
+  // One sentence, said once, instead of seven retries that end in a generic failure.
+  if (isElevatedWindows()) {
+    embeddedFailure = ELEVATED_DB_MESSAGE;
+    logLine('embedded PostgreSQL not started: the program is running elevated, which PostgreSQL refuses');
+    // The service is a separate process and the screen is served by it, so the reason travels in the config file.
+    try { const current = readConfig(); current.embeddedError = ELEVATED_DB_MESSAGE; writeConfig(current); } catch { /* the dialog and the log still say it */ }
+    if (!BACKGROUND) { try { dialog.showMessageBox({ type: 'warning', title: 'شغّل البرنامج بشكل عادي', message: ELEVATED_DB_MESSAGE }); } catch { /* no window yet */ } }
+    return;
+  }
   pgChild = spawn(exePath, ['-D', pgData, '-p', String(port), '-c', 'listen_addresses=127.0.0.1'], {
     stdio: fd !== null ? ['ignore', fd, fd] : 'ignore', windowsHide: true,
   });

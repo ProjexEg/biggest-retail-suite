@@ -18,6 +18,8 @@ export type ServerConfig = {
    * by hand; the screen uses it to say «القاعدة اللي جوه البرنامج» instead of asking him to install one.
    */
   embeddedDatabase: boolean;
+  /** Why the embedded database is not running, in the words the screen shows - set by the program, never by hand. */
+  embeddedError?: string;
   /** The cloud database this machine keeps a full local copy of (Supabase's own Postgres connection). */
   cloudDatabaseUrl: string;
   /** Full copy + continuous catch-up, on by default once a cloud database is configured. */
