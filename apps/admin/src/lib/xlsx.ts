@@ -6,6 +6,21 @@
 // file that opens correctly whatever their regional settings are.
 export type Cell = string | number | Date | null | undefined;
 
+/**
+ * The value of one exported cell. Numbers stay numbers and dates stay dates, but a code that merely looks numeric stays
+ * text: "0012" is a SKU, not twelve, and a sixteen-digit value would lose its tail to a float on the way into Excel.
+ */
+export function exportCell(value: unknown): Cell {
+  if (value === null || value === undefined) return '';
+  if (value instanceof Date) return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : String(value);
+  const text = String(value);
+  const bare = text.replace(/,/g, '').trim();
+  if (/^-?(0|[1-9]\d{0,14})(\.\d+)?$/.test(bare)) return Number(bare);
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) { const d = new Date(text); if (!Number.isNaN(d.getTime())) return d; }
+  return text;
+}
+
 const enc = new TextEncoder();
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c] as string));
 

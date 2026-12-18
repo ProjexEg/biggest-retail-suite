@@ -76,3 +76,28 @@ test('a till sale whose header discount is still zero still prints its discount,
   assert.equal(amounts(html, 'الخصم'), '350 ج.م');
   assert.equal(amounts(html, 'الإجمالي'), '1,650 ج.م');
 });
+
+test('a sale that carries tax prints it as its own row, and the discount is measured without it', () => {
+  // The goods cost 1,700 after the offer; 50 of tax sits on top of that, so the paper must read
+  // before 2,000 - discount 300 + tax 50 = total 1,750. Measuring the discount against 1,750 swallowed the tax into it.
+  const html = invoiceHtml(make({ taxMinor: 5000, totalMinor: 175000, paidMinor: 175000 }));
+  assert.equal(amounts(html, 'الإجمالي قبل الخصم'), '2,000 ج.م');
+  assert.equal(amounts(html, 'الخصم'), '300 ج.م');
+  assert.equal(amounts(html, 'الضريبة'), '50 ج.م');
+  assert.equal(amounts(html, 'الإجمالي'), '1,750 ج.م');
+});
+
+test('tax larger than the discount never eats the discount, and the 80mm receipt shows the same rows', () => {
+  const invoice = make({ lines: [line({ compareAtMinor: null })], subtotalMinor: 170000, discountMinor: 0, taxMinor: 17000, totalMinor: 187000, paidMinor: 187000 });
+  for (const html of [invoiceHtml(invoice), invoiceReceiptHtml(invoice)]) {
+    assert.equal(amounts(html, 'الإجمالي قبل الخصم'), '1,700 ج.م');
+    assert.equal(amounts(html, 'الخصم'), '0 ج.م');
+    assert.equal(amounts(html, 'الضريبة'), '170 ج.م');
+    assert.equal(amounts(html, 'الإجمالي'), '1,870 ج.م');
+  }
+});
+
+test('a sale with no tax prints no tax row at all', () => {
+  assert.doesNotMatch(invoiceHtml(make()), /الضريبة/);
+  assert.doesNotMatch(invoiceReceiptHtml(make()), /الضريبة/);
+});

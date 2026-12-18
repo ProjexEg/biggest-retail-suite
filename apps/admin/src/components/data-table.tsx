@@ -7,7 +7,7 @@
 import { Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Download, RefreshCw, Search, X } from 'lucide-react';
 import { cairoNextDay, cairoStartOfDay, csvCell, pageWindow, safeSearch } from '../lib/table-utils';
-import { buildXlsx, type Cell } from '../lib/xlsx';
+import { buildXlsx, exportCell, type Cell } from '../lib/xlsx';
 import { friendlyDbError } from '../lib/errors';
 import { fmt } from '@/lib/format';
 import { parseDay, toDisplay } from '@/lib/dates';
@@ -301,16 +301,6 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
     setExporting(true); setWarning('');
     try {
       const exportable = columns.filter((c) => c.exportValue);
-      const toCell = (value: unknown): Cell => {
-        if (value === null || value === undefined) return '';
-        if (value instanceof Date) return value;
-        if (typeof value === 'number') return value;
-        const text = String(value);
-        const bare = text.replace(/,/g, '').trim();
-        if (/^-?\d+(\.\d+)?$/.test(bare)) return Number(bare);
-        if (/^\d{4}-\d{2}-\d{2}/.test(text)) { const d = new Date(text); if (!Number.isNaN(d.getTime())) return d; }
-        return text;
-      };
       const out: Cell[][] = [];
       const chunk = 1000; const ceiling = 500_000;
       for (let from = 0; ; from += chunk) {
@@ -318,7 +308,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         const res: any = await build(false).range(from, from + chunk - 1);
         if (res.error) throw new Error(res.error.message);
         const batch: T[] = res.data || [];
-        for (const row of batch) out.push(exportable.map((c) => toCell(c.exportValue!(row))));
+        for (const row of batch) out.push(exportable.map((c) => exportCell(c.exportValue!(row))));
         if (batch.length < chunk) break;
       }
       const blob = buildXlsx(exportable.map((c) => c.header), out, exportName);

@@ -13,9 +13,11 @@ import { fmtDateTime } from '@/lib/format';
  */
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787';
+// The roles an account can hold today. Retired labels (accountant, cashier, branch_manager) are not offered or named:
+// an account that still carries one shows its stored value, which is a data problem to fix, not a role to describe.
 const ROLE_LABEL: Record<string, string> = {
   super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch: 'فرع', stock_keeper: 'مسؤول مخزون',
-  accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين', server_operator: 'مسؤول السيرفر',
+  online_manager: 'مسؤول أونلاين', server_operator: 'مسؤول السيرفر المحلي',
 };
 const ERRORS: Record<string, string> = {
   SUPER_ADMIN_REQUIRED: 'هذا الحساب لا يعدّله إلا السوبر أدمن.',

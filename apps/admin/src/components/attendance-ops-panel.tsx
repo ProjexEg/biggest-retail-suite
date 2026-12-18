@@ -81,8 +81,11 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
     setBusy(false);
   };
   const closeDay = async () => {
+    if (!day) return;
     setBusy(true);
-    await call('تم إغلاق يوم الفرع.', () => db.rpc('close_cash_shift', { p_actual_cash_minor: 0, p_device_id: 'admin-web' }));
+    // close_cash_shift closes one shift: it takes the shift's id and the counted cash, and works out the variance
+    // itself. The call used to send a device id and no shift, so the database had no function by that signature.
+    await call('تم إغلاق يوم الفرع.', () => db.rpc('close_cash_shift', { p_shift: day.id, p_actual_cash_minor: 0 }));
     setBusy(false);
   };
   return <div className="att-ops-top">

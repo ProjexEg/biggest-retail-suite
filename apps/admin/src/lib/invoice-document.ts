@@ -43,14 +43,18 @@ const beforePrice = (l: InvoiceLine): number => {
  * on the day: the line prices are the ones charged, and the offer is the difference from the prices before it.
  */
 const discountTotals = (inv: Invoice) => {
-  // The block has to add up on its own, whatever the till sent. The price before anything came off is the list total:
-  // each line at the price it had before the shop's own offer, or the charged price when it had none. The discount is
-  // then what is left between that and what the customer paid, so before - discount = total by construction. The old
-  // version added the offer to the stored subtotal, which already carried the cashier's discount, and the paper
-  // contradicted itself by exactly that discount.
+  // The block has to add up on its own, whatever the till sent: before - discount + tax = total. The price before
+  // anything came off is the list total - each line at the price it had before the shop's own offer, or the charged
+  // price when it had none - and the discount is what is left between that and what the customer paid for the goods.
+  // Tax is taken out of the total first: a sale that carries tax was not discounted by the amount of that tax, so
+  // measuring the discount against the taxed total either swallowed the tax into it or, when the tax was the larger
+  // figure, dropped the discount altogether. The old version also added the offer to the stored subtotal, which
+  // already carried the cashier's discount, and the paper contradicted itself by exactly that discount.
+  const tax = Math.max(0, Number(inv.taxMinor || 0));
+  const net = Math.max(0, Number(inv.totalMinor || 0) - tax);
   const listGross = inv.lines.reduce((n, l) => n + (beforePrice(l) || Number(l.unitPriceMinor || 0)) * Number(l.quantity || 0), 0);
-  const before = Math.max(listGross, Number(inv.totalMinor || 0));
-  return { before, discount: Math.max(0, before - Number(inv.totalMinor || 0)) };
+  const before = Math.max(listGross, net);
+  return { before, discount: Math.max(0, before - net), tax };
 };
 /** The price cell: the old price struck through above the one being charged, on the lines that carried an offer. */
 const priceCell = (l: InvoiceLine): string => {
@@ -142,7 +146,7 @@ function invoiceHtmlBase(inv: Invoice, companyName = 'BIGGEST'): string {
   <tbody>${rows || '<tr><td colspan="8" class="c">لا توجد أصناف</td></tr>'}</tbody></table>
   <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(totals.before)}</span></div>
     <div><span>الخصم</span><span>${money(totals.discount)}</span></div>
-    ${inv.taxMinor ? `<div><span>الضريبة</span><span>${money(inv.taxMinor)}</span></div>` : ''}
+    ${totals.tax > 0 ? `<div><span>الضريبة</span><span>${money(totals.tax)}</span></div>` : ''}
     <div class="grand"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div>
     <div><span>المدفوع</span><span>${money(inv.paidMinor)}</span></div></div>
   <div class="foot">هذه الفاتورة مرحّلة ولا يمكن تعديلها. وأي تصحيح يتم بمرتجع مرتبط بها.${windowLine(inv)}</div>
@@ -180,7 +184,7 @@ function invoiceReceiptBase(inv: Invoice, companyName = 'BIGGEST'): string {
   <div class="no">${esc(inv.invoiceNo)}</div><div class="sub">${esc(date(inv.at))}</div>
   <div class="sub">الفرع: ${esc(inv.branch || '—')}</div>${inv.paymentMethod ? `<div class="sub">الدفع: ${esc(inv.paymentMethod)}</div>` : ''}
   <table><thead><tr><th class="l">الصنف</th><th class="c">كمية</th><th class="c">قيمة</th></tr></thead><tbody>${rows}</tbody></table>
-  <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(totals.before)}</span></div><div><span>الخصم</span><span>${money(totals.discount)}</span></div>
+  <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(totals.before)}</span></div><div><span>الخصم</span><span>${money(totals.discount)}</span></div>${totals.tax > 0 ? `<div><span>الضريبة</span><span>${money(totals.tax)}</span></div>` : ''}
     <div class="grand"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div><div><span>المدفوع</span><span>${money(inv.paidMinor)}</span></div></div>
   <div class="foot">${inv.customer ? esc(inv.customer) : 'عميل نقدي'} · شكرًا لتعاملكم معنا${windowLine(inv)}</div>
   </body></html>`;

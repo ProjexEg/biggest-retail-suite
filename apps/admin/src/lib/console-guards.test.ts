@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+/**
+ * Guards for the console's write paths and its shared helpers. Each one is a fix that a later edit could quietly undo,
+ * and none of them is visible from a unit of logic alone: the screen has to keep calling the database's own function
+ * instead of writing the table, keep the fallback from calling itself, keep the export cell that preserves a code.
+ * The files are read from disk, so a regression fails the suite rather than reaching a branch.
+ */
+const source = (path: string) => readFileSync(new URL(`../components/${path}`, import.meta.url), 'utf8');
+const lib = (path: string) => readFileSync(new URL(`./${path}`, import.meta.url), 'utf8');
+
+test('the account permission screen writes through the role functions, never the tables', () => {
+  const file = source('dashboard-panels.tsx');
+  assert.doesNotMatch(file, /from\('roles'\)\.insert/);
+  assert.doesNotMatch(file, /from\('role_permission_sets'\)\.(insert|upsert)/);
+  assert.doesNotMatch(file, /from\('profiles'\)\.update/);
+  for (const fn of ['create_custom_role', 'set_custom_role_permissions', 'assign_custom_role']) assert.match(file, new RegExp(`rpc\\('${fn}'`));
+});
+
+test('no panel falls back to rendering itself', () => {
+  assert.doesNotMatch(source('dashboard-panels.tsx'), /<Tbl \{\.\.\.props\} \/>/);
+});
+
+test('a created staff account is re-read without a column the table does not have, and the form keeps a real role', () => {
+  const file = source('dashboard.tsx');
+  assert.doesNotMatch(file, /from\('profiles'\)\.select\('id,full_name,email/);
+  assert.doesNotMatch(file, /role:'cashier'/);
+});
+
+test('the branch day is closed by its own shift id', () => {
+  assert.match(source('attendance-ops-panel.tsx'), /close_cash_shift', \{ p_shift: day\.id, p_actual_cash_minor/);
+});
+
+test('both report exports go through the formula-safe cell', () => {
+  for (const file of ['product-sales-panel.tsx', 'reports-panel.tsx']) {
+    const text = source(file);
+    assert.match(text, /import \{ csvCell \} from '@\/lib\/table-utils';/, file);
+    assert.doesNotMatch(text, /const cell = \(/, file);
+    assert.match(text, /map\(csvCell\)/, file);
+  }
+});
+
+test('the Excel export keeps a numeric-looking code as text', () => {
+  assert.match(source('data-table.tsx'), /exportCell\(c\.exportValue!\(row\)\)/);
+});
+
+test('the bell covers every role that gets checks and never prints a raw database message', () => {
+  const file = source('notification-bell.tsx');
+  assert.match(file, /'online_manager'\]/);
+  assert.doesNotMatch(file, /setError\(e\.message\)/);
+});
+
+test('there is one page window, and the page resets when the rows are replaced', () => {
+  const file = source('table-pager.tsx');
+  assert.match(file, /import \{ pageWindow \} from '@\/lib\/table-utils';/);
+  assert.doesNotMatch(file, /function pageWindow/);
+  assert.match(file, /\[signature, size\]/);
+});
+
+test('the invoice keeps the tax out of the discount', () => {
+  assert.match(lib('invoice-document.ts'), /const net = Math\.max\(0, Number\(inv\.totalMinor \|\| 0\) - tax\)/);
+});

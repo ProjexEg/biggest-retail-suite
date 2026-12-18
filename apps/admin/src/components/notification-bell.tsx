@@ -5,6 +5,7 @@ import { withSessionRetry } from '@/lib/supabase-call';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Archive, Bell, Check, CheckCheck, RotateCcw } from 'lucide-react';
 import { fmt, fmtDateTime } from '@/lib/format';
+import { friendlyDbError } from '@/lib/errors';
 
 type Item = {
   id: string; kind: string; severity: 'info' | 'warning' | 'critical'; title: string; body: string | null;
@@ -12,7 +13,9 @@ type Item = {
 };
 type Tab = 'all' | 'unread' | 'archived';
 
-const CHECK_ROLES = ['super_admin', 'admin', 'stock_keeper', 'branch'];
+// Every role that reads the bell: the online manager watches waiting orders, the stock keeper and the branch watch
+// stock and devices, and the office watches everything.
+const CHECK_ROLES = ['super_admin', 'admin', 'stock_keeper', 'branch', 'online_manager'];
 const when = (v: string) => fmtDateTime(v);
 
 export default function NotificationBell({ db, role, validModules, onNavigate }: {
@@ -43,7 +46,7 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
     if (!db) return;
     setLoading(true); setError('');
     const { data, error: e } = await db.rpc('my_notifications', { p_limit: PAGE, p_offset: offset, p_unread_only: tab === 'unread', p_archived: tab === 'archived' });
-    if (e) setError(e.message);
+    if (e) setError(friendlyDbError(e.message));
     else {
       const page = (data || []) as typeof items;
       setItems((current) => offset === 0 ? page : [...current, ...page]);
@@ -80,12 +83,12 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
   useEffect(() => { if (open) void refreshList(0); }, [open, tab, refreshList]);
   async function markRead(ids: string[] | null) {
     const { error: e } = await db.rpc('mark_notifications_read', { p_ids: ids });
-    if (e) setError(e.message);
+    if (e) setError(friendlyDbError(e.message));
     await Promise.all([refreshCount(), refreshList(0)]);
   }
   async function archive(id: string, restore = false) {
     const { error: e } = await db.rpc('archive_notifications', { p_ids: [id], p_restore: restore });
-    if (e) setError(e.message);
+    if (e) setError(friendlyDbError(e.message));
     await Promise.all([refreshCount(), refreshList(0)]);
   }
   async function openItem(item: Item) {

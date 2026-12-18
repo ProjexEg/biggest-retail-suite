@@ -5,6 +5,7 @@ import { ChevronDown, Download } from 'lucide-react';
 import { Panel } from './dashboard-panels';
 import { isProductSalesResult, reportLoadMessage } from '@/lib/report-loading';
 import { fmt, fmtMoney } from '@/lib/format';
+import { csvCell } from '@/lib/table-utils';
 
 type Column = { id: string; name: string; kind: string };
 type Cell = { qty: number; revenue_minor: number; returned_qty: number; refunds_minor: number };
@@ -20,7 +21,6 @@ type Result = {
 const num = (value: unknown) => fmt(Number(value || 0));
 const money = (value: unknown) => fmtMoney(value);
 const cairoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
-const cell = (value: unknown) => { const text = value == null ? '' : String(value); return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text; };
 const saleCount = (r: Result) => r.totals.invoices + r.totals.orders;
 
 export default function ProductSalesPanel({ db, from, to, branch, canExport }: { db: any; from: string; to: string; branch: string; canExport: boolean }) {
@@ -51,7 +51,7 @@ export default function ProductSalesPanel({ db, from, to, branch, canExport }: {
     const header = ['الصنف', 'الكود', 'القطع', 'المرتجع', 'صافي القطع', 'القيمة', 'قيمة المرتجع', 'صافي القيمة', ...columns.flatMap((column) => [`${column.name} قطع`, `${column.name} قيمة`])];
     const body = rows.map((row) => [row.name, row.code, row.qty, row.returned_qty, row.net_qty, Number(row.revenue_minor) / 100, Number(row.returns_minor) / 100, Number(row.net_minor) / 100,
       ...columns.flatMap((column) => [Number(row.cells[column.id]?.qty || 0), Number(row.cells[column.id]?.revenue_minor || 0) / 100])]);
-    const csv = '\ufeff' + [header, ...body].map((line) => line.map(cell).join(',')).join('\r\n');
+    const csv = '\ufeff' + [header, ...body].map((line) => line.map(csvCell).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a'); link.href = url; link.download = `product-sales-${cairoToday()}.csv`; link.click(); URL.revokeObjectURL(url);
   };

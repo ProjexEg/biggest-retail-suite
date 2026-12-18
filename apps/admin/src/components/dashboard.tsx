@@ -652,9 +652,9 @@ export default function Dashboard(){
         try{const response=await fetch(`${API}/v1/admin/staff/create`,{method:'POST',headers:auth,body:JSON.stringify({email:staffForm.email,fullName:staffForm.fullName,password:staffForm.password,role:staffForm.role,branchId:staffForm.branchId||null})});status=response.status;result=await response.json().catch(()=>({}));if(response.ok){
           // The account exists the moment this answers, so the employee list is re-read here instead of waiting for the
           // next full page load: a manager who creates an account must find it in the list they created it from.
-          const {data:fresh}=await db.from('profiles').select('id,full_name,email,role,branch_id,active').eq('company_id',profile.company_id).order('full_name');
+          const {data:fresh}=await db.from('profiles').select('id,full_name,role,branch_id,active').eq('company_id',profile.company_id).order('full_name');
           if(fresh)setEmployees(fresh as any);
-          setStaffForm({email:'',fullName:'',password:'',role:'cashier',branchId:''});return result;}}catch{result={};}
+          setStaffForm({email:'',fullName:'',password:'',role:'branch',branchId:''});return result;}}catch{result={};}
         if(status===401)throw new Error('انتهت جلسة الدخول. سجّل الدخول من جديد ثم أعد المحاولة.');
         const exists=await existsNow();
         if(exists===true)throw new Error('الحساب اتعمل فعلًا وموجود في القائمة، والرسالة اللي فاتت كانت غلط. لو مش عايزه، شيله من «إدارة الدخول».');
