@@ -259,9 +259,19 @@ export function CustomersPanel({ db, companyId, role }: { db: any; companyId: st
 /* ------------------------------------------------------------------ Audit */
 export function AuditPanel({ db, companyId, role }: { db: any; companyId: string; role: string }) {
   const [open, setOpen] = useState<any>(null);
+  // U7 (audit module): the log could only be searched by text. The user it belongs to is the first thing an office
+  // asks for, so the people of this company are a filter of their own.
+  const [people, setPeople] = useState<{ value: string; label: string }[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    db.from('profiles').select('id,full_name').eq('company_id', companyId).order('full_name')
+      .then((res: any) => { if (!cancelled) setPeople((res.data || []).map((person: any) => ({ value: person.id, label: person.full_name || person.id }))); });
+    return () => { cancelled = true; };
+  }, [db, companyId]);
   const filters: FilterDef[] = [
     { key: 'action', label: 'العملية', kind: 'text', column: 'action' },
     { key: 'entity', label: 'الكيان', kind: 'text', column: 'entity' },
+    { key: 'actor', label: 'المستخدم', kind: 'select', column: 'actor_id', options: people },
     { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'created_at' },
     { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'created_at' },
   ];
