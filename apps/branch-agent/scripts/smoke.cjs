@@ -116,7 +116,10 @@ function seedDatabase(dataDir, sessionToken, adminToken, stockToken) {
     ],
     offline: false,
   };
-  const permissions = ['stock.view', 'sales.view', 'attendance.view', 'shifts.view'];
+  // The keys are the ones the catalogue really has. 0034 grants shifts.review to branch and there is no
+  // shifts.view, so this is the key a branch manager actually holds; the till's shifts screen hangs on the
+  // shifts prefix, which is why that account sees its own branch's cashier shifts.
+  const permissions = ['stock.view', 'sales.view', 'attendance.view', 'shifts.review'];
   db.transaction(() => {
     const meta = db.prepare('insert into meta(key,value) values(?,?) on conflict(key) do update set value=excluded.value');
     meta.run('branch_location_id', locationId);
@@ -134,7 +137,9 @@ function seedDatabase(dataDir, sessionToken, adminToken, stockToken) {
     // tests what a stock account sees.
     if (!stockMode && !warehouseMode) addSession(sessionToken, 'branch', 'smoke.branch@example.invalid', 'مدير الفرع (اختبار)', permissions);
     // The admin screens are checked too: the branch gate must not have broken them for an admin.
-    if (!stockMode && !warehouseMode) addSession(adminToken, 'admin', 'smoke.admin@example.invalid', 'مدير نظام (اختبار)', ['stock.view', 'sales.view', 'attendance.view', 'shifts.view', 'reports.view', 'staff.view'], '11111111-1111-4111-8111-111111111111');
+    // branches.view is part of a real admin's matrix (0170 grants it to admin and branch) and the till's branches
+    // screen hangs on it, so an admin fixture without it opens the screen and draws nothing.
+    if (!stockMode && !warehouseMode) addSession(adminToken, 'admin', 'smoke.admin@example.invalid', 'مدير نظام (اختبار)', ['stock.view', 'sales.view', 'attendance.view', 'shifts.review', 'reports.view', 'branches.view', 'staff.view'], '11111111-1111-4111-8111-111111111111');
     addSession(stockToken, 'stock_keeper', 'smoke.stock@example.invalid', 'مسؤول مخزون (اختبار)', ['stock.view', 'stock.transfer', 'catalog.manage', 'attendance.view', ...(warehouseMode ? ['sales.view'] : [])], '22222222-2222-4222-8222-222222222222');
     db.prepare('delete from cloud_rows').run();
     const insert = db.prepare('insert into cloud_rows(table_name,id,payload) values(?,?,?)');
@@ -306,7 +311,10 @@ async function main() {
       await selectSession(stockToken, 'stock_keeper');
       const shown = await visibleNav();
       note(`verified stock keeper; visible nav: ${shown.join(', ')}`);
-      const wanted = warehouseMode ? ['stock', 'transfers', 'sales', 'returns', 'attendance'] : ['sell', 'stock', 'transfers', 'attendance'];
+      // The stock keeper's own menu, screen by screen on the permission it hangs on: purchasing on the stock keys,
+      // labels on catalog.manage (this fixture holds it), and requests on nothing at all - every account may ask for
+      // a permission, that is what the screen is for.
+      const wanted = warehouseMode ? ['stock', 'transfers', 'sales', 'returns', 'attendance'] : ['sell', 'stock', 'transfers', 'attendance', 'purchasing', 'requests', 'labels'];
       if (shown.join(',') !== wanted.join(',')) fail(`expected nav ${wanted.join(', ')}; got ${shown.join(', ')}`);
       if (warehouseMode) {
         const kind = await cdp.evaluate(`window.OFFICE.context()?.location?.kind`);
@@ -354,19 +362,42 @@ async function main() {
         else note(`${name}: ${rows} row(s)`);
       }
 
-      // The branch account must not reach the admin screens, however it is asked.
+      // The branch account must not reach a screen it holds no permission for, however it is asked. This fixture holds
+      // neither reports.view nor branches.view, so both stay hidden; a company that grants them to branch would see
+      // them, which is the matrix's call, not this test's. Shifts is not in that list: 0034 grants shifts.review to
+      // branch, this fixture holds it, and a branch manager reviews their own branch's cashier shifts.
+      const adminOnly = ['reports', 'branches'];
       const menu = await cdp.evaluate(`[...document.querySelectorAll('[data-view]')].filter((b) => !b.classList.contains('hidden')).map((b) => b.dataset.view).join(',')`);
       const shown = String(menu || '').split(',').filter(Boolean);
-      for (const adminView of ['reports', 'branches', 'shifts']) {
+      for (const adminView of adminOnly) {
         if (shown.includes(adminView)) fail(`the ${adminView} screen is offered to a branch account (menu: ${shown.join(',')})`);
       }
       if (failures.length === 0) note(`menu for a branch account: ${shown.join(', ')}`);
 
-      for (const adminView of ['reports', 'branches', 'shifts']) {
-        const answer = await cdp.evaluate(`(async () => { await window.OFFICE.reload(${JSON.stringify(adminView)}); await new Promise((r) => setTimeout(r, 600)); const view = document.querySelector('[data-view].active'); return view ? view.dataset.view : ''; })()`).catch(() => '');
+      // Force it the way a hand would - clicking the entry, hidden or not. reload() only loads a screen's data and
+      // never changes the active view, so the check that used reload() could not fail: it read "sell" every time.
+      for (const adminView of adminOnly) {
+        const answer = await cdp.evaluate(`(async () => {
+          const button = document.querySelector('[data-view="${adminView}"]');
+          if (button) button.click();
+          await new Promise((r) => setTimeout(r, 800));
+          const view = document.querySelector('[data-view].active');
+          return view ? view.dataset.view : '';
+        })()`).catch(() => '');
         if (answer !== 'sell') fail(`forcing the ${adminView} screen left the app on "${answer}" instead of the till`);
         else note(`forcing ${adminView} bounced back to the till`);
       }
+
+      // And the screen this account does hold opens when it is clicked: the shifts screen for a branch manager.
+      const shiftsView = await cdp.evaluate(`(async () => {
+        const button = document.querySelector('[data-view="shifts"]');
+        if (button) button.click();
+        await new Promise((r) => setTimeout(r, 1200));
+        const view = document.querySelector('[data-view].active');
+        return view ? view.dataset.view : '';
+      })()`).catch(() => '');
+      if (shiftsView !== 'shifts') fail(`the branch account holds shifts.review but clicking shifts left the app on "${shiftsView}"`);
+      else note('shifts opened for the branch account, which holds shifts.review');
 
       // The same three screens, this time as an admin: gating them for a branch must not have broken them.
       await selectSession(adminToken, 'admin');
