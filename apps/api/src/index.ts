@@ -1041,6 +1041,48 @@ app.get('/v1/store/catalog', async c => {
   });
 });
 
+// The bag and the checkout ask this before an order is written. The catalogue a page was built from comes through a
+// 15-second edge cache, so the quantity it shows can be seconds out of date by the time the customer presses confirm.
+// This answers from the same inventory_balances the catalogue reads - available_quantity, which already has live
+// reservations taken out, minus the policy's safety stock - uncached and for only the variants in the bag, so the
+// customer is told before the order is written rather than by a refusal afterwards.
+app.get('/v1/store/availability', async c => {
+  const company = await resolveStoreCompany(c.env);
+  if ('error' in company) return c.json(jsonError(company.error, 503, company.message), 503);
+  const requested = String(c.req.query('variant') || '').split(',').map(value => value.trim()).filter(value => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value));
+  const unique = [...new Set(requested)];
+  if (!unique.length) return c.json(jsonError('INVALID_VARIANTS', 400, 'لم يتم تحديد قطع للتحقق من توفرها.'), 400);
+  if (unique.length > 20) return c.json(jsonError('TOO_MANY_VARIANTS', 400, 'التحقق يقبل حتى 20 قطعة في الطلب الواحد.'), 400);
+  let db: ReturnType<typeof dbFor>;
+  try { db = dbFor(c.env); } catch { return c.json(jsonError('SUPABASE_NOT_CONFIGURED', 503, 'SUPABASE_URL أو المفتاح السري غير مضبوط في .dev.vars.'), 503); }
+  const companyId = company.id;
+  const { data: policy, error: policyError } = await db.from('inventory_policy')
+    .select('mode,included_locations,safety_stock').eq('company_id', companyId).maybeSingle();
+  if (policyError || !policy) return c.json(jsonError('INVENTORY_POLICY_NOT_CONFIGURED', 503, 'سياسة مخزون المتجر غير مهيأة.'), 503);
+  let locationIds: string[] = [];
+  let locationQuery = db.from('locations').select('id').eq('company_id', companyId).eq('active', true);
+  if (policy.mode === 1) locationQuery = locationQuery.eq('kind', 'main_warehouse');
+  if (policy.mode === 2) locationQuery = locationQuery.in('id', (policy.included_locations || []).filter((id: unknown) => typeof id === 'string'));
+  if (policy.mode === 5) locationQuery = locationQuery.eq('kind', 'branch');
+  if (policy.mode === 4) {
+    const selected = c.env.STORE_LOCATION_ID || policy.included_locations?.[0];
+    if (!selected) return c.json(jsonError('STORE_LOCATION_NOT_CONFIGURED', 503, 'لم يتم تحديد الموقع الذي يمد المتجر بالمخزون.'), 503);
+    locationQuery = locationQuery.eq('id', selected);
+  }
+  const { data: locations, error: locationsError } = await locationQuery;
+  if (locationsError) return c.json(jsonError('INVENTORY_LOCATIONS_UNAVAILABLE', 503, 'تعذر التحقق من مواقع المخزون.'), 503);
+  locationIds = [...new Set((locations || []).map((location: any) => location.id))];
+  if (!locationIds.length) return c.json(jsonError('INVENTORY_LOCATIONS_NOT_CONFIGURED', 503, 'لا توجد مواقع مخزون نشطة مرتبطة بسياسة المتجر.'), 503);
+  const { data: balances, error: balancesError } = await db.from('inventory_balances')
+    .select('variant_id,available_quantity').eq('company_id', companyId)
+    .in('location_id', locationIds).in('variant_id', unique);
+  if (balancesError) return c.json(jsonError('INVENTORY_UNAVAILABLE', 503, 'تعذر التحقق من المخزون.'), 503);
+  const stock = new Map<string, number>();
+  for (const balance of balances || []) stock.set(balance.variant_id, (stock.get(balance.variant_id) || 0) + Number(balance.available_quantity || 0));
+  const safety = Math.max(0, Number(policy.safety_stock || 0));
+  return c.json({ ok: true, items: unique.map(variantId => ({ variantId, available: Math.max(0, (stock.get(variantId) || 0) - safety) })) });
+});
+
 app.post('/v1/store/orders', async c => {
   const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
   if (!(await hitRateLimit(`store:${ip}`, 5, 60_000))) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. برجاء الانتظار قليلًا.'), 429);
