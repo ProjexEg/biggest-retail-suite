@@ -22,8 +22,11 @@ window.PARITY = (function () {
   }
 
   // ---- نظرة عامة ------------------------------------------------------------------------------
-  // What is waiting for this account, in one screen: the same first screen the website opens on. Every number comes
-  // from the device and its own mirror of the office's data, so it is right when the internet is down too.
+  // What is waiting for this account, in one screen - the first screen the website opens on.
+  //
+  // One rule decides everything here: a number is never labelled with a connection state. The numbers come from the
+  // device and from the copy of the office's data it already holds, and the one line under them says how old that copy
+  // is. The connection itself is reported once, in the header, and this screen does not argue with it.
   async function loadOverview() {
     const box = $('overviewMetrics');
     const work = $('overviewWork');
@@ -32,38 +35,50 @@ window.PARITY = (function () {
     box.innerHTML = '<div class="metric"><span>جارٍ التحميل…</span><b>—</b></div>';
     let summary = {};
     try { summary = await request('/v1/summary'); } catch { summary = {}; }
-    const mirror = async (path) => { try { const rows = await request(path); return Array.isArray(rows) ? rows : (rows.rows || []); } catch { return null; } };
-    const [transfers, orders, purchases] = await Promise.all([
-      mirror('/v1/cloud/transfers'), mirror('/v1/cloud/orders'), mirror('/v1/cloud/purchases'),
-    ]);
-    // Which location this device is. The context call is the one the rest of the screens read it from.
+    // The same mirrored reads the other screens use, so the numbers and the freshness line agree with them by
+    // construction rather than by coincidence.
+    const mirrored = async (path) => { try { const answer = await request(path); return { rows: answer.rows || [], fetchedAt: answer.fetchedAt || null, stale: answer.stale !== false, offline: answer.offline === true }; } catch { return null; } };
+    const live = async (path) => { try { const rows = await request(path); return Array.isArray(rows) ? rows : (rows.rows || []); } catch { return null; } };
     if (!window.__ownLocationId) {
       try { const context = await request('/v1/cloud/context'); window.__ownLocationId = context?.location?.id || null; } catch { window.__ownLocationId = null; }
     }
     const own = window.__ownLocationId || null;
+    const [transfers, orders, purchases] = await Promise.all([
+      mirrored('/v1/cloud/transfers'), mirrored('/v1/cloud/orders'), live('/v1/cloud/purchases'),
+    ]);
     const mine = (row) => !own || !row.to?.id || row.to.id === own;
-    const incoming = (transfers || []).filter((row) => ['in_transit', 'partially_received'].includes(row.status) && mine(row)).length;
-    const openOrders = (orders || []).filter((row) => !['delivered', 'cancelled', 'returned'].includes(String(row.status || ''))).length;
-    const metric = (label, value, view) => `<div class="metric"${view ? ` role="button" tabindex="0" data-jump="${view}" style="cursor:pointer"` : ''}><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
+    const incoming = transfers ? transfers.rows.filter((row) => ['in_transit', 'partially_received'].includes(row.status) && mine(row)).length : null;
+    const openOrders = orders ? orders.rows.filter((row) => !['delivered', 'cancelled', 'returned'].includes(String(row.status || ''))).length : null;
+    const card = (label, value) => `<div class="metric"><span>${esc(label)}</span><b>${value === null ? '—' : esc(String(value))}</b></div>`;
     box.innerHTML = [
-      metric('أصناف محمّلة على الجهاز', summary.products ?? '—'),
-      metric('تحويلات واردة للاستلام', transfers === null ? 'محتاج إنترنت' : incoming, 'transfers'),
-      metric('طلبات إلكترونية مفتوحة', orders === null ? 'محتاج إنترنت' : openOrders, 'orders'),
-      metric('مستندات مشتريات مسجلة', purchases === null ? 'محتاج إنترنت' : (purchases || []).length, 'purchasing'),
-      metric('في انتظار المزامنة', summary.pending ?? 0),
+      card('أصناف محمّلة على الجهاز', summary.products ?? null),
+      card('تحويلات واردة للاستلام', incoming),
+      card('طلبات إلكترونية مفتوحة', openOrders),
+      card('مستندات مشتريات مسجلة', purchases ? purchases.length : null),
+      card('في انتظار المزامنة', summary.pending ?? 0),
     ].join('');
-    box.querySelectorAll('[data-jump]').forEach((node) => {
-      node.onclick = () => go(node.dataset.jump);
-      node.onkeydown = (event) => { if (event.key === 'Enter' || event.key === ' ') go(node.dataset.jump); };
-    });
+
+    // One line owns the age of the numbers. Nothing else on this screen mentions the connection.
+    const stamps = [transfers?.fetchedAt, orders?.fetchedAt].filter(Boolean).sort().pop();
+    const stale = !stamps || transfers?.stale === true || orders?.stale === true;
+    if (meta) {
+      meta.textContent = stamps
+        ? (stale ? `الأرقام دي من آخر مزامنة مع الموقع: ${new Date(stamps).toLocaleString('ar-EG')}` : 'محدّثة من الموقع دلوقتي')
+        : 'لسه محصلش مزامنة مع الموقع — الأرقام اللي فوق من الجهاز بس';
+    }
+
+    // What to do about it, each with the button that does it.
     const rows = [];
-    if (incoming) rows.push(`<div class="notice"><b>${incoming}</b> تحويل داخل الطريق لفرعك — افتح التحويلات واستلمه.</div>`);
-    if (openOrders) rows.push(`<div class="notice"><b>${openOrders}</b> طلب إلكتروني لسه مفتوح — افتح الطلبات وجهّزه.</div>`);
-    if (summary.syncIssues && summary.syncIssues.length) rows.push(`<div class="notice error"><b>${summary.syncIssues.length}</b> حركة واقفة في المزامنة — سببها مكتوب في الشريط فوق.</div>`);
-    if (summary.quotaWarning) rows.push(`<div class="notice error">${esc(summary.quotaWarning)}</div>`);
-    if (!rows.length) rows.push('<div class="notice">مفيش حاجة مستنية منك دلوقتي.</div>');
-    if (work) work.innerHTML = rows.join('');
-    if (meta) meta.textContent = 'من بيانات الجهاز ونسخة الموقع المحفوظة عليه';
+    if (incoming) rows.push({ text: `${incoming} تحويل داخل الطريق لفرعك`, view: 'transfers', action: 'افتح التحويلات' });
+    if (openOrders) rows.push({ text: `${openOrders} طلب إلكتروني لسه مفتوح`, view: 'orders', action: 'افتح الطلبات' });
+    if (summary.syncIssues && summary.syncIssues.length) rows.push({ text: `${summary.syncIssues.length} حركة واقفة في المزامنة — سببها في الشريط فوق`, view: null });
+    if (summary.quotaWarning) rows.push({ text: summary.quotaWarning, view: null });
+    if (work) {
+      work.innerHTML = rows.length
+        ? rows.map((row) => `<div class="notice" style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span>${esc(row.text)}</span>${row.view ? `<button class="btn small" data-open="${row.view}">${esc(row.action)}</button>` : ''}</div>`).join('')
+        : '<div class="notice">مفيش حاجة مستنية منك دلوقتي.</div>';
+      work.querySelectorAll('[data-open]').forEach((button) => { button.onclick = () => go(button.dataset.open); });
+    }
   }
 
   // ---- المنتجات والصور -------------------------------------------------------------------------
