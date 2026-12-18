@@ -70,12 +70,6 @@ const screen=<P,>(loader:()=>Promise<ComponentType<P>>)=>{
     return <PanelBoundary name="workspace-panel"><Screen {...props}/></PanelBoundary>;
   };
 };
-// The heavy panel bundle is fetched while the browser is idle after the first paint, so opening a screen does not wait
-// for a download on a phone. It costs nothing when the network is slow: the idle callback simply runs later.
-if(typeof window!=='undefined'){
-  const warm=()=>{void import('./dashboard-panels').catch(()=>null);};
-  (window as any).requestIdleCallback ? (window as any).requestIdleCallback(warm,{timeout:4000}) : window.setTimeout(warm,2500);
-}
 const Attendance=screen(()=>import('./dashboard-panels').then(m=>m.Attendance));
 const Branches=screen(()=>import('./dashboard-panels').then(m=>m.Branches));
 const ShiftWindows=screen(()=>import('./dashboard-panels').then(m=>m.ShiftWindows));
@@ -295,6 +289,10 @@ export default function Dashboard(){
   // could toggle a flag that some other screen had left set and open nothing at all - the button looked dead.
   const [showCreate,setShowCreate]=useState(false);
   const [modelCreate,setModelCreate]=useState(false);const [filters,setFilters]=useState('all');const [canEditCatalog,setCanEditCatalog]=useState(false);
+  // The panel bundle is fetched when someone reaches for a screen - hovering or touching the nav - rather than on idle.
+  // Warming it on every page load also warmed it on the sign-in screen, where nothing needs it and the extra work showed
+  // up as unused JavaScript.
+  const warmPanels=()=>{void import('./dashboard-panels').catch(()=>null);};
   const go=(key:ModuleKey)=>{setActive(key);setShowCreate(false);setModelCreate(false);setSearch('');setMobileOpen(false);if(typeof window!=='undefined'&&window.location.hash!=='#/'+key)window.location.hash='#/'+key};
   useEffect(()=>{const read=()=>{const key=window.location.hash.replace(/^#\/?/,'');if(key&&(titleMap as any)[key]){setUnknownRoute('');setActive(key as ModuleKey)}else if(key){setUnknownRoute(key)}else{setUnknownRoute('')}};read();window.addEventListener('hashchange',read);return()=>window.removeEventListener('hashchange',read)},[]);
 
@@ -448,7 +446,9 @@ export default function Dashboard(){
   // Who sees the branches screen is the permission's decision, not the role's: branches.view is grantable, so a grant
   // decides it. Until the list arrives the role keeps the screen visible, so a slow read never hides it from an admin.
   const [perms,setPerms]=useState<string[]>([]);
-  useEffect(()=>{ if(!db) return; let live=true; withSessionRetry(db,()=>db.rpc('caller_permissions')).then(({data}:any)=>{ if(live&&Array.isArray(data)) setPerms(data.map(String)); }).catch(()=>{}); return ()=>{live=false}; },[db]);
+  // Only once there is a session. This ran on the sign-in screen too, where there is nobody to answer for and the call
+  // came back 401 - a console error and a failed request on the one page that should be quiet.
+  useEffect(()=>{ if(!db||!profile) return; let live=true; withSessionRetry(db,()=>db.rpc('caller_permissions')).then(({data}:any)=>{ if(live&&Array.isArray(data)) setPerms(data.map(String)); }).catch(()=>{}); return ()=>{live=false}; },[db,profile]);
   // The two roles that manage branches and accounts always see it. The permission list used to be able to hide it from
   // them - `branches.view` missing from the matrix took the screen off the sidebar of the person whose job it is, and
   // with it the child entry where accounts are created and passwords reset. A grant still opens it for anyone else.
@@ -530,7 +530,7 @@ export default function Dashboard(){
   return <DbContext.Provider value={{db,companyId:profile.company_id}}><BusyContext.Provider value={busy}><div className="admin-shell" dir="rtl">
     <aside className={`admin-sidebar ${mobileOpen?'expanded':''}`}><div className="admin-brand"><img src="/brand/brand-mark.png" alt="BIGGEST"/><div><b>BIGGEST</b><small>RETAIL CONTROL CENTER</small></div><button className="sidebar-close" type="button" aria-label="إغلاق القائمة الجانبية" onClick={()=>setMobileOpen(false)}><X size={17}/></button></div>
       <div className="sidebar-company"><span>مساحة العمل</span><b>{profile.full_name}</b>{showRole&&<small>{roleLabel}</small>}</div>
-      <nav className="admin-nav">{groups.map(group=><section key={group}><small className="nav-group-title">{group}</small>{allowed.filter(item=>item.group===group).map(item=><div key={item.key}><button className={`admin-nav-item ${currentModule===item.key?'active':''}`} aria-current={currentModule===item.key?'page':undefined} onClick={()=>go(item.key)}><item.icon size={17}/><span>{item.label}</span>{currentModule===item.key&&<i aria-hidden="true"/>}</button>{(item.children||[]).length>0&&<div className="admin-nav-tabs">{(item.children||[]).map(child=><button key={child.key} className={`admin-nav-tab ${currentModule===child.key?'active':''}`} aria-current={currentModule===child.key?'page':undefined} onClick={()=>go(child.key)}>{child.label}</button>)}</div>}</div>)}</section>)}</nav>
+      <nav className="admin-nav">{groups.map(group=><section key={group}><small className="nav-group-title">{group}</small>{allowed.filter(item=>item.group===group).map(item=><div key={item.key}><button className={`admin-nav-item ${currentModule===item.key?'active':''}`} aria-current={currentModule===item.key?'page':undefined} onClick={()=>go(item.key)} onMouseEnter={warmPanels} onPointerDown={warmPanels} onFocus={warmPanels}><item.icon size={17}/><span>{item.label}</span>{currentModule===item.key&&<i aria-hidden="true"/>}</button>{(item.children||[]).length>0&&<div className="admin-nav-tabs">{(item.children||[]).map(child=><button key={child.key} className={`admin-nav-tab ${currentModule===child.key?'active':''}`} aria-current={currentModule===child.key?'page':undefined} onClick={()=>go(child.key)}>{child.label}</button>)}</div>}</div>)}</section>)}</nav>
       <div className="sidebar-bottom"><div className="local-status" role="button" tabIndex={0} title="افتح إعدادات النظام المتقدمة" style={{cursor:'pointer'}} onClick={()=>go('system_admin' as ModuleKey)} onKeyDown={(e)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go('system_admin' as ModuleKey);}}}><span className="status-dot"/><div><b>اتصال قاعدة البيانات</b><small>جلسة مصادقة نشطة</small><small title="نسخة البناء الحالية">إصدار {process.env.NEXT_PUBLIC_BUILD_ID || '—'}</small></div></div><button className="signout-button" onClick={signOut}><LogOut size={16}/> تسجيل الخروج</button></div>
     </aside>
     {mobileOpen&&<button type="button" className="mobile-scrim" onClick={()=>setMobileOpen(false)} tabIndex={-1} aria-hidden="true"/>}
