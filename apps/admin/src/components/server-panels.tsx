@@ -14,10 +14,10 @@ import { normalizeEgypt } from '@/lib/phone';
 import { foldArabic, fetchAllPages } from '@/lib/table-utils';
 import { printTransferNote } from '@/lib/transfer-note';
 import { printInvoice, type Invoice } from '@/lib/invoice-document';
-import { fmt, fmtMoney } from '@/lib/format';
+import { fmt, fmtMoney, fmtDateTime } from '@/lib/format';
 
 const money = (minor: unknown) => fmtMoney(minor);
-const when = (v: unknown) => dateTimeText(v);
+const when = (v: unknown) => fmtDateTime(v);
 const dash = (v: unknown) => v == null || v === '' ? '—' : String(v);
 const ADMIN_ROLES = ['super_admin', 'admin'];
 
@@ -122,8 +122,8 @@ export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: an
             </>}
             {open.status === 'void' && <span className="state grey">ملغاة</span>}
           </div>
-          {voidError && <div className="inline-error" role="alert" style={{ marginTop: 8 }}>{voidError}</div>}
-          {printNote && <div className="inline-error" role="alert" style={{ marginTop: 8 }}>{printNote}</div>}
+          {voidError && <div className="inline-error mt-8" role="alert">{voidError}</div>}
+          {printNote && <div className="inline-error mt-8" role="alert">{printNote}</div>}
         </Modal>
       )}
     </>
@@ -432,10 +432,10 @@ export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, o
           <td>{l.variants?.size || '—'}</td>
           <td>{l.variants?.color_name || '—'}</td>
           <td>{Number(l.quantity_sent || 0)}</td>
-          <td><input type="number" min="0" max={remaining(receiving, l.variant_id)} value={qtys[l.variant_id] ?? ''} onChange={(e) => setQtys((cur) => ({ ...cur, [l.variant_id]: e.target.value }))} style={{ width: 90 }} aria-label={`الكمية المستلمة ${l.variants?.sku || ''}`} /></td>
+          <td><input type="number" min="0" max={remaining(receiving, l.variant_id)} value={qtys[l.variant_id] ?? ''} onChange={(e) => setQtys((cur) => ({ ...cur, [l.variant_id]: e.target.value }))} className="w-90" aria-label={`الكمية المستلمة ${l.variants?.sku || ''}`} /></td>
         </tr>)}
       </tbody></table></div>
-      <div className="model-row-actions" style={{ marginTop: 12 }}>
+      <div className="model-row-actions mt-12">
         <button type="button" className="primary-action" disabled={!ready} onClick={() => { const payload = lines(receiving).map((l: any) => ({ variantId: l.variant_id, quantity: Number(qtys[l.variant_id] || 0) })).filter((l: any) => l.quantity > 0); onReceive({ ...receiving, receiveLines: payload }); setReceiving(null); }}>تأكيد الاستلام</button>
         <button type="button" className="secondary-action" onClick={() => printTransferNote(note(receiving), companyName, 'a4')}>طباعة A4</button>
         <button type="button" className="secondary-action" onClick={() => printTransferNote(note(receiving), companyName, 'receipt')}>طباعة إيصال</button>
@@ -492,7 +492,7 @@ function TransferTimeline({ db, transfer, onClose }: { db: any; transfer: any; o
       </li>)}
       {!events.length && <li className="form-hint">لا توجد مراحل مسجلة بعد.</li>}
     </ol>}
-    <div className="model-row-actions" style={{ marginTop: 8 }}>
+    <div className="model-row-actions mt-8">
       <button type="button" className="secondary-action" onClick={() => printTransferNote({ documentNo: transfer.document_no, createdAt: transfer.created_at, from: transfer.from?.name, to: transfer.to?.name, status: transfer.status, note: null, lines: (transfer.transfer_lines || []).map((l: any) => ({ sku: l.variants?.sku, name: l.variants?.models?.name, size: l.variants?.size, color: l.variants?.color_name, sent: l.quantity_sent, received: l.quantity_received })) }, undefined, 'a4')}>طباعة A4</button>
       <button type="button" className="secondary-action" onClick={() => printTransferNote({ documentNo: transfer.document_no, createdAt: transfer.created_at, from: transfer.from?.name, to: transfer.to?.name, status: transfer.status, note: null, lines: (transfer.transfer_lines || []).map((l: any) => ({ sku: l.variants?.sku, name: l.variants?.models?.name, size: l.variants?.size, color: l.variants?.color_name, sent: l.quantity_sent, received: l.quantity_received })) }, undefined, 'receipt')}>طباعة إيصال</button>
       <button type="button" className="secondary-action" onClick={onClose}>إغلاق</button>
@@ -1064,7 +1064,7 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
         </div>
       </div>)}
     </div>}
-    {!err && filtered.length > limit && <button type="button" className="table-action" style={{ marginTop: 12 }} onClick={() => setLimit((current) => current + 12)}>عرض {fmt(Math.min(12, filtered.length - limit))} نتيجة كمان</button>}
+    {!err && filtered.length > limit && <button type="button" className="table-action mt-12" onClick={() => setLimit((current) => current + 12)}>عرض {fmt(Math.min(12, filtered.length - limit))} نتيجة كمان</button>}
   </Panel>;
 }
 
@@ -1073,9 +1073,9 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
 // database, not a second one in the browser. Each form shows the effect before it is saved: the running total and the
 // per-unit cost a delivery will produce, the quantity a return will leave behind, the adjustment a count will post.
 function PcBox({ title, sub, children }: { title: string; sub?: string; children: any }) {
-  return <section className="data-panel" style={{ marginBottom: 16 }}>
+  return <section className="data-panel mb-16">
     <div className="panel-heading"><div><b>{title}</b>{sub && <small>{sub}</small>}</div></div>
-    <div style={{ padding: 16 }}>{children}</div>
+    <div className="pad-16">{children}</div>
   </section>;
 }
 const PC_ERRORS: Record<string, string> = {
@@ -1246,22 +1246,22 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
   );
 
   return <>
-    <div className="tab-row" role="tablist" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
+    <div className="tab-row row-8-wrap" role="tablist">
       {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'primary-action' : 'secondary-action'} onClick={() => { setTab(k); reset(); }}>{l}</button>)}
     </div>
     {err && <div className="notice error" role="alert">{err}</div>}
     {ok && <div className="notice success" role="status">{ok}</div>}
 
     {tab === 'receipts' && <PcBox title="توريد جديد" sub="المورد ورقم المستند وسطور بالكمية وتكلفة الوحدة. الإجمالي يُحسب قبل الترحيل، والتكلفة المرجحة يُحسبها النظام بعد الترحيل.">
-      <div className="form-grid" style={{ display: 'grid', gap: 12 }}>
+      <div className="form-grid stack-12">
         {branchPick(d.branch, (v) => setD({ ...d, branch: v }))}
         <label className="form-field"><span>المورد</span><input value={d.supplier} onChange={(e) => setD({ ...d, supplier: e.target.value })} list="pc-suppliers" placeholder="اسم المورد" />
           <datalist id="pc-suppliers">{suppliers.map((s) => <option key={s.id} value={s.name} />)}</datalist></label>
         <label className="form-field"><span>رقم المستند</span><input value={d.doc} onChange={(e) => setD({ ...d, doc: e.target.value })} placeholder="اتركه فارغًا ليُولَّد تلقائيًا" /></label>
       </div>
-      <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
+      <div className="mt-12-stack">
         {d.lines.map((l, i) => (
-          <div key={i} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr auto', gap: 8, alignItems: 'end' }}>
+          <div key={i} className="form-row-3">
             <label className="form-field"><span>الصنف</span>
               <VariantPicker value={l.variant} onChange={(id) => { const lines = [...d.lines]; lines[i] = { ...l, variant: id }; setD({ ...d, lines }); }} /></label>
             <label className="form-field"><span>الكمية</span><input type="number" min={1} value={l.qty} onChange={(e) => { const lines = [...d.lines]; lines[i] = { ...l, qty: e.target.value }; setD({ ...d, lines }); }} /></label>
@@ -1269,7 +1269,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
             <button className="secondary-action" onClick={() => setD({ ...d, lines: d.lines.filter((_, j) => j !== i) })}>حذف</button>
           </div>
         ))}
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="row-10-wrap">
           <button className="secondary-action" onClick={() => setD({ ...d, lines: [...d.lines, { variant: '', qty: '1', cost: '' }] })}>إضافة سطر</button>
           <b>الإجمالي: {fmt(deliveryTotal)}</b>
           <BusyButton className="primary-action" busy={busy} busyLabel="جارٍ ترحيل التوريد…" onClick={postDelivery}>ترحيل التوريد</BusyButton>
@@ -1278,7 +1278,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
     </PcBox>}
 
     {tab === 'returns' && <PcBox title="مرتجع للمورد" sub="الكمية محدودة برصيد الفرع، والسبب مطلوب. التكلفة تُؤخذ من متوسط التكلفة وقت الخروج.">
-      <div className="form-grid" style={{ display: 'grid', gap: 12 }}>
+      <div className="form-grid stack-12">
         {branchPick(r.branch, (v) => setR({ ...r, branch: v, onHand: null }))}
         {variantPick(r.variant, async (v) => setR({ ...r, variant: v, onHand: await onHand(r.branch, v), receiptDoc: '', deliveries: await deliveriesFor(r.branch, v) }))}
         <label className="form-field"><span>التوريد المرتجع منه</span>
@@ -1302,13 +1302,13 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
     </PcBox>}
 
     {tab === 'counts' && <PcBox title="جرد جديد" sub="الرصيد المتوقع يأتي من النظام لا من الإدخال، والفرق يُحسب ويُطبَّق عند الترحيل.">
-      <div className="form-grid" style={{ display: 'grid', gap: 12 }}>
+      <div className="form-grid stack-12">
         {branchPick(c.branch, (v) => setC({ ...c, branch: v, lines: [] }))}
         <label className="form-field"><span>سبب الجرد</span><input value={c.reason} onChange={(e) => setC({ ...c, reason: e.target.value })} required /></label>
       </div>
-      <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
+      <div className="mt-12-stack">
         {c.lines.map((l, i) => (
-          <div key={i} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr auto', gap: 8, alignItems: 'end' }}>
+          <div key={i} className="form-row-3">
             <label className="form-field"><span>الصنف</span>
               <VariantPicker value={l.variant} onChange={async (id) => { const lines = [...c.lines]; lines[i] = { ...l, variant: id, expected: await onHand(c.branch, id) }; setC({ ...c, lines }); }} /></label>
             <label className="form-field"><span>المتوقع في النظام</span><input readOnly value={l.expected ?? ''} placeholder="—" /></label>
@@ -1319,7 +1319,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
             </small>}
           </div>
         ))}
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="row-10-wrap">
           <button className="secondary-action" disabled={!c.branch} onClick={() => setC({ ...c, lines: [...c.lines, { variant: '', counted: '', expected: null }] })}>إضافة سطر</button>
           <BusyButton className="primary-action" busy={busy} busyLabel="جارٍ ترحيل الجرد…" onClick={postCount}>ترحيل الجرد</BusyButton>
         </div>
@@ -1338,11 +1338,11 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
           exportValue: (r: any) => (r.purchase_receipt_lines || []).reduce((n: number, x: any) => n + (x.quantity || 0), 0) },
         { key: 'c', header: 'تكلفة الوحدة بعد التوريد', render: (r: any) => (r.purchase_receipt_lines || []).map((x: any, i: number) => {
             const diff = x.till_cost_after_minor != null && x.cost_after_minor != null && Number(x.till_cost_after_minor) !== Number(x.cost_after_minor);
-            return <span key={i} style={{ display: 'block' }}>{money(x.cost_after_minor)}{diff && <small style={{ color: '#a64c46' }}> (الفرع: {money(x.till_cost_after_minor)})</small>}</span>;
+            return <span key={i} className="block">{money(x.cost_after_minor)}{diff && <small style={{ color: '#a64c46' }}> (الفرع: {money(x.till_cost_after_minor)})</small>}</span>;
           }) },
         { key: 't', header: 'الإجمالي', sort: 'total_cost_minor', render: (r: any) => money(r.total_cost_minor), exportValue: (r: any) => Number(r.total_cost_minor) / 100 },
         { key: 'w', header: 'الكاشير', render: (r: any) => r.cashier_name || '—' },
-        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => dateTimeText(r.occurred_at), exportValue: (r: any) => r.occurred_at },
+        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => when(r.occurred_at), exportValue: (r: any) => r.occurred_at },
       ]} />}
 
     {tab === 'returns' && <ServerTable db={db} table="supplier_return_documents" base={[['company_id', 'eq', companyId]]} refreshKey={refresh}
@@ -1350,16 +1350,16 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
       searchColumns={['document_no', 'supplier_name', 'reason']} searchPlaceholder="رقم مستند المرتجع أو المورد أو السبب…" defaultSort={{ column: 'occurred_at', asc: false }}
       exportName="supplier-returns" canExport emptyTitle="لا توجد مرتجعات للمورد"
       columns={[
-        { key: 'd', header: 'المستند', sort: 'document_no', render: (r: any) => r.document_no || <small style={{ color: '#8a938b' }}>بلا مستند</small>, exportValue: (r: any) => r.document_no || 'بلا مستند' },
-        { key: 'l', header: 'الأسطر', render: (r: any) => <span>{(r.lines || []).map((x: any, i: number) => <span key={i} style={{ display: 'block' }}>{x.sku || x.variantId} × {x.quantity}</span>)}</span>,
+        { key: 'd', header: 'المستند', sort: 'document_no', render: (r: any) => r.document_no || <small className="muted-ink">بلا مستند</small>, exportValue: (r: any) => r.document_no || 'بلا مستند' },
+        { key: 'l', header: 'الأسطر', render: (r: any) => <span>{(r.lines || []).map((x: any, i: number) => <span key={i} className="block">{x.sku || x.variantId} × {x.quantity}</span>)}</span>,
           exportValue: (r: any) => (r.lines || []).map((x: any) => `${x.sku || x.variantId} × ${x.quantity}`).join(' / ') },
-        { key: 'sp', header: 'المورد', sort: 'supplier_name', render: (r: any) => r.supplier_name || <small style={{ color: '#8a938b' }}>بلا مورد</small>, exportValue: (r: any) => r.supplier_name || '' },
-        { key: 'rd', header: 'ضد توريد', render: (r: any) => r.receipt_document_no || <small style={{ color: '#8a938b' }}>غير مرتبط</small>, exportValue: (r: any) => r.receipt_document_no || '' },
+        { key: 'sp', header: 'المورد', sort: 'supplier_name', render: (r: any) => r.supplier_name || <small className="muted-ink">بلا مورد</small>, exportValue: (r: any) => r.supplier_name || '' },
+        { key: 'rd', header: 'ضد توريد', render: (r: any) => r.receipt_document_no || <small className="muted-ink">غير مرتبط</small>, exportValue: (r: any) => r.receipt_document_no || '' },
         { key: 'q', header: 'إجمالي القطع', sort: 'quantity', render: (r: any) => r.quantity, exportValue: (r: any) => r.quantity },
         { key: 'v', header: 'قيمة المرتجع', sort: 'value_minor', render: (r: any) => money(r.value_minor), exportValue: (r: any) => Number(r.value_minor || 0) / 100 },
         { key: 'r', header: 'السبب', render: (r: any) => r.reason || '—', exportValue: (r: any) => r.reason || '' },
         { key: 'w', header: 'الكاشير', render: (r: any) => r.cashier_name || '—' },
-        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => dateTimeText(r.occurred_at), exportValue: (r: any) => r.occurred_at },
+        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => when(r.occurred_at), exportValue: (r: any) => r.occurred_at },
       ]} />}
 
     {tab === 'counts' && <ServerTable db={db} table="stock_counts" base={[['company_id', 'eq', companyId]]} refreshKey={refresh}
@@ -1373,10 +1373,10 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
             ? <span className="state amber">{r.stale_lines} سطر · فرق {r.stale_max_diff > 0 ? '+' : ''}{r.stale_max_diff}</span>
             : <span className="state green">مطابق</span>) },
         { key: 'w', header: 'الكاشير', render: (r: any) => r.cashier_name || '—' },
-        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => dateTimeText(r.occurred_at), exportValue: (r: any) => r.occurred_at },
+        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => when(r.occurred_at), exportValue: (r: any) => r.occurred_at },
       ]} />}
 
-    {tab === 'receipts' && <p className="subtle-note" style={{ display: 'block' }}>
+    {tab === 'receipts' && <p className="subtle-note block">
       الموردون المسجلون: {suppliers.length ? suppliers.map((s) => s.name).join(' · ') : 'لا يوجد بعد — يُسجَّل المورد من أول توريد.'}
     </p>}
   </>;

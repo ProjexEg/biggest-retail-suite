@@ -310,7 +310,7 @@ export default function StorefrontSettingsPage() {
     <div className="page-intro"><div><span className="eyebrow">BIGGEST STOREFRONT CONTROL</span><h1>بيانات المتجر والبراند</h1><p>إدارة هوية BIGGEST ومحتوى المتجر والفروع وروابط التواصل وبيانات SEO وصلاحيات التحرير.</p></div><div className="intro-actions"><Link href="/#/overview" className="secondary-action"><ArrowRight size={15}/> لوحة الإدارة</Link><button className="secondary-action" onClick={() => void load()}><RefreshCw size={15}/> تحديث البيانات</button></div></div>
     {error && <div className="notice error">{error}</div>}{success && <div className="notice success"><Check size={15}/>{success}</div>}
     {profile && <section className="data-panel storefront-branch-directory"><div className="panel-heading"><div><b>إدارة الفروع الأساسية</b><small>تعديل الاسم وحالة الفرع يتطلب صلاحية مجموعة الفروع. كود الفرع ثابت حتى لا تتأثر الأكواد والحركات المرتبطة به.</small></div><div className="branch-head-actions"><span className="soft-tag">{branchRecords.length} فروع مسجلة</span><button className="primary-action compact" disabled={busy || !canEdit.branches || !Object.keys(branchEdits).length} onClick={()=>void saveAllBranches()}><Save size={14}/> حفظ تعديلات الفروع</button></div></div>{branchRecords.length ? <div className="storefront-branch-list">{branchRecords.map(branch => <article key={branch.id}><span className="branch-code" dir="ltr">{branch.code}</span><label>اسم الفرع<input value={branchEdits[branch.id]?.name ?? branch.name} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...(current[branch.id]||{active:branch.active}),name:event.target.value}}))}/></label><label className="branch-active-toggle"><input type="checkbox" checked={branchEdits[branch.id]?.active ?? branch.active} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...(current[branch.id]||{name:branch.name}),active:event.target.checked}}))}/> فرع نشط</label></article>)}</div> : <p className="form-hint">لا توجد فروع مسجلة. أنشئ الفروع من وحدة إدارة الفروع أولًا.</p>}</section>}
-    {!profile && <div className="data-panel"><div className="panel-heading"><b>يلزم تسجيل الدخول</b></div><div style={{padding:20}}><Link href="/" className="primary-action">العودة إلى تسجيل الدخول</Link></div></div>}
+    {!profile && <div className="data-panel"><div className="panel-heading"><b>يلزم تسجيل الدخول</b></div><div className="pad-20"><Link href="/" className="primary-action">العودة إلى تسجيل الدخول</Link></div></div>}
     {profile && <StoreStockPolicy db={db} companyId={profile.company_id} notify={setSuccess} />}
     {slow && loading && <div className="notice" role="status">التحميل بياخد وقت أطول من المعتاد. الصفحة بتعرض اللي وصل، وتقدر تضغط «تحديث البيانات» بعد شوية.</div>}
     {profile && <section className="data-panel readiness-panel"><div className="panel-heading"><div><b>جاهزية المتجر للنشر</b><small>فحص فعلي من البيانات المحفوظة</small></div><span className="soft-tag">{readiness.filter(item=>item.ok).length} / {readiness.length}</span></div>
@@ -446,27 +446,27 @@ function StoreStockPolicy({ db, companyId, notify }: { db: any; companyId: strin
     {error && <div className="notice error" role="alert">{error}</div>}
     <div className="storefront-editor-body">
       {options.map(([value, label, note]) => <label key={value} style={{ display: 'block', marginBottom: 10 }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="stock-source" checked={mode === value} onChange={() => setMode(value)} /> <b>{label}</b></span>
-        <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>{note}</small>
+        <span className="row-8"><input type="radio" name="stock-source" checked={mode === value} onChange={() => setMode(value)} /> <b>{label}</b></span>
+        <small className="form-hint block-indent">{note}</small>
       </label>)}
       {mode === '4' && <label className="form-field"><span>موقع مخزون المتجر</span>
         <select value={online} onChange={(e) => setOnline(e.target.value)}>
           <option value="">اختر الموقع</option>
           {onlineLocations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select></label>}
-      <div style={{ marginTop: 14 }}>
+      <div className="mt-14">
         <b>عند نفاد المقاس</b>
-        <label style={{ display: 'block', marginTop: 8 }}><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="oos" checked={!hide} onChange={() => setHide(false)} /> <span>يظهر المنتج ومكتوب عليه «خلصان» ولا يمكن طلبه</span></span>
-          <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>يبقى المنتج في المتجر ويُرى السعر، لكن زر الشراء معطّل.</small></label>
-        <label style={{ display: 'block', marginTop: 8 }}><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="oos" checked={hide} onChange={() => setHide(true)} /> <span>يختفي المنتج من المتجر تمامًا</span></span>
-          <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>المقاس النافد لا يظهر في صفحة المنتج ولا في نتائج البحث.</small></label>
+        <label className="block-spaced"><span className="row-8"><input type="radio" name="oos" checked={!hide} onChange={() => setHide(false)} /> <span>يظهر المنتج ومكتوب عليه «خلصان» ولا يمكن طلبه</span></span>
+          <small className="form-hint block-indent">يبقى المنتج في المتجر ويُرى السعر، لكن زر الشراء معطّل.</small></label>
+        <label className="block-spaced"><span className="row-8"><input type="radio" name="oos" checked={hide} onChange={() => setHide(true)} /> <span>يختفي المنتج من المتجر تمامًا</span></span>
+          <small className="form-hint block-indent">المقاس النافد لا يظهر في صفحة المنتج ولا في نتائج البحث.</small></label>
       </div>
-      <div style={{ marginTop: 16 }}>
+      <div className="mt-16">
         <b>حجز مخزون الطلبات الإلكترونية</b>
-        <label style={{ display: 'block', marginTop: 8 }}><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="hold" checked={holdMode === 'until_closed'} onChange={() => setHoldMode('until_closed')} /> <span>الحجز يفضل لحد ما الطلب يتأكد ويتسلّم أو يتلغي</span></span>
-          <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>المقاس يفضل محجوز للعميل مهما طال الوقت، والمخزون مبيتحرّرش لوحده. لو الطلب اتساب مفتوح، هتلاقي تنبيه في شاشة الطلبات بعد 48 ساعة.</small></label>
-        <label style={{ display: 'block', marginTop: 8 }}><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="hold" checked={holdMode === 'timed'} onChange={() => setHoldMode('timed')} /> <span>الحجز ينتهي بعد مدة تحددها</span></span>
-          <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>لو الطلب لسه متأكدش في المدة دي، المخزون يرجع للبيع والطلب يفضل «جديد» لحد ما حد يأكده أو يلغيه.</small></label>
+        <label className="block-spaced"><span className="row-8"><input type="radio" name="hold" checked={holdMode === 'until_closed'} onChange={() => setHoldMode('until_closed')} /> <span>الحجز يفضل لحد ما الطلب يتأكد ويتسلّم أو يتلغي</span></span>
+          <small className="form-hint block-indent">المقاس يفضل محجوز للعميل مهما طال الوقت، والمخزون مبيتحرّرش لوحده. لو الطلب اتساب مفتوح، هتلاقي تنبيه في شاشة الطلبات بعد 48 ساعة.</small></label>
+        <label className="block-spaced"><span className="row-8"><input type="radio" name="hold" checked={holdMode === 'timed'} onChange={() => setHoldMode('timed')} /> <span>الحجز ينتهي بعد مدة تحددها</span></span>
+          <small className="form-hint block-indent">لو الطلب لسه متأكدش في المدة دي، المخزون يرجع للبيع والطلب يفضل «جديد» لحد ما حد يأكده أو يلغيه.</small></label>
         {holdMode === 'timed' && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, marginInlineStart: 26 }}>
           <span className="form-hint">المدة</span>
           <input type="number" min="1" dir="ltr" value={holdValue} onChange={(e) => setHoldValue(e.target.value)} style={{ width: 90, border: '1px solid #d9e2d8', borderRadius: 6, padding: '4px 8px' }} />
@@ -476,7 +476,7 @@ function StoreStockPolicy({ db, companyId, notify }: { db: any; companyId: strin
           <span className="form-hint">حتى 30 يومًا</span>
         </div>}
       </div>
-      <div style={{ marginTop: 14 }}><button className="primary-action" disabled={busy || (mode === '4' && !online) || (holdMode === 'timed' && !(Number(holdValue) > 0))} onClick={() => void save()}>{busy ? 'جارٍ الحفظ…' : 'حفظ إعداد المخزون'}</button></div>
+      <div className="mt-14"><button className="primary-action" disabled={busy || (mode === '4' && !online) || (holdMode === 'timed' && !(Number(holdValue) > 0))} onClick={() => void save()}>{busy ? 'جارٍ الحفظ…' : 'حفظ إعداد المخزون'}</button></div>
     </div>
   </section>;
 }

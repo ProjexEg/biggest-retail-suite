@@ -4,7 +4,7 @@ import { useDismissable } from '@/lib/dismissable';
 import { withSessionRetry } from '@/lib/supabase-call';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Archive, Bell, Check, CheckCheck, RotateCcw } from 'lucide-react';
-import { fmt } from '@/lib/format';
+import { fmt, fmtDateTime } from '@/lib/format';
 
 type Item = {
   id: string; kind: string; severity: 'info' | 'warning' | 'critical'; title: string; body: string | null;
@@ -13,7 +13,7 @@ type Item = {
 type Tab = 'all' | 'unread' | 'archived';
 
 const CHECK_ROLES = ['super_admin', 'admin', 'stock_keeper', 'branch'];
-const when = (v: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(v));
+const when = (v: string) => fmtDateTime(v);
 
 export default function NotificationBell({ db, role, validModules, onNavigate }: {
   db: any; role: string; validModules: string[]; onNavigate: (moduleKey: string) => void;

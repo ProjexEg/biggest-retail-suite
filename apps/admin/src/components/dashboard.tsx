@@ -22,7 +22,7 @@ import { useDismissable } from '@/lib/dismissable';
 import { withSessionRetry } from '@/lib/supabase-call';
 import VariantPicker, { DbContext, BusyContext } from './variant-picker';
 import { fetchAllPages } from '../lib/table-utils';
-import { fmt as fmtNumber, fmtMoney } from '@/lib/format';
+import { fmt as fmtNumber, fmtDateTime, fmtMoney } from '@/lib/format';
 
 // Every screen below is its own chunk, fetched the first time it is opened. The login screen and the
 // shell used to ship the whole console (panels, tables, charts, barcode and QR encoders) before the
@@ -85,6 +85,7 @@ const Transfers=screen(()=>import('./dashboard-panels').then(m=>m.Transfers));
 const ApprovalsPanel=screen(()=>import('./governance-panels').then(m=>m.ApprovalsPanel));
 const SystemAdminPanel=screen(()=>import('./governance-panels').then(m=>m.SystemAdminPanel));
 const TeamAdminPanel=screen(()=>import('./governance-panels').then(m=>m.TeamAdminPanel));
+const CustomRolesPanel=screen(()=>import('./custom-roles-panel').then(m=>m.default));
 const OverviewPanel=screen(()=>import('./overview-panel').then(m=>m.default));
 const OrdersPanel=screen(()=>import('./orders-panel').then(m=>m.default));
 const NotificationSettings=screen(()=>import('./notification-settings').then(m=>m.default));
@@ -115,7 +116,7 @@ const ProviderUsagePanel=screen(()=>import('./provider-usage-panel').then(m=>m.d
 const ReportsPanel=screen(()=>import('./reports-panel').then(m=>m.default));
 
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
-type ModuleKey = 'overview'|'models'|'labels'|'prints'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'account_permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications'|'store_insights'|'provider_usage';
+type ModuleKey = 'overview'|'models'|'labels'|'prints'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'account_permissions'|'audit'|'settings'|'approvals'|'team_admin'|'roles'|'system_admin'|'attendance_ops'|'notifications'|'store_insights'|'provider_usage';
 // The storefront module shows the real editor, not a door to it.
 const StorefrontSettingsPage = dynamic(() => import('@/app/storefront/page'), { ssr: false, loading: () => <div className="loading-line"><span/>جارٍ تحميل إدارة المتجر…</div> });
 
@@ -124,6 +125,28 @@ const ALL_ROLES=['super_admin','admin','branch','stock_keeper','online_manager']
 // Five groups, fourteen entries. Screens that belong together sit under one entry and open as tabs, so the
 // sidebar stops being twenty-six lines while every screen stays one click away.
 type NavChild = { key: ModuleKey; label: string; roles: string[] };
+/**
+ * Which permission opens which screen, for accounts whose access comes from a custom role.
+ * Only screens with an existing permission key are listed; anything absent here is never opened by a
+ * custom role, which is deliberate - a permission that nobody defined should not open a door.
+ */
+const MODULE_PERMISSION:Partial<Record<ModuleKey,string>>={
+  reports:'reports.view',
+  sales:'sales.view',
+  returns:'sales.return',
+  orders:'orders.manage',
+  storefront:'storefront.manage',
+  customers:'customers.manage',
+  models:'catalog.manage',
+  stock:'stock.transfer',
+  transfers:'stock.transfer',
+  audit:'audit.view',
+  settings:'settings.manage',
+  branches:'branches.view',
+  team_admin:'staff.manage',
+  attendance:'attendance.manage',
+  attendance_ops:'attendance.manage',
+};
 type NavItem2 = NavItem & { children?: NavChild[] };
 const nav: NavItem2[] = [
   { key: 'overview', label: 'نظرة عامة', icon: LayoutDashboard, group: 'الرئيسية', roles: ['super_admin', 'admin', 'stock_keeper', 'online_manager'] },
@@ -145,6 +168,7 @@ const nav: NavItem2[] = [
   { key: 'branches', label: 'الفروع والموظفون', icon: Store, group: 'الفريق', roles: ['super_admin', 'admin'],
     children: [
       { key: 'team_admin', label: 'الموظفون والحضور (إدارة)', roles: ['super_admin', 'admin'] },
+      { key: 'roles', label: 'الأدوار المخصصة', roles: ['super_admin', 'admin'] },
       { key: 'quotas', label: 'حصص البيع دون اتصال', roles: ['super_admin', 'admin'] },
     ] },
   { key: 'prints', label: 'سجل الطباعة', icon: Printer, group: 'البيع', roles: ['super_admin','admin','branch','stock_keeper'] },
@@ -237,6 +261,7 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
  notifications:{title:'إعدادات الإشعارات',description:'اختيار الأحداث اللي توصلك بإشعار واللي ما توصلكش، نوع بنوع.',code:'NOTIFICATIONS'},
  audit:{title:'سجل النشاط',description:'أثر تدقيقي للعمليات المهمة قبل وبعد التغيير.',code:'AUDIT TRAIL'},
  approvals:{title:'الموافقات والصلاحيات',description:'اعرف مين يقدر يعمل إيه، وراجع طلبات الموافقة على العمليات الحساسة.',code:'APPROVALS & ROLES'},
+ roles:{title:'الأدوار المخصصة',description:'دور باسم تختاره ومجموعة صلاحيات تحددها، وإسناده إلى حساب فوق دوره الأساسي.',code:'CUSTOM ROLES'},
  team_admin:{title:'إدارة الموظفين والحضور',description:'الأدوار والورديات والجداول وقواعد الألوان والنقاط وتقرير الحضور.',code:'TEAM & ATTENDANCE ADMIN'},
  attendance_ops:{title:'الإجازات والعطلات والاعتراضات',description:'طلبات الإجازة والإذن، اعتراضات الحضور، العطلات الرسمية، الغياب التلقائي وقواعد النقاط حسب النطاق.',code:'ATTENDANCE OPERATIONS'},
  system_admin:{title:'إعدادات النظام المتقدمة',description:'سجل الإعدادات وسياسة المخزون ومفاتيح التشغيل وأجهزة الفروع.',code:'SYSTEM ADMIN'},
@@ -244,7 +269,7 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
 };
 // Money on this screen goes through the shared formatter, so a figure reads the same here as on the printed invoice.
 const fmt=(minor:number)=>fmtMoney(minor);
-const date=(value:string)=>value?new Intl.DateTimeFormat('ar-EG-u-nu-latn',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
+const date=(value:string)=>fmtDateTime(value);
 const friendlySupabaseAuthError=(message:string,status?:number)=>{
   const value=message.toLowerCase();
   if(value.includes('email not confirmed')) return 'أكّد بريدك الإلكتروني ثم سجّل الدخول مرة أخرى.';
@@ -366,6 +391,7 @@ export default function Dashboard(){
         overview:async()=>{const [sales,models,customers,orders,stock]=await Promise.all([db.from('sales').select('id,total_minor,status').eq('company_id',profile.company_id).order('occurred_at',{ascending:false}).limit(200),db.from('models').select('id').eq('company_id',profile.company_id).eq('active',true),db.from('customers').select('id').eq('company_id',profile.company_id),db.from('online_orders').select('id').eq('company_id',profile.company_id),db.from('inventory_balances').select('on_hand').eq('company_id',profile.company_id)]);const sum=(sales.data||[]).reduce((n:number,x:any)=>n+Number(x.total_minor||0),0);setOverview({sales:sum,invoices:sales.data?.length||0,models:models.data?.length||0,customers:customers.data?.length||0,orders:orders.data?.length||0,stockUnits:(stock.data||[]).reduce((n:number,x:any)=>n+Number(x.on_hand||0),0),pendingSync:0});return {data:sales.data||[],error:sales.error||models.error||customers.error||orders.error||stock.error};},
         purchasing:()=>Promise.resolve({data:[],error:null}),
         notifications:()=>Promise.resolve({data:[],error:null}),
+        roles:()=>Promise.resolve({data:[],error:null}),
         storefront:()=>Promise.resolve({data:[],error:null}),
         // The label studio searches for its product with the shared picker and reads a model's sizes on demand, so this
         // thousand-row list was fetched on every open and passed to a component that never read it.
@@ -452,15 +478,31 @@ export default function Dashboard(){
   // Who sees the branches screen is the permission's decision, not the role's: branches.view is grantable, so a grant
   // decides it. Until the list arrives the role keeps the screen visible, so a slow read never hides it from an admin.
   const [perms,setPerms]=useState<string[]>([]);
+  // Permissions that come from a custom role and nothing else. Empty for every account without one, which is
+  // what keeps the menu exactly as it is today for everyone else.
+  const [customPerms,setCustomPerms]=useState<string[]>([]);
+  // Permissions arrive one request after the first paint. Until they are in, the shell must not "correct"
+  // the address to a fallback screen: that rewrite is what made a custom-role screen unreachable by link.
+  const [permsReady,setPermsReady]=useState(false);
   // Only once there is a session. This ran on the sign-in screen too, where there is nobody to answer for and the call
   // came back 401 - a console error and a failed request on the one page that should be quiet.
   useEffect(()=>{ if(!db||!profile) return; let live=true; withSessionRetry(db,()=>db.rpc('caller_permissions')).then(({data}:any)=>{ if(live&&Array.isArray(data)) setPerms(data.map(String)); }).catch(()=>{}); return ()=>{live=false}; },[db,profile]);
+  // A custom role only ever adds. Read the permissions whose source is the custom role, never the union:
+  // an account with no custom role gets an empty list, and the menu below falls back to the core role alone.
+  useEffect(()=>{if(!db||!profile){setCustomPerms([]);setPermsReady(false);return}let on=true;db.rpc('effective_permissions',{p_profile:profile.id}).then(({data}:any)=>{if(!on)return;const rows=Array.isArray(data)?data:[];setCustomPerms(rows.filter((r:any)=>r&&r.allowed===true&&r.source==='custom').map((r:any)=>String(r.permission)));setPermsReady(true)}).catch(()=>{if(on){setCustomPerms([]);setPermsReady(true)}});return()=>{on=false}},[db,profile]);
   // The two roles that manage branches and accounts always see it. The permission list used to be able to hide it from
   // them - `branches.view` missing from the matrix took the screen off the sidebar of the person whose job it is, and
   // with it the child entry where accounts are created and passwords reset. A grant still opens it for anyone else.
   const canSeeBranches=['super_admin','admin'].includes(sessionRole)||perms.includes('branches.view');
-  const childrenOf=(item:NavItem2)=>(item.children||[]).filter(child=>child.roles.includes(sessionRole));
-  const allowed=nav.filter(item=>(item.key!=='branches'||canSeeBranches)&&(item.roles.includes(sessionRole)||childrenOf(item).length>0))
+  // A screen a custom role may open: the screen is mapped to the permission that guards it, and that
+  // permission must have been granted by the custom role itself. With no custom role the list is empty and
+  // this adds nothing, so every account sees exactly the screens its core role shows today.
+  const maySeeByPermission=(item:{key:string})=>{
+    const needed=MODULE_PERMISSION[item.key as ModuleKey];
+    return !!needed && customPerms.includes(needed);
+  };
+  const childrenOf=(item:NavItem2)=>(item.children||[]).filter(child=>child.roles.includes(sessionRole)||maySeeByPermission(child));
+  const allowed=nav.filter(item=>(item.key!=='branches'||canSeeBranches)&&(item.roles.includes(sessionRole)||childrenOf(item).length>0||maySeeByPermission(item)))
     .map(item=>({ ...item, children: childrenOf(item) }));
   const flatKeys:ModuleKey[]=allowed.flatMap(item=>[item.key,...(item.children||[]).map(child=>child.key)]);
   // The four faces of the stock page are real destinations even though only one of them is a sidebar entry, so they
@@ -512,9 +554,21 @@ export default function Dashboard(){
     // previous screen under the wrong URL, so the person believed they were on the page the address named. The
     // address is corrected to the screen actually shown instead.
     if(routeKeys.includes(active))return;
+    // Wait for the custom-role permissions before deciding the screen is not allowed: otherwise a link to a
+    // screen the role grants is rewritten to the first screen a moment before the grant arrives.
+    if(!permsReady)return;
     const fallback=allowed[0]?.key;
     if(fallback&&window.location.hash!=='#/'+fallback)window.location.hash='#/'+fallback;
-  },[active,allowed,routeKeys.join(',')]);
+  },[active,allowed,routeKeys.join(','),permsReady]);
+  // Once the custom-role permissions are in, adopt the screen the address actually names. Without this, a link
+  // to a screen the role grants was rewritten to the fallback before the grant arrived, and the person landed
+  // on a different screen than the one they asked for.
+  useEffect(()=>{
+    if(typeof window==='undefined'||!permsReady)return;
+    const key=window.location.hash.replace(/^#\/?/,'');
+    if(!key||key===active)return;
+    if(routeKeys.includes(key as ModuleKey))setActive(key as ModuleKey);
+  },[permsReady,routeKeys.join(','),active]);
   const groups=[...new Set(allowed.map(x=>x.group))];
 
   // The sign-in stage is the page's main content, not a div among others: it is the one thing a screen reader should be
@@ -629,6 +683,7 @@ export default function Dashboard(){
       {currentModule==='account_permissions'&&['super_admin','admin'].includes(profile.role)&&<AccountPermissions db={db} companyId={profile.company_id} employees={employees}/>}
       {currentModule==='audit'&&<AuditPanel db={db} companyId={profile.company_id} role={profile.role}/>}
       {currentModule==='approvals'&&['super_admin','admin'].includes(profile.role)&&<ApprovalsPanel db={db} profile={profile} notify={notify}/>}
+      {currentModule==='roles'&&<CustomRolesPanel db={db} profile={profile} notify={notify}/>}
       {currentModule==='team_admin'&&<TeamAdminPanel db={db} profile={profile} notify={notify}/>}
       {currentModule==='attendance_ops'&&<AttendanceOpsPanel db={db} profile={profile}/>}
       {currentModule==='notifications'&&<NotificationSettings db={db}/>}

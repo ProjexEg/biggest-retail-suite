@@ -6,10 +6,10 @@ import {BusyButton} from './busy-button';
 import { AlertTriangle, MessageCircle, RefreshCw, X, ArrowRight } from 'lucide-react';
 import PrintAction from './print-action';
 import ServerTable, { Col, FilterDef } from './data-table';
-import { fmtMoney } from '@/lib/format';
+import { fmtMoney, fmtDateTime } from '@/lib/format';
 
 const money = (minor: unknown) => fmtMoney(minor);
-const when = (v: unknown) => v ? dateTimeText(v) : '—';
+const when = (v: unknown) => fmtDateTime(v);
 /** A hold now belongs to the order until it is cancelled or delivered, so a missing or unreadable expiry means held. */
 const heldNow = (expiresAt: unknown) => { if (!expiresAt) return true; const t = new Date(String(expiresAt)).getTime(); return Number.isNaN(t) || t > Date.now(); };
 const hoursSince = (v: unknown) => { const t = new Date(String(v || '')).getTime(); return Number.isNaN(t) ? 0 : Math.max(0, Math.floor((Date.now() - t) / 3_600_000)); };

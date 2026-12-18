@@ -3,6 +3,7 @@
 import { dateTimeText } from '@/lib/dates';
 import { workerFetch } from '@/lib/authed-fetch';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { fmtDateTime } from '@/lib/format';
 
 /**
  * Account sign-in management: the email and the password of an account, and the custom role attached to it.
@@ -34,7 +35,7 @@ const ERRORS: Record<string, string> = {
   PROFILE_DELETE_FAILED: 'اتشال الدخول، لكن سجل الموظف مااتحذفش. أوقف الحساب من شاشة الموظفين.',
 };
 const explain = (code: string | undefined, fallback: string) => (code && ERRORS[code]) || fallback;
-const when = (v: string | null) => dateTimeText(v);
+const when = (v: string | null) => fmtDateTime(v);
 
 type Props = { db: any; profile: { id: string; company_id: string; role: string }; notify: (m: string) => void };
 
@@ -162,7 +163,7 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
       <div className="panel-heading"><div><b>إدارة دخول: {selected.fullName}</b><small>{ROLE_LABEL[selected.role] || selected.role} · {selected.email || 'بلا بريد'} {isSelf ? '· هذا حسابك، ويلزم إدخال كلمة المرور الحالية' : ''}</small></div>
         <button className="secondary-action" onClick={() => setSelected(null)}>إغلاق</button></div>
       {err && <div className="notice error" role="alert">{err}</div>}
-      <form className="form-grid" style={{ display: 'grid', gap: 12 }} onSubmit={(event) => event.preventDefault()}>
+      <form className="form-grid stack-12" onSubmit={(event) => event.preventDefault()}>
         <input type="text" name="username" autoComplete="username" value={selected.email || ''} readOnly hidden />
         <label className="form-field"><span>البريد الإلكتروني الجديد</span><input dir="ltr" type="email" autoComplete="username" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={selected.email || 'name@company.com'} /></label>
         {isSelf && <label className="form-field"><span>اكتب البريد الجديد مرة أخرى</span><input dir="ltr" type="email" autoComplete="username" value={form.confirmEmail} onChange={(e) => setForm({ ...form, confirmEmail: e.target.value })} /></label>}

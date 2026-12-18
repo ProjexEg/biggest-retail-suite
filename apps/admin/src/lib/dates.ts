@@ -2,7 +2,12 @@
  * Dates a person types. The browser's own date field formats by the browser's locale, not by the page, so an
  * Arabic console on an English browser read mm/dd/yyyy. These helpers take the day the way people here write
  * it and hand the query the ISO day the native field used to produce.
+ *
+ * Writing a date OUT is not here any more: every screen and every printed document goes through
+ * `lib/format`, so there is one shape in the console and it matches the paper.
  */
+import { fmtDate, fmtDateTime } from './format';
+
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
 /** ISO day -> what the field shows: 2026-12-09 -> 09/12/2026 */
@@ -26,25 +31,14 @@ export const parseDay = (raw: string): string | null => {
 };
 
 /**
- * A date and time the way the console writes them: 18/12/2026 5:17 م. Day first, Latin digits, the same shape in
- * every table, card and receipt, so a screen never shows two date styles side by side.
+ * A date and time the way the console writes them: 18/12/2026 5:17 م. Kept as the name the screens already
+ * import; the shape itself lives in `lib/format` so a screen and a printed invoice cannot drift apart.
  */
 export function dateTimeText(value: unknown): string {
-  if (!value) return '—';
-  const date = new Date(String(value));
-  if (Number.isNaN(date.getTime())) return '—';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const hour24 = date.getHours();
-  const hour = hour24 % 12 || 12;
-  const suffix = hour24 < 12 ? 'ص' : 'م';
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${hour}:${pad(date.getMinutes())} ${suffix}`;
+  return fmtDateTime(value);
 }
 
 /** The same date without the time: 18/12/2026. */
 export function dateText(value: unknown): string {
-  if (!value) return '—';
-  const date = new Date(String(value));
-  if (Number.isNaN(date.getTime())) return '—';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+  return fmtDate(value);
 }

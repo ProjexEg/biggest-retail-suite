@@ -11,14 +11,14 @@ import {
   ArrowDownToLine, Boxes, Check, ChevronDown, Clock3, Plus, RefreshCw, ShieldCheck,
   Truck, Users, Wallet, X,
 } from 'lucide-react';
-import { fmtMoney } from '@/lib/format';
+import { fmtMoney, fmtDateTime } from '@/lib/format';
 
  type Setter<T> = Dispatch<SetStateAction<T>>;
  type LocationOption = { id: string; name: string; kind?: string };
  type VariantOption = { id: string; sku: string; size?: string; color_name?: string; models?: { name?: string; code?: string } | null };
 
 const money = (minor: unknown) => fmtMoney(minor);
-const date = (value: unknown) => dateTimeText(value);
+const date = (value: unknown) => fmtDateTime(value);
 const text = (value: unknown, fallback = '—') => value == null || value === '' ? fallback : String(value);
 
 export function Panel({ title, sub, tools, children }: { title: string; sub?: string; tools?: ReactNode; children: ReactNode }) {
@@ -390,7 +390,7 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
   return <><Panel title="المرتجعات والاستبدال" sub="مرتجع على فاتورة أصلية، أو استبدال: مرتجع وبديل في نفس الشاشة" tools={<button type="button" className="primary-action" disabled={dayOpen === false} title={dayOpen === false ? 'المرتجعات تُسجَّل داخل مواعيد عمل الفرع فقط' : undefined} onClick={onOpen}>تسجيل مرتجع أو استبدال</button>}><Tbl headers={['رقم المستند','الفرع','الفاتورة الأصلية','السبب','القطع','التاريخ']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.branches?.name), text(row.original_sale_id), text(row.reason), (row.return_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
     {dayOpen === false && <div className="notice" role="status">تسجيل المرتجع متاح داخل مواعيد عمل الفرع فقط{branchWindow.start ? ` (من ${String(branchWindow.start).slice(0, 5)} إلى ${String(branchWindow.end).slice(0, 5)})` : ''}. القائمة ظاهرة للقراءة، والزر يفتح من نفسه في الموعد.</div>}
     {showCreate && <Modal title={mode === 'exchange' ? 'استبدال: مرتجع وبديل' : 'تسجيل مرتجع على فاتورة أصلية'} onClose={onClose}>
-      <div className="model-row-actions" style={{marginBottom: 12}}>
+      <div className="model-row-actions mb-12">
         <button type="button" className={mode === 'return' ? 'primary-action' : 'secondary-action'} onClick={() => setMode('return')}>مرتجع فقط</button>
         <button type="button" className={mode === 'exchange' ? 'primary-action' : 'secondary-action'} onClick={() => setMode('exchange')}>استبدال (مرتجع + بديل)</button>
       </div>
@@ -399,13 +399,13 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
         <Field label="رقم الفاتورة">
           <input value={(form as any).invoiceNo || ''} placeholder="اكتب جزءًا من رقم الفاتورة" onChange={(event) => setForm((current) => ({ ...current, invoiceNo: event.target.value, saleId: '', variant: '', quantity: '1', lines: {} } as any))}/>
         </Field>
-        <Field label="الفاتورة المختارة"><div className="form-hint" style={{margin: 0}}>{sale ? sale.invoice_no : (found || 'لم تُختر فاتورة بعد')}</div></Field>
+        <Field label="الفاتورة المختارة"><div className="form-hint m0">{sale ? sale.invoice_no : (found || 'لم تُختر فاتورة بعد')}</div></Field>
       </div>
       {suggestions.length > 0 && <div className="model-row-actions" style={{flexWrap: 'wrap'}}>
         {suggestions.map((row: any) => <button type="button" key={row.id} className="secondary-action" onClick={() => { setForm((current) => ({ ...current, saleId: row.id, invoiceNo: row.invoice_no, variant: '', quantity: '1', lines: {} } as any)); setSuggestions([]); setFound('تم العثور على الفاتورة ' + row.invoice_no); }}>{row.invoice_no} · {(Number(row.total_minor) / 100).toFixed(2)} ج.م · {row.customers?.name || 'عميل نقدي'}</button>)}
       </div>}
-      <div style={{marginTop: 12}}>
-        <table className="data-table">
+      <div className="mt-12">
+        <table className="pro-table">
           <thead><tr><th>الصنف</th><th>الكود</th><th>متبقٍ</th><th>الحصة المدفوعة للقطعة</th><th>الكمية المرتجعة</th><th></th></tr></thead>
           <tbody>{lines.map((line: any) => <tr key={line.variantId}>
             <td>{line.name || '—'}</td>
@@ -420,7 +420,7 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
       </div>
       {mode === 'exchange' && <div style={{marginTop: 16, borderTop: '1px solid #eee', paddingTop: 12}}>
         <b>البديل</b>
-        <div className="form-grid" style={{marginTop: 8}}>
+        <div className="form-grid mt-8">
           <Field label="الصنف البديل"><VariantPicker value={pickVariant} onChange={setPickVariant} placeholder="ابحث بالـ SKU أو اسم الموديل"/></Field>
           <Field label="الكمية"><input type="number" min="1" value={pickQty} onChange={(event) => setPickQty(event.target.value)}/></Field>
         </div>
@@ -433,7 +433,7 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
             setPickVariant(''); setPickQty('1');
           }}>أضف صنفًا للبديل</button>
         </div>
-        {replacementLines.length > 0 && <table className="data-table" style={{marginTop: 10}}>
+        {replacementLines.length > 0 && <table className="pro-table mt-10">
           <thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th><th></th></tr></thead>
           <tbody>{replacementLines.map((row: any, index: number) => <tr key={row.variantId + index}>
             <td>{row.variant?.models?.name || row.variant?.sku || row.variantId}</td>

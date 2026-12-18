@@ -10,6 +10,7 @@ import DeviceSettingsPanel from './device-settings-panel';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { scopeAttendancePeople } from '@/lib/attendance-scope';
 import { PERMISSION_GROUPS, groupedPermissions, permissionInfo, permissionLabel } from '@/lib/permission-labels';
+import { fmtDateTime } from '@/lib/format';
 
 /** Devices created by the demo seed (supabase/seed/demo.sql); they never check in from a real branch. */
 const DEMO_DEVICE_IDS = ['POS-DCAI','POS-DALX','POS-DTNT','POS2-DCAI','POS2-DALX','POS2-DTNT','OLDPC-DCAI','WAREHOUSE-1'];
@@ -127,11 +128,11 @@ function useAction(notify: (m: string) => void) {
 }
 const ErrorLine = ({ text }: { text: string }) => text ? <div className="notice error" role="alert">{text}</div> : null;
 function Tabs({ tabs, value, onChange }: { tabs: [string, string][]; value: string; onChange: (v: string) => void }) {
-  return <div className="tab-row" role="tablist" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
+  return <div className="tab-row row-8-wrap" role="tablist">
     {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={value === k} className={value === k ? "primary-action" : "secondary-action"} onClick={() => onChange(k)}>{l}</button>)}
   </div>;
 }
-const fdate = (v: unknown) => dateTimeText(v);
+const fdate = (v: unknown) => fmtDateTime(v);
 
 /* ============================== Approvals + roles + sensitive levels ============================== */
 export function ApprovalsPanel({ db, profile, notify }: Props) {
@@ -247,74 +248,9 @@ function Roles({ db, profile, isSuper, notify }: { db: Db; profile: { company_id
           onChange={() => setOne(role, p, !shown)} />
           {state && <small className={`cell-state ${state.state}`} role="status">{state.state === 'saving' ? 'جارٍ الحفظ…' : state.state === 'saved' ? 'محفوظة' : 'لم تُحفظ'}</small>}</td>;
       })}</tr>)}</Fragment>) : <tr><td colSpan={columns.length + 1}>لا توجد صلاحيات لعرضها.</td></tr>}</tbody></table></div>
-    <CustomRoles db={db} companyId={profile.company_id} permissions={perms} grantable={perms.filter(canGrant)} notify={notify} />
   </Box>;
 }
 
-/**
- * Custom roles: a named permission set the admin can create ("مسؤول الأونلاين"), edit and delete.
- * A custom role only adds permissions; the core role still decides branch scoping. The database refuses
- * any permission the person editing does not hold himself, so the checkbox list is filtered to those.
- */
-function CustomRoles({ db, companyId, permissions, grantable, notify }: { db: Db; companyId: string; permissions: string[]; grantable: string[]; notify: (m: string) => void }) {
-  const [rows, setRows] = useState<any[]>([]);
-  const [sets, setSets] = useState<Record<string, string[]>>({});
-  const [ready, setReady] = useState(true);
-  const [form, setForm] = useState({ name: '', branchScoped: false });
-  const [picked, setPicked] = useState<string[]>([]);
-  const [editing, setEditing] = useState<string | null>(null);
-  const { err, busy, run } = useAction(notify);
-  const load = useCallback(async () => {
-    const [rolesRes, setsRes] = await Promise.all([
-      db.from('roles').select('id,key,name_ar,branch_scoped,active,created_at').eq('company_id', companyId).order('created_at', { ascending: false }),
-      db.from('role_permission_sets').select('role_id,permission,allowed'),
-    ]);
-    if (rolesRes.error) { setReady(false); return; }
-    setReady(true); setRows(rolesRes.data || []);
-    const map: Record<string, string[]> = {};
-    for (const r of setsRes.data || []) if (r.allowed) (map[r.role_id] = [...(map[r.role_id] || []), String(r.permission)]);
-    setSets(map);
-  }, [db, companyId]);
-  useEffect(() => { void load(); }, [load]);
-  const reset = () => { setForm({ name: '', branchScoped: false }); setPicked([]); setEditing(null); };
-  const save = () => run(async () => {
-    if (picked.length === 0) throw new Error('اختر صلاحية واحدة على الأقل.');
-    if (editing) return db.rpc('set_custom_role_permissions', { p_role: editing, p_permissions: picked });
-    const name = form.name.trim();
-    if (name.length < 3) throw new Error('اكتب اسمًا للدور من ٣ أحرف على الأقل.');
-    const key = 'role_' + crypto.randomUUID().replace(/-/g,'').slice(0,16);
-    return db.rpc('create_custom_role', { p_key: key, p_name_ar: name, p_branch_scoped: form.branchScoped, p_permissions: picked });
-  }, editing ? 'تم تحديث صلاحيات الدور' : 'تم إنشاء الدور', async () => { reset(); await load(); });
-  if (!ready) return <Box title="أدوار مخصصة" sub="سمّي الدور واختار الشغل اللي يقدر يعمله الموظف."><p className="form-hint">هذه الميزة تحتاج تحديث قاعدة البيانات (migration 0036). بعد تشغيله تظهر هنا.</p></Box>;
-  return <Box title="أدوار مخصصة" sub="سمّي الدور واختار الشغل اللي يقدر يعمله الموظف. لو اخترت للموظف دورًا مخصصًا، صلاحياته تحل محل صلاحيات دوره الأساسي من غير ما توسّع نطاق فرعه. اربطه بالموظف من «حسابات الدخول».">
-    <ErrorLine text={err} />
-    {rows.length > 0 && <div className="table-scroll"><table className="pro-table"><thead><tr><th>الدور</th><th>يعمل في</th><th>الصلاحيات</th><th>الحالة</th><th /></tr></thead>
-      <tbody>{rows.map((r) => <tr key={r.id}>
-        <td>{r.name_ar}</td>
-        <td>{r.branch_scoped ? 'مقيّد بفرع' : 'على مستوى الشركة'}</td>
-        <td>{(sets[r.id] || []).length}</td>
-        <td>{r.active ? 'نشط' : 'موقوف'}</td>
-        <td style={{ display: 'flex', gap: 6 }}>
-          <button className="secondary-action" disabled={busy} onClick={() => { setEditing(r.id); setPicked(sets[r.id] || []); setForm({ name: r.name_ar, branchScoped: !!r.branch_scoped }); }}>تعديل الصلاحيات</button>
-          <button className="secondary-action" disabled={busy} onClick={() => run(() => db.rpc('delete_custom_role', { p_role: r.id }), 'تم حذف الدور', load)}>حذف</button>
-        </td></tr>)}</tbody></table></div>}
-    <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <label className="form-field"><span>اسم الدور (كما يظهر للمستخدم)</span><input required value={form.name} disabled={!!editing} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مسؤول الموقع" /></label>
-      <label className="form-field"><span>النطاق</span><select value={form.branchScoped ? '1' : '0'} disabled={!!editing} onChange={(e) => setForm({ ...form, branchScoped: e.target.value === '1' })}><option value="0">على مستوى الشركة</option><option value="1">مقيّد بفرع المستخدم</option></select></label>
-      <div className="permission-picker">
-        <p>علّم على الشغل اللي الدور يقدر يعمله. {grantable.length < permissions.length && 'القائمة تعرض الصلاحيات اللي تقدر تمنحها فقط.'}</p>
-        {groupedPermissions(grantable).map(({group,keys}) => <fieldset key={group}><legend>{group}</legend>{keys.map(p => <label key={p} className="permission-choice">
-          <input type="checkbox" checked={picked.includes(p)} onChange={() => setPicked(cur => cur.includes(p) ? cur.filter(x => x !== p) : [...cur,p])} />
-          <PermissionMeaning code={p} />
-        </label>)}</fieldset>)}
-      </div>
-      <div style={{ display: 'flex', gap: 8 }}>
-        <button className="primary-action" disabled={busy}>{editing ? 'حفظ الصلاحيات' : 'إنشاء الدور'}</button>
-        {editing && <button type="button" className="secondary-action" onClick={reset}>إلغاء التعديل</button>}
-      </div>
-    </form>
-  </Box>;
-}
 
 function Levels({ db, isSuper, notify }: { db: Db; isSuper: boolean; notify: (m: string) => void }) {
   const [rows, setRows] = useState<any[]>([]);
@@ -431,7 +367,7 @@ function Schedules({ db, profile, notify }: { db: Db; profile: Profile; notify: 
       {emp && <><Grid headers={['اليوم', 'إجازة', 'الوردية']} rows={DAYS.map((d, i) => [d,
         <input key="o" type="checkbox" checked={days[i]?.off ?? false} onChange={(e) => setDays({ ...days, [i]: { off: e.target.checked, schedule: days[i]?.schedule || '' } })} />,
         <select key="s" disabled={days[i]?.off} value={days[i]?.schedule || ''} onChange={(e) => setDays({ ...days, [i]: { off: false, schedule: e.target.value } })}><option value="">—</option>{shifts.filter((s) => s.active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>])} />
-        <button className="primary-action" disabled={busy} onClick={saveSchedule} style={{ marginTop: 12 }}>حفظ الجدول</button></>}
+        <button className="primary-action mt-12" disabled={busy} onClick={saveSchedule}>حفظ الجدول</button></>}
     </Box>
   </>;
 }
@@ -452,7 +388,7 @@ function Rules({ db, notify }: { db: Db; notify: (m: string) => void }) {
     <Grid headers={['القاعدة', 'اللون', 'النقاط', 'مفعلة', '']} rows={rows.map((r) => [RULE_LABEL[r.rule_key],
       <span key="c" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><i style={{ width: 12, height: 12, borderRadius: 6, background: COLOR_HEX[r.color], display: 'inline-block' }} />
         <select value={r.color} onChange={(e) => upd(r.rule_key, { color: e.target.value })}>{Object.entries(COLORS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></span>,
-      <input key="p" type="number" step="0.5" min={-50} max={50} value={r.points} onChange={(e) => upd(r.rule_key, { points: e.target.value })} style={{ width: 90 }} />,
+      <input key="p" type="number" step="0.5" min={-50} max={50} value={r.points} onChange={(e) => upd(r.rule_key, { points: e.target.value })} className="w-90" />,
       <input key="a" type="checkbox" checked={r.active} onChange={(e) => upd(r.rule_key, { active: e.target.checked })} />,
       <button key="s" className="primary-action" disabled={busy} onClick={() => run(() => db.rpc('save_attendance_rule', { p_rule_key: r.rule_key, p_color: r.color, p_points: Number(r.points), p_active: r.active }), 'تم حفظ القاعدة', load)}>حفظ</button>])} />
   </Box>;
@@ -512,7 +448,7 @@ function Absence({ db, profile, notify }: Props) {
   return <>
     <ErrorLine text={err} />
     <Box title="تسجيل غياب" sub="الغياب سجل مستقل بنقاطه حسب قاعدة «غياب».">
-      <div className="form-grid" style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))' }}>
+      <div className="form-grid auto-grid-160">
         <label className="form-field"><span>الموظف</span><select value={a.emp} onChange={(e) => setA({ ...a, emp: e.target.value })}><option value="">اختر…</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></label>
         <label className="form-field"><span>التاريخ</span><input type="date" lang="ar-EG" dir="rtl" value={a.date} onChange={(e) => setA({ ...a, date: e.target.value })} /></label>
         <label className="form-field"><span>النوع</span><select value={a.kind} onChange={(e) => setA({ ...a, kind: e.target.value })}><option value="unexcused">بدون عذر</option><option value="excused">بعذر</option></select></label>
@@ -521,7 +457,7 @@ function Absence({ db, profile, notify }: Props) {
       </div>
     </Box>
     <Box title="تصحيح نقاط حدث" sub="الأحداث لا تُعدل ولا تُحذف؛ التصحيح يضاف كفرق نقاط مع سبب، ويتطلب تصريحًا إن كان الشهر مغلقًا.">
-      <div className="form-grid" style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))' }}>
+      <div className="form-grid auto-grid-160">
         <div className="form-field"><span>الحدث</span><EventPicker db={db} companyId={profile.company_id} value={c.event} onChange={(id) => setC({ ...c, event: id })} /></div>
         <label className="form-field"><span>فرق النقاط</span><input type="number" step="0.5" value={c.delta} onChange={(e) => setC({ ...c, delta: e.target.value })} /></label>
         <label className="form-field"><span>السبب</span><input value={c.reason} onChange={(e) => setC({ ...c, reason: e.target.value })} /></label>
@@ -638,7 +574,7 @@ function SettingsRegistry({ db, notify }: { db: Db; notify: (m: string) => void 
   }
   return <Box title="الإعدادات المحكومة" sub="كل إعداد له حدود دنيا وعليا ونسخة مسجلة في السجل.">
     <ErrorLine text={err} />
-    <div className="subtle-note" role="status" style={{ display: 'block' }}>كل مفتاح هنا بيقول مين بيقراه فعلًا، والحالة جنبه:
+    <div className="subtle-note block" role="status">كل مفتاح هنا بيقول مين بيقراه فعلًا، والحالة جنبه:
       «مقروء» يعني فيه دالة أو تقرير في السحابة بيقراه، «بيوصل للتِل» يعني القيمة بتوصل للكاشير عبر change feed وبتتفرض هناك،
       «مُزال» يعني المفتاح اتشال. لو مفتاح مكتوب «مش موثّق» يبقى محتاج يتسجل في كتالوج الإعدادات قبل ما تعتمد عليه.</div>
     <Grid headers={['الإعداد', 'النوع', 'الحدود', 'القيمة', 'يُقرأ بواسطة', 'الحالة', '']} rows={defs.map((d) => [<span key="l">{d.label}<br /><small dir="ltr">{d.key}</small></span>, d.value_type, d.min_value != null || d.max_value != null ? <span key="b" dir="ltr">{`${d.min_value ?? '—'} → ${d.max_value ?? '—'}`}</span> : '—',
@@ -665,9 +601,9 @@ function InventoryPolicy({ db, profile, notify }: Props) {
   const toggle = (id: string) => setP({ ...p, included: p.mode === '4' ? [id] : p.included.includes(id) ? p.included.filter((x) => x !== id) : [...p.included, id] });
   return <Box title="سياسة المخزون المعروض في المتجر" sub="اختر المواقع التي يُحسب منها الرصيد المتاح للمتجر، وحد الأمان، وسلوك نفاد المقاس. التغيير يتبع مستوى الحوكمة.">
     <ErrorLine text={err} />
-    <div className="form-grid" style={{ display: 'grid', gap: 12 }}>
+    <div className="form-grid stack-12">
       <label className="form-field"><span>وضع الحساب</span><select value={p.mode} onChange={(e) => setP({ ...p, mode: e.target.value })}><option value="1">المخزن الرئيسي فقط</option><option value="2">مواقع محددة</option><option value="3">كل المواقع</option><option value="4">موقع واحد مخصص للمتجر</option></select></label>
-      {(p.mode === '2' || p.mode === '4') && <fieldset><legend>المواقع المشمولة</legend>{locs.map((l) => <label key={l.id} style={{ display: 'block' }}><input type="checkbox" checked={p.included.includes(l.id)} onChange={() => toggle(l.id)} /> {l.name}</label>)}</fieldset>}
+      {(p.mode === '2' || p.mode === '4') && <fieldset><legend>المواقع المشمولة</legend>{locs.map((l) => <label key={l.id} className="block"><input type="checkbox" checked={p.included.includes(l.id)} onChange={() => toggle(l.id)} /> {l.name}</label>)}</fieldset>}
       <label className="form-field"><span>مخزون الأمان (قطع تُخصم من المعروض)</span><input type="number" min={0} max={100} value={p.safety} onChange={(e) => setP({ ...p, safety: e.target.value })} /></label>
       <label className="form-field"><span><input type="checkbox" checked={p.hide} onChange={(e) => setP({ ...p, hide: e.target.checked })} /> إخفاء المقاسات النافدة</span></label>
       <label className="form-field"><span><input type="checkbox" checked={p.preorder} onChange={(e) => setP({ ...p, preorder: e.target.checked })} /> السماح بالطلب المسبق</span></label>

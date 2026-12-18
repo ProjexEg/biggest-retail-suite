@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import { fmtDateTime } from '@/lib/format';
 
 // What each till actually holds, reported with its heartbeat (0136). The point of this screen is that a device running on
 // a default, or one that never received a key at all, looks wrong from across the room: silent keys and a missing report
@@ -12,7 +13,7 @@ const when = (v?: string | null) => {
   if (!v) return '—';
   const d = new Date(v);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' });
+  return fmtDateTime(d);
 };
 const SOURCE: Record<string, { label: string; cls: string }> = {
   office_value: { label: 'قيمة المكتب', cls: 'state green' },
@@ -45,7 +46,7 @@ export default function DeviceSettingsPanel({ db }: { db: any }) {
   const keyCount = (r: Row) => (r.keys || []).length;
 
   return (
-    <section className="panel" style={{ marginTop: 16 }}>
+    <section className="panel mt-16">
       <header className="panel-head">
         <div>
           <h3>ما يعرفه كل جهاز</h3>
@@ -56,7 +57,7 @@ export default function DeviceSettingsPanel({ db }: { db: any }) {
 
       {error && <div className="inline-error" role="alert">{error}</div>}
 
-      <div className="stat-grid" style={{ marginBottom: 12 }}>
+      <div className="stat-grid mb-12">
         <div className="metric-card"><div className="metric-top"><span>أجهزة بتبلّغ</span></div><b>{rows.length}</b></div>
         <div className="metric-card"><div className="metric-top"><span>مفاتيح صامتة</span></div><b style={{ color: silent ? 'var(--danger, #b42318)' : undefined }}>{silent}</b></div>
         <div className="metric-card"><div className="metric-top"><span>سليمة</span></div><b>{clean}</b></div>
@@ -66,7 +67,7 @@ export default function DeviceSettingsPanel({ db }: { db: any }) {
         <div className="inline-error" role="alert">لا يوجد أي جهاز أرسل بلاغ إعدادات. أي تِل شغّال دلوقتي بيلعب بقيم افتراضية ومحدش عارف.</div>
       )}
 
-      <table className="data-table">
+      <table className="pro-table">
         <thead><tr><th>الجهاز</th><th>الفرع</th><th>آخر مزامنة</th><th>آخر تحميل كامل</th><th>مفاتيح</th><th>الحالة</th><th /></tr></thead>
         <tbody>
           {rows.map((r) => {
@@ -94,11 +95,11 @@ export default function DeviceSettingsPanel({ db }: { db: any }) {
         if (!r) return null;
         const silentKeys = r.silent_keys || [];
         return (
-          <div style={{ marginTop: 12 }}>
+          <div className="mt-12">
             {silentKeys.length > 0 && (
               <div className="inline-error" role="alert">الجهاز {r.device_id} مش واصل له: {silentKeys.join('، ')}. أي مفتاح هنا شغّال على قيمة مش من المكتب.</div>
             )}
-            <table className="data-table">
+            <table className="pro-table">
               <thead><tr><th>المفتاح</th><th>القيمة الفعلية</th><th>المصدر</th><th>الإصدار</th><th>وصل امتى</th></tr></thead>
               <tbody>
                 {(r.keys || []).slice().sort((a, b) => a.key.localeCompare(b.key)).map((v) => {
