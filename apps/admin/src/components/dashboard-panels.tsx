@@ -170,7 +170,7 @@ export function PreparedReplacement({ db, rows }: { db: any; rows: any[] }) {
   };
   return <Panel title="فاتورة بديلة مُعدّة" sub="للاستبدال: المرتجع يُسجل هنا، والبديل يُعدّ كمستند ويُطبع — والبيع نفسه يُسجَّل من جهاز الفرع.">
     <div className="form-grid">
-      <Field label="رقم الفاتورة الأصلية"><input value={invoiceNo} placeholder="WEB-… أو INV-…" onChange={(event) => setInvoiceNo(event.target.value)}/></Field>
+      <Field label="ابحث عن فاتورة لتسجيل مرتجع"><input value={invoiceNo} placeholder="WEB-… أو INV-…" onChange={(event) => setInvoiceNo(event.target.value)}/></Field>
       <Field label="البحث"><button type="button" className="secondary-action" onClick={lookUp}>ابحث عن الفاتورة</button></Field>
     </div>
     {note && <p className="form-hint">{note}</p>}

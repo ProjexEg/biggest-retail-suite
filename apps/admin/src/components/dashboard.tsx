@@ -413,7 +413,10 @@ export default function Dashboard(){
   // decides it. Until the list arrives the role keeps the screen visible, so a slow read never hides it from an admin.
   const [perms,setPerms]=useState<string[]>([]);
   useEffect(()=>{ if(!db) return; let live=true; db.rpc('caller_permissions').then(({data}:any)=>{ if(live&&Array.isArray(data)) setPerms(data.map(String)); }).catch(()=>{}); return ()=>{live=false}; },[db]);
-  const canSeeBranches=perms.length===0?['super_admin','admin'].includes(sessionRole):perms.includes('branches.view');
+  // The two roles that manage branches and accounts always see it. The permission list used to be able to hide it from
+  // them - `branches.view` missing from the matrix took the screen off the sidebar of the person whose job it is, and
+  // with it the child entry where accounts are created and passwords reset. A grant still opens it for anyone else.
+  const canSeeBranches=['super_admin','admin'].includes(sessionRole)||perms.includes('branches.view');
   const childrenOf=(item:NavItem2)=>(item.children||[]).filter(child=>child.roles.includes(sessionRole));
   const allowed=nav.filter(item=>(item.key!=='branches'||canSeeBranches)&&(item.roles.includes(sessionRole)||childrenOf(item).length>0))
     .map(item=>({ ...item, children: childrenOf(item) }));
