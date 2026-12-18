@@ -153,6 +153,7 @@ pnpm dev:store   # http://localhost:3001  ← المتجر
 ## 5) النشر على الإنترنت (ملخص)
 
 - **المتجر واللوحة (Next.js):** Vercel أو Cloudflare Pages. أضف نفس متغيرات `.env.local` في إعدادات المشروع (Environment Variables). في الإنتاج `NEXT_PUBLIC_STORE_URL` إلزامي وبـ HTTPS.
+- نفس القاعدة على `NEXT_PUBLIC_API_URL`: لو حطيته `http://` في بناء إنتاجي، المتجر بيتجاهله ويعتمد على مساره الافتراضي، والبناء بيفشل على `/_not-found` برسالة مش بتذكر السبب. خلّيه `https://` دايمًا.
 - **الـ API:** `wrangler deploy` كما في الخطوة 3.
 - بعد النشر: Supabase ← **Authentication ← URL Configuration** وأضف رابط اللوحة في Site URL/Redirect URLs.
 - راجع `docs/GO-LIVE-CHECKLIST.md` قبل فتح المتجر للعملاء.
