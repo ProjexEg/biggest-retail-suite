@@ -68,8 +68,8 @@ export default function AuthCallbackPage() {
       <h1 style={{fontSize:25,margin:'16px 0 8px',color:'#17271e'}}>إعداد كلمة مرور جديدة</h1>
       <p style={{fontSize:13,lineHeight:1.9,color:'#6f7b70'}}>{status}</p>
       {ready && <form onSubmit={savePassword} style={{display:'grid',gap:14,marginTop:22}}>
-        <label style={{display:'grid',gap:7,fontSize:12,color:'#334439'}}>كلمة مرور جديدة<input type="password" autoComplete="new-password" minLength={10} required value={password} onChange={e=>setPassword(e.target.value)} style={{padding:13,border:'1px solid #dce4dc',borderRadius:10,outlineColor:'#47745b'}}/></label>
-        <label style={{display:'grid',gap:7,fontSize:12,color:'#334439'}}>تأكيد كلمة المرور<input type="password" autoComplete="new-password" minLength={10} required value={confirm} onChange={e=>setConfirm(e.target.value)} style={{padding:13,border:'1px solid #dce4dc',borderRadius:10,outlineColor:'#47745b'}}/></label>
+        <label style={{display:'grid',gap:7,fontSize:12,color:'#334439'}}>كلمة مرور جديدة<input type="password" autoComplete="new-password" minLength={10} required value={password} onChange={e=>setPassword(e.target.value)} className="pad-13"/></label>
+        <label style={{display:'grid',gap:7,fontSize:12,color:'#334439'}}>تأكيد كلمة المرور<input type="password" autoComplete="new-password" minLength={10} required value={confirm} onChange={e=>setConfirm(e.target.value)} className="pad-13"/></label>
         <button disabled={saving} style={{border:0,borderRadius:10,padding:14,background:'#1c4c39',color:'#fff',fontWeight:700,cursor:'pointer'}}>{saving?'جارٍ الحفظ…':'حفظ كلمة المرور'}</button>
       </form>}
       {error && <p role="alert" style={{fontSize:12,color:'#a83d36',background:'#fff1ef',padding:12,borderRadius:9,marginTop:18}}>{error}</p>}
