@@ -1098,42 +1098,69 @@ app.get('/v1/storefront/public', async c => {
   }
 });
 
+// One entry per company: the store's inventory policy and the locations it reads from. Twenty seconds is short enough
+// that an office edit shows without a purge, and long enough that a busy minute pays for it once.
+const storeScopeCache = new Map<string, { at: number; policy: any; locationIds: string[] }>();
+type StoreScopeError = { code: string; status: number; message: string };
+async function resolveStoreScope(db: ReturnType<typeof dbFor>, companyId: string, env: any): Promise<{ policy: any; locationIds: string[] } | { error: StoreScopeError }> {
+  const cached = storeScopeCache.get(companyId);
+  if (cached && Date.now() - cached.at < 20_000) return { policy: cached.policy, locationIds: cached.locationIds };
+  const { data: policy, error: policyError } = await db.from('inventory_policy')
+    .select('mode,included_locations,safety_stock,hide_unavailable,allow_preorder')
+    .eq('company_id', companyId).maybeSingle();
+  if (policyError) console.error('[store] inventory_policy failed', withHint(policyError.message, env));
+  if (policyError || !policy) {
+    return { error: { code: 'INVENTORY_POLICY_NOT_CONFIGURED', status: 503, message: policyError ? 'تعذر قراءة سياسة المخزون: ' + withHint(policyError.message, env) : 'سياسة مخزون المتجر غير مهيأة.' } };
+  }
+  let locationIds: string[] = [];
+  if ([1, 2, 3, 4, 5].includes(Number(policy.mode))) {
+    let locationQuery = db.from('locations').select('id').eq('company_id', companyId).eq('active', true);
+    if (policy.mode === 1) locationQuery = locationQuery.eq('kind', 'main_warehouse');
+    if (policy.mode === 2) locationQuery = locationQuery.in('id', (policy.included_locations || []).filter((id: unknown) => typeof id === 'string'));
+    if (policy.mode === 5) locationQuery = locationQuery.eq('kind', 'branch');
+    if (policy.mode === 4) {
+      const selected = env.STORE_LOCATION_ID || policy.included_locations?.[0];
+      if (!selected || (policy.included_locations?.length && !policy.included_locations.includes(selected))) {
+        return { error: { code: 'STORE_LOCATION_NOT_CONFIGURED', status: 503, message: 'لم يتم تحديد الموقع الذي يمد المتجر بالمخزون.' } };
+      }
+      locationQuery = locationQuery.eq('id', selected);
+    }
+    const { data: locations, error: locationsError } = await locationQuery;
+    if (locationsError) return { error: { code: 'INVENTORY_LOCATIONS_UNAVAILABLE', status: 503, message: 'تعذر التحقق من مواقع المخزون.' } };
+    locationIds = (locations || []).map((location: any) => location.id);
+  }
+  locationIds = [...new Set(locationIds)];
+  if (!locationIds.length) return { error: { code: 'INVENTORY_LOCATIONS_NOT_CONFIGURED', status: 503, message: 'لا توجد مواقع مخزون نشطة مرتبطة بسياسة المتجر.' } };
+  storeScopeCache.set(companyId, { at: Date.now(), policy, locationIds });
+  return { policy, locationIds };
+}
+
 app.get('/v1/store/catalog', async c => {
   const company = await resolveStoreCompany(c.env);
   if ('error' in company) return c.json(jsonError(company.error, 503, company.message), 503);
   let db: ReturnType<typeof dbFor>;
   try { db = dbFor(c.env); } catch { return c.json(jsonError('SUPABASE_NOT_CONFIGURED', 503, 'SUPABASE_URL أو المفتاح السري غير مضبوط في .dev.vars.'), 503); }
   const companyId = company.id;
-  const { data: policy, error: policyError } = await db.from('inventory_policy')
-    .select('mode,included_locations,safety_stock,hide_unavailable,allow_preorder')
-    .eq('company_id', companyId).maybeSingle();
-  if (policyError) console.error('[store] inventory_policy failed', withHint(policyError.message, c.env));
-  if (policyError || !policy) return c.json(jsonError('INVENTORY_POLICY_NOT_CONFIGURED', 503, policyError ? 'تعذر قراءة سياسة المخزون: ' + withHint(policyError.message, c.env) : 'سياسة مخزون المتجر غير مهيأة. راجع إعدادات المخزون قبل نشر الكتالوج.'), 503);
-  let locationIds: string[] = [];
-  if (policy.mode === 1 || policy.mode === 3 || policy.mode === 2 || policy.mode === 4 || policy.mode === 5) {
-    let locationQuery = db.from('locations').select('id').eq('company_id', companyId).eq('active', true);
-    if (policy.mode === 1) locationQuery = locationQuery.eq('kind', 'main_warehouse');
-    if (policy.mode === 2) locationQuery = locationQuery.in('id', (policy.included_locations || []).filter((id: unknown) => typeof id === 'string'));
-    // Mode 5: the branches combined. Never the warehouse, never the online room.
-    if (policy.mode === 5) locationQuery = locationQuery.eq('kind', 'branch');
-    if (policy.mode === 4) {
-      const selected = c.env.STORE_LOCATION_ID || policy.included_locations?.[0];
-      if (!selected || (policy.included_locations?.length && !policy.included_locations.includes(selected))) {
-        return c.json(jsonError('STORE_LOCATION_NOT_CONFIGURED', 503, 'لم يتم تحديد الموقع الذي يمد المتجر بالمخزون.'), 503);
-      }
-      locationQuery = locationQuery.eq('id', selected);
-    }
-    const { data: locations, error: locationsError } = await locationQuery;
-    if (locationsError) return c.json(jsonError('INVENTORY_LOCATIONS_UNAVAILABLE', 503, 'تعذر التحقق من مواقع المخزون.'), 503);
-    locationIds = (locations || []).map((location: any) => location.id);
-  }
-  locationIds = [...new Set(locationIds)];
-  if (!locationIds.length) return c.json(jsonError('INVENTORY_LOCATIONS_NOT_CONFIGURED', 503, 'لا توجد مواقع مخزون نشطة مرتبطة بسياسة المتجر.'), 503);
+  // The policy and the store's locations are two small reads that change only when the office edits them, and they were
+  // two of the five round trips this endpoint paid on every request. They are resolved once and held for twenty seconds,
+  // and the catalogue query starts before they are awaited instead of after.
+  const scopePromise = resolveStoreScope(db, companyId, c.env);
+  const modelsPromise = fetchAllRows(() => db.from('models')
+    .select('id,slug,code,name,description,base_price_minor,compare_at_minor,created_at,updated_at,featured,is_new_arrival,seo_title,seo_description,audience,fit_segment,categories(name,slug,description,cover_image_url,sort_order,active,storefront_visible,updated_at),model_images(id,storage_key,alt,sort_order),variants(id,sku,size,color_code,color_name,barcode,active,price_minor)')
+    .eq('company_id', companyId).eq('active', true).eq('published', true).eq('audience', 'men').eq('fit_segment', 'big_tall').order('created_at', { ascending: false }));
+  const categoriesPromise = fetchAllRows<any>(() => db.from('categories')
+    .select('id,name,slug,description,cover_image_url,sort_order,updated_at')
+    .eq('company_id', companyId).eq('active', true).eq('storefront_visible', true)
+    .order('sort_order', { ascending: true }).order('name', { ascending: true }));
+
+  const scope = await scopePromise;
+  if ('error' in scope) return c.json(jsonError(scope.error.code, scope.error.status as any, scope.error.message), scope.error.status as any);
+  const policy = scope.policy;
+  let locationIds = scope.locationIds;
   let models: any[];
+  let publicCategories: any[];
   try {
-    models = await fetchAllRows(() => db.from('models')
-      .select('id,slug,code,name,description,base_price_minor,compare_at_minor,created_at,updated_at,featured,is_new_arrival,seo_title,seo_description,audience,fit_segment,categories(name,slug,description,cover_image_url,sort_order,active,storefront_visible,updated_at),model_images(id,storage_key,alt,sort_order),variants(id,sku,size,color_code,color_name,barcode,active,price_minor)')
-      .eq('company_id', companyId).eq('active', true).eq('published', true).eq('audience', 'men').eq('fit_segment', 'big_tall').order('created_at', { ascending: false }));
+    [models, publicCategories] = await Promise.all([modelsPromise, categoriesPromise]);
   } catch {
     return c.json(jsonError('CATALOG_UNAVAILABLE', 500), 500);
   }
@@ -1181,15 +1208,6 @@ app.get('/v1/store/catalog', async c => {
       variants: modelVariants,
     };
   }).filter((model: any) => model.variants.length && model.images.length);
-  let publicCategories: any[];
-  try {
-    publicCategories = await fetchAllRows<any>(() => db.from('categories')
-      .select('id,name,slug,description,cover_image_url,sort_order,updated_at')
-      .eq('company_id', companyId).eq('active', true).eq('storefront_visible', true)
-      .order('sort_order', { ascending: true }).order('name', { ascending: true }));
-  } catch {
-    return c.json(jsonError('CATALOG_CATEGORIES_UNAVAILABLE', 503, 'تعذر تحميل تصنيفات المتجر.'), 503);
-  }
   const categories = publicCategories.map(category => ({
     slug: category.slug, name: category.name, description: category.description || '',
     imageUrl: category.cover_image_url || '', updatedAt: category.updated_at || null,
