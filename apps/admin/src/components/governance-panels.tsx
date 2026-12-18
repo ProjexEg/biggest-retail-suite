@@ -9,7 +9,7 @@ import DeviceSettingsPanel from './device-settings-panel';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { scopeAttendancePeople } from '@/lib/attendance-scope';
 import { PERMISSION_GROUPS, groupedPermissions, permissionInfo, permissionLabel } from '@/lib/permission-labels';
-import { fmtDateTime } from '@/lib/format';
+import { fmtDateTime, fmtTime } from '@/lib/format';
 import { Check } from 'lucide-react';
 
 /** Devices created by the demo seed (supabase/seed/demo.sql); they never check in from a real branch. */
@@ -597,6 +597,11 @@ function CatalogUploadLimit({ db }: { db: Db }) {
 function SettingsRegistry({ db, notify }: { db: Db; notify: (m: string) => void }) {
   const [defs, setDefs] = useState<any[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
+  // What the office had when this screen loaded, so the confirmation can name the value that was replaced rather
+  // than just saying "saved"; and which rows this session actually wrote, so a save that landed on the wrong row
+  // is visible on that row instead of only in a banner that clears itself after four seconds.
+  const [loaded, setLoaded] = useState<Record<string, string>>({});
+  const [saved, setSaved] = useState<Record<string, string>>({});
   const { err, busy, run } = useAction(notify);
   const load = useCallback(async () => {
     const d = await db.from('setting_definitions').select('key,label,value_type,min_value,max_value,default_value').order('key');
@@ -611,7 +616,7 @@ function SettingsRegistry({ db, notify }: { db: Db; notify: (m: string) => void 
       const raw = latest.has(x.key) ? latest.get(x.key) : x.default_value;
       out[x.key] = typeof raw === 'string' ? raw : JSON.stringify(raw);
     }
-    setDefs(list); setValues(out);
+    setDefs(list); setValues(out); setLoaded(out);
   }, [db]);
   useEffect(() => { void load(); }, [load]);
   function parse(def: any, raw: string): unknown {
@@ -632,7 +637,17 @@ function SettingsRegistry({ db, notify }: { db: Db; notify: (m: string) => void 
         : <input key="v" dir="ltr" value={values[d.key] ?? ''} onChange={(e) => setValues({ ...values, [d.key]: e.target.value })} />,
       <small key="a" style={{ color: CONSUMERS[d.key]?.state === 'removed' ? '#8a938b' : CONSUMERS[d.key] ? '#426b50' : '#b42318', whiteSpace: 'normal', maxWidth: 280, display: 'inline-block' }}>{consumerFor(d.key).text}</small>,
       <span key="b" className={`state ${CONSUMERS[d.key]?.state === 'wired' ? 'green' : CONSUMERS[d.key]?.state === 'till' ? 'amber' : 'grey'}`}>{consumerFor(d.key).state}</span>,
-      <button key="s" className="primary-action" disabled={busy} onClick={() => run(async () => { const v = parse(d, values[d.key] ?? ''); return db.rpc('set_setting', { p_key: d.key, p_value: v }); }, 'تم حفظ الإعداد', load)}>حفظ</button>])} empty="لا توجد إعدادات معرفة." />
+      <span key="s" style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+        <button className="primary-action" disabled={busy} onClick={() => {
+          const key = d.key;
+          const before = loaded[key];
+          const after = values[key] ?? '';
+          void run(async () => { const v = parse(d, after); return db.rpc('set_setting', { p_key: key, p_value: v }); },
+            'تم حفظ ' + key + ': من ' + (before === undefined ? '—' : before) + ' إلى ' + after,
+            async () => { setSaved((m) => ({ ...m, [key]: new Date().toISOString() })); await load(); });
+        }}>حفظ</button>
+        {saved[d.key] && <small role="status" className="subtle-note" style={{ whiteSpace: 'nowrap' }}>آخر حفظ {fmtTime(saved[d.key])}</small>}
+      </span>])} empty="لا توجد إعدادات معرفة." />
   </Box>;
 }
 
