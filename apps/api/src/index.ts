@@ -1146,6 +1146,9 @@ async function resolveStoreScope(db: ReturnType<typeof dbFor>, companyId: string
 // database keeps (on hand minus live holds) less the company's safety stock, which exists to keep pieces for the shop.
 // A branch account and the till read the same balance without the safety stock, because a piece in the shop is theirs
 // to sell; the two numbers answer two different questions and each screen now says which one it shows.
+// The one definition of what the shop can sell: available_quantity (on hand minus live holds) minus the policy's
+// safety stock. apps/admin/src/lib/availability.ts carries the same function so the console shows the shop's number
+// instead of a second definition that reads 1 where the shop reads sold out. Change one, change both.
 const sellableOnline = (available: unknown, safety: unknown) => Math.max(0, Number(available || 0) - Math.max(0, Number(safety || 0)));
 
 app.get('/v1/store/catalog', async c => {

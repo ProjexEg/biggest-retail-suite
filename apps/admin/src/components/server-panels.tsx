@@ -1,6 +1,7 @@
 'use client';
 
 import { scopedAttendanceFilters, attendanceScope, type AttendanceProfile } from '@/lib/attendance-scope';
+import { heldBackBySafety, sellableOnline } from '@/lib/availability';
 import { permissionLabel, permissionInfo } from '@/lib/permission-labels';
 import { isOnlineBranch } from '@/lib/branches';
 import { useEffect, useState } from 'react';
@@ -292,6 +293,15 @@ export function AuditPanel({ db, companyId, role }: { db: any; companyId: string
 const TRANSFER_STATUS: Record<string, string> = { draft: 'مسودة', approved: 'معتمد', preparing: 'قيد التجهيز', in_transit: 'قيد التوصيل', partially_received: 'استلام جزئي', completed: 'مستلم', cancelled: 'مرفوض' };
 
 export function StockTable({ db, companyId, locations, locationIds, hideLocationFilter, refreshKey, role, ready }: { db: any; companyId: string; locations: { id: string; name: string }[]; locationIds?: string[]; hideLocationFilter?: boolean; refreshKey: number; role: string; ready?: boolean }) {
+  // U3/P3: the store sells `available - safety_stock`. Reading the policy here means the console can show the same
+  // number the shop shows, instead of a second definition that reads 1 where the shop reads sold out.
+  const [safety, setSafety] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    db.from('inventory_policy').select('safety_stock').eq('company_id', companyId).maybeSingle()
+      .then((res: any) => { if (!cancelled) setSafety(Number(res.data?.safety_stock || 0)); });
+    return () => { cancelled = true; };
+  }, [db, companyId, refreshKey]);
   const columns: Col[] = [
     { key: 'loc', header: 'الموقع', render: (r) => dash(r.locations?.name), exportValue: (r) => r.locations?.name },
     { key: 'sku', header: 'SKU', render: (r) => <b className="code-text">{dash(r.variants?.sku)}</b>, exportValue: (r) => r.variants?.sku },
@@ -300,6 +310,13 @@ export function StockTable({ db, companyId, locations, locationIds, hideLocation
     { key: 'on', header: 'الرصيد الفعلي', sort: 'on_hand', render: (r) => <span className={Number(r.on_hand) <= 0 ? 'score-negative' : ''}>{Number(r.on_hand || 0)}</span>, exportValue: (r) => Number(r.on_hand || 0) },
     { key: 'res', header: 'المحجوز', sort: 'reserved', render: (r) => Number(r.reserved || 0), exportValue: (r) => Number(r.reserved || 0) },
     { key: 'av', header: 'المتاح للبيع (الفعلي − المحجوز)', sort: 'available_quantity', render: (r) => <b>{Number(r.available_quantity ?? (Number(r.on_hand || 0) - Number(r.reserved || 0)))}</b>, exportValue: (r) => Number(r.available_quantity ?? 0) },
+    { key: 'online', header: 'المتاح أونلاين (بعد احتياطي المتجر)', sort: undefined, render: (r) => {
+        const avail = Number(r.available_quantity ?? (Number(r.on_hand || 0) - Number(r.reserved || 0)));
+        const online = sellableOnline(avail, safety);
+        return heldBackBySafety(avail, safety)
+          ? <span className="score-negative" title={`المتاح ${avail} ناقص احتياطي المتجر ${safety}`}>{online} <small>· موقوف باحتياطي {safety}</small></span>
+          : <span>{online}</span>;
+      }, exportValue: (r) => sellableOnline(r.available_quantity ?? 0, safety) },
     { key: 'req', header: '', render: (r) => (Number(r.available_quantity ?? (Number(r.on_hand || 0) - Number(r.reserved || 0))) > 0 ? null : <RequestFromLocation db={db} variantId={r.variant_id} toLocationId={r.location_id} />) },
   ];
   const filters: FilterDef[] = [
