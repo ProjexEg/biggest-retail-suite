@@ -6,7 +6,6 @@ import { isOnlineBranch } from '@/lib/branches';
 import { useEffect, useState } from 'react';
 import {BusyButton} from './busy-button';
 import { Copy, Plus, Search, Users, X } from 'lucide-react';
-import { dateTimeText } from '@/lib/dates';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
 import VariantPicker from './variant-picker';
@@ -1094,9 +1093,14 @@ const pcError = (e: any) => {
   return m || 'تعذر تنفيذ العملية.';
 };
 
-export function PurchasingPanel({ db, companyId }: { db: any; companyId: string }) {
-  const [tab, setTab] = useState<'receipts' | 'returns' | 'counts'>('receipts');
+export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db: any; companyId: string; initialTab?: 'receipts' | 'intake' | 'returns' | 'counts' }) {
+  // One page for everything that arrives: a supplier delivery (with cost), a receipt with no supplier
+  // (the old إدخال البضائع screen), a return to the supplier, and a shelf count. All four end in the
+  // same stock ledger, so they are four tabs here instead of three sidebar entries.
+  const [tab, setTab] = useState<'receipts' | 'intake' | 'returns' | 'counts'>(initialTab);
   const [locs, setLocs] = useState<any[]>([]);
+  const [allLocs, setAllLocs] = useState<any[]>([]);
+  const [i, setI] = useState({ location: '', variant: '', qty: '1', reason: '' });
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [refresh, setRefresh] = useState(0);
   const [err, setErr] = useState('');
@@ -1116,6 +1120,10 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
       .then((res: any) => setLocs(res.data || []));
     void db.from('suppliers').select('id,name').eq('company_id', companyId).order('name')
       .then((res: any) => setSuppliers(res.data || []));
+    // A receipt with no supplier can land in any store, the central warehouse included, so this list is not
+    // the branch-only one the delivery form uses.
+    void db.from('locations').select('id,name,branch_id,kind').eq('company_id', companyId).eq('active', true).order('name')
+      .then((res: any) => setAllLocs(res.data || []));
   }, [db, companyId]);
 
   const money = (v: any) => (v == null ? '—' : fmt(Number(v) / 100));
@@ -1222,7 +1230,23 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
     setRefresh((n) => n + 1);
   }
 
-  const tabs: [typeof tab, string][] = [['receipts', 'التوريدات'], ['returns', 'مرتجعات الموردين'], ['counts', 'الجرد']];
+  async function postIntake() {
+    reset();
+    if (!i.location) return setErr('اختر المخزن المستلم.');
+    if (!i.variant) return setErr('اختر الصنف.');
+    if (!i.qty || Number(i.qty) < 1) return setErr('الكمية يجب أن تكون 1 على الأقل.');
+    setBusy(true);
+    const res = await db.rpc('post_stock_intake', {
+      p_location: i.location, p_lines: [{ variantId: i.variant, quantity: Number(i.qty) }], p_reason: i.reason || null,
+    });
+    setBusy(false);
+    if (res.error) return setErr(pcError(res.error));
+    setOk('تم ترحيل مستند الاستلام وتحديث رصيد المخزن.');
+    setI({ ...i, variant: '', qty: '1', reason: '' });
+    setRefresh((n) => n + 1);
+  }
+
+  const tabs: [typeof tab, string][] = [['receipts', 'توريد من مورد'], ['intake', 'استلام بدون مورد'], ['returns', 'مرتجعات الموردين'], ['counts', 'الجرد']];
   const branchPick = (value: string, onPick: (v: string) => void) => (
     <label className="form-field"><span>الفرع</span>
       <select value={value} onChange={(e) => onPick(e.target.value)} required>
@@ -1317,6 +1341,24 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
         </div>
       </div>
     </PcBox>}
+
+    {tab === 'intake' && <PcBox title="استلام بدون مورد" sub="بضاعة دخلت المخزن بلا مورد أو تكلفة: رقم المستند يتولّد تلقائيًا والحركة تُسجَّل في دفتر المخزون.">
+      <div className="form-grid" style={{ display: 'grid', gap: 12 }}>
+        <label className="form-field"><span>المخزن المستلم</span>
+          <select value={i.location} onChange={(e) => setI({ ...i, location: e.target.value })} required>
+            <option value="">اختر المخزن</option>
+            {allLocs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select></label>
+        {variantPick(i.variant, (v) => setI({ ...i, variant: v }))}
+        <label className="form-field"><span>الكمية</span><input type="number" min={1} step={1} value={i.qty} onChange={(e) => setI({ ...i, qty: e.target.value })} /></label>
+        <label className="form-field"><span>ملاحظات</span><input value={i.reason} onChange={(e) => setI({ ...i, reason: e.target.value })} placeholder="اختياري" /></label>
+      </div>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12 }}>
+        <BusyButton className="primary-action" busy={busy} busyLabel="جارٍ الترحيل…" onClick={postIntake}>ترحيل مستند الاستلام</BusyButton>
+      </div>
+    </PcBox>}
+
+    {tab === 'intake' && <IntakeTable db={db} companyId={companyId} locations={allLocs} refreshKey={refresh} role="admin" />}
 
     {tab === 'receipts' && <ServerTable db={db} table="purchase_receipts" base={[['company_id', 'eq', companyId]]} refreshKey={refresh}
       select="id,document_no,supplier_name,occurred_at,total_cost_minor,cashier_name,source,purchase_receipt_lines(quantity,unit_cost_minor,cost_after_minor,till_cost_after_minor,on_hand_before,on_hand_after)"

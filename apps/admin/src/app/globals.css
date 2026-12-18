@@ -833,3 +833,56 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
 .w-90{width:90px}
 .auto-grid-160{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
 @media(max-width:760px){.form-row-3{grid-template-columns:1fr}}
+/* ---- Attendance area: day board, punch, pick lists, report legend ---- */
+.att-toolbar{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.att-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;flex:1 1 520px}
+.att-tile{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;box-shadow:var(--shadow)}
+.att-tile b{font-size:26px;font-weight:700;letter-spacing:-1px;line-height:1.1}
+.att-tile span{font-size:12px;color:#6d7a71}
+.att-tile.is-in{border-color:#bfd8c7;background:#f4faf5}
+.att-tile.is-none{border-color:#ecdcb9;background:#fdf9f0}
+.att-toolbar-side{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.att-updated{font-size:12px;color:#87938b}
+.att-me-strip{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#fff;border:1px solid #d9e6dc;border-radius:14px;padding:12px 16px;box-shadow:var(--shadow)}
+.att-me-timer{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.att-me-meta{font-size:12px;color:#5c6960}
+.att-me-hint{font-size:12px;color:#8a938b;margin-inline-start:auto}
+.att-grid-pad{padding:16px 18px}
+.att-person-timer-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.att-person-timer-row small{font-size:12px;color:#8b968d}
+.att-counts{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.att-count{display:inline-flex;align-items:center;gap:5px;font-size:12px;border-radius:999px;padding:4px 9px;background:#f3f5f2;color:#5d6a61}
+.att-count b{font-size:12px}
+.att-count.green{background:#eaf4ed;color:#38714d}
+.att-count.blue{background:#e9f0fa;color:#2b5a94}
+.att-count.red{background:#faecea;color:#984a43}
+.att-count.grey{background:#eef0ed;color:#6d776f}
+.att-ops-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:16px}
+.att-punch-body{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 18px}
+.att-punch-item{display:grid;gap:3px}
+.att-punch-item span{font-size:12px;color:#87938b}
+.att-punch-item b{font-size:15px}
+.att-punch-actions{display:flex;gap:8px;margin-inline-start:auto}
+.att-form-head{padding:14px 18px 0;display:grid;gap:4px}
+.att-form-head b{font-size:12px}
+.att-form-head small{font-size:12px;color:#89948c}
+.att-pad{padding:16px 18px;display:grid;gap:12px}
+.att-close-month{grid-template-columns:150px 150px auto;align-items:end}
+.pick-list{display:grid;gap:6px;max-height:260px;overflow:auto;border:1px solid #eef1ed;border-radius:10px;padding:8px;margin:12px 0}
+.pick-row{display:flex;align-items:center;gap:10px;border:1px solid #eef1ed;background:#fff;border-radius:9px;padding:9px 11px;text-align:right;font-size:12px;color:#3f4a43}
+.pick-row:hover{border-color:#c9dbce;background:#fafcf9}
+.pick-row.is-picked{border-color:#7fab8c;background:#f2f8f3}
+.pick-row b{font-size:12px}
+.pick-row small{font-size:12px;color:#87938b;margin-inline-start:auto}
+.att-report-legend{display:flex;flex-wrap:wrap;gap:8px 18px;padding:14px 18px 10px}
+.att-report-legend span{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#5d6a61}
+.att-report-legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.att-report-note{padding:0 18px 16px;font-size:12px;color:#8a938b;line-height:1.9;margin:0}
+@media(max-width:800px){.att-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.att-me-hint{margin-inline-start:0}.att-toolbar-side{align-items:stretch;width:100%}.att-close-month{grid-template-columns:1fr}}
+.att-picker{display:grid;gap:8px}
+.att-picker-search{display:flex;gap:8px;flex-wrap:wrap}
+.att-picker-search input{flex:1 1 200px;border:1px solid #e1e7e1;border-radius:8px;padding:10px 12px;font-size:12px;background:#fff}
+.att-pad > .primary-action,.att-pad > .secondary-action{justify-self:start;padding-inline:24px}
+.att-more{justify-self:start}
+.att-rules-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:900px){.att-rules-grid{grid-template-columns:1fr}}

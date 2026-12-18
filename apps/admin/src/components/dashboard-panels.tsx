@@ -1,5 +1,4 @@
 'use client';
-import { dateTimeText } from '@/lib/dates';
 import { PERMISSION_GROUPS, groupedPermissions, permissionInfo, permissionLabel, PERMISSION_LABELS } from '@/lib/permission-labels';
 
 import { withoutOnlineBranch } from '@/lib/branches';
@@ -503,7 +502,7 @@ export function Quotas({ table, rows, branches, variants, form, setForm, showCre
 
 export type AttendanceForm = { employee: string; event: string; source: string; reason: string };
 export function Attendance({ table, rows, employees, form, setForm, showCreate, onClose, onSave }: { table?: ReactNode; rows: any[]; employees: any[]; form: AttendanceForm; setForm: Setter<AttendanceForm>; showCreate: boolean; db: any; onClose: () => void; onSave: () => void }) {
-  return <><Panel title="الحضور والانصراف" sub="سجل زمني للأحداث مع مصدر التسجيل وسبب التعديل">{table ?? <Table headers={['الموظف','الفرع','الحدث','النقاط','مصدر التسجيل','السبب','التاريخ']} rows={rows.map((row) => [text(row.profiles?.full_name || row.employee_id), text(row.branches?.name), row.event_type === 'clock_in' ? 'حضور' : row.event_type === 'clock_out' ? 'انصراف' : text(row.event_type), Number(row.points || 0), text(row.clock_source), text(row.reason), date(row.occurred_at)])}/>}</Panel>
+  return <><Panel title="سجل الحركة" sub="كل حدث حضور وانصراف مسجل، مع مصدر التسجيل والسبب. الأحداث لا تُعدّل ولا تُحذف؛ التصحيح يُضاف كفرق نقاط من «الموظفون والحضور (إدارة)» ← «تصحيح النقاط».">{table ?? <Table headers={['الموظف','الفرع','الحدث','النقاط','مصدر التسجيل','السبب','التاريخ']} rows={rows.map((row) => [text(row.profiles?.full_name || row.employee_id), text(row.branches?.name), row.event_type === 'clock_in' ? 'حضور' : row.event_type === 'clock_out' ? 'انصراف' : text(row.event_type), Number(row.points || 0), text(row.clock_source), text(row.reason), date(row.occurred_at)])}/>}</Panel>
     {showCreate && <Modal title="تسجيل حدث حضور" onClose={onClose}><div className="form-grid"><Field label="الموظف"><SelectOptions options={employees.map((employee) => ({ id: employee.id, label: `${employee.full_name} · ${employee.role}` }))} value={form.employee} onChange={(employee) => setForm((current) => ({ ...current, employee }))} placeholder="اختر الموظف"/></Field><Field label="نوع الحدث"><select value={form.event} onChange={(event) => setForm((current) => ({ ...current, event: event.target.value }))}><option value="clock_in">تسجيل حضور</option><option value="clock_out">تسجيل انصراف</option></select></Field><Field label="مصدر التسجيل"><input value={form.source} onChange={(event) => setForm((current) => ({ ...current, source: event.target.value }))}/></Field><Field label="سبب / ملاحظة"><textarea value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field></div><button type="button" className="primary-action" disabled={!form.employee} onClick={onSave}>تسجيل الحدث <Clock3 size={16}/></button></Modal>}
   </>;
 }

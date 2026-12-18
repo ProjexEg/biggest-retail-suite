@@ -419,8 +419,8 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         {loading && rows.length === 0 && <div className="loading-line"><span />{slowLoad ? 'الاستعلام بياخد وقت أطول من المعتاد… الصفحة شغالة، استنى شوية.' : 'جارٍ التحميل…'}</div>}
       </div>
 
-      <div className="srv-pager">
-        <small>{loading && total === 0 ? 'جارٍ التحميل…' : total === 0 ? 'لا توجد سجلات' : `عرض ${fmt(from)}–${fmt(to)} من ${fmt(total)} · صفحة ${fmt(page)} من ${fmt(pages)}`}</small>
+      {total > 0 && <div className="srv-pager">
+        <small>{`عرض ${fmt(from)}–${fmt(to)} من ${fmt(total)} · صفحة ${fmt(page)} من ${fmt(pages)}`}</small>
         <div className="srv-pages">
           <button type="button" className="table-action" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)} aria-label="السابق"><ChevronRight size={14} /> السابق</button>
           {pageWindow(page, pages).map((p, i) => p === '…' ? <span key={`g${i}`} className="srv-gap">…</span> : (
@@ -431,7 +431,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         <label className="srv-size"><span>في الصفحة</span>
           <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>{pageSizes.map((s) => <option key={s} value={s}>{s}</option>)}</select>
         </label>
-      </div>
+      </div>}
     </div>
   );
 }
