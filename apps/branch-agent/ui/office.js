@@ -12,12 +12,8 @@ window.OFFICE = (function () {
     transfers: { eyebrow: 'TRANSFERS', title: 'التحويلات', hint: 'ابحث عن صنف لتطلبه من فرع تاني، وتابع الطلبات الصادرة والواردة لفرعك.' },
     sales: { eyebrow: 'SALES', title: 'الفواتير والمبيعات', hint: 'فواتير الفرع من نفس قاعدة بيانات الموقع، وطباعة أي فاتورة.' },
     returns: { eyebrow: 'RETURNS', title: 'المرتجعات والاستبدال', hint: 'سجّل مرتجع من فاتورة، وشوف كل مرتجعات الفرع.' },
-    attendance: { eyebrow: 'ATTENDANCE', title: 'الحضور والانصراف', hint: 'أحداث الحضور واحتساب النقاط وفق قواعد الجدول.' },
+    attendance: { eyebrow: 'ATTENDANCE', title: 'الحضور والورديات', hint: 'حضور الفريق ونقاطه، وورديات الكاشير ونقدية كل وردية — في شاشة واحدة.' },
     reports: { eyebrow: 'REPORTING', title: 'التقارير', hint: 'تقارير الفرع: المبيعات والأرباح، الحضور والنقاط، والمصروفات.' },
-    shifts: { eyebrow: 'SHIFTS', title: 'ورديات الكاشير', hint: 'ورديات الفرع ونقدية كل وردية.' },
-    branches: { eyebrow: 'BRANCHES', title: 'الفروع', hint: 'فروع الشركة ومخازنها.' },
-    orders: { eyebrow: 'ONLINE ORDERS', title: 'الطلبات الإلكترونية', hint: 'طلبات المتجر وحالة كل طلب — والتأكيد والتجهيز والشحن من هنا.' },
-    purchasing: { eyebrow: 'PURCHASING', title: 'المشتريات والتوريدات', hint: 'توريدات الموردين وتكلفتها، مرتجعات الموردين، والجرد.' },
     requests: { eyebrow: 'PERMISSIONS', title: 'طلب صلاحية', hint: 'اطلب الصلاحية اللي محتاجها بسببها، وتابع رد الإدارة.' },
     labels: { eyebrow: 'LABELS', title: 'ملصقات المنتجات', hint: 'اطبع ملصقات المنتج بالمقاسات اللي تختارها على طابعة الملصقات، بتصميم الإدارة.' },
     prints: { eyebrow: 'PRINT LOG', title: 'سجل الطباعة', hint: 'كل مستند اتطبع من الجهاز — وزر واحد يعيد طباعة أي واحد بنفس الرقم والمحتوى.' },
@@ -294,7 +290,9 @@ window.OFFICE = (function () {
   // way it decides on the website. A screen nobody's role holds stays hidden; a screen the role does hold opens.
   // purchasing hangs on the stock keys (a delivery and a count are stock work) and requests on nothing: every account
   // may ask for a permission, that is what the screen is for.
-  const VIEW_PERMISSIONS = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', shifts: 'shifts', reports: 'reports', branches: 'branches', orders: 'orders', purchasing: 'stock', labels: 'catalog', prints: 'sales' };
+  // The till's own screens, each on the permission the company's matrix gives it. Purchasing, the online orders and
+  // the branch list are not here: they belong to the office's screens, and he asked for a till that is only the till.
+  const VIEW_PERMISSIONS = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', reports: 'reports', labels: 'catalog', prints: 'sales' };
   /** A warehouse account is not a cashier with things hidden: it works in the warehouse. The counter screens
    *  (sell, shifts) are not its job, and its stock screen is already its own location's stock, so it lands on
    *  stock instead of on a selling screen it cannot use. */
@@ -325,11 +323,13 @@ window.OFFICE = (function () {
   });
 
   function setView(next) {
+    // The shifts screen is part of the attendance screen now; anything still asking for it lands there.
+    if (next === 'shifts') next = 'attendance';
     if (isWarehouseAccount() && !warehouseViews.has(next)) next = 'stock';
     view = next;
     void applyPermissions();
     document.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === next));
-    const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'shiftsView', 'reportsView', 'branchesView', 'ordersView', 'purchasingView', 'requestsView', 'labelsView', 'printsView'];
+    const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'reportsView', 'requestsView', 'labelsView', 'printsView'];
     sections.forEach((id) => $(id).classList.toggle('hidden', id !== `${next}View`));
     $('cartAside').classList.toggle('hidden', next !== 'sell');
     $('workspace').classList.toggle('wide', next !== 'sell');
@@ -348,15 +348,13 @@ window.OFFICE = (function () {
       else if (name === 'transfers') await loadTransfers();
       else if (name === 'sales') await loadSales();
       else if (name === 'returns') await loadReturns();
-      else if (name === 'attendance') await loadAttendance();
-      else if (name === 'reports' || name === 'branches') {
+      // One screen for the people and their drawer: the attendance events, then the shifts they opened and closed.
+      else if (name === 'attendance') { await loadAttendance(); await loadShifts(); }
+      else if (name === 'reports') {
         // The same rule the buttons use: the account's own permission set, not a role name.
         if (!viewAllowed(name, await permissionKeys())) { P.message('الحساب مش مسموح له بالشاشة دي — كلّم الإدارة.', 'error'); setView('sell'); return; }
-        if (name === 'reports') await loadReports(); else await loadBranches();
+        await loadReports();
       }
-      else if (name === 'shifts') await loadShifts();
-      else if (name === 'orders') await loadOrders();
-      else if (name === 'purchasing') await loadPurchasing();
       else if (name === 'requests') await loadRequests();
       else if (name === 'labels') await loadLabels();
       else if (name === 'prints') await loadPrints();
@@ -366,7 +364,7 @@ window.OFFICE = (function () {
   }
 
   function renderError(name, error) {
-    const target = { stock: 'stockList', transfers: 'transfersList', sales: 'salesList', returns: 'returnsList', attendance: 'attendanceList', shifts: 'shiftsList', reports: 'reportsList', branches: 'branchesList' }[name];
+    const target = { stock: 'stockList', transfers: 'transfersList', sales: 'salesList', returns: 'returnsList', attendance: 'attendanceList', shifts: 'shiftsList', reports: 'reportsList' }[name];
     if (!target) return;
     const offline = error.status === 503 || error.code === 'CLOUD_OFFLINE' || error.code === 'CLOUD_UNREACHABLE';
     $(target).innerHTML = `<tr><td colspan="9"><div class="empty"><b>${offline ? 'الشاشة دي تحتاج إنترنت' : 'تعذر تحميل البيانات'}</b>${esc(error.message || '')}<br><button class="btn small" style="margin-top:9px" onclick="window.OFFICE.reload('${name}')">إعادة المحاولة</button></div></td></tr>`;
@@ -1032,32 +1030,6 @@ window.OFFICE = (function () {
     };
   }
 
-  // --- branches --------------------------------------------------------------------------
-  async function loadBranches() {
-    const rows = await api('/v1/cloud/branches');
-    const locations = context?.locations || [];
-    // The main warehouse is a warehouse, not a branch: it is never listed here and never offered as one.
-    const branches = rows.filter((row) => !row.warehouse_only);
-    const warehouses = rows.filter((row) => row.warehouse_only);
-    const kindLabel = (location) => (location.kind === 'main_warehouse' || location.kind === 'warehouse' ? 'مخزن' : 'فرع');
-    renderPaged('branchesList', branches, (row) => {
-      const own = locations.filter((location) => location.branch_id === row.id && location.kind === 'branch');
-      return `<tr>
-        <td><span class="code">${esc(row.code || '—')}</span></td>
-        <td><b>${esc(row.name)}</b>${row.id === context?.branch?.id ? ' <span class="state green">فرعك</span>' : ''}</td>
-        <td>${row.active === false ? '<span class="state red">موقوف</span>' : '<span class="state green">نشط</span>'}</td>
-        <td>${own.map((location) => `${esc(location.name)} <small style="color:var(--muted)">(${kindLabel(location)})</small>`).join(' · ') || '—'}</td>
-      </tr>`;
-    }, '<tr><td colspan="4"><div class="empty"><b>لا فروع</b></div></td></tr>', () => loadBranches().catch(() => {}));
-    const host = pagerHost('branchesList');
-    const note = warehouses.length
-      ? `<div class="notice" style="margin-top:10px">المخزن الرئيسي: <b>${warehouses.map((w) => esc((w.warehouse_names || []).join('، ') || w.name)).join(' · ')}</b> — مخزن، مش فرع. البضاعة منه تُطلب من شاشة المخازن بزر «طلب من المخزن».</div>`
-      : '';
-    host.insertAdjacentHTML('afterend', note);
-    const previous = host.nextElementSibling;
-    if (previous && previous.classList.contains('notice') && previous !== host.nextElementSibling) previous.remove();
-  }
-
   // --- wiring ----------------------------------------------------------------------------
   $('stockSearch').addEventListener('input', () => { if (cache.stock) loadStock(false).catch(() => {}); });
   $('stockReload').onclick = () => loadStock(true).catch((error) => renderError('stock', error));
@@ -1282,104 +1254,6 @@ window.OFFICE = (function () {
   $('reportsReload').onclick = () => loadReports(true).catch(() => {});
   $('reportsCsv').onclick = reportCsv;
   bindFilters('reports', () => loadReports().catch(() => {}));
-
-  // --- online orders ---------------------------------------------------------------------
-  // The list is the company's orders; the transitions are the API's own function, and it answers with the reason
-  // when this account may not make one. The buttons are offered to whoever holds the orders key — the office decides
-  // in the matrix who that is, and the API's refusal is shown as the sentence it returns.
-  const ORDER_NEXT = { pending: ['confirmed', 'cancelled'], confirmed: ['preparing', 'cancelled'], preparing: ['shipped', 'cancelled'], shipped: ['fulfilled'] };
-  const ORDER_LABEL = { confirmed: 'تأكيد', preparing: 'تجهيز', shipped: 'شحن', fulfilled: 'تسليم', cancelled: 'إلغاء' };
-  const ORDER_STATE = { pending: ['في انتظار التأكيد', 'amber'], confirmed: ['مؤكد', 'blue'], preparing: ['قيد التجهيز', 'blue'], shipped: ['تم الشحن', 'amber'], fulfilled: ['تم التسليم', 'green'], cancelled: ['ملغي', 'red'] };
-  const PAY_STATE = { unpaid: ['غير مدفوع', 'red'], awaiting_verification: ['في انتظار التحقق', 'amber'], paid: ['مدفوع', 'green'], failed: ['فشل', 'red'], refunded: ['مسترد', 'grey'] };
-
-  async function loadOrders() {
-    const rows = await api('/v1/cloud/orders');
-    cache.orders = rows;
-    const text = ($('ordersSearch').value || '').trim().toLowerCase();
-    const status = $('ordersStatus').value;
-    const filtered = (rows || []).filter((row) => {
-      if (status && row.status !== status) return false;
-      return matches(text, `${row.order_no || ''} ${row.customers?.name || ''}`);
-    });
-    $('ordersMeta').textContent = `${(rows || []).length} طلب · ${filtered.length} معروض`;
-    renderPaged('ordersList', filtered, (row) => {
-      const [label, tone] = ORDER_STATE[row.status] || [row.status || '—', 'grey'];
-      const [payLabel, payTone] = PAY_STATE[row.payment_status] || [row.payment_status || '—', 'grey'];
-      const units = (row.online_order_lines || []).reduce((sum, line) => sum + Number(line.quantity || 0), 0);
-      const next = (ORDER_NEXT[row.status] || []).map((status2) => `<button class="btn small ${status2 === 'cancelled' ? '' : 'primary'}" data-order="${row.id}" data-status="${status2}">${ORDER_LABEL[status2]}</button>`).join(' ');
-      const print = `<button class="btn small" data-order-print="${row.id}">طباعة الورقة</button>`;
-      return `<tr><td><span class="code">${esc(row.order_no || '—')}</span></td><td>${esc(row.customers?.name || 'عميل')}</td><td>${units}</td><td>${money(row.total_minor)}</td>
-        <td><span class="state ${tone}">${esc(label)}</span></td><td><span class="state ${payTone}">${esc(payLabel)}</span></td><td>${date(row.created_at)}</td><td>${[print, next].filter(Boolean).join(' ')}</td></tr>`;
-    }, '<tr><td colspan="8"><div class="empty"><b>لا طلبات إلكترونية</b>مفيش طلبات من المتجر لحد دلوقتي.</div></td></tr>', () => loadOrders().catch(() => {}));
-  }
-
-  /** The A4 order sheet: printed from the order the API returned, so a reprint later prints the same paper. */
-  async function printOrderSheet(order) {
-    if (!order) return;
-    try {
-      const result = await window.branchConfig.printDocument(window.PRINTS.orderSheet(order, context?.company?.name), 'a4');
-      if (!result?.ok) throw new Error('تعذر إرسال ورقة الطلب للطابعة.');
-      await recordPrint('order', order.order_no, 'ورقة تجهيز وشحن الطلب', { orderId: order.id }, 'a4');
-      P.message(`طُبعت ورقة الطلب ${order.order_no}.`);
-      await loadPrints();
-    } catch (error) { P.message(error.message || 'تعذر طباعة ورقة الطلب.', 'error'); }
-  }
-
-  async function changeOrderStatus(id, status) {
-    try {
-      await api(`/v1/cloud/orders/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
-      P.message('تم تحديث حالة الطلب.');
-      await loadOrders();
-    } catch (error) { P.message(error.message, 'error'); }
-  }
-
-  // --- purchasing: deliveries, supplier returns, counts ------------------------------------
-  let purchaseTab = 'deliveries';
-  function showPurchaseTab() {
-    const panels = { deliveries: 'purchasesPanel', returns: 'supplierReturnsPanel', counts: 'countsPanel' };
-    Object.entries(panels).forEach(([key, id]) => $(id).classList.toggle('hidden', key !== purchaseTab));
-    document.querySelectorAll('[data-pur-tab]').forEach((button) => button.classList.toggle('primary', button.dataset.purTab === purchaseTab));
-  }
-
-  async function loadPurchasing() {
-    const [deliveries, returns, counts] = await Promise.all([
-      api('/v1/cloud/purchases'), api('/v1/cloud/supplier-returns'), api('/v1/cloud/stock-counts'),
-    ]);
-    cache.purchases = deliveries; cache.supplierReturns = returns; cache.stockCounts = counts;
-    renderPurchasing();
-  }
-
-  /** Only the tab in front is painted: three lists on one card would stack three pagers under each other. */
-  function renderPurchasing() {
-    showPurchaseTab();
-    const deliveries = cache.purchases || [], returns = cache.supplierReturns || [], counts = cache.stockCounts || [];
-    const text = ($('purchasingSearch').value || '').trim().toLowerCase();
-    const hit = (...values) => !text || values.some((value) => String(value || '').toLowerCase().includes(text));
-    const shownDeliveries = (deliveries || []).filter((row) => hit(row.document_no, row.supplier_name));
-    const shownReturns = (returns || []).filter((row) => hit(row.document_no, row.supplier_name));
-    const shownCounts = (counts || []).filter((row) => hit(row.count_id, row.reason));
-    $('purchasingMeta').textContent = `${deliveries.length} توريد · ${returns.length} مرتجع · ${counts.length} جرد`;
-    if (purchaseTab === 'deliveries') renderPaged('purchasesList', shownDeliveries, (row) => {
-      const units = (row.purchase_receipt_lines || []).reduce((sum, line) => sum + Number(line.quantity || 0), 0);
-      return `<tr><td><span class="code">${esc(row.document_no || '—')}</span></td><td>${esc(row.supplier_name || '—')}</td><td>${units}</td><td>${money(row.total_cost_minor)}</td><td>${esc(row.cashier_name || '—')}</td><td>${date(row.occurred_at)}</td><td class="row-actions"><button class="btn small" data-purchase-print="${esc(row.id)}">طباعة الأمر</button></td></tr>`;
-    }, '<tr><td colspan="6"><div class="empty"><b>لا توريدات</b>سجّل توريد من زر «توريد جديد».</div></td></tr>', () => loadPurchasing().catch(() => {}));
-    if (purchaseTab === 'returns') renderPaged('supplierReturnsList', shownReturns, (row) => `<tr><td><span class="code">${esc(row.document_no || '—')}</span></td><td>${esc(row.supplier_name || '—')}</td><td>${esc(row.sku || '—')}</td><td>${Number(row.quantity || 0)}</td><td>${money(row.cost_minor)}</td><td>${esc(row.reason || '—')}</td><td>${date(row.occurred_at)}</td></tr>`,
-      '<tr><td colspan="7"><div class="empty"><b>لا مرتجعات موردين</b></div></td></tr>', () => loadPurchasing().catch(() => {}));
-    if (purchaseTab === 'counts') renderPaged('countsList', shownCounts, (row) => {
-      const delta = (row.stock_count_lines || []).reduce((sum, line) => sum + Number(line.delta || 0), 0);
-      return `<tr><td><span class="code">${esc(row.count_id || '—')}</span></td><td>${esc(row.reason || '—')}</td><td>${delta > 0 ? '+' : ''}${delta}</td><td>${esc(row.cashier_name || '—')}</td><td>${date(row.occurred_at)}</td></tr>`;
-    }, '<tr><td colspan="5"><div class="empty"><b>لا جرد مسجل</b></div></td></tr>', () => loadPurchasing().catch(() => {}));
-    document.querySelectorAll('[data-purchase-print]').forEach((button) => {
-      button.onclick = async () => {
-        const row = (cache.purchases || []).find((item) => item.id === button.dataset.purchasePrint);
-        if (!row) return;
-        const result = await window.branchConfig.printDocument(window.PRINTS.purchaseOrder(row, context?.company?.name), 'a4');
-        if (!result?.ok) return P.message('تعذر إرسال أمر التوريد للطابعة.', 'error');
-        await recordPrint('purchase', row.document_no, 'أمر توريد', { receiptId: row.id }, 'a4');
-        P.message(`تم إرسال أمر التوريد ${row.document_no} للطابعة.`);
-      };
-    });
-  }
 
   // --- asking for a permission ---------------------------------------------------------------
   const REQUEST_STATE = { pending: ['في انتظار الإدارة', 'amber'], approved: ['موافق عليه', 'green'], denied: ['مرفوض', 'red'], rejected: ['مرفوض', 'red'], expired: ['انتهى', 'grey'], revoked: ['مسحوب', 'grey'] };
@@ -1665,24 +1539,6 @@ window.OFFICE = (function () {
     } catch (error) { P.message(error.message || 'تعذر حفظ الطابعة.', 'error'); }
   }
 
-  $('ordersReload').onclick = () => loadOrders().catch(() => {});
-  $('ordersList').addEventListener('click', (event) => {
-    const sheet = event.target.closest('[data-order-print]');
-    if (sheet) { void printOrderSheet((cache.orders || []).find((row) => row.id === sheet.dataset.orderPrint)); return; }
-    const button = event.target.closest('[data-order]');
-    if (button) changeOrderStatus(button.dataset.order, button.dataset.status);
-  });
-  $('ordersSearch').addEventListener('input', () => { if (cache.orders) loadOrders().catch(() => {}); });
-  $('ordersStatus').addEventListener('change', () => { if (cache.orders) loadOrders().catch(() => {}); });
-  document.querySelectorAll('[data-pur-tab]').forEach((button) => {
-    button.onclick = () => { purchaseTab = button.dataset.purTab; renderPurchasing(); };
-  });
-  $('purchasingReload').onclick = () => loadPurchasing().catch(() => {});
-  $('purchasingSearch').addEventListener('input', () => { if (cache.purchases) loadPurchasing().catch(() => {}); });
-  // The flows already exist in the stock dialog: the purchasing screen opens the same ones instead of a second copy.
-  $('newDelivery').onclick = () => window.openStock && window.openStock('receive');
-  $('newSupplierReturn').onclick = () => window.openStock && window.openStock('return');
-  $('newCount').onclick = () => window.openStock && window.openStock('count');
   $('requestsReload').onclick = () => loadRequests().catch(() => {});
   $('printsReload').onclick = () => loadPrints(true).catch(() => {});
   $('reportsPrint').onclick = () => { printReport().catch((error) => P.message(error.message || 'تعذر طباعة التقرير.', 'error')); };
