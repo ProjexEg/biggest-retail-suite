@@ -1803,6 +1803,7 @@ app.post('/v1/prints/record', (req, res) => {
   res.json({ ok: true, prints: previous + 1, reprint, staff: staff?.staff.displayName || null });
 });
 
+/** What came out of which printer, when, and by whose hand: the log the office reads when a copy is questioned. */
 app.get('/v1/prints/recent', (req, res) => {
   const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
   const kind = String(req.query.kind || '').trim();
@@ -1867,18 +1868,6 @@ app.get('/v1/labels/last', (_req, res) => {
   res.json({ set, prints });
 });
 
-/** What came out of which printer, when, and by whose hand: the log the office reads when a copy is questioned. */
-app.get('/v1/prints/recent', (req, res) => {
-  const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
-  const invoices = db.prepare('select invoice_no as ref, printed_at as at, printed_name as who, reprint from sale_prints order by printed_at desc limit ?').all(limit) as any[];
-  const labels = db.prepare("select (coalesce(product_name,'') || ' · ' || copies || ' نسخة') as ref, printed_at as at, printed_name as who, reprint from label_prints order by printed_at desc limit ?").all(limit) as any[];
-  const merged = [
-    ...invoices.map((row) => ({ kind: 'invoice', ...row })),
-    ...labels.map((row) => ({ kind: 'label', ...row })),
-  ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, limit);
-  res.json(merged);
-});
-
 app.get('/v1/print/status', (_req, res) => {
   const cfg = printerConfig();
   if (!cfg) return res.json({ configured: false });
@@ -1921,7 +1910,7 @@ app.post('/v1/print/receipt', async (req, res) => {
   if (!sale) return res.status(404).json({ error: 'SALE_NOT_FOUND' });
   const printed = printsSoFar(sale.invoice_no);
   const cap = reprintCap();
-  if (cap !== null && printed > cap) return res.status(409).json(reprintRefusal(sale.invoice_no, printed, cap));
+  if (cap !== null && printed >= cap) return res.status(409).json(reprintRefusal(sale.invoice_no, printed, cap));
   try {
     const job = buildReceiptJob(parsed.data.bitmap, cfg, { qr: sale.invoice_no });
     const result = await sendJob(job, cfg);
@@ -1955,7 +1944,7 @@ app.post('/v1/print/bitmap', async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_PRINT_JOB' });
   const printed = printsSoFar(parsed.data.invoiceNo);
   const cap = reprintCap();
-  if (cap !== null && printed > cap) return res.status(409).json(reprintRefusal(parsed.data.invoiceNo, printed, cap));
+  if (cap !== null && printed >= cap) return res.status(409).json(reprintRefusal(parsed.data.invoiceNo, printed, cap));
   try {
     const job = buildReceiptJob(parsed.data.bitmap, cfg, { qr: parsed.data.invoiceNo });
     const result = await sendJob(job, cfg);
