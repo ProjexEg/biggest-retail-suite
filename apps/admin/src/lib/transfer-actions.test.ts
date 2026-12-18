@@ -45,6 +45,15 @@ test('approve and dispatch belong to the sending side only', () => {
   assert.equal(transferActions(branch, approved, true).dispatch, false);
 });
 
+test('a draft is withdrawn by the side that wrote it, and the receiving side waits for the approval', () => {
+  const draft = { status: 'draft', from_location: 'wh', to_location: 'cairo', created_by: 'stock-keeper' };
+  assert.equal(transferActions(warehouse, draft, true).refuse, true);
+  assert.equal(transferActions(branch, draft, true).refuse, false);
+  assert.equal(transferActions(branch, { ...draft, status: 'approved' }, true).refuse, true);
+  assert.equal(transferActions(branch, { ...draft, status: 'preparing' }, true).refuse, true);
+  assert.equal(transferActions(admin, draft, true).refuse, true);
+});
+
 test('a draft is dropped by the side that wrote it, and by nobody outside the transfer', () => {
   const request = { status: 'draft', from_location: 'wh', to_location: 'cairo', created_by: 'branch-user' };
   assert.equal(transferActions(branch, request, true).remove, true);

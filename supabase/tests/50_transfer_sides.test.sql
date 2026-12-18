@@ -99,8 +99,7 @@ select t.fails(format($$select public.refuse_stock_transfer('%s','x')$$,(select 
 select t.fails(format($$select public.delete_stock_transfer('%s')$$,(select id from tr_e)),'FORBIDDEN','the warehouse cannot delete a branch-to-branch draft');
 select t.logout();
 select t.login('aaaaaaaa-0000-4000-8000-000000000050');
-select public.refuse_stock_transfer((select id from tr_e),'مش محتاجينه');
-select t.ok((select status from public.transfers where id=(select id from tr_e))='cancelled','the branch a transfer is going to may decline it');
+select t.fails(format($$select public.refuse_stock_transfer('%s','مش محتاجينه')$$,(select id from tr_e)),'ONLY_THE_SENDER_CAN_DECLINE_A_DRAFT','the receiving branch cannot decline a draft it was never sent');
 select t.logout();
 
 -- F. The branch that asked for stock can drop its own draft; the warehouse can drop one it wrote.
@@ -160,6 +159,23 @@ select t.fails(format($$select public.receive_stock_transfer('%s', jsonb_build_a
 select t.logout();
 select t.login('aaaaaaaa-0000-4000-8000-000000000005');
 select t.ok(public.receive_stock_transfer((select id from tr_j),jsonb_build_array(jsonb_build_object('variantId',(select id from side_variant),'quantity',1)))='completed','the warehouse confirms a handover into the online pool');
+select t.logout();
+
+-- L. The receiving side declines once the sender has committed, not while the sender is still writing.
+select t.login('aaaaaaaa-0000-4000-8000-000000000005');
+create temp table tr_l(id uuid);
+grant select on tr_l to public;
+insert into tr_l select public.create_stock_transfer('30000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000050','TR-SIDE-L',jsonb_build_array(jsonb_build_object('variantId',(select id from side_variant),'quantity',1)));
+select t.logout();
+select t.login('aaaaaaaa-0000-4000-8000-000000000050');
+select t.fails(format($$select public.refuse_stock_transfer('%s','x')$$,(select id from tr_l)),'ONLY_THE_SENDER_CAN_DECLINE_A_DRAFT','a draft cannot be declined by the branch it is aimed at');
+select t.logout();
+select t.login('aaaaaaaa-0000-4000-8000-000000000005');
+select public.approve_stock_transfer((select id from tr_l));
+select t.logout();
+select t.login('aaaaaaaa-0000-4000-8000-000000000050');
+select public.refuse_stock_transfer((select id from tr_l),'مش محتاجينه');
+select t.ok((select status from public.transfers where id=(select id from tr_l))='cancelled','once approved, the branch it is going to may decline it');
 select t.logout();
 
 -- K. A transfer row cannot be written by hand, so the side checks above cannot be walked around by inserting a row that
