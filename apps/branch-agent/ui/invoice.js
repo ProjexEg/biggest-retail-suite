@@ -47,7 +47,11 @@ window.INVOICE = (function () {
       ? `<td class="c"><s class="was">${money(Number((l.listPriceMinor ?? l.list_price_minor) || 0))}</s><br><b>${money(l.unitPriceMinor)}</b></td>`
       : `<td class="c">${money(l.unitPriceMinor)}</td>`);
     const rows = inv.lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(l.sku || '—')}</td><td>${esc(l.name || '—')}</td><td class="c">${esc(l.size || '—')}</td><td class="c">${esc(l.color || '—')}</td><td class="c">${Number(l.quantity || 0)}</td>${priceCell(l)}<td class="c b">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
-    const offers = offerTotals(inv.lines);
+    // One discount on the paper, as the shop keeps one: what the pieces cost before it, the discount itself - the
+    // offer and the cashier's own both inside it - and then the total.
+    const before = offerTotals(inv.lines).before;
+    const charged = inv.lines.reduce((sum, l) => sum + Number(l.unitPriceMinor || 0) * Number(l.quantity || 0), 0);
+    const oneDiscount = before - charged;
     return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(inv.invoiceNo)}</title><style>
   @page { size: A4 portrait; margin: 16mm 14mm; } * { box-sizing: border-box; }
   body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #111; margin: 0; padding: 2mm 2mm 0; font-size: 12px; line-height: 1.5; }
@@ -73,9 +77,8 @@ window.INVOICE = (function () {
     <div class="party"><span>العميل</span><b>${esc(inv.customer || 'عميل نقدي')}</b>${inv.phoneLast4 ? `<span>هاتف ينتهي بـ ${esc(inv.phoneLast4)}</span>` : ''}</div></div>
   <table><thead><tr><th class="c">#</th><th class="c">الكود</th><th>الصنف</th><th class="c">المقاس</th><th class="c">اللون</th><th class="c">الكمية</th><th class="c">السعر</th><th class="c">الإجمالي</th></tr></thead>
   <tbody>${rows || '<tr><td colspan="8" class="c">لا توجد أصناف</td></tr>'}</tbody></table>
-  <div class="totals">${offers.offer > 0 ? `<div><span>قبل خصم العروض</span><span>${money(offers.before)}</span></div>
-    <div><span>خصم العروض</span><span>${money(offers.offer)}</span></div>` : ''}<div><span>الإجمالي قبل الخصم</span><span>${money(inv.subtotalMinor)}</span></div>
-    <div><span>الخصم</span><span>${money(inv.discountMinor)}</span></div>
+  <div class="totals"><div><span>قبل الخصم</span><span>${money(before)}</span></div>
+    <div><span>الخصم</span><span>${money(oneDiscount)}</span></div>
     <div class="grand"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div>
     <div><span>المدفوع</span><span>${money(inv.paidMinor)}</span></div></div>
   <div class="foot">الفاتورة مرحّلة ولا تُعدَّل؛ أي تصحيح يتم بمرتجع مرتبط بهذه الفاتورة.</div>
@@ -85,7 +88,9 @@ window.INVOICE = (function () {
   function receiptHtml(inv, companyName) {
     // On the roll an offer is a plain line under the name, not struck text: 9px struck type is unreadable on thermal.
     const rows = inv.lines.map((l) => `<tr><td class="l"><span class="mono">${esc(l.sku || '')}</span><br><span class="sm">${esc(l.name || '')}${l.size ? ` · مقاس <span dir="ltr">${esc(l.size)}</span>` : ''}${l.color ? ' · ' + esc(l.color) : ''}</span>${offerOf(l) > 0 ? `<br><span class="sm">قبل العرض ${money(Number((l.listPriceMinor ?? l.list_price_minor) || 0))}</span>` : ''}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
-    const offers = offerTotals(inv.lines);
+    const before = offerTotals(inv.lines).before;
+    const charged = inv.lines.reduce((sum, l) => sum + Number(l.unitPriceMinor || 0) * Number(l.quantity || 0), 0);
+    const oneDiscount = before - charged;
     return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(inv.invoiceNo)}</title><style>
   @page { size: 80mm auto; margin: 3mm; } * { box-sizing: border-box; }
   body { width: 74mm; margin: 0; font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #000; font-size: 11px; }
@@ -102,7 +107,7 @@ window.INVOICE = (function () {
   <div class="no">${esc(inv.invoiceNo)}</div><div class="sub">${esc(date(inv.at))}</div>
   <div class="sub">${esc(inv.branch || '')}</div>
   <table>${rows}</table>
-  ${offers.offer > 0 ? `<div class="sub">قبل خصم العروض: ${money(offers.before)} · خصم العروض: ${money(offers.offer)}</div>` : ''}
+  ${oneDiscount > 0 ? `<div class="sub">قبل الخصم: ${money(before)} · الخصم: ${money(oneDiscount)}</div>` : ''}
   <div class="tot"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div>
   <div class="foot">${inv.customer ? esc(inv.customer) : 'عميل نقدي'} · شكرًا لتعاملكم معنا</div>
   </body></html>`;

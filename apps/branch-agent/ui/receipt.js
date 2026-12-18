@@ -110,10 +110,12 @@ for(const x of sale.lines){
   a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'x '+x.quantity,p:fmt(charged+perUnit*Number(x.quantity))});
   if(perUnit>0)a({t:'line',m:LB.discount,q:'',p:'\u200E-'+fmt(perUnit*Number(x.quantity))});
 }
+// One discount on the roll too: what the pieces cost before it, then the single figure the offer and the cashier's own
+// discount make together. A sale with no discount prints no row, exactly as before.
 const offers=offerTotals(sale.lines);
-if(offers.offer>0){a({t:'row',k:LB.beforeOffers,v:fmt(offers.before)});a({t:'row',k:LB.offerDiscount,v:'\u200E-'+fmt(offers.offer)});}
 const discountTotal=sale.lines.reduce((n,x)=>n+Number(x.discount_minor||0)*Number(x.quantity||0),0);
-if(discountTotal>0)a({t:'row',k:LB.discounts,v:'\u200E-'+fmt(discountTotal)});
+const oneDiscount=offers.offer+discountTotal;
+if(oneDiscount>0){a({t:'row',k:LB.beforeDiscount,v:fmt(offers.before)});a({t:'row',k:LB.totalDiscount,v:'\u200E-'+fmt(oneDiscount)});}
 a({t:'rule'});
 if(t.showTotal!==false)a({t:'total',k:LB.total,v:fmt(sale.total_minor)});
 if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]||p.method),v:fmt(p.amount_minor)});
@@ -121,7 +123,7 @@ a({t:'rule',d:0});
 for(const f of (t.footer||[])){const line=footerLine(f,t);if(line)a({t:'foot',x:line});}
 const d=draw(L,W,M);return pack(d.cv,W,d.H);}
 LB.opened='فتح الوردية';LB.closed='إغلاق الوردية';LB.opening='رصيد الافتتاح';LB.cashSales='المبيعات النقدية';LB.expected='النقدية المتوقعة';LB.actual='النقدية الفعلية';LB.variance='الفرق';LB.reportTitle='تقرير إغلاق الوردية';LB.cashier='فتحها';LB.closedBy='أغلقها';LB.drop='توريد للخزنة';LB.payout='دفع لمورد';LB.topup='إضافة للدرج';LB.expense='مصروف';LB.customer='العميل';LB.copy='نسخة - إعادة طباعة';
-LB.beforeOffers='قبل خصم العروض';LB.offerDiscount='خصم العروض';LB.beforeOffer='قبل العرض';
+LB.beforeDiscount='قبل الخصم';LB.totalDiscount='الخصم';LB.beforeOffer='قبل العرض';
 LB.void='فاتورة ملغية';LB.voidWhy='سبب الإلغاء';LB.discount='خصم';LB.discounts='إجمالي الخصم';
 LB.returnTitle='إيصال مرتجع';LB.returnNo='رقم المرتجع';LB.original='الفاتورة الأصلية';LB.reason='السبب';LB.refundTotal='إجمالي المبلغ المرتجع';LB.refundCash='نقدي';LB.refundCard='بطاقة';LB.takenBy='استلمه';
 
