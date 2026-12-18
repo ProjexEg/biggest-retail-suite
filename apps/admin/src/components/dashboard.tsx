@@ -538,8 +538,14 @@ export default function Dashboard(){
         // Whether the account exists is a fact the console can read for itself, so a failed create reports that fact
         // instead of a shrug: the manager needs to know if a row is sitting there before pressing the button again.
         const existsNow=async()=>{try{const r=await fetch(`${API}/v1/admin/staff/accounts`,{headers:auth,signal:AbortSignal.timeout(15000)});const b=await r.json().catch(()=>({}));return (b.rows||[]).some((row:any)=>String(row.email||'').toLowerCase()===email);}catch{return null;}};
-        let result:any={};
-        try{const response=await fetch(`${API}/v1/admin/staff/create`,{method:'POST',headers:auth,body:JSON.stringify({email:staffForm.email,fullName:staffForm.fullName,password:staffForm.password,role:staffForm.role,branchId:staffForm.branchId||null})});result=await response.json().catch(()=>({}));if(response.ok){setStaffForm({email:'',fullName:'',password:'',role:'cashier',branchId:''});return result;}}catch{result={};}
+        let result:any={};let status=0;
+        try{const response=await fetch(`${API}/v1/admin/staff/create`,{method:'POST',headers:auth,body:JSON.stringify({email:staffForm.email,fullName:staffForm.fullName,password:staffForm.password,role:staffForm.role,branchId:staffForm.branchId||null})});status=response.status;result=await response.json().catch(()=>({}));if(response.ok){
+          // The account exists the moment this answers, so the employee list is re-read here instead of waiting for the
+          // next full page load: a manager who creates an account must find it in the list they created it from.
+          const {data:fresh}=await db.from('profiles').select('id,full_name,email,role,branch_id,active').eq('company_id',profile.company_id).order('full_name');
+          if(fresh)setEmployees(fresh as any);
+          setStaffForm({email:'',fullName:'',password:'',role:'cashier',branchId:''});return result;}}catch{result={};}
+        if(status===401)throw new Error('انتهت جلسة الدخول. سجّل الدخول من جديد ثم أعد المحاولة.');
         const exists=await existsNow();
         if(exists===true)throw new Error('الحساب اتعمل فعلًا وموجود في القائمة، والرسالة اللي فاتت كانت غلط. لو مش عايزه، شيله من «إدارة الدخول».');
         if(exists===false)throw new Error(result.message||result.error||'الحساب ماتعملش — مفيش صف جديد بالبريد ده. راجع البريد والباسورد وحاول تاني.');
