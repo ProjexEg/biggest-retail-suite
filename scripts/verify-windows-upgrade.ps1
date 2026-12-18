@@ -6,11 +6,15 @@ $ErrorActionPreference = 'Stop'
 $root = (Get-Location).Path
 if ($App -eq 'branch') {
   $name = 'Retail Suite Branch'
-  $previousTag = 'branch-agent-v2.9.2'
+  $tagPrefix = 'branch-agent-v'
 } else {
   $name = 'BIGGEST Local Server'
-  $previousTag = 'server-agent-v2.5.7'
+  $tagPrefix = 'server-agent-v'
 }
+# The previous installer is whatever the newest release for this program actually carries, not a tag written here by
+# hand: a hardcoded tag breaks the check the moment that release is deleted, and the failure then looks like a broken
+# installer rather than a missing download.
+$previousTag = $null
 $dir = Join-Path $env:ProgramFiles $name
 $installerPath = (Resolve-Path $Installer).Path
 function Invoke-Setup([string]$File) {
@@ -22,8 +26,12 @@ function Invoke-Setup([string]$File) {
 try {
   $prevDir = Join-Path $env:RUNNER_TEMP "$App-previous-installer"
   New-Item -ItemType Directory -Force -Path $prevDir | Out-Null
-  gh release download $previousTag --pattern '*Setup*.exe' --dir $prevDir --clobber
-  if ($LASTEXITCODE -ne 0) { throw "Cannot download previous installer: $previousTag" }
+  $candidates = @(gh release list --limit 60 --json tagName --jq '.[].tagName' | Where-Object { $_ -like "$tagPrefix*" })
+  foreach ($candidate in $candidates) {
+    gh release download $candidate --pattern '*Setup*.exe' --dir $prevDir --clobber 2>$null
+    if ($LASTEXITCODE -eq 0) { $previousTag = $candidate; break }
+  }
+  if (-not $previousTag) { throw "Cannot download previous installer: no release matching $tagPrefix carries a Setup exe" }
   $previous = @(Get-ChildItem $prevDir -File -Filter '*.exe')
   if ($previous.Count -ne 1) { throw "Expected one previous installer: $previousTag" }
   Invoke-Setup $previous[0].FullName

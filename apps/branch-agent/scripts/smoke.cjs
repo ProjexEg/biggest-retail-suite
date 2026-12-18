@@ -331,7 +331,7 @@ async function main() {
           await sleep(250);
         }
         const stock = await cdp.evaluate(`({ visible: !document.getElementById('stockView').classList.contains('hidden'), text: document.getElementById('stockList').textContent })`);
-        if (!stock.visible || !stock.text.includes('SMOKE-001') || stock.text.includes('OTHER-STOCK')) fail('warehouse stock must render its own row and exclude the other branch');
+        if (!stock.visible || !stock.text.includes('SMOKE-001') || stock.text.includes('OTHER-STOCK')) fail(`warehouse stock must render its own row and exclude the other branch (screen open: ${stock.visible}; own row present: ${stock.text.includes('SMOKE-001')}; other branch present: ${stock.text.includes('OTHER-STOCK')}; ${stock.text.trim().slice(0, 200).replace(/\s+/g, ' ')})`);
         else note('warehouse stock displayed its own row only');
         if (!await cdp.evaluate(`['shiftBtn', 'cashBtn'].every(id => document.getElementById(id).classList.contains('hidden')) && document.getElementById('returnSave').closest('.card').classList.contains('hidden')`)) fail('warehouse still offered shift, cash or new return actions');
       }
