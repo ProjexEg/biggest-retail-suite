@@ -9,6 +9,26 @@
 -- receive into it. A company-wide account (super_admin, admin) has no branch and oversees both sides, which is what it
 -- already did. Nothing changes about what receiving a transfer does to stock, only who may do it.
 
+-- The account's own place in the stock flow, used by every function that moves stock between locations. A branch login
+-- works at its branch's location, a stock keeper at the warehouse, and a company-wide account (super admin, admin) has
+-- no single place and is not restricted. The online store is nobody's home: it receives stock, it never sends any.
+create or replace function public.my_stock_location()
+returns uuid language sql stable security definer set search_path = public as $$
+  select case
+    when public.current_company_id() is null then null
+    when public.current_app_role() in ('super_admin','admin') then null
+    when public.current_app_role() = 'branch' then (
+      select l.id from public.locations l
+       where l.company_id = public.current_company_id() and l.active and l.kind = 'branch'
+         and l.branch_id = public.current_branch_id() limit 1)
+    else (
+      select l.id from public.locations l
+       where l.company_id = public.current_company_id() and l.active and l.kind = 'main_warehouse' limit 1)
+  end
+$$;
+revoke all on function public.my_stock_location() from public, anon;
+grant execute on function public.my_stock_location() to authenticated;
+
 create or replace function public.approve_stock_transfer(p_transfer uuid)
 returns void language plpgsql security definer set search_path = public as $$
 declare
@@ -17,14 +37,12 @@ declare
   available_qty bigint;
   reserved_qty bigint;
   role_name public.app_role := public.current_app_role();
-  my_branch uuid := public.current_branch_id();
+  home uuid := public.my_stock_location();
 begin
   select * into transfer_row from public.transfers
     where id = p_transfer and company_id = public.current_company_id() for update;
-  if not found or role_name not in ('super_admin','admin','stock_keeper') then raise exception 'FORBIDDEN'; end if;
-  if my_branch is not null and not exists (
-    select 1 from public.locations l where l.id = transfer_row.from_location and l.branch_id = my_branch
-  ) then raise exception 'FORBIDDEN_NOT_SENDER'; end if;
+  if not found or role_name not in ('super_admin','admin','stock_keeper','branch') then raise exception 'FORBIDDEN'; end if;
+  if home is not null and transfer_row.from_location is distinct from home then raise exception 'FORBIDDEN_NOT_SENDER'; end if;
   if transfer_row.status <> 'draft' then raise exception 'INVALID_TRANSFER_STATE'; end if;
 
   for line in select variant_id,quantity_sent from public.transfer_lines where transfer_id = p_transfer loop
@@ -51,14 +69,12 @@ declare
   ln record;
   available bigint;
   reserved bigint;
-  my_branch uuid := public.current_branch_id();
+  home uuid := public.my_stock_location();
 begin
   select * into t from public.transfers
     where id = p_transfer and company_id = public.current_company_id() for update;
-  if not found or public.current_app_role() not in ('super_admin','admin','stock_keeper') then raise exception 'FORBIDDEN'; end if;
-  if my_branch is not null and not exists (
-    select 1 from public.locations l where l.id = t.from_location and l.branch_id = my_branch
-  ) then raise exception 'FORBIDDEN_NOT_SENDER'; end if;
+  if not found or public.current_app_role() not in ('super_admin','admin','stock_keeper','branch') then raise exception 'FORBIDDEN'; end if;
+  if home is not null and t.from_location is distinct from home then raise exception 'FORBIDDEN_NOT_SENDER'; end if;
   if t.status not in ('approved','preparing') then raise exception 'TRANSFER_MUST_BE_APPROVED_FIRST'; end if;
 
   for ln in select variant_id,quantity_sent from public.transfer_lines where transfer_id = p_transfer loop
@@ -81,15 +97,13 @@ end $$;
 
 create or replace function public.receive_stock_transfer(p_transfer uuid,p_lines jsonb)
 returns text language plpgsql security definer set search_path=public as $$
-declare t public.transfers%rowtype; ln record; sent int; received int; all_done boolean; my_branch uuid := public.current_branch_id();
+declare t public.transfers%rowtype; ln record; sent int; received int; all_done boolean; home uuid := public.my_stock_location();
 begin
   select * into t from public.transfers where id=p_transfer and company_id=public.current_company_id() for update;
-  if not found or public.current_app_role() not in ('super_admin','admin','stock_keeper','branch_manager') then raise exception 'FORBIDDEN'; end if;
+  if not found or public.current_app_role() not in ('super_admin','admin','stock_keeper','branch','branch_manager') then raise exception 'FORBIDDEN'; end if;
   -- The receiving side, whoever they are: a person with a branch receives only into that branch's location. This used to
   -- be checked for branch managers only, which let a stock keeper receive a transfer he had sent out himself.
-  if my_branch is not null and not exists (select 1 from public.locations where id=t.to_location and branch_id=my_branch) then
-    raise exception 'FORBIDDEN_NOT_RECEIVER';
-  end if;
+  if home is not null and t.to_location is distinct from home then raise exception 'FORBIDDEN_NOT_RECEIVER'; end if;
   if t.status not in ('in_transit','partially_received') then raise exception 'INVALID_TRANSFER_STATE'; end if;
   for ln in select (x->>'variantId')::uuid variant_id,(x->>'quantity')::int quantity from jsonb_array_elements(p_lines) x loop
     select quantity_sent,quantity_received into sent,received from public.transfer_lines where transfer_id=p_transfer and variant_id=ln.variant_id for update;

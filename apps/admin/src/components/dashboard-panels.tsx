@@ -101,25 +101,27 @@ export function Transfers({ tableFactory, rows, locations, variants, role, myLoc
   // A transfer that left a branch and was never received leaves the sender short and the receiver waiting. Nothing
   // chases it today, so the screen says it out loud once it is more than three days old.
   const staleTransfers = (rows || []).filter((r: any) => ['dispatched', 'in_transit', 'preparing'].includes(String(r.status)) && r.created_at && Date.now() - new Date(r.created_at).getTime() > 3 * 86400000);
-  // A branch moves stock between itself and the warehouse or another branch. It can never post to
-  // another location, and the online store is not a source of stock, so those options are not offered.
+  // A transfer leaves from the account's own place and goes anywhere else. The sender is not a choice: a branch sends
+  // from its branch, a stock keeper from the warehouse, and only a company-wide account (which has no place of its own)
+  // picks the sender. The online store receives stock but never sends any, so it is offered as a destination only. The
+  // database refuses a sender that is not the account's own place, so the form is not the only guard.
   const isBranch = role === 'branch';
-  // The online store receives stock - a transfer from the warehouse to the online store is a real move the stock
-  // account makes - but it never sends any, so it is offered as a destination only.
   const transferable = locations.filter((item: any) => item.kind !== 'online');
-  const sourceOptions = isBranch ? transferable.filter((item: any) => item.id !== myLocationId) : transferable;
-  const destinationOptions = isBranch ? transferable.filter((item: any) => item.id === myLocationId) : locations;
+  const ownPlace = myLocationId || null;
+  const sourceOptions = ownPlace ? transferable.filter((item: any) => item.id === ownPlace) : transferable;
+  const destinationOptions = ownPlace ? locations.filter((item: any) => item.id !== ownPlace) : locations;
   useEffect(() => {
-    if (!showCreate || !isBranch || !myLocationId) return;
-    if (form.to !== myLocationId) setForm((current) => ({ ...current, to: myLocationId }));
-  }, [showCreate, isBranch, myLocationId]);
+    if (!showCreate || !ownPlace) return;
+    if (form.from !== ownPlace) setForm((current) => ({ ...current, from: ownPlace }));
+    if (form.to === ownPlace) setForm((current) => ({ ...current, to: '' }));
+  }, [showCreate, ownPlace]);
   return <>{staleTransfers.length > 0 && <div className="notice error" role="status">يوجد {staleTransfers.length} تحويل لم يُستلم منذ أكثر من ثلاثة أيام — راجع التحويلات المعلّقة.</div>}<Panel title="التحويلات بين المخازن والفروع" sub="مسار التحويل: مسودة ثم اعتماد ثم إرسال ثم استلام"><Tbl headers={['المستند','من','إلى','الحالة','الأصناف','الإجراءات']} rows={rows.map((row) => {
     const status = String(row.status || '').toLowerCase();
     const receiveLines = (row.transfer_lines || []).map((line: any) => ({ variantId: line.variant_id, quantity: Math.max(0, Number(line.quantity_sent || 0) - Number(line.quantity_received || 0)) })).filter((line: any) => line.quantity > 0);
     return [<b className="code-text">{text(row.document_no)}</b>, text(row.from?.name), text(row.to?.name), <Status value={row.status}/>, (row.transfer_lines || []).length,
       <div className="model-row-actions">{status === 'draft' && <button type="button" className="secondary-action" onClick={() => onApprove(row.id)}>اعتماد</button>}{['approved', 'preparing'].includes(status) && <button type="button" className="secondary-action" onClick={() => onDispatch(row.id)}>إرسال</button>}{['in_transit', 'partially_received'].includes(status) && <button type="button" className="secondary-action" disabled={!receiveLines.length} onClick={() => onReceive({ ...row, receiveLines })}>تسجيل الاستلام</button>}</div>];
   })}/></Panel>
-    {showCreate && <Modal title={isBranch ? 'طلب تحويل لمخزون فرعك' : 'إنشاء تحويل مخزني'} onClose={onClose}><div className="form-grid"><Field label="المخزن المرسل"><SelectOptions options={sourceOptions.map((item) => ({ id: item.id, label: item.name }))} value={form.from} onChange={(from) => setForm((current) => ({ ...current, from }))} placeholder="اختر المصدر"/></Field><Field label={isBranch ? 'المخزن المستلم (فرعك)' : 'المخزن المستلم'}><SelectOptions options={destinationOptions.map((item) => ({ id: item.id, label: item.name }))} value={form.to} onChange={(to) => setForm((current) => ({ ...current, to }))} placeholder="اختر الوجهة"/></Field><Field label="الصنف"><VariantPicker value={form.variant} onChange={(variant) => setForm((current) => ({ ...current, variant }))} placeholder="ابحث بالـ SKU أو الباركود أو اسم الموديل"/></Field><Field label="الكمية"><input type="number" min="1" value={form.quantity} onChange={(event) => setForm((current) => ({ ...current, quantity: event.target.value }))}/></Field></div><button type="button" className="primary-action" disabled={!form.from || !form.to || form.from === form.to || !form.variant || Number(form.quantity) < 1} onClick={onSave}>حفظ التحويل كمسودة <Truck size={16}/></button></Modal>}
+    {showCreate && <Modal title={isBranch ? 'إنشاء تحويل من فرعك' : 'إنشاء تحويل مخزني'} onClose={onClose}><div className="form-grid"><Field label="المخزن المرسل"><SelectOptions options={sourceOptions.map((item) => ({ id: item.id, label: item.name }))} value={form.from} onChange={(from) => setForm((current) => ({ ...current, from }))} placeholder="اختر المصدر"/></Field><Field label="المخزن المستلم"><SelectOptions options={destinationOptions.map((item) => ({ id: item.id, label: item.name }))} value={form.to} onChange={(to) => setForm((current) => ({ ...current, to }))} placeholder="اختر الوجهة"/></Field><Field label="الصنف"><VariantPicker value={form.variant} onChange={(variant) => setForm((current) => ({ ...current, variant }))} placeholder="ابحث بالـ SKU أو الباركود أو اسم الموديل"/></Field><Field label="الكمية"><input type="number" min="1" value={form.quantity} onChange={(event) => setForm((current) => ({ ...current, quantity: event.target.value }))}/></Field></div><button type="button" className="primary-action" disabled={!form.from || !form.to || form.from === form.to || !form.variant || Number(form.quantity) < 1} onClick={onSave}>حفظ التحويل كمسودة <Truck size={16}/></button></Modal>}
   </>;
 }
 
