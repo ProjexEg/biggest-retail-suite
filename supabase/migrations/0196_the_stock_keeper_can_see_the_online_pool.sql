@@ -1,4 +1,4 @@
--- 0196: the stock keeper can read the online store's stock.
+-- 0196: the stock keeper can read the warehouse and the online store's stock.
 --
 -- The «المحجوز» column on the stock screen reads inventory_balances.reserved, which is correct: it counts the holds live
 -- orders place on the location the store sells from. A stock keeper never saw those rows, because stock_movements
@@ -16,7 +16,7 @@ create policy company_isolation_stock on public.stock_movements for select using
     or location_id in (select l.id from public.locations l where l.branch_id = public.current_branch_id())
     or (
       public.current_app_role() = 'stock_keeper'
-      and location_id in (select l.id from public.locations l where l.company_id = public.current_company_id() and l.kind = 'online')
+      and location_id in (select l.id from public.locations l where l.company_id = public.current_company_id() and l.kind in ('main_warehouse','online'))
     )
     or (
       public.current_app_role() = 'online_manager'

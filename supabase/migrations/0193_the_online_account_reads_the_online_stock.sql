@@ -1,4 +1,8 @@
 -- 0193: the stock card on the online account's overview reads the online stock.
+--
+-- Built from the 0150 body, not 0132: `sales.training` was dropped by 0149 and the five `not training` predicates that
+-- 0132 carried were removed by 0150. Copying the older body would have created cleanly (the function is plpgsql) and
+-- then failed the moment the overview opened.
 -- The account has no branch, so the card fell through to every location's on-hand and printed a number for stock it
 -- cannot sell. It now reads the online location's available, the same pool the product page, cart and checkout use.
 -- Branch and warehouse accounts read exactly what they read before.
@@ -27,7 +31,7 @@ begin
   t := (p_to + 1)::timestamp at time zone 'Africa/Cairo';
 
   select count(*), coalesce(sum(total_minor), 0) into s_count, s_total from public.sales_unified
-   where company_id = c and not training and status = 'posted' and occurred_at >= f and occurred_at < t and (b is null or branch_id = b);
+   where company_id = c and status = 'posted' and occurred_at >= f and occurred_at < t and (b is null or branch_id = b);
 
   select coalesce(sum(rl.refund_minor), 0) into ret_total
     from public.returns rt join public.return_lines rl on rl.return_id = rt.id join public.sales s on s.id = rt.original_sale_id
@@ -38,7 +42,7 @@ begin
          coalesce(round(100.0 * count(m.cost_minor) / nullif(count(*), 0), 1), 0)
     into profit, cov
     from public.sales_unified s join public.sales_unified_lines sl on sl.sale_id = s.id and sl.source = s.source join public.variants v on v.id = sl.variant_id join public.models m on m.id = v.model_id
-   where s.company_id = c and not s.training and s.status = 'posted' and s.occurred_at >= f and s.occurred_at < t and (b is null or s.branch_id = b);
+   where s.company_id = c and s.status = 'posted' and s.occurred_at >= f and s.occurred_at < t and (b is null or s.branch_id = b);
 
   select coalesce(sum(amount_minor), 0) into exp_total from public.expenses
    where company_id = c and created_at >= f and created_at < t and (b is null or branch_id = b);
@@ -80,18 +84,18 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('date', g.d::date, 'total', coalesce(x.total, 0), 'count', coalesce(x.cnt, 0)) order by g.d), '[]'::jsonb) into series
     from generate_series(p_from, p_to, interval '1 day') g(d)
     left join (select (occurred_at at time zone 'Africa/Cairo')::date as d, sum(total_minor) as total, count(*) as cnt from public.sales_unified
-                where company_id = c and not training and status = 'posted' and occurred_at >= f and occurred_at < t and (b is null or branch_id = b) group by 1) x on x.d = g.d::date;
+                where company_id = c and status = 'posted' and occurred_at >= f and occurred_at < t and (b is null or branch_id = b) group by 1) x on x.d = g.d::date;
 
   select coalesce(jsonb_agg(jsonb_build_object('branch_id', br.id, 'name', br.name, 'total', coalesce(x.total, 0), 'count', coalesce(x.cnt, 0)) order by coalesce(x.total, 0) desc), '[]'::jsonb) into by_branch
     from public.branches br
     left join (select branch_id, sum(total_minor) as total, count(*) as cnt from public.sales_unified
-                where company_id = c and not training and status = 'posted' and occurred_at >= f and occurred_at < t group by branch_id) x on x.branch_id = br.id
+                where company_id = c and status = 'posted' and occurred_at >= f and occurred_at < t group by branch_id) x on x.branch_id = br.id
    where br.company_id = c and br.active and (b is null or br.id = b);
 
   select coalesce(jsonb_agg(z order by (z->>'revenue')::bigint desc), '[]'::jsonb) into top_models from (
     select jsonb_build_object('model', m.name, 'code', m.code, 'qty', sum(sl.quantity), 'revenue', sum(sl.quantity * sl.unit_price_minor - sl.discount_minor)) as z
       from public.sales_unified s join public.sales_unified_lines sl on sl.sale_id = s.id and sl.source = s.source join public.variants v on v.id = sl.variant_id join public.models m on m.id = v.model_id
-     where s.company_id = c and not s.training and s.status = 'posted' and s.occurred_at >= f and s.occurred_at < t and (b is null or s.branch_id = b)
+     where s.company_id = c and s.status = 'posted' and s.occurred_at >= f and s.occurred_at < t and (b is null or s.branch_id = b)
      group by m.id, m.name, m.code order by sum(sl.quantity * sl.unit_price_minor - sl.discount_minor) desc limit 5) q;
 
   return jsonb_build_object(
