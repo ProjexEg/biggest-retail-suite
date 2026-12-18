@@ -1,0 +1,8 @@
+# The PostgreSQL Windows binaries the local server carries, pinned.
+#
+# Fill this with the SHA-256 of postgresql-17.5-1-windows-x64-binaries.zip as downloaded from
+# https://get.enterprisedb.com/postgresql/ . Get it from a machine you trust:
+#   sha256sum postgresql-17.5-1-windows-x64-binaries.zip
+#   certutil -hashfile postgresql-17.5-1-windows-x64-binaries.zip SHA256
+# The build refuses to package until this line is a real hash: an unverified binary is worse than no binary.
+UNPINNED  postgresql-17.5-1-windows-x64-binaries.zip

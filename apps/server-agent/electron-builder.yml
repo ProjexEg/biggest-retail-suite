@@ -17,6 +17,12 @@ extraResources:
     to: supabase/migrations
     filter:
       - "**/*.sql"
+  # The portable PostgreSQL the server runs itself. Fetched and checksum-verified in CI into vendor/pgsql; a build
+  # without it still works, it simply asks for a database instead of carrying one.
+  - from: vendor/pgsql
+    to: pgsql
+    filter:
+      - "**/*"
 # No archive: the program runs its service as a separate plain Node process, and that process cannot read
 # a script or its dependencies from inside app.asar. Unpacking only some folders left the service unable
 # to find express and pg, so the whole program stays as real files on disk.

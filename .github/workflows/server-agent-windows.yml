@@ -30,6 +30,32 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --filter @suite/server-agent... 2>&1 | Tee-Object -FilePath ci-install.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # The shop machine will never have PostgreSQL installed by hand, so the server carries its own: the official
+      # Windows binaries, fetched from the PostgreSQL project's own host, checked against a pinned SHA-256 before a
+      # single byte of them is packaged. A mismatch fails the build rather than shipping a binary nobody verified.
+      - name: Fetch the portable PostgreSQL the server carries
+        shell: pwsh
+        run: |
+          $url = 'https://get.enterprisedb.com/postgresql/postgresql-17.5-1-windows-x64-binaries.zip'
+          # The expected hash lives in the repo, pinned once from the real download. It is deliberately not generated
+          # here: a hash computed from whatever arrived verifies nothing.
+          if (-not (Test-Path 'scripts/postgres-binaries.sha256')) { throw 'scripts/postgres-binaries.sha256 is missing: pin the hash of the PostgreSQL binaries before building.' }
+          $sha = (Get-Content 'scripts/postgres-binaries.sha256' -Raw).Trim().Split(' ')[0]
+          if ($sha -notmatch '^[0-9a-fA-F]{64}$') { throw "The pinned PostgreSQL hash is not a SHA-256: '$sha'" }
+          $zip = Join-Path $env:RUNNER_TEMP 'pgsql.zip'
+          Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $sha.ToLower()) { throw "PostgreSQL binaries checksum mismatch: $actual" }
+          Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'pgsql') -Force
+          $src = Join-Path $env:RUNNER_TEMP 'pgsql/pgsql'
+          $dst = 'apps/server-agent/vendor/pgsql'
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          foreach ($folder in @('bin', 'lib', 'share')) { Copy-Item -Recurse -Force (Join-Path $src $folder) (Join-Path $dst $folder) }
+          # The server needs the programs and their libraries, not the development headers or the documentation.
+          foreach ($junk in @('lib\pgxs', 'share\doc', 'share\man', 'bin\pgAdmin*', 'bin\stackbuilder*')) { Get-ChildItem -Recurse -Path (Join-Path $dst $junk) -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
+          $size = (Get-ChildItem -Recurse $dst | Measure-Object -Property Length -Sum).Sum
+          "vendored PostgreSQL: {0:N1} MB" -f ($size / 1MB) | Tee-Object -FilePath ci-pg.log
+
       - name: Build and package the installer
         shell: pwsh
         run: |
@@ -37,7 +63,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: List the installer that was produced
         shell: pwsh
-        run: Get-ChildItem -Recurse apps/server-agent/release -Filter *.exe | Select-Object FullName, Length
+        run: |
+          Get-ChildItem -Recurse apps/server-agent/release -Filter *.exe | Select-Object FullName, Length
+          $exe = @(Get-ChildItem apps/server-agent/release -File -Filter '*Setup*.exe')[0]
+          # The number that matters for the decision, measured rather than estimated, and printed on every build.
+          "installer size: {0:N1} MB" -f ($exe.Length / 1MB) | Tee-Object -FilePath ci-size.log
 
       - name: Verify upgrade, packaged migrations, embedded icon and uninstall
         shell: pwsh
@@ -68,6 +98,8 @@ jobs:
             ci-package.log
             ci-check.log
             ci-autostart.log
+            ci-pg.log
+            ci-size.log
           if-no-files-found: ignore
 
       - name: Read the program version

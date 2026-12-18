@@ -3,6 +3,7 @@
 // service changes: same config file in ProgramData, same PostgreSQL and pg_dump requirements.
 const { app, BrowserWindow, Tray, Menu, nativeImage, dialog, shell } = require('electron');
 const { spawn } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -101,6 +102,90 @@ function chooseBackupFolderOnFirstRun() {
   }
 }
 
+/**
+ * The database the server carries with it.
+ *
+ * A shop machine will never have PostgreSQL installed by hand, so the installer ships the official portable
+ * PostgreSQL and the program runs it itself: initdb once into the data folder with a generated superuser password,
+ * then a supervised child process on loopback. Nothing is asked of the person beyond the folder he already chose.
+ * His own database, if he has one, always wins: a configured LOCAL_DATABASE_URL is never overwritten.
+ */
+let pgChild = null;
+let pgRestartDelay = 3000;
+
+function readConfig() {
+  try { return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch { return {}; }
+}
+function writeConfig(next) {
+  try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); fs.writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2), { mode: 0o600 }); } catch (error) { bootstrapLog(`config write failed: ${error.message}`); }
+}
+function bundledPgBin() {
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'pgsql', 'bin') : '',
+    path.join(ROOT, 'vendor', 'pgsql', 'bin'),
+  ];
+  for (const dir of candidates) { if (dir && fs.existsSync(path.join(dir, process.platform === 'win32' ? 'postgres.exe' : 'postgres'))) return dir; }
+  return null;
+}
+function embeddedDbUrl(stored, port) {
+  return `postgresql://postgres:${encodeURIComponent(stored.embeddedDbPassword || '')}@127.0.0.1:${port}/postgres`;
+}
+
+function ensureEmbeddedDatabase() {
+  const stored = readConfig();
+  if (stored.embeddedDatabase === false) return;
+  if (stored.localDatabaseUrl && !String(stored.localDatabaseUrl).includes('127.0.0.1:') ) return; // his own database
+  const bin = bundledPgBin();
+  if (!bin) { logLine('embedded PostgreSQL is not in this build; the page will ask for a database'); return; }
+  const exe = (name) => path.join(bin, process.platform === 'win32' ? `${name}.exe` : name);
+  const dataDir = stored.dataDir || path.join(CONFIG_DIR, 'data');
+  const pgData = path.join(dataDir, 'pgdata');
+  const port = Number(stored.embeddedDbPort || 5433);
+  try {
+    if (!fs.existsSync(path.join(pgData, 'PG_VERSION'))) {
+      const password = crypto.randomBytes(24).toString('hex');
+      const pwfile = path.join(os.tmpdir(), `biggest-pg-${Date.now()}.txt`);
+      fs.writeFileSync(pwfile, password, { mode: 0o600 });
+      fs.mkdirSync(dataDir, { recursive: true });
+      const init = require('node:child_process').spawnSync(exe('initdb'),
+        ['-D', pgData, '-U', 'postgres', '--auth=scram-sha-256', `--pwfile=${pwfile}`, '-E', 'UTF8', '--locale=C'],
+        { encoding: 'utf8', windowsHide: true });
+      try { fs.rmSync(pwfile, { force: true }); } catch { /* the password file is deleted below in any case */ }
+      if (init.status !== 0) { logLine(`initdb failed: ${(init.stderr || init.stdout || '').slice(0, 400)}`); return; }
+      stored.embeddedDbPassword = password;
+      logLine(`embedded database created at ${pgData}`);
+    }
+    if (!stored.embeddedDbPassword) { logLine('embedded database exists but its password is missing from the config; the page asks for a database'); return; }
+    startPgProcess(exe('postgres'), pgData, port);
+    stored.embeddedDatabase = true;
+    stored.localDatabaseUrl = embeddedDbUrl(stored, port);
+    if (!stored.pgDumpPath) stored.pgDumpPath = exe('pg_dump');
+    writeConfig(stored);
+  } catch (error) { logLine(`embedded database setup failed: ${error.message}`); }
+}
+
+function startPgProcess(exePath, pgData, port) {
+  const logFile = path.join(CONFIG_DIR, 'postgres.log');
+  let stream = null;
+  try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); stream = fs.createWriteStream(logFile, { flags: 'a' }); } catch { stream = null; }
+  pgChild = spawn(exePath, ['-D', pgData, '-p', String(port), '-c', 'listen_addresses=127.0.0.1'], {
+    stdio: stream ? ['ignore', stream, stream] : 'ignore', windowsHide: true,
+  });
+  pgChild.on('exit', (code) => {
+    pgChild = null;
+    if (quitting) return;
+    logLine(`embedded PostgreSQL exited with ${code ?? 'unknown'}; restarting in ${pgRestartDelay} ms`);
+    setTimeout(() => { if (!quitting) startPgProcess(exePath, pgData, port); pgRestartDelay = Math.min(pgRestartDelay * 2, 60_000); }, pgRestartDelay);
+  });
+  logLine(`embedded PostgreSQL starting on 127.0.0.1:${port}`);
+}
+
+function stopEmbeddedDatabase() {
+  if (!pgChild) return;
+  try { if (process.platform === 'win32') spawn('taskkill', ['/pid', String(pgChild.pid), '/T', '/F'], { stdio: 'ignore' }); else pgChild.kill('SIGTERM'); } catch { /* already gone */ }
+  pgChild = null;
+}
+
 function startServer() {
   // Inside the installer the program lives in app.asar, which is an archive, not a folder: it cannot be a
   // working directory, and a plain Node process cannot run a script from inside it. The service's files
@@ -175,6 +260,7 @@ app.whenReady().then(async () => {
   if (!singleInstance) { bootstrapLog('another copy is already running; this one exits'); app.quit(); return; }
   if (BACKGROUND) {
     // Started by the machine: run the service and stay out of the way.
+    ensureEmbeddedDatabase();
     startServer();
     const ready = await waitForServer();
     logLine(ready ? 'background start: service answering' : 'background start: service did not answer yet');
@@ -183,6 +269,8 @@ app.whenReady().then(async () => {
   app.setLoginItemSettings({ openAtLogin: true });
   // Before the service starts, so the very first backup it takes already lands where he chose.
   chooseBackupFolderOnFirstRun();
+  // And before the service starts, because the service connects to it on its first breath.
+  ensureEmbeddedDatabase();
   startServer();
   const ready = await waitForServer();
   if (!ready) {
@@ -201,5 +289,5 @@ app.whenReady().then(async () => {
   tray.on('double-click', showWindow);
 });
 
-app.on('before-quit', () => { quitting = true; clearTimeout(restartTimer); try { child?.kill(); } catch {} if (tray) tray.destroy(); });
+app.on('before-quit', () => { quitting = true; clearTimeout(restartTimer); try { child?.kill(); } catch {} stopEmbeddedDatabase(); if (tray) tray.destroy(); });
 app.on('window-all-closed', () => {});
