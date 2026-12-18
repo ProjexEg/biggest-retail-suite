@@ -214,7 +214,10 @@ window.OFFICE = (function () {
   // Every screen the website gives the warehouse account, in the website's order: overview, the catalogue (with the
   // label printer under it), stock, transfers, goods in, purchasing, the online orders, and attendance. The counter's
   // two screens (sell, the print log) are the only ones that exist here alone.
-  const warehouseViews = new Set(['stock', 'transfers', 'purchasing', 'attendance']);
+  // The counter's screens are the till's alone: a stock keeper does not sell retail, and holding a sales key does not
+  // turn him into a cashier. Everything else follows the company's matrix, the same as on the website - there is no
+  // second list of screens here to fall out of step with it.
+  const counterViews = new Set(['sell', 'sales', 'returns']);
 
   // The company's matrix is the only authority over which screen opens. There used to be a second opinion here - a
   // static table of role names, copied from the web console - and wherever it disagreed with the matrix a person held
@@ -411,7 +414,7 @@ window.OFFICE = (function () {
    *  stock instead of on a selling screen it cannot use. */
   function viewAllowed(name, keys) {
     if (!name) return true;
-    if (isWarehouseAccount() && !warehouseViews.has(name)) return false;
+    if (isWarehouseAccount() && counterViews.has(name)) return false;
     // A matrix that was never read is not permission for every screen: the role's own list is the bound, and a screen
     // nobody's role names stays closed until a key says otherwise.
     return allowedWith(keys, VIEW_PERMISSIONS[name]);
@@ -444,7 +447,7 @@ window.OFFICE = (function () {
   function setView(next) {
     // The shifts screen is part of the attendance screen now; anything still asking for it lands there.
     if (next === 'shifts') next = 'attendance';
-    if (isWarehouseAccount() && !warehouseViews.has(next)) next = 'stock';
+    if (isWarehouseAccount() && counterViews.has(next)) next = 'stock';
     view = next;
     void applyPermissions();
     document.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === next));
@@ -512,7 +515,13 @@ window.OFFICE = (function () {
 
   async function loadView(name) {
     if (!session) return;
-    if (isWarehouseAccount() && !warehouseViews.has(name)) { if (view !== 'overview') setView('overview'); return; }
+    // A warehouse account that reaches for the counter lands on the first screen it can actually work, instead of a
+    // screen that stays empty under it.
+    if (isWarehouseAccount() && counterViews.has(name)) {
+      const first = [...document.querySelectorAll('.mod[data-view]')].find((button) => !button.classList.contains('hidden') && !button.disabled);
+      setView(first ? first.dataset.view : 'stock');
+      return;
+    }
     // A screen the account holds no key for is not painted at all. Without this the selling screen came back on the
     // glass after sign-in even though the nav was empty, because showing a section and hiding it were two places.
     if (!viewAllowed(name, await permissionKeys())) {

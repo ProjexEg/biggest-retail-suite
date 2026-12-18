@@ -311,16 +311,13 @@ async function main() {
       await selectSession(stockToken, 'stock_keeper');
       const shown = await visibleNav();
       note(`verified stock keeper; visible nav: ${shown.join(', ')}`);
-      // The stock keeper's menu: stock, transfers, the store's orders, attendance and labels. This fixture holds
-      // catalog.manage, so labels is there; it holds no sales key, so the print log is not.
-      // The stock keeper's menu follows his work, not one fixed list: the warehouse receives, fulfils the store's
-      // orders and moves stock. No till and no invoices. The branch-location stock keeper is the same person.
-      // The stock keeper's menu as it was verified on a device: overview, models and labels, stock, transfers,
-      // intake, purchasing, the store's online orders, and attendance - and the print log too in the warehouse,
-      // where the account also holds the sales key. No till, no invoices, no returns.
-      const wanted = warehouseMode
-        ? ['overview', 'models', 'labels', 'stock', 'transfers', 'intake', 'purchasing', 'orders', 'attendance', 'prints']
-        : ['overview', 'models', 'labels', 'stock', 'transfers', 'intake', 'purchasing', 'orders', 'attendance'];
+      // The stock keeper's menu follows the company's matrix and his work: stock, transfers, receiving (purchasing),
+      // attendance, and the permissions screen every account may open. The counter's screens - the till, the invoices
+      // and the returns - are closed to him even in the warehouse, where the fixture also holds the sales key.
+      // The program carries eight screens; overview, models, labels, intake, orders and prints are not screens here
+      // any more (the catalogue and the label printer live under the office, the print log under the invoices), so
+      // this list is the menu that actually exists, not the one the older build had.
+      const wanted = ['stock', 'transfers', 'purchasing', 'attendance', 'requests'];
       if (shown.join(',') !== wanted.join(',')) fail(`expected nav ${wanted.join(', ')}; got ${shown.join(', ')}`);
       if (warehouseMode) {
         const kind = await cdp.evaluate(`window.OFFICE.context()?.location?.kind`);
