@@ -213,7 +213,11 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
     // The scope of the query is not known yet: wait, and keep saying so. Running it here is what made a stock keeper's
     // screen announce «لا توجد أرصدة» for six seconds and then fill in.
     if (!ready) { setLoading(true); return; }
-    const queryKey = [table, select, baseKey, JSON.stringify(values), debounced, JSON.stringify(sort), page, pageSize, reload, refreshKey].join('|');
+    // The resolved ids belong in the key: a search that resolves to variant ids first answers after the table has already
+    // asked its question, and without them here the answer was thrown away as a duplicate query - so typing a SKU alone
+    // showed an empty table until some other field changed and made the key different.
+    const resolvedKey = resolved ? `${resolved.term}:${resolved.ids.length}` : '';
+    const queryKey = [table, select, baseKey, JSON.stringify(values), debounced, JSON.stringify(sort), page, pageSize, reload, refreshKey, resolvedKey].join('|');
     if (lastQuery.current === queryKey) return;
     lastQuery.current = queryKey;
     const id = ++requestId.current;
