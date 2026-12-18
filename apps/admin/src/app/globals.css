@@ -926,8 +926,12 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
 /* Phones: the table stops being a scroll box inside a scrolling page. With the filters stacked above it the fixed
    52vh box left the rows below the fold while the pager sat in view, so the screen looked like an empty table. */
 @media(max-width:700px){
-  .srv-table-wrap,.table-scroll{max-height:none;overflow:visible}
-  .srv-toolbar .secondary-action,.srv-toolbar .primary-action{white-space:nowrap;flex:0 0 auto;padding:9px 11px;font-size:12px}
+  /* The wrap is a grid with a max-height and its own overflow, and the table inside it is another scroll box with a
+     max-height. Nested that way the inner box computed 8px: the table had 3791px of rows and the container showed
+     none of them. One scroll box only - the page's. */
+  .srv-table-wrap{display:block;max-height:none;overflow:visible}
+  .table-scroll,.table-scroll.srv-table,.srv-table-wrap .srv-table{max-height:none;min-height:0;overflow:visible}
+  .srv-toolbar .secondary-action,.srv-toolbar .primary-action,.srv-table-head .secondary-action,.srv-table-head .primary-action{white-space:nowrap;flex:0 0 auto;padding:8px 10px;font-size:12px}
   .srv-table-head{flex-wrap:wrap;row-gap:6px}
 }
 /* A long amount must never be cut in a stat card on a narrow phone. */
