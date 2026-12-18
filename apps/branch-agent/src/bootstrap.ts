@@ -8,8 +8,26 @@
 //  - the server snapshot cursor is stored first, so changes made during the download are replayed by the normal pull afterwards.
 import type Database from 'better-sqlite3';
 
-export type BootstrapEntity = 'models' | 'variants' | 'customers' | 'quotas' | 'settings' | 'cashboxes';
-export const BOOTSTRAP_ORDER: BootstrapEntity[] = ['models', 'variants', 'customers', 'quotas', 'settings', 'cashboxes'];
+export type BootstrapEntity = 'models' | 'variants' | 'customers' | 'quotas' | 'settings' | 'cashboxes' | 'setting_definitions' | 'settings_versions';
+
+// The two servers this program bootstraps from do not speak the same entity names, and they never did.
+//  - the office's LAN server serves settings as ONE entity called `settings`, plus `cashboxes` (apps/server-agent/src/lan.ts);
+//  - the cloud serves the office's own tables: `setting_definitions` and `settings_versions`, and no cashboxes at all
+//    (apps/api/src/index.ts).
+// Asking the cloud for `settings` was answered 400 INVALID_BOOTSTRAP_ENTITY, which the bootstrap treats as "this server
+// has no settings": every fresh till installed against the cloud came up with no discount cap, no phone-visibility rule
+// and no reprint limit, and said so only on the settings screen. The lists below are pinned by sync-contract.test.ts
+// against both servers' own literals, so the three can no longer drift apart in silence.
+export const LAN_BOOTSTRAP_ENTITIES: BootstrapEntity[] = ['models', 'variants', 'customers', 'quotas', 'settings', 'cashboxes'];
+export const CLOUD_BOOTSTRAP_ENTITIES: BootstrapEntity[] = ['models', 'variants', 'customers', 'quotas', 'setting_definitions', 'settings_versions'];
+/** The LAN dialect, and the default for a caller that does not say which server it is talking to. */
+export const BOOTSTRAP_ORDER: BootstrapEntity[] = LAN_BOOTSTRAP_ENTITIES;
+/** Every entity either server can serve, so progress markers are read whatever dialect wrote them. */
+const ALL_ENTITIES: BootstrapEntity[] = [...LAN_BOOTSTRAP_ENTITIES, ...CLOUD_BOOTSTRAP_ENTITIES];
+/** Which names to ask a given base for. The LAN server is mounted under /v1/lan. */
+export function entitiesFor(base: string): BootstrapEntity[] { return base.endsWith('/v1/lan') ? LAN_BOOTSTRAP_ENTITIES : CLOUD_BOOTSTRAP_ENTITIES; }
+/** Settings arrive as one entity on the LAN server and as two on the cloud; both count as "the settings". */
+const SETTINGS_ENTITIES: BootstrapEntity[] = ['settings', 'setting_definitions', 'settings_versions'];
 export type Counts = Record<BootstrapEntity, number>;
 
 type Session = { snapshotCursor: number; asOf: string; expected: Counts; locationId: string; startedAt: string };
@@ -21,13 +39,15 @@ export type BootstrapDeps = {
   request: (path: string, init?: { method?: string; body?: unknown }) => Promise<any>;
   deviceId: string;
   branchId: string;
+  /** Which entity names this server serves; see entitiesFor(). Defaults to the LAN dialect. */
+  entities?: BootstrapEntity[];
   /** rows subtracted from a quota because they were sold locally but not confirmed by the server yet */
   unsynced?: () => Map<string, number>;
   pageSize?: number;
   onProgress?: (p: BootstrapProgress) => void;
 };
 
-const zero = (): Counts => ({ models: 0, variants: 0, customers: 0, quotas: 0, settings: 0, cashboxes: 0 });
+const zero = (): Counts => ({ models: 0, variants: 0, customers: 0, quotas: 0, settings: 0, cashboxes: 0, setting_definitions: 0, settings_versions: 0 });
 
 export function getState(db: Database.Database, key: string) { return (db.prepare('select value from sync_state where key=?').get(key) as any)?.value as string | undefined; }
 export function setState(db: Database.Database, key: string, value: string) { db.prepare('insert into sync_state(key,value) values(?,?) on conflict(key) do update set value=excluded.value').run(key, value); }
@@ -37,7 +57,7 @@ export function resetBootstrapProgress(db: Database.Database) { deleteState(db, 
 
 export function readProgress(db: Database.Database): BootstrapProgress {
   const received = zero();
-  for (const e of BOOTSTRAP_ORDER) received[e] = Number(getState(db, `bootstrap_received_${e}`) || 0);
+  for (const e of ALL_ENTITIES) received[e] = Number(getState(db, `bootstrap_received_${e}`) || 0);
   const session = getState(db, 'bootstrap_session');
   const done = getState(db, 'bootstrapped') === '1';
   return { phase: done ? 'done' : session ? 'running' : 'idle', received, expected: session ? (JSON.parse(session) as Session).expected : undefined };
@@ -71,6 +91,34 @@ function upsertPage(deps: BootstrapDeps, entity: BootstrapEntity, items: any[], 
       on conflict(id) do update set name=excluded.name,branch_id=excluded.branch_id,active=excluded.active,updated_at=excluded.updated_at`);
     const at = new Date().toISOString();
     for (const b of items) st.run(b.id, b.name || '', b.branch_id || deps.branchId || null, b.active ? 1 : 0, at);
+  } else if (entity === 'settings_versions') {
+    // The cloud serves the office's own table: one row per version, several per key, in no promised order. Newest
+    // version wins, applied oldest-first exactly as the change feed does it in sync.ts, so a value that arrives in the
+    // bootstrap and a value that arrives later through the feed cannot disagree.
+    const stValue = db.prepare(`insert into settings(key,value,version,updated_at) values(?,?,?,?)
+      on conflict(key) do update set value=excluded.value,version=excluded.version,updated_at=excluded.updated_at
+      where excluded.version >= settings.version`);
+    const at = new Date().toISOString();
+    const ordered = [...items].sort((a, b) => Number(a?.version || 0) - Number(b?.version || 0));
+    for (const row of ordered) {
+      const key = String(row.key || '');
+      if (!key) continue;
+      const raw = row.value === undefined || row.value === null ? '' : (typeof row.value === 'string' ? row.value : JSON.stringify(row.value));
+      stValue.run(key, raw, Number(row.version || 0), row.created_at || row.updated_at || at);
+    }
+  } else if (entity === 'setting_definitions') {
+    // The definition carries the type and the default the office means, so a key nobody has set still behaves the way
+    // the office intended instead of falling back to whatever the till's own code defaults to.
+    const stDef = db.prepare(`insert into setting_definitions(key,value_type,min_value,max_value,default_value,updated_at) values(?,?,?,?,?,?)
+      on conflict(key) do update set value_type=excluded.value_type,min_value=excluded.min_value,max_value=excluded.max_value,
+        default_value=excluded.default_value,updated_at=excluded.updated_at`);
+    const at = new Date().toISOString();
+    for (const row of items) {
+      const key = String(row.key || '');
+      if (!key) continue;
+      const def = row.default_value === undefined || row.default_value === null ? null : (typeof row.default_value === 'string' ? row.default_value : JSON.stringify(row.default_value));
+      stDef.run(key, row.value_type ?? null, row.min_value ?? null, row.max_value ?? null, def, at);
+    }
   } else if (entity === 'settings') {
     // A till that installs (or re-installs) after the office set a value would otherwise never hear it: the
     // snapshot cursor sits after those rows, so the change feed never replays them. The snapshot carries both
@@ -124,7 +172,7 @@ export async function runBootstrap(deps: BootstrapDeps): Promise<void> {
     })();
   }
 
-  for (const entity of BOOTSTRAP_ORDER) {
+  for (const entity of (deps.entities ?? BOOTSTRAP_ORDER)) {
     if (getState(db, `bootstrap_done_${entity}`) === '1') continue;
     let after = getState(db, `bootstrap_after_${entity}`) || '';
     let received = Number(getState(db, `bootstrap_received_${entity}`) || 0);
@@ -140,9 +188,9 @@ export async function runBootstrap(deps: BootstrapDeps): Promise<void> {
         // Mark the entity that was actually refused. This used to set the settings flags whichever of the two was
         // missing, so a server that sent settings but not cashboxes left the settings screen saying the server never
         // sent them, and left cashboxes to be asked for again on every later bootstrap.
-        if ((entity === 'settings' || entity === 'cashboxes') && (status === 400 || status === 404)) {
+        if ((SETTINGS_ENTITIES.includes(entity) || entity === 'cashboxes') && (status === 400 || status === 404)) {
           setState(db, `bootstrap_done_${entity}`, '1');
-          if (entity === 'settings') setState(db, 'bootstrap_settings_unsupported', '1');
+          if (SETTINGS_ENTITIES.includes(entity)) setState(db, 'bootstrap_settings_unsupported', '1');
           break;
         }
         throw error;

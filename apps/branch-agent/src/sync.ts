@@ -1,5 +1,5 @@
 import { db } from './db.js';
-import { runBootstrap, readProgress } from './bootstrap.js';
+import { entitiesFor, runBootstrap, readProgress } from './bootstrap.js';
 import { apiUrl, lanUrl, syncBaseUrl, syncTarget, userAgent } from './config.js';
 import { onSyncSignal } from './sync-signal.js';
 import { loadDeviceIdentity } from './device.js';
@@ -97,6 +97,9 @@ async function bootstrap() {
 async function runBootstrapOnce(base: string, deviceId: string, branchId: string) {
   await runBootstrap({
     db, deviceId, branchId,
+    // Which entity names this server serves: the LAN server says `settings`, the cloud says `setting_definitions`
+    // plus `settings_versions`. Asking the wrong one is answered 400 and the till quietly comes up with no settings.
+    entities: entitiesFor(base),
     // The shop server serves the same bootstrap under /v1/lan/sync/bootstrap; the cloud serves it under
     // /v1/sync/bootstrap. The base says which one this is, so the path is adjusted rather than duplicated.
     request: (path, init) => {
