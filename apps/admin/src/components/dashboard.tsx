@@ -28,7 +28,16 @@ import { fmt as fmtNumber, fmtMoney } from '@/lib/format';
 // shell used to ship the whole console (panels, tables, charts, barcode and QR encoders) before the
 // first field could be typed; now they ship what they draw.
 function newClientKey(){ return (typeof crypto!=='undefined' && 'randomUUID' in crypto) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`; }
-function ScreenLoading(){return <div className="loading-line"><span/>جارٍ تحميل الشاشة…</div>}
+/**
+ * The placeholder while a screen's own code arrives. On a phone that download is the slow part of a first visit, and a
+ * bare spinner for twenty seconds reads as a dead page: it says what it is waiting for after a moment, and offers a
+ * reload once it has plainly been too long.
+ */
+function ScreenLoading(){
+  const [waited,setWaited]=useState(0);
+  useEffect(()=>{const t1=window.setTimeout(()=>setWaited(1),5000);const t2=window.setTimeout(()=>setWaited(2),20000);return()=>{window.clearTimeout(t1);window.clearTimeout(t2);};},[]);
+  return <div className="loading-line"><span/>جارٍ تحميل الشاشة…{waited>0&&<small style={{marginInlineStart:8,color:'#7a8b80'}}>بننزّل بيانات الشاشة أول مرة، وده بياخد لحظة على الموبايل.</small>}{waited>1&&<button type="button" className="secondary-action" style={{marginInlineStart:8}} onClick={()=>window.location.reload()}>إعادة التحميل</button>}</div>
+}
 /**
  * The discount two prices represent, to two decimals. Zero when there is no old price, or it is not higher.
  *
@@ -61,6 +70,12 @@ const screen=<P,>(loader:()=>Promise<ComponentType<P>>)=>{
     return <PanelBoundary name="workspace-panel"><Screen {...props}/></PanelBoundary>;
   };
 };
+// The heavy panel bundle is fetched while the browser is idle after the first paint, so opening a screen does not wait
+// for a download on a phone. It costs nothing when the network is slow: the idle callback simply runs later.
+if(typeof window!=='undefined'){
+  const warm=()=>{void import('./dashboard-panels').catch(()=>null);};
+  (window as any).requestIdleCallback ? (window as any).requestIdleCallback(warm,{timeout:4000}) : window.setTimeout(warm,2500);
+}
 const Attendance=screen(()=>import('./dashboard-panels').then(m=>m.Attendance));
 const Branches=screen(()=>import('./dashboard-panels').then(m=>m.Branches));
 const ShiftWindows=screen(()=>import('./dashboard-panels').then(m=>m.ShiftWindows));
@@ -289,11 +304,14 @@ export default function Dashboard(){
     // A check that never answers left the screen on «جارٍ التحقق من الجلسة…» for good. The watchdog now runs until the
     // screen is actually ready — not until the session resolves — because the profile load can hang just as well, and that
     // is the one I hit: the session came back, the profile query never did, and the screen waited for ever.
+    // A cold start on a slow network can leave getSession waiting on a token refresh for the best part of a minute. The
+    // screen opens on what it has after six seconds, and a late answer is still adopted: the session check is raced
+    // against that clock instead of being waited on, and the losing promise keeps trying in the background.
     const watchdog=window.setTimeout(()=>{
       if(disposed||readyRef.current)return;
-      setLoginError('تعذر التحقق من الجلسة خلال ٨ ثوانٍ. سجّل الدخول من جديد.');
-      setProfile(null);setAuthReady(true);
-    },8000);
+      setLoginError('بنحاول نستعيد جلستك… لو مافتحتش خلال لحظات، سجّل الدخول من جديد.');
+      setAuthReady(true);
+    },6000);
     const loadFromSession=(session:any)=>{
       if(disposed)return;
       if(!session?.user){lastLoadedUser='';setProfile(null);setAuthReady(true);document.documentElement.removeAttribute('data-session');return;}
@@ -301,10 +319,22 @@ export default function Dashboard(){
       lastLoadedUser=session.user.id;
       window.setTimeout(()=>{if(!disposed)void loadProfile(client,session.user);},0);
     };
-    client.auth.getSession().then(({data,error}:any)=>{
-      if(error)throw error;
-      loadFromSession(data.session);
-    }).catch((error:any)=>{if(!disposed){setLoginError(`تعذر استعادة جلسة الدخول: ${friendlySupabaseAuthError(error?.message||'')}`);setAuthReady(true);}});
+    // Three tries, each racing the clock, so a stalled refresh either arrives or is given up on visibly. A late session
+    // is adopted whenever it lands, which is what makes the second navigation unnecessary.
+    const trySession=(attempt:number)=>{
+      const raced=Promise.race([
+        client.auth.getSession(),
+        new Promise((resolve)=>window.setTimeout(()=>resolve({timedOut:true}),6000)),
+      ]) as Promise<any>;
+      raced.then((result:any)=>{
+        if(disposed)return;
+        if(result?.timedOut){if(attempt<3){window.setTimeout(()=>trySession(attempt+1),1500);}return;}
+        if(result?.error)throw result.error;
+        setLoginError('');setAuthReady(true);
+        loadFromSession(result.data?.session);
+      }).catch((error:any)=>{if(!disposed){setLoginError(`تعذر استعادة جلسة الدخول: ${friendlySupabaseAuthError(error?.message||'')}`);setAuthReady(true);}});
+    };
+    trySession(1);
     const {data:{subscription}}=client.auth.onAuthStateChange((_event: string, session: any)=>loadFromSession(session));
     return()=>{disposed=true;window.clearTimeout(watchdog);subscription.unsubscribe();};
   },[]);

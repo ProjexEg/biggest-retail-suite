@@ -70,9 +70,11 @@ export default function NotificationSettings({ db }: { db: any }) {
                 </span>
                 <button
                   type="button"
+                  role="switch"
                   className={`notif-switch${row.enabled ? ' on' : ''}`}
+                  aria-checked={row.enabled}
                   aria-pressed={row.enabled}
-                  aria-label={row.label_ar}
+                  aria-label={`إشعار: ${row.label_ar}`}
                   disabled={busy === row.kind}
                   onClick={() => toggle(row)}
                 >
