@@ -403,7 +403,9 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
               const open = openDetail === rowId;
               return (
                 <Fragment key={rowId}>
-                  <tr className={`${onRowClick ? 'srv-clickable' : ''} ${rowClassName?.(row) || ''}`} onClick={onRowClick ? () => onRowClick(row) : undefined}>
+                  <tr className={`${onRowClick ? 'srv-clickable' : ''} ${rowClassName?.(row) || ''}`} onClick={onRowClick ? () => onRowClick(row) : undefined}
+                    tabIndex={onRowClick ? 0 : undefined} role={onRowClick ? 'button' : undefined}
+                    onKeyDown={onRowClick ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onRowClick(row); } } : undefined}>
                     {detail && <td className="srv-expand"><button type="button" className={open ? 'open' : ''} aria-expanded={open} aria-label={open ? 'إخفاء التفاصيل' : 'عرض التفاصيل'} onClick={(e) => { e.stopPropagation(); setOpenDetail(open ? null : rowId); }}><ChevronDown size={14} /></button></td>}
                     {bulkActions.length > 0 && <td className="srv-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={!!selected[rowId]} onChange={() => toggleOne(row)} aria-label="تحديد السجل" /></td>}
                     {shown.map((c) => <td key={c.key} data-label={c.header} style={c.nowrap ? { whiteSpace: 'nowrap' } : undefined}>{c.render(row)}</td>)}

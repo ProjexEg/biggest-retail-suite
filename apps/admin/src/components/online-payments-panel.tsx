@@ -10,6 +10,7 @@
  * offering a control that saves nothing.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { friendlyDbError } from '@/lib/errors';
 import { Save, Wallet } from 'lucide-react';
 
 type Cashbox = { id: string; name: string; branch_id?: string | null };
@@ -53,7 +54,7 @@ export function OnlinePaymentsPanel({ db, profile }: Props) {
     ]);
     setCashboxes(Array.isArray(boxes.data) ? boxes.data : []);
     if (row.error && missingRelation(row.error)) { setState('missing'); return; }
-    if (row.error) { setError(String(row.error.message || row.error)); setState('ready'); return; }
+    if (row.error) { setError(friendlyDbError(row.error.message)); setState('ready'); return; }
     setCashbox(row.data?.cashbox_id || '');
     setEnabled(Boolean(row.data?.enabled));
     setNote(row.data?.note || '');

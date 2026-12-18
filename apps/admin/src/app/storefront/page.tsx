@@ -8,6 +8,8 @@ import { getSupabase } from '@/lib/supabase';
 import { ProductImportPanel } from '@/components/product-import-panel';
 import { MarketingEditor, NavigationEditor, SeoEditor, SizeGuideEditor, ThemeEditor } from '@/components/storefront-editors';
 import { OnlinePaymentsPanel } from '@/components/online-payments-panel';
+import { INVENTORY_MODES } from '@/lib/inventory-modes';
+import { friendlyDbError } from '@/lib/errors';
 
 type SettingKey = 'brand'|'homepage'|'contact'|'policies'|'seo'|'size_guide'|'navigation'|'branches'|'catalog'|'theme'|'marketing';
 type Profile = { id: string; company_id: string; full_name: string; role: string };
@@ -287,7 +289,7 @@ export default function StorefrontSettingsPage() {
       if (grantError) throw grantError;
       setSuccess('تم فتح صلاحية التعديل مؤقتًا للمجموعة المحددة.');
       setTargetProfile(''); await load();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر منح الصلاحية.'); }
+    } catch (reason) { setError(reason instanceof Error ? friendlyDbError(reason.message) : 'تعذر منح الصلاحية.'); }
     finally { setBusy(false); }
   }
 
@@ -295,7 +297,7 @@ export default function StorefrontSettingsPage() {
     if (!db) return;
     setBusy(true); setError(''); setSuccess('');
     const { error: revokeError } = await db.from('storefront_edit_grants').update({ revoked_at: new Date().toISOString() }).eq('id', id);
-    if (revokeError) setError(revokeError.message); else { setSuccess('تم إيقاف صلاحية التعديل.'); await load(); }
+    if (revokeError) setError(friendlyDbError(revokeError.message)); else { setSuccess('تم إيقاف صلاحية التعديل.'); await load(); }
     setBusy(false);
   }
 
@@ -448,11 +450,9 @@ function StoreStockPolicy({ db, companyId, notify }: { db: any; companyId: strin
     } finally { setBusy(false); }
   }
   const onlineLocations = locs.filter((l) => l.kind === 'online');
-  const options: [string, string, string][] = [
-    ['5', 'مخزون كل الفروع مجتمعًا', 'المتجر يبيع من مخزون كل الفروع معًا، والطلب يحجز ويخصم من مخزون الفرع الذي يحتوي القطعة. المخزن الرئيسي لا يدخل في الحساب.'],
-    ['1', 'مخزون المخزن الرئيسي', 'المتجر يبيع من المخزن الرئيسي فقط. مخزون الفروع لا يظهر في المتجر ولا يُخصم منه.'],
-    ['4', 'مخزون مخصص للمتجر الإلكتروني', 'المتجر يبيع من مخزون المتجر الإلكتروني وحده، ولا يمس مخزون الفروع ولا المخزن.'],
-  ];
+  // One list for the whole product (lib/inventory-modes): the office screen offers the same five modes with the same
+  // words, so a mode chosen here can always be seen and changed there.
+  const options: [string, string, string][] = INVENTORY_MODES.map((option) => [String(option.mode), option.label, option.note]);
   // The tag used to carry a short name while the descriptions below belonged to whichever mode sat next to it, so the
   // current mode read as the one described underneath. It now names the saved mode in full and says what that mode does.
   const currentMode = String(policy?.mode ?? 4);

@@ -56,6 +56,9 @@ export default function AttendanceBoard({ db, profile }: { db: any; profile: Pro
 
   const load = useCallback(async () => {
     setErr('');
+    // A manual refresh has to look like one: without this the button stayed «تحديث البيانات» and the board looked
+    // unchanged until the answer landed.
+    setLoading(true);
     const today = cairoDate();
     const start = cairoStartOfDay(today);
     const weekday = cairoWeekday();

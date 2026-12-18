@@ -39,7 +39,7 @@ export function Table({ headers, rows, details, empty = 'لا توجد بيان�
       <tr>{details && <td className="srv-expand">{hasDetail && <button type="button" className={open ? 'open' : ''} aria-expanded={open} aria-label={open ? 'إخفاء التفاصيل' : 'عرض التفاصيل'} onClick={() => setOpenRow(open ? null : rowIndex)}><ChevronDown size={14}/></button>}</td>}{row.map((cell: ReactNode, cellIndex: number) => <td key={cellIndex} data-label={headers[cellIndex]}>{cell ?? '—'}</td>)}</tr>
       {hasDetail && open && <tr className="srv-detail"><td className="srv-detail-cell" colSpan={headers.length + 1}>{details[offset + rowIndex]}</td></tr>}
     </Fragment>;
-  }) : loading ? <tr><td colSpan={headers.length}><div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div></td></tr> : <tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>{rows.length > 0 && <TablePager pager={pager}/>}</>;
+  }) : loading ? <tr><td colSpan={headers.length + (details ? 1 : 0)}><div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div></td></tr> : <tr><td colSpan={headers.length + (details ? 1 : 0)}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>{rows.length > 0 && <TablePager pager={pager}/>}</>;
 }
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="form-field"><span>{label}</span>{children}</label>;
@@ -381,6 +381,9 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
     return () => { alive = false; };
   }, [showCreate, form.saleId]);
 
+  // A sale that was not fully paid refunds the share that was paid, not the ticket price: the ratio is the money paid
+  // against the goods' full value, and every refunded line carries it. It is the default the shop asked for, and the
+  // screen says it out loud so a smaller figure than the line price is not read as a mistake.
   const ratio = sale && grossMinor > 0 ? Number(sale.paid_minor) / grossMinor : 1;
   const pickedLines = lines.map((line: any) => ({ ...line, qty: Number((form as any).lines?.[line.variantId] || 0) })).filter((line: any) => line.qty > 0);
   const over = pickedLines.some((line: any) => line.qty > line.remaining);
@@ -448,6 +451,7 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
           </tr>)}{!lines.length && <tr><td colSpan={6} className="muted">{form.saleId ? 'لا يوجد متبقٍ للإرجاع في هذه الفاتورة' : 'اختر الفاتورة أولًا'}</td></tr>}</tbody>
         </table>
         <div className="model-row-actions"><button type="button" className="secondary-action" disabled={!lines.length} onClick={allLines}>الكل</button></div>
+        <p className="form-hint">«الحصة المدفوعة للقطعة» = اللي اتدفع فعلاً في الفاتورة موزّعًا على القطع. لو الفاتورة مدفوعة جزئيًا، الاسترداد بيتوزّع بنسبة المدفوع من إجمالي الفاتورة، وده الافتراضي — مش غلطة في السعر.</p>
       </div>
       {mode === 'exchange' && <div style={{marginTop: 16, borderTop: '1px solid #eee', paddingTop: 12}}>
         <b>البديل</b>

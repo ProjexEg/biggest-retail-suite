@@ -1,4 +1,4 @@
--- 0221: the sale names the cashier, and the receipt prints it.
+-- 0222: the sale names the cashier, and the receipt prints it.
 --
 -- The shop's receipt design has always asked for the cashier (invoice number, date, cashier, items, total), but a sale
 -- carried only its branch and its device: the person at the counter was nowhere on the row, so the paper could not name

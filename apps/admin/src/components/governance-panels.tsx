@@ -9,6 +9,7 @@ import DeviceSettingsPanel from './device-settings-panel';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { scopeAttendancePeople } from '@/lib/attendance-scope';
 import { PERMISSION_GROUPS, groupedPermissions, permissionInfo, permissionLabel } from '@/lib/permission-labels';
+import { INVENTORY_MODES, inventoryMode } from '@/lib/inventory-modes';
 import { cairoToday, fmtDateTime, fmtTime } from '@/lib/format';
 import { Check } from 'lucide-react';
 
@@ -667,7 +668,8 @@ function InventoryPolicy({ db, profile, notify }: Props) {
   return <Box title="سياسة المخزون المعروض في المتجر" sub="اختر المواقع التي يُحسب منها الرصيد المتاح للمتجر، وحد الأمان، وسلوك نفاد المقاس. التغيير يتبع مستوى الحوكمة.">
     <ErrorLine text={err} />
     <div className="form-grid stack-12">
-      <label className="form-field"><span>وضع الحساب</span><select value={p.mode} onChange={(e) => setP({ ...p, mode: e.target.value })}><option value="1">المخزن الرئيسي فقط</option><option value="2">مواقع محددة</option><option value="3">كل المواقع</option><option value="4">موقع واحد مخصص للمتجر</option></select></label>
+      <label className="form-field"><span>وضع الحساب</span><select value={p.mode} onChange={(e) => setP({ ...p, mode: e.target.value })}>{INVENTORY_MODES.map((option) => <option key={option.mode} value={String(option.mode)}>{option.label}</option>)}</select></label>
+      <p className="form-hint">{inventoryMode(p.mode)?.note || ''}</p>
       {(p.mode === '2' || p.mode === '4') && <fieldset><legend>المواقع المشمولة</legend>{locs.map((l) => <label key={l.id} className="block"><input type="checkbox" checked={p.included.includes(l.id)} onChange={() => toggle(l.id)} /> {l.name}</label>)}</fieldset>}
       <label className="form-field"><span>مخزون الأمان (قطع تُخصم من المعروض)</span><input type="number" min={0} max={100} value={p.safety} onChange={(e) => setP({ ...p, safety: e.target.value })} /></label>
       <label className="form-field"><span><input type="checkbox" checked={p.hide} onChange={(e) => setP({ ...p, hide: e.target.checked })} /> إخفاء المقاسات النافدة</span></label>

@@ -4,6 +4,8 @@ import { scopedAttendanceFilters, attendanceScope, type AttendanceProfile } from
 import { heldBackBySafety, sellableOnline } from '@/lib/availability';
 import { permissionLabel, permissionInfo } from '@/lib/permission-labels';
 import { isOnlineBranch } from '@/lib/branches';
+import { friendlyDbError } from '@/lib/errors';
+import PromptModal from './prompt-modal';
 import { useEffect, useState } from 'react';
 import { CollapsibleBox } from './collapsible';
 import {BusyButton} from './busy-button';
@@ -155,7 +157,7 @@ function Duplicates({ db, onClose, onMerged }: { db: any; onClose: () => void; o
   const load = async () => {
     setLoading(true); setError('');
     const { data, error: e } = await db.rpc('find_duplicate_customers');
-    if (e) setError(e.message); else setRows(data || []);
+    if (e) setError(friendlyDbError(e.message)); else setRows(data || []);
     setLoading(false);
   };
   useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -169,7 +171,7 @@ function Duplicates({ db, onClose, onMerged }: { db: any; onClose: () => void; o
     setBusy(true); setError('');
     for (const r of list.filter((x: any) => x.customer_id !== survivor)) {
       const { error: e } = await db.rpc('merge_customers', { p_keep: survivor, p_drop: r.customer_id, p_reason: reason.trim() });
-      if (e) { setError(e.message); setBusy(false); return; }
+      if (e) { setError(friendlyDbError(e.message)); setBusy(false); return; }
     }
     setBusy(false); onMerged(); await load();
   }
@@ -215,7 +217,7 @@ export function CustomersPanel({ db, companyId, role }: { db: any; companyId: st
     if (exists.data) { setError(`هذا الرقم مسجل بالفعل باسم «${exists.data.name}».`); setBusy(false); return; }
     const { error: e } = await db.from('customers').insert({ company_id: companyId, name: form.name.trim(), phone_normalized: phone, phone_last4: phone.slice(-4), governorate: form.governorate.trim() || null, source: 'admin' });
     setBusy(false);
-    if (e) { setError(e.message); return; }
+    if (e) { setError(friendlyDbError(e.message)); return; }
     setCreate(false); setForm({ name: '', phone: '', governorate: '' }); setRefresh((n) => n + 1);
   }
 
@@ -372,6 +374,7 @@ export function StockTable({ db, companyId, locations, locationIds, hideLocation
 
 export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, onDispatch, onReceive, onRefuse, onDelete, myLocationId, onlineLocationIds, companyWide, me, companyName: companyNameProp }: { db: any; companyId: string; refreshKey: number; canAct: boolean; onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse?: (id: string, reason: string) => void; onDelete?: (id: string) => void; myLocationId?: string | null; onlineLocationIds?: string[]; companyWide?: boolean; me?: string | null; companyName?: string }) {
   const [receiving, setReceiving] = useState<any>(null);
+  const [refusing, setRefusing] = useState<any>(null);
   const [tracking, setTracking] = useState<any>(null);
   const [qtys, setQtys] = useState<Record<string, string>>({});
   const [companyName, setCompanyName] = useState<string | undefined>(companyNameProp);
@@ -414,7 +417,7 @@ export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, o
         {allowed!.approve && <button type="button" className="secondary-action" onClick={() => onApprove(r.id)}>اعتماد</button>}
         {allowed!.dispatch && <button type="button" className="secondary-action" onClick={() => onDispatch(r.id)}>إرسال</button>}
         {allowed!.receive && <button type="button" className="primary-action" onClick={() => openReceive(r)}>فحص واستلام</button>}
-        {allowed!.refuse && onRefuse && <button type="button" className="secondary-action" onClick={() => { const reason = window.prompt('سبب الرفض أو الإلغاء؟') || ''; onRefuse(r.id, reason); }}>رفض</button>}
+        {allowed!.refuse && onRefuse && <button type="button" className="secondary-action" onClick={() => setRefusing(r)}>رفض</button>}
         {allowed!.remove && onDelete && <button type="button" className="danger-action" onClick={() => { if (window.confirm(`حذف المسودة ${r.document_no}؟ المسودة لم تحرّك أي مخزون، والحذف مالوش رجوع.`)) onDelete(r.id); }}>حذف</button>}
       </div>; } },
   ];
@@ -445,6 +448,7 @@ export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, o
     <ServerTable db={db} table="transfers" select="id,document_no,status,created_at,created_by,from:locations!transfers_from_location_fkey(id,name),to:locations!transfers_to_location_fkey(id,name),from_location,to_location,transfer_lines(variant_id,quantity_sent,quantity_received,variants(sku,size,color_name,models(name)))"
       base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['document_no']} searchPlaceholder="رقم المستند…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="transfers" canExport emptyTitle="لا توجد تحويلات" detail={detail} />
     {tracking && <TransferTimeline db={db} transfer={tracking} onClose={() => setTracking(null)} />}
+    {refusing && onRefuse && <PromptModal title={`رفض أو إلغاء التحويل ${refusing.document_no}`} label="سبب الرفض أو الإلغاء" hint="السبب بيتسجل في سجل النشاط ويظهر للطرف التاني. لو التحويل اتبعت فعلًا، الرفض بيرجّع الكمية لصاحبها." minLength={3} multiline confirmLabel="رفض التحويل" onCancel={() => setRefusing(null)} onSubmit={(reason) => { onRefuse(refusing.id, reason); setRefusing(null); }} />}
     {receiving && <Modal title={`فحص واستلام التحويل ${receiving.document_no}`} onClose={() => setReceiving(null)}>
       <p className="form-hint">طابق كل سطر مع إذن التحويل الورقي (رقم {receiving.document_no}) واكتب الكمية التي وصلت فعلًا. الكمية المستلمة هي التي تُضاف لمخزونك، والباقي يظل مفتوحًا على التحويل.</p>
       <div className="table-scroll"><table className="pro-table"><thead><tr><th>الكود</th><th>الصنف</th><th>المقاس</th><th>اللون</th><th>في الإذن</th><th>وصل فعلًا</th></tr></thead><tbody>
@@ -522,7 +526,8 @@ function TransferTimeline({ db, transfer, onClose }: { db: any; transfer: any; o
   </Modal>;
 }
 
-export function ExpensesTable({ db, companyId, refreshKey, branches, role, onVoid }: { db: any; companyId: string; refreshKey: number; branches: { id: string; name: string }[]; role: string; onVoid?: (row: any) => void }) {
+export function ExpensesTable({ db, companyId, refreshKey, branches, role, onVoid }: { db: any; companyId: string; refreshKey: number; branches: { id: string; name: string }[]; role: string; onVoid?: (row: any, reason: string) => void }) {
+  const [voiding, setVoiding] = useState<any>(null);
   const columns: Col[] = [
     { key: 'branch', header: 'الفرع', render: (r) => dash(r.branches?.name), exportValue: (r) => r.branches?.name },
     { key: 'cat', header: 'التصنيف', sort: 'category', render: (r) => r.category, exportValue: (r) => r.category },
@@ -533,15 +538,15 @@ export function ExpensesTable({ db, companyId, refreshKey, branches, role, onVoi
     // the period total. The row says so instead of looking like the eleven that were paid out properly.
     { key: 'cash', header: 'الخزينة', render: (r) => r.cashbox_id ? <span className="state green">خصم من خزنة</span> : (r.voided_at ? <small className="muted">—</small> : <span className="state amber" title="مسجّل بلا خزينة: المبلغ داخل إجمالي المصروفات ولم يخرج من أي خزنة">بلا خزينة</span>), exportValue: (r) => (r.cashbox_id ? 'خصم من خزنة' : 'بلا خزينة') },
     { key: 'state', header: 'الحالة', render: (r) => r.voided_at ? <span className="state red" title={r.void_reason || ''}>ملغي</span> : <span className="state green">مسجّل</span>, exportValue: (r) => (r.voided_at ? 'ملغي' : 'مسجّل') },
-    { key: 'act', header: 'الإجراءات', render: (r) => r.voided_at ? <small className="muted">{r.void_reason || '—'}</small> : (onVoid ? <button type="button" className="danger-action" onClick={() => onVoid(r)}>إلغاء</button> : null) },
+    { key: 'act', header: 'الإجراءات', render: (r) => r.voided_at ? <small className="muted">{r.void_reason || '—'}</small> : (onVoid ? <button type="button" className="danger-action" onClick={() => setVoiding(r)}>إلغاء</button> : null) },
   ];
   const filters: FilterDef[] = [
     { key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches.map((b) => ({ value: b.id, label: b.name })) },
     { key: 'cat', label: 'التصنيف', kind: 'text', column: 'category' },
     { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'created_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'created_at' },
   ];
-  return <ServerTable db={db} table="expenses" select="id,category,amount_minor,description,created_at,voided_at,void_reason,cashbox_id,branches(name)" base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters}
-    searchColumns={['category', 'description']} searchPlaceholder="تصنيف أو بيان…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="expenses" canExport={ADMIN_ROLES.includes(role)} emptyTitle="لا توجد مصروفات" />;
+  return <><ServerTable db={db} table="expenses" select="id,category,amount_minor,description,created_at,voided_at,void_reason,cashbox_id,branches(name)" base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters}
+    searchColumns={['category', 'description']} searchPlaceholder="تصنيف أو بيان…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="expenses" canExport={ADMIN_ROLES.includes(role)} emptyTitle="لا توجد مصروفات" />;{voiding && onVoid && <PromptModal title="إلغاء مصروف" label="سبب الإلغاء" hint="الإلغاء بيرجّع المبلغ للخزينة اللي اتصرف منها، وبيتسجل باسمك في سجل النشاط." minLength={3} multiline confirmLabel="إلغاء المصروف" onCancel={() => setVoiding(null)} onSubmit={(reason) => { onVoid(voiding, reason); setVoiding(null); }} />}</>;
 }
 
 export function PrintLogTable({ db, refreshKey }: { db: any; refreshKey: number }) {
@@ -701,7 +706,7 @@ export function SyncConflictsPanel({ db, role }: { db: any; role: string }) {
   const [open, setOpen] = useState<any>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const load = async () => { const r = await db.rpc('admin_sync_conflicts'); if (r.error) setError(r.error.message.includes('FORBIDDEN') ? '' : r.error.message); else { setRows(r.data || []); setError(''); } };
+  const load = async () => { const r = await db.rpc('admin_sync_conflicts'); if (r.error) setError(r.error.message.includes('FORBIDDEN') ? '' : friendlyDbError(r.error.message)); else { setRows(r.data || []); setError(''); } };
   useEffect(() => { if (['super_admin', 'admin'].includes(role)) void load(); }, [db, role]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!['super_admin', 'admin'].includes(role)) return null;
   return (
@@ -828,7 +833,7 @@ export function CashboxLedger({ db, refreshKey, role }: { db: any; refreshKey: n
         }
         setShiftTakings(totals);
       });
-    db.rpc('admin_cashbox_balances').then((r: any) => { if (r.error) setError(r.error.message.includes('FORBIDDEN') ? '' : r.error.message); else { setBalances(r.data || []); setBoxes((r.data || []).filter((b: any) => b.cashbox_active !== false).map((b: any) => ({ value: b.cashbox_id, label: b.cashbox_name }))); } }).finally(() => setLoading(false));
+    db.rpc('admin_cashbox_balances').then((r: any) => { if (r.error) setError(r.error.message.includes('FORBIDDEN') ? '' : friendlyDbError(r.error.message)); else { setBalances(r.data || []); setBoxes((r.data || []).filter((b: any) => b.cashbox_active !== false).map((b: any) => ({ value: b.cashbox_id, label: b.cashbox_name }))); } }).finally(() => setLoading(false));
   }, [db, refreshKey]);
   if (!['super_admin', 'admin', 'branch'].includes(role)) return null;
   // U5: a closed cashbox is an archive, not a drawer with money in it. The main cashbox was closed and still showed a
@@ -873,14 +878,14 @@ export function QuarantinePanel({ db, role }: { db: any; role: string }) {
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
   const [busy, setBusy] = useState(false);
-  const load = async () => { const r = await db.rpc('admin_failed_outbox'); if (r.error) setError(r.error.message); else { setRows(r.data || []); setError(''); } };
+  const load = async () => { const r = await db.rpc('admin_failed_outbox'); if (r.error) setError(friendlyDbError(r.error.message)); else { setRows(r.data || []); setError(''); } };
   useEffect(() => { if (['super_admin', 'admin'].includes(role)) void load(); }, [db, role]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!['super_admin', 'admin'].includes(role)) return null;
   async function retry(id: string) {
     setBusy(true); setOk(''); setError('');
     const r = await db.rpc('retry_quarantined_outbox', { p_id: id });
     setBusy(false);
-    if (r.error) setError(r.error.message); else { setOk(`أُعيدت معالجة قائمة الجهاز: ${r.data?.processed ?? 0} عملية، ${r.data?.quarantined ?? 0} ما زالت متعثرة.`); }
+    if (r.error) setError(friendlyDbError(r.error.message)); else { setOk(`أُعيدت معالجة قائمة الجهاز: ${r.data?.processed ?? 0} عملية، ${r.data?.quarantined ?? 0} ما زالت متعثرة.`); }
     await load();
   }
   return (
