@@ -375,6 +375,16 @@ window.OFFICE = (function () {
   async function loadView(name) {
     if (!session) return;
     if (isWarehouseAccount() && !warehouseViews.has(name)) { if (view !== 'overview') setView('overview'); return; }
+    // A screen the account holds no key for is not painted at all. Without this the selling screen came back on the
+    // glass after sign-in even though the nav was empty, because showing a section and hiding it were two places.
+    if (!viewAllowed(name, await permissionKeys())) {
+      // The screen furniture too: the invoice panel, the day's totals and the sync banner belong to a till this
+      // account may not work, and leaving them on the glass is a till that looks open.
+      ['sellView', 'overviewView', 'modelsView', 'stockView', 'transfersView', 'intakeView', 'purchasingView', 'salesView', 'returnsView', 'attendanceView', 'ordersView', 'reportsView', 'requestsView', 'labelsView', 'printsView', 'cartAside', 'summary', 'syncIssues', 'lastSaleBar', 'lastReturnBar']
+        .forEach((id) => $(id) && $(id).classList.add('hidden'));
+      P.message('الحساب ده مالوش صلاحيات على الجهاز ده — الإدارة تمنحه الصلاحية.', 'error');
+      return;
+    }
     try {
       if (name === 'overview' || name === 'models' || name === 'intake' || name === 'purchasing') await window.PARITY.load(name);
       else if (name === 'stock') await loadStock();
