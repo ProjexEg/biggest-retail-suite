@@ -3,7 +3,15 @@
 // rebuilt from its own record when it has to be printed again.
 window.PRINTS = (function () {
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-  const date = (value) => (value ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(value))) : '—');
+  // The same shape the console prints: Latin digits, day first, four-digit year, twelve hours with ص/م.
+  const date = (value) => {
+    if (!value) return '—';
+    const d = new Date(String(value));
+    if (Number.isNaN(d.getTime())) return '—';
+    const p = (n) => String(n).padStart(2, '0');
+    const h = d.getHours();
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} · ${((h + 11) % 12) + 1}:${p(d.getMinutes())} ${h < 12 ? 'ص' : 'م'}`;
+  };
   const num = (value) => Number(value || 0).toLocaleString('en-US');
   const money = (minor) => (Number(minor || 0) / 100).toFixed(2);
 
@@ -42,10 +50,14 @@ window.PRINTS = (function () {
     const columns = options.columns || [];
     const rows = options.rows || [];
     return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
-  @page { size: A4 portrait; margin: 14mm }
+  @page { size: A4 portrait; margin: 0 }
   * { box-sizing: border-box }
-  body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #111; font-size: 12px; margin: 0 }
-  .head { display: flex; justify-content: space-between; border-bottom: 2px solid #111; padding-bottom: 8px }
+  /* The inset lives on the sheet, not on @page: a page margin is applied by the print dialog and is invisible to
+     anything that renders the same HTML into a window, which is how a slip came back clipped at both edges. */
+  html { background: #fff }
+  body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #111; font-size: 12px; margin: 0; padding: 14mm; width: 210mm; min-height: 297mm; overflow-wrap: anywhere }
+  .head { display: flex; justify-content: space-between; gap: 6mm; flex-wrap: wrap; border-bottom: 2px solid #111; padding-bottom: 8px }
+  .head > div { min-width: 0 }
   .head h1 { font-size: 18px; margin: 0 0 4px }
   .brand-logo { height: 14mm; width: auto; max-width: 60mm; display: block; margin: 0 0 2mm; object-fit: contain }
   .sub { font-size: 11px; color: #444 }
