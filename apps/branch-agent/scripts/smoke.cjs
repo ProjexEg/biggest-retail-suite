@@ -140,7 +140,7 @@ function seedDatabase(dataDir, sessionToken, adminToken, stockToken) {
     // branches.view is part of a real admin's matrix (0170 grants it to admin and branch) and the till's branches
     // screen hangs on it, so an admin fixture without it opens the screen and draws nothing.
     if (!stockMode && !warehouseMode) addSession(adminToken, 'admin', 'smoke.admin@example.invalid', 'مدير نظام (اختبار)', ['stock.view', 'sales.view', 'attendance.view', 'shifts.review', 'reports.view', 'branches.view', 'staff.view'], '11111111-1111-4111-8111-111111111111');
-    addSession(stockToken, 'stock_keeper', 'smoke.stock@example.invalid', 'مسؤول مخزون (اختبار)', ['stock.view', 'stock.transfer', 'catalog.manage', 'attendance.view', ...(warehouseMode ? ['sales.view'] : [])], '22222222-2222-4222-8222-222222222222');
+    addSession(stockToken, 'stock_keeper', 'smoke.stock@example.invalid', 'مسؤول مخزون (اختبار)', ['stock.view', 'stock.transfer', 'catalog.manage', 'attendance.view', 'orders.view', ...(warehouseMode ? ['sales.view'] : [])], '22222222-2222-4222-8222-222222222222');
     db.prepare('delete from cloud_rows').run();
     const insert = db.prepare('insert into cloud_rows(table_name,id,payload) values(?,?,?)');
     for (const [table, rows] of Object.entries(seedRows(locationId, otherLocationId))) {
@@ -315,7 +315,12 @@ async function main() {
       // catalog.manage, so labels is there; it holds no sales key, so the print log is not.
       // The stock keeper's menu follows his work, not one fixed list: the warehouse receives, fulfils the store's
       // orders and moves stock. No till and no invoices. The branch-location stock keeper is the same person.
-      const wanted = warehouseMode ? ['stock', 'transfers', 'attendance', 'orders', 'labels', 'prints'] : ['stock', 'transfers', 'attendance', 'orders', 'labels'];
+      // The stock keeper's menu as it was verified on a device: overview, models and labels, stock, transfers,
+      // intake, purchasing, the store's online orders, and attendance - and the print log too in the warehouse,
+      // where the account also holds the sales key. No till, no invoices, no returns.
+      const wanted = warehouseMode
+        ? ['overview', 'models', 'labels', 'stock', 'transfers', 'intake', 'purchasing', 'orders', 'attendance', 'prints']
+        : ['overview', 'models', 'labels', 'stock', 'transfers', 'intake', 'purchasing', 'orders', 'attendance'];
       if (shown.join(',') !== wanted.join(',')) fail(`expected nav ${wanted.join(', ')}; got ${shown.join(', ')}`);
       if (warehouseMode) {
         const kind = await cdp.evaluate(`window.OFFICE.context()?.location?.kind`);
