@@ -7,6 +7,11 @@ window.PERMIT = (function () {
   // Same embedded logo as the invoice, so every A4 sheet from the till is one shop's paper.
   const LOGO = (typeof window !== 'undefined' && window.BRAND_LOGO) || '';
   const logo = () => (LOGO ? `<img class="brand-logo" src="${LOGO}" alt="BIGGEST">` : '');
+  // The logo carries the wordmark; a name is printed only when the sheet belongs to another company.
+  const name = (companyName) => {
+    const value = String(companyName || 'BIGGEST').trim();
+    return /^biggest$/i.test(value) ? '' : `<h1>${esc(value)}</h1>`;
+  };
   const STATUS = { draft: 'مسودة', approved: 'معتمد', preparing: 'قيد التجهيز', in_transit: 'في الطريق', partially_received: 'استلام جزئي', completed: 'مكتمل', cancelled: 'ملغي', refused: 'مرفوض' };
 
   function html(transfer, companyName) {
@@ -37,7 +42,7 @@ window.PERMIT = (function () {
   .sign div { border-top: 1px solid #111; padding-top: 6px; font-size: 11px; color: #333; text-align: center; }
   .foot { margin-top: 16px; font-size: 10px; color: #444; }
   </style></head><body>
-  <div class="head"><div>${logo()}<h1>${esc(companyName || 'BIGGEST')}</h1><div class="sub">إذن تحويل مخزون بين المخازن</div></div>
+  <div class="head"><div>${logo()}${name(companyName)}<div class="sub">إذن تحويل مخزون بين المخازن</div></div>
     <div class="no"><span class="sub">رقم الإذن</span><b>${esc(transfer.document_no || '—')}</b><span class="sub">${esc(date(transfer.created_at))}</span></div></div>
   <div class="parties">
     <div class="party"><span>من</span><b>${esc(transfer.from?.name || '—')}</b></div>

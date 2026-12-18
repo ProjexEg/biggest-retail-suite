@@ -10,6 +10,12 @@ window.PRINTS = (function () {
   // One embedded logo for every A4 sheet this file builds, the same one the invoice and the receipt print.
   const LOGO = (typeof window !== 'undefined' && window.BRAND_LOGO) || '';
   const logo = () => (LOGO ? `<img class="brand-logo" src="${LOGO}" alt="BIGGEST">` : '');
+  // The logo carries the BIGGEST wordmark; the name is printed only when the sheet belongs to another company, so no
+  // paper says it twice.
+  const companyText = (company) => {
+    const value = String(company || 'BIGGEST').trim();
+    return /^biggest$/i.test(value) ? '' : value;
+  };
 
   // The source on an order is whatever the store's utm_source said, so it arrives in English. Paper is Arabic: map the
   // ones the shop actually uses, and give anything else a plain Arabic name instead of letting the raw value print.
@@ -53,14 +59,14 @@ window.PRINTS = (function () {
   .foot { margin-top: 16px; display: flex; justify-content: space-between; font-size: 11px; color: #333 }
 </style></head><body>
   <div class="head">
-    <div>${logo()}<h1>${esc(title)}</h1><div class="sub">${esc(options.company || 'BIGGEST')}${options.subtitle ? ' · ' + esc(options.subtitle) : ''}</div></div>
+    <div>${logo()}<h1>${esc(title)}</h1><div class="sub">${esc([companyText(options.company), options.subtitle].filter(Boolean).join(' · '))}</div></div>
     <div class="sub">${esc(date(new Date().toISOString()))}</div>
   </div>
   <div class="meta">${meta.map((pair) => `<div><span>${esc(pair[0])}</span><br><b${pair[2] === 'ltr' ? ' dir="ltr"' : ''}>${esc(pair[1])}</b></div>`).join('')}</div>
   <table><thead><tr>${columns.map((column) => `<th>${esc(column)}</th>`).join('')}</tr></thead>
   <tbody>${rows.length ? rows.map((row) => `<tr>${row.map((cell, index) => `<td${(options.ltrColumns || []).includes(index) ? ' class="mono"' : ''}>${esc(cell)}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${columns.length || 1}">لا أسطر</td></tr>`}</tbody></table>
   ${options.totals ? `<table class="totals"><tr><td>${esc(options.totals[0])}</td><td><b>${esc(options.totals[1])}</b></td></tr></table>` : ''}
-  ${options.footer ? `<div class="foot"><span>${esc(options.footer)}</span><span>${esc(options.company || 'BIGGEST')}</span></div>` : ''}
+  ${options.footer ? `<div class="foot"><span>${esc(options.footer)}</span><span>${esc(companyText(options.company))}</span></div>` : ''}
 </body></html>`;
   }
 

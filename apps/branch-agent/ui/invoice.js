@@ -13,6 +13,11 @@ window.INVOICE = (function () {
   // folder with no assets beside it, so a file path would come out blank on a real printout and in a print-to-PDF.
   const LOGO = (typeof window !== 'undefined' && window.BRAND_LOGO) || '';
   const logo = () => (LOGO ? `<img class="brand-logo" src="${LOGO}" alt="BIGGEST">` : '');
+  // The logo carries the BIGGEST wordmark, so the name is only printed again when the paper belongs to another company.
+  const name = (companyName) => {
+    const value = String(companyName || 'BIGGEST').trim();
+    return /^biggest$/i.test(value) ? '' : `<h1>${esc(value)}</h1>`;
+  };
 
   function html(inv, companyName) {
     const rows = inv.lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(l.sku || '—')}</td><td>${esc(l.name || '—')}</td><td class="c">${esc(l.size || '—')}</td><td class="c">${esc(l.color || '—')}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(l.unitPriceMinor)}</td><td class="c b">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
@@ -34,7 +39,7 @@ window.INVOICE = (function () {
   .totals .grand { border-top: 2px solid #111; border-bottom: 2px solid #111; font-size: 14px; font-weight: 700; padding: 8px 0; }
   .foot { margin-top: 16px; font-size: 10px; color: #444; }
   </style></head><body>
-  <div class="head"><div>${logo()}<h1>${esc(companyName || 'BIGGEST')}</h1><div class="sub">فاتورة مبيعات</div></div>
+  <div class="head"><div>${logo()}${name(companyName)}<div class="sub">فاتورة مبيعات</div></div>
     <div class="no"><span class="sub">رقم الفاتورة</span><b>${esc(inv.invoiceNo)}</b><span class="sub">${esc(date(inv.at))}</span></div></div>
   <div class="parties"><div class="party"><span>الفرع</span><b>${esc(inv.branch || '—')}</b></div>
     <div class="party"><span>العميل</span><b>${esc(inv.customer || 'عميل نقدي')}</b>${inv.phoneLast4 ? `<span>هاتف ينتهي بـ ${esc(inv.phoneLast4)}</span>` : ''}</div></div>
@@ -62,7 +67,7 @@ window.INVOICE = (function () {
   .tot { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-top: 8px; border-top: 1px solid #000; padding-top: 6px; }
   .foot { text-align: center; font-size: 10px; margin-top: 8px; }
   </style></head><body>
-  ${logo()}<h1>${esc(companyName || 'BIGGEST')}</h1><div class="sub">فاتورة بيع</div>
+  ${logo()}${name(companyName)}<div class="sub">فاتورة بيع</div>
   <div class="no">${esc(inv.invoiceNo)}</div><div class="sub">${esc(date(inv.at))}</div>
   <div class="sub">${esc(inv.branch || '')}</div>
   <table>${rows}</table>

@@ -1,5 +1,5 @@
 window.RECEIPT=(function(){
-const DEF={header:['BIGGEST'],showBranch:true,showAddress:true,showPhone:true,showCashier:true,showCustomer:true,showItemMeta:true,showUnitPrice:false,showTotal:true,showPayment:true,footer:['شكرًا لزيارتكم BIGGEST'],paper:576};
+const DEF={header:['BIGGEST'],showBranch:true,showAddress:true,showPhone:true,showCashier:true,showCustomer:true,showItemMeta:true,showUnitPrice:false,showTotal:true,showPayment:true,footer:['شكرًا لزيارتكم'],paper:576};
 let TPL=null;let LOGO=null;
 function logoImg(){if(!LOGO){LOGO=new Promise(res=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>res(null);im.src='../assets/brand/logo-black.png';});}return LOGO;}
 async function load(){try{const d=await window.branchConfig.request('/v1/receipt/template');if(d&&d.data&&d.data.template)TPL=d.data.template;}catch(e){}return TPL||DEF;}
@@ -31,10 +31,15 @@ a({t:'rule'});
 if(t.showTotal!==false)a({t:'total',k:LB.total,v:fmt(sale.total_minor)});
 if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]||p.method),v:fmt(p.amount_minor)});
 a({t:'rule',d:0});
-for(const f of (t.footer||[]))a({t:'foot',x:f});
+for(const f of (t.footer||[])){const line=footerLine(f,t);if(line)a({t:'foot',x:line});}
 return L;}
 const HH={brand:50,branch:32,meta:24,row:30,item:32,line:28,rule:20,total:50,foot:28};
 const isAr=s=>/[\u0600-\u06FF]/.test(String(s));
+// The logo carries the wordmark, so a footer line that is nothing but the brand name is dropped: the paper says it once.
+const brandOf=t=>String((t&&t.header&&t.header[0])||'BIGGEST').trim();
+// A stored footer often reads "شكرًا لزيارتكم BIGGEST". The logo already says BIGGEST, so the name is taken out of the
+// line rather than the line being dropped: the customer still reads the thank-you, once, without the wordmark twice.
+const footerLine=(x,t)=>{const brand=brandOf(t);let v=String(x||'');if(brand)v=v.replace(new RegExp('(^|\\s)'+brand.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=\\s|$)','gi'),' ');return v.replace(/\s{2,}/g,' ').trim();};
 function put(c,s,x,y){c.direction=isAr(s)?'rtl':'ltr';c.fillText(s,x,y);}
 function wrap(c,text,maxWidth){const words=String(text||'').split(/\s+/);const out=[];let line='';for(const w of words){const next=line?line+' '+w:w;if(c.measureText(next).width<=maxWidth||!line){line=next;}else{out.push(line);line=w;}}if(line)out.push(line);return out.length?out:[''];}
 function draw(L,W,M){const measure=document.createElement('canvas').getContext('2d');measure.font='600 18px "Segoe UI",Tahoma,Arial';
@@ -94,7 +99,7 @@ a({t:'rule'});
 if(t.showTotal!==false)a({t:'total',k:LB.total,v:fmt(sale.total_minor)});
 if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]||p.method),v:fmt(p.amount_minor)});
 a({t:'rule',d:0});
-for(const f of (t.footer||[]))a({t:'foot',x:f});
+for(const f of (t.footer||[])){const line=footerLine(f,t);if(line)a({t:'foot',x:line});}
 const d=draw(L,W,M);return pack(d.cv,W,d.H);}
 LB.opened='فتح الوردية';LB.closed='إغلاق الوردية';LB.opening='رصيد الافتتاح';LB.cashSales='المبيعات النقدية';LB.expected='النقدية المتوقعة';LB.actual='النقدية الفعلية';LB.variance='الفرق';LB.reportTitle='تقرير إغلاق الوردية';LB.cashier='فتحها';LB.closedBy='أغلقها';LB.drop='توريد للخزنة';LB.payout='دفع لمورد';LB.topup='إضافة للدرج';LB.expense='مصروف';LB.customer='العميل';LB.copy='نسخة - إعادة طباعة';
 LB.void='فاتورة ملغية';LB.voidWhy='سبب الإلغاء';LB.discount='خصم';LB.discounts='إجمالي الخصم';
@@ -133,13 +138,17 @@ async function renderReturn(ret,reprint,width){
   if(Number(ret.refund?.cashMinor||0)>0)a({t:'row',k:LB.refundCash,v:fmt(Number(ret.refund.cashMinor))});
   if(Number(ret.refund?.cardMinor||0)>0)a({t:'row',k:LB.refundCard,v:fmt(Number(ret.refund.cardMinor))});
   a({t:'rule',d:0});
-  for(const f of (t.footer||[]))a({t:'foot',x:f});
+  for(const f of (t.footer||[])){const line=footerLine(f,t);if(line)a({t:'foot',x:line});}
   const d=draw(L,W,M);return pack(d.cv,W,d.H);
 }
 
 async function renderReport(rep,width){const t=await load();const W=(width===384?384:576);const M=W===384?20:36;
 const L=[];const a=o=>L.push(o);const b=rep.branch||{};
-a({t:'brand',x:(t.header&&t.header[0])||'BIGGEST'});
+// The same head as a sale receipt: the logo, and no brand name printed beside it.
+const im=await logoImg();
+const useLogo=(t.showLogo!==false)&&!!im;
+if(useLogo)a({t:'logo',im:im,w:(W===384?110:150),h:(W===384?72:99)});
+if(!useLogo)a({t:'brand',x:brandOf(t)});
 a({t:'meta',x:LB.reportTitle});
 if(b.name)a({t:'branch',x:b.name});
 if(rep.cashier)a({t:'row',k:LB.cashier,v:String(rep.cashier)});
