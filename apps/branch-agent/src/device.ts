@@ -89,9 +89,11 @@ export async function ensureDeviceRegistered(session: StaffSession): Promise<{ r
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
   try {
     if (syncTarget() === 'lan') {
-      // The shop server registers the PC itself: no cloud account needed, no redeploy when a branch is added.
+      // The shop server registers the PC itself: no cloud account needed, no redeploy when a branch is added. It still
+      // wants to know who is asking - a server that accepts any machine on the network would enrol a stranger's PC on
+      // the branch - so the account session behind this registration rides along with the request.
       const response = await fetch(`${lanUrl()}/v1/lan/devices/register`, {
-        method: 'POST', headers: { 'content-type': 'application/json' },
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session.accessToken}` },
         body: JSON.stringify({ deviceId, token, branchId: deviceBranch, deviceName: readableName() }),
         signal: AbortSignal.timeout(8000),
       });
