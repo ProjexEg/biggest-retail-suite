@@ -116,7 +116,10 @@ function fmtDateTime(iso){
   const d=new Date(iso);
   if(!iso||Number.isNaN(d.getTime()))return '';
   const p=(n)=>String(n).padStart(2,'0');
-  return `${fmtDate(iso)} · ${p(d.getHours())}:${p(d.getMinutes())}`;
+  // Twelve hours with ص/م, the same clock the console writes: the paper and the invoice beside it are read together,
+  // and two clocks on one document is a question at the counter. No leading zero on the hour, as the console prints it.
+  const h=d.getHours();
+  return `${fmtDate(iso)} · ${((h+11)%12)+1}:${p(d.getMinutes())} ${h<12?'ص':'م'}`;
 }
 /** The three words under an item, without the word «undefined» for a field the row does not carry. */
 function itemMeta(x){
