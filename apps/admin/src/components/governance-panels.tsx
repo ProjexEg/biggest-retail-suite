@@ -334,11 +334,10 @@ export function TeamAdminPanel({ db, profile, notify }: Props) {
   // and closing a month sits with the monthly report where the month is chosen.
   const [tab, setTab] = useState('staff');
   return <>
-    <Tabs value={tab} onChange={setTab} tabs={[['staff', 'الموظفون والأدوار'], ['accounts', 'حسابات الدخول'], ['schedules', 'المواعيد والورديات'], ['rules', 'قواعد الألوان والنقاط'], ['absence', 'تسجيل غياب'], ['correction', 'تصحيح النقاط'], ['report', 'تقرير الحضور الشهري']]} />
+    <Tabs value={tab} onChange={setTab} tabs={[['staff', 'الموظفون والأدوار'], ['accounts', 'حسابات الدخول'], ['schedules', 'المواعيد والورديات'], ['absence', 'تسجيل غياب'], ['correction', 'تصحيح النقاط'], ['report', 'تقرير الحضور الشهري']]} />
     {tab === 'staff' && <Staff db={db} profile={profile} notify={notify} />}
     {tab === 'accounts' && <StaffAccountsPanel db={db} profile={profile} notify={notify} />}
     {tab === 'schedules' && <Schedules db={db} profile={profile} notify={notify} />}
-    {tab === 'rules' && <Rules db={db} notify={notify} />}
     {tab === 'absence' && <Absence db={db} profile={profile} notify={notify} />}
     {tab === 'correction' && <Correction db={db} profile={profile} notify={notify} />}
     {tab === 'report' && <><MonthReport db={db} profile={profile} notify={notify} /><CloseMonth db={db} notify={notify} /></>}
