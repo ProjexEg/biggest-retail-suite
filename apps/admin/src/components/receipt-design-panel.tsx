@@ -33,6 +33,8 @@ export default function ReceiptDesignPanel({ db, notify }: { db: any; notify: (m
       // can do anything about: the screen opens on the defaults and saves the moment the function exists.
       const missing = /receipt_design|does not exist|PGRST202/i.test(String(failure?.message || failure?.code || ''));
       if (failure && !missing) { setError('تعذر قراءة التصميم الحالي. أعد المحاولة.'); setLoading(false); return; }
+      // receipt_design() returns a parsed object; the string branch stays for a database that still hands back the raw
+      // text row, so the screen works either way.
       const saved = typeof data === 'string' ? JSON.parse(data || '{}') : (data || {});
       setDesign({ header: '', footer: '', logo: true, weight: 'medium', marginMm: 6, showCashier: true, ...saved });
       setLoading(false);
