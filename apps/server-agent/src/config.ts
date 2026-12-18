@@ -55,7 +55,9 @@ function defaults(): ServerConfig {
   const dataDir = path.resolve(process.env.SERVER_DATA_DIR || path.join(configDirectory(), 'data'));
   return {
     dataDir,
-    backupDir: path.resolve(process.env.SERVER_BACKUP_DIR || path.join(dataDir, 'backups')),
+    // Not under the data folder: a backup beside the database it protects dies with it. On Windows the offer is a
+    // folder the person owns and can see; the program asks once on first start and this is only what it falls back to.
+    backupDir: path.resolve(process.env.SERVER_BACKUP_DIR || (process.platform === 'win32' ? path.join(os.homedir(), 'Documents', 'BIGGEST-Backups') : path.join(dataDir, 'backups'))),
     port: Number(process.env.SERVER_AGENT_PORT || 4399),
     timezone: process.env.SERVER_TIMEZONE || 'Africa/Cairo',
     localDatabaseUrl: process.env.LOCAL_DATABASE_URL || '',
@@ -81,10 +83,20 @@ function defaults(): ServerConfig {
 
 export function loadConfig(): ServerConfig {
   const base = defaults();
+  let merged: ServerConfig;
   try {
     const stored = JSON.parse(fs.readFileSync(configFile(), 'utf8')) as Partial<ServerConfig>;
-    return { ...base, ...Object.fromEntries(Object.entries(stored).filter(([, v]) => v !== undefined && v !== null)) } as ServerConfig;
-  } catch { return base; }
+    merged = { ...base, ...Object.fromEntries(Object.entries(stored).filter(([, v]) => v !== undefined && v !== null)) } as ServerConfig;
+  } catch { merged = { ...base }; }
+  // Two secrets the server can make for itself, and should: a machine that ships with an empty API token and an empty
+  // backup key cannot take a backup at all, and asking a shopkeeper to invent 64 random characters is how a first
+  // install ends up with no backups for a week. They are written once, kept in the config file (owner-only on the
+  // server's own disk), and never regenerated while they exist.
+  let generated = false;
+  if (!merged.apiToken || merged.apiToken.length < 32) { merged.apiToken = randomSecret(); generated = true; }
+  if (!merged.backupEncryptionKey || merged.backupEncryptionKey.length < 32) { merged.backupEncryptionKey = randomSecret(); generated = true; }
+  if (generated) { try { saveConfig(merged); } catch { /* a read-only config folder is reported on the screen, not here */ } }
+  return merged;
 }
 
 export function saveConfig(config: ServerConfig): void {

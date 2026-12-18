@@ -145,6 +145,6 @@ export function uiRouter(deps: Deps): Router {
     try { res.json({ ok: true, ...(await deps.replicaStop()) as object }); }
     catch (e) { res.status(422).json({ error: e instanceof Error ? e.message : 'تعذر إيقاف النسخة المحلية.' }); }
   });
-  router.post('/ui/api/restart', auth, (_req, res) => { res.json({ ok: true }); setTimeout(deps.restart, 300); });
+  router.post('/ui/api/restart', auth, (_req: Request, res: Response) => { res.json({ ok: true }); setTimeout(deps.restart, 300); });
   return router;
 }

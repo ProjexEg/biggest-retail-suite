@@ -66,6 +66,41 @@ async function waitForServer(timeoutMs = 25000) {
   return false;
 }
 
+/**
+ * Where the backups go is his decision, not a default buried in ProgramData.
+ *
+ * On the first start a person can see, the program asks once, with a folder already offered that is not on the same
+ * disk as the data when another disk exists - a backup beside the database it protects is not a backup. The answer is
+ * written into the config, and the page shows it with the way to change it. Background starts never ask: nobody is
+ * there to answer, and a dialog nobody can see would hang the boot.
+ */
+function chooseBackupFolderOnFirstRun() {
+  if (BACKGROUND) return;
+  let stored = {};
+  try { stored = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch { stored = {}; }
+  if (stored.backupDirChosen === true) return;
+  const dataDir = stored.dataDir || path.join(CONFIG_DIR, 'data');
+  const suggestion = (() => {
+    const dataDrive = path.parse(path.resolve(dataDir)).root;
+    const candidates = ['D:\\', 'E:\\', 'F:\\'];
+    for (const drive of candidates) { try { if (fs.existsSync(drive) && drive !== dataDrive) return path.join(drive, 'BIGGEST-Backups'); } catch { /* drive not there */ } }
+    return path.join(app.getPath('documents'), 'BIGGEST-Backups');
+  })();
+  const picked = dialog.showOpenDialogSync({
+    title: 'اختر مجلد النسخ الاحتياطي',
+    message: 'النسخ الاحتياطية تُحفظ هنا. اختَر قرصًا آخر غير اللي فيه بيانات الفرع لو تقدر.',
+    defaultPath: suggestion,
+    properties: ['openDirectory', 'createDirectory'],
+    buttonLabel: 'احفظ النسخ هنا',
+  });
+  if (picked && picked[0]) {
+    stored.backupDir = picked[0];
+    stored.backupDirChosen = true;
+    try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); fs.writeFileSync(CONFIG_FILE, JSON.stringify(stored, null, 2), { mode: 0o600 }); } catch { /* the page still shows where it is going */ }
+    bootstrapLog(`backup folder chosen: ${picked[0]}`);
+  }
+}
+
 function startServer() {
   // Inside the installer the program lives in app.asar, which is an archive, not a folder: it cannot be a
   // working directory, and a plain Node process cannot run a script from inside it. The service's files
@@ -146,6 +181,8 @@ app.whenReady().then(async () => {
     return;
   }
   app.setLoginItemSettings({ openAtLogin: true });
+  // Before the service starts, so the very first backup it takes already lands where he chose.
+  chooseBackupFolderOnFirstRun();
   startServer();
   const ready = await waitForServer();
   if (!ready) {

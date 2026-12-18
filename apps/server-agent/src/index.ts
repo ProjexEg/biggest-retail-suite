@@ -642,7 +642,49 @@ cron.schedule(cfg.monthlyCron, async () => {
   catch (error) { console.error('[monthly backup failed]', error instanceof Error ? error.message : error); }
 }, { timezone });
 
-const server = app.listen(port, '127.0.0.1', () => console.log(`Server Agent listening on 127.0.0.1:${port} (${timezone})`));
+/**
+ * A first install has no database URL, and the person in front of it does not know one. The database it wants is the
+ * PostgreSQL on this same machine, so it asks it: loopback only, the conventional superuser, the conventional database.
+ * What it finds is written into the config and shown on the screen, never hidden - and if nothing answers, the screen
+ * says what to install instead of leaving a red badge and an empty box.
+ */
+async function detectLocalDatabase(): Promise<string | null> {
+  if ((process.env.LOCAL_DATABASE_URL || cfg.localDatabaseUrl || '').trim()) return null;
+  const candidates = [
+    'postgresql://postgres@127.0.0.1:5432/postgres',
+    'postgresql://postgres:postgres@127.0.0.1:5432/postgres',
+  ];
+  for (const url of candidates) {
+    const probe = new Pool({ connectionString: url, connectionTimeoutMillis: 1500, max: 1 });
+    try {
+      await probe.query('select 1');
+      await probe.end().catch(() => undefined);
+      const fresh = loadConfig();
+      if (!fresh.localDatabaseUrl) { fresh.localDatabaseUrl = url; saveConfig(fresh); }
+      console.log(`[setup] found a local PostgreSQL and saved it: ${url.replace(/:[^:@/]*@/, ':***@')}`);
+      return url;
+    } catch { await probe.end().catch(() => undefined); }
+  }
+  console.log('[setup] no local PostgreSQL answered on 127.0.0.1:5432 — the screen asks for one.');
+  return null;
+}
+
+/** The first backup a machine ever takes, so a fresh install ends with a file on the disk instead of a red badge. */
+async function firstBackupIfNone(): Promise<void> {
+  try {
+    let tool = true;
+    try { resolvePgDumpExecutable(); } catch { tool = false; }
+    if (!tool || !pool || listBackupFiles().length) return;
+    const result = await performBackup('daily');
+    console.log('[setup] first backup taken:', result.file);
+  } catch (error) { console.error('[setup] first backup failed:', error instanceof Error ? error.message : error); }
+}
+
+const server = app.listen(port, '127.0.0.1', () => {
+  console.log(`Server Agent listening on 127.0.0.1:${port} (${timezone})`);
+  void detectLocalDatabase().then((url) => { if (url) console.log('[setup] restart to open the connection it just saved'); });
+  void firstBackupIfNone();
+});
 
 // A copy that was already complete keeps catching up after a restart, without anyone opening the screen.
 if (cfg.replicaEnabled && cfg.cloudDatabaseUrl && pool) {
