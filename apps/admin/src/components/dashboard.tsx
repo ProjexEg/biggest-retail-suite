@@ -688,8 +688,9 @@ function Labels(_props:{variants?:any[]}) {
     if(!ctx?.db||!companyId) return; let live=true;
     ctx.db.from('label_templates').select('*').eq('company_id',companyId).maybeSingle()
       .then(({data}:any)=>{ if(live&&data) setTpl(data); });
-    ctx.db.auth.getUser().then(async ({data}:any)=>{
-      const uid=data?.user?.id; if(!uid) return;
+    // getSession reads the session this tab already holds; getUser asks the auth server again on every mount.
+    ctx.db.auth.getSession().then(async ({data}:any)=>{
+      const uid=data?.session?.user?.id; if(!uid) return;
       const {data:row}=await ctx.db.from('profiles').select('role').eq('id',uid).maybeSingle();
       if(live){ setIsSuper(row?.role==='super_admin'); setMyRole(row?.role||''); }
       if(row?.role!=='super_admin'){

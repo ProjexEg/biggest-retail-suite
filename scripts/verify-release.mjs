@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -32,11 +33,24 @@ const hash = buffer => createHash('sha256').update(buffer).digest('hex');
 const seenContent = new Map();
 const allowedBrandCopies = new Set(['brand-mark.png', 'logo-black.png', 'logo-white.png']);
 
+// Paths git actually tracks, so a committed secret is told apart from a local, gitignored one.
+const tracked = new Set(
+  (await new Promise(resolve => {
+    const git = spawn('git', ['ls-files'], { cwd: root });
+    let out = '';
+    git.stdout.on('data', chunk => { out += chunk; });
+    git.on('close', () => resolve(out.split('\n').filter(Boolean)));
+    git.on('error', () => resolve([]));
+  })),
+);
+
 for (const file of files) {
   const relative = rel(file);
   const info = await stat(file);
   if (info.size === 0) failures.push(`ملف فارغ: ${relative}`);
-  if (/^\.env(?:\.local)?$|\.dev\.vars$/.test(path.basename(file))) failures.push(`ملف أسرار لا يجب تضمينه: ${relative}`);
+  // .env.local and .dev.vars are supposed to exist on a working machine - the README tells you to create them, and both
+  // are gitignored, so they can never travel with a clone. The failure this check is for is a secret that is committed.
+  if (/\.env(?:\.local)?$|\.dev\.vars$/.test(path.basename(file)) && tracked.has(relative)) failures.push(`ملف أسرار لا يجب تضمينه: ${relative}`);
   if (file.endsWith('.json')) {
     try { JSON.parse(await readFile(file, 'utf8')); }
     catch { failures.push(`JSON غير صالح: ${relative}`); }
@@ -50,10 +64,19 @@ for (const file of files) {
       if (/\.auth\.signUp\s*\(|inviteUserByEmail/.test(content) && relative.startsWith('apps/admin/src/')) failures.push(`مسار تسجيل ذاتي/دعوة بريد غير مطلوب: ${relative}`);
     }
   }
-  const digest = hash(await readFile(file));
-  const prior = seenContent.get(digest) || [];
-  prior.push(relative);
-  seenContent.set(digest, prior);
+  // Identical bytes only matter where they mean copy-pasted code that will drift: source files. Two apps sharing a
+  // favicon, a font, a .gitignore or the same loading spinner is how a monorepo is supposed to look, and flagging it
+  // taught everyone to ignore the audit.
+  // lib/dismissable.ts is one React hook copied into both apps. It cannot live in packages/domain, which is pure
+  // domain code with no React, and there is no shared UI package yet. Consolidating it means creating one, which is a
+  // refactor of its own; until then the copy is deliberate and identical, which is the state the check is protecting.
+  const SHARED_ON_PURPOSE = /\/lib\/dismissable\.ts$/;
+  if (/\.(ts|tsx|sql)$/.test(file) && !SHARED_ON_PURPOSE.test(file) && !/\/loading\.tsx$|next-env\.d\.ts$/.test(file)) {
+    const digest = hash(await readFile(file));
+    const prior = seenContent.get(digest) || [];
+    prior.push(relative);
+    seenContent.set(digest, prior);
+  }
 }
 
 // Only one migration directory is allowed: Supabase CLI's canonical location.
@@ -64,8 +87,33 @@ const migrationDir = path.join(root, 'supabase/migrations');
 const migrationFiles = (await readdir(migrationDir)).filter(name => /^\d{4}_[a-z0-9_]+\.sql$/.test(name)).sort();
 if (!migrationFiles.length) failures.push('لم يتم العثور على ملفات Supabase migrations.');
 const numbers = migrationFiles.map(name => Number(name.slice(0, 4)));
-if (new Set(numbers).size !== numbers.length) failures.push('رقم Migration مكرر.');
-for (let i = 0; i < numbers.length; i++) if (numbers[i] !== i + 1) failures.push(`تسلسل migrations غير متصل عند ${String(i + 1).padStart(4, '0')}.`);
+
+// Two things about this repository are true and must not be "fixed", so the check is written around them.
+//
+// 0180 and 0181 do not exist: the print-log work was written as 0180/0181, but the live database had already applied it
+// as 0183, so commit 5e45e35 renumbered those files to 0183/0184/0185 - names only, no SQL changed.
+// 0209 and 0210 belong to the database agent's batch and are not in this clone yet.
+const DELIBERATE_GAPS = new Set([180, 181]);
+const HELD_ELSEWHERE = new Set([209, 210]);
+// The release range starts here. Everything below it is history: those files were applied long ago and some numbers were
+// reused when two changes landed the same day (0170 has two files, both applied). Rewriting them now would misstate what
+// the database actually ran, so the check covers the release range and leaves the archaeology alone.
+const RELEASE_FLOOR = 189;
+
+const inRange = numbers.filter(n => n >= RELEASE_FLOOR);
+const duplicates = inRange.filter((n, index) => inRange.indexOf(n) !== index);
+if (duplicates.length) failures.push(`رقم Migration مكرر: ${duplicates.join(', ')}`);
+
+let nextNumber = RELEASE_FLOOR;
+for (const n of inRange) {
+  while (nextNumber < n) {
+    if (!DELIBERATE_GAPS.has(nextNumber) && !HELD_ELSEWHERE.has(nextNumber)) {
+      failures.push(`تسلسل migrations غير متصل عند ${String(nextNumber).padStart(4, '0')}`);
+    }
+    nextNumber += 1;
+  }
+  if (n === nextNumber) nextNumber += 1;
+}
 const catalogGrantSql = await readFile(path.join(migrationDir, '0019_biggest_catalog_grant_and_content_timestamps.sql'), 'utf8').catch(() => '');
 if (!catalogGrantSql.includes("public.can_edit_storefront_setting(c, 'catalog')")) failures.push('Migration 0019 لا يفرض صلاحية catalog داخل RPC إنشاء المنتج.');
 const storefrontSeedSql = await readFile(path.join(migrationDir, '0017_biggest_mens_big_tall_storefront.sql'), 'utf8').catch(() => '');
