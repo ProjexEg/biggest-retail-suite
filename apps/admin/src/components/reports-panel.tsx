@@ -42,8 +42,11 @@ export default function ReportsPanel({ db, role, branchId }: { db: any; role: st
   useEffect(() => { if (db && canPickBranch) db.from('branches').select('id,name').eq('active', true).order('name').then((r: any) => setBranches((r.data || []).filter((b: any) => !onlyBranch || b.id === onlyBranch))); }, [db, canPickBranch, onlyBranch]);
 
   const load = useCallback(async () => {
+    // An error belongs to the report that produced it: switching to the products tab used to leave the previous
+    // report's sentence sitting above a tab it has nothing to do with.
+    setError('');
     if (tab === 'products') return;
-    setLoading(true); setError('');
+    setLoading(true);
     const args = { p_from: from, p_to: to, p_branch: branch || null };
     try {
       const { data, error } = await (tab === 'sales' ? db.rpc('admin_overview_stats', args) : tab === 'attendance' ? db.rpc('admin_attendance_report', args) : db.rpc('admin_expense_report', args));
