@@ -13,7 +13,7 @@ import { fmt } from '@/lib/format';
 import { parseDay, toDisplay } from '@/lib/dates';
 
 
-function DateFilterInput({ label, value, onChange }: { label: string; value: string; onChange: (iso: string) => void }) {
+export function DateFilterInput({ label, value, onChange }: { label: string; value: string; onChange: (iso: string) => void }) {
   const [text, setText] = useState(value ? toDisplay(value) : '');
   const [bad, setBad] = useState(false);
   useEffect(() => { setText(value ? toDisplay(value) : ''); setBad(false); }, [value]);
@@ -44,6 +44,8 @@ export type Col<T = any> = {
   exportValue?: (row: T) => string | number | null | undefined;
   /** shown in the CSV but not as a column, for facts that moved into the row expander */
   exportOnly?: boolean;
+  /** keep the cell on one line (dates, amounts) instead of letting the column squeeze it */
+  nowrap?: boolean;
 };
 
 export type FilterDef = {
@@ -393,7 +395,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
             {detail && <th className="srv-expand" aria-label="تفاصيل" />}
             {bulkActions.length > 0 && <th className="srv-check"><input type="checkbox" checked={allOnPage} onChange={toggleAll} aria-label="تحديد الكل" /></th>}
             {shown.map((c) => (
-              <th key={c.key} aria-sort={c.sort && sort.column === c.sort ? (sort.asc ? 'ascending' : 'descending') : undefined}>
+              <th key={c.key} style={c.nowrap ? { whiteSpace: 'nowrap' } : undefined} aria-sort={c.sort && sort.column === c.sort ? (sort.asc ? 'ascending' : 'descending') : undefined}>
                 {c.sort ? <button type="button" className="srv-sort" onClick={() => setSort((s) => ({ column: c.sort!, asc: s.column === c.sort ? !s.asc : true }))}>{c.header}{sort.column === c.sort ? (sort.asc ? ' ▲' : ' ▼') : ''}</button> : c.header}
               </th>
             ))}
@@ -407,7 +409,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
                   <tr className={`${onRowClick ? 'srv-clickable' : ''} ${rowClassName?.(row) || ''}`} onClick={onRowClick ? () => onRowClick(row) : undefined}>
                     {detail && <td className="srv-expand"><button type="button" className={open ? 'open' : ''} aria-expanded={open} aria-label={open ? 'إخفاء التفاصيل' : 'عرض التفاصيل'} onClick={(e) => { e.stopPropagation(); setOpenDetail(open ? null : rowId); }}><ChevronDown size={14} /></button></td>}
                     {bulkActions.length > 0 && <td className="srv-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={!!selected[rowId]} onChange={() => toggleOne(row)} aria-label="تحديد السجل" /></td>}
-                    {shown.map((c) => <td key={c.key} data-label={c.header}>{c.render(row)}</td>)}
+                    {shown.map((c) => <td key={c.key} data-label={c.header} style={c.nowrap ? { whiteSpace: 'nowrap' } : undefined}>{c.render(row)}</td>)}
                   </tr>
                   {detail && open && <tr className="srv-detail"><td className="srv-detail-cell" colSpan={shown.length + (bulkActions.length > 0 ? 1 : 0) + 1}>{detail(row)}</td></tr>}
                 </Fragment>
@@ -416,6 +418,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
           </tbody>
         </table>
         {!loading && !error && rows.length === 0 && <div className="empty-row"><b>{emptyTitle}</b><small>{emptyHint}</small></div>}
+        {!loading && error && rows.length === 0 && <div className="empty-row" role="alert"><b>تعذر تحميل البيانات</b><small>{error}</small></div>}
         {loading && rows.length === 0 && <div className="loading-line"><span />{slowLoad ? 'الاستعلام بياخد وقت أطول من المعتاد… الصفحة شغالة، استنى شوية.' : 'جارٍ التحميل…'}</div>}
       </div>
 

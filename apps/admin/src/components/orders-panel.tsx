@@ -374,7 +374,7 @@ export default function OrdersPanel({ db, companyId, role }: { db: any; companyI
       ? <a className="row-wa" href={w.url} target="_blank" rel="noreferrer" title={`رسالة واتساب للعميل ${r.order_no}`} aria-label={`رسالة واتساب للعميل ${r.order_no}`} onClick={(e) => e.stopPropagation()}><MessageCircle size={15} /></a>
       : <span className="muted">—</span>; }, exportValue: (r) => r.customers?.phone_normalized || '' },
     { key: 'total', header: 'الإجمالي', sort: 'total_minor', render: (r) => <b>{money(r.total_minor)}</b>, exportValue: (r) => Number(r.total_minor) / 100 },
-    { key: 'created', header: 'التاريخ', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
+    { key: 'created', header: 'التاريخ', sort: 'created_at', nowrap: true, render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
   ];
   return (
     <section className="data-panel">
