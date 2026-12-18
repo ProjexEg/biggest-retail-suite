@@ -37,7 +37,7 @@ const state = (key: string, row: any): SettingState => {
 
 /** The keys this till actually reads. They are listed even when nothing has arrived for them, because a screen
  *  that shows only what arrived cannot tell "the office never set this" from "this till never heard it". */
-export const KNOWN_SETTING_KEYS = ['pos.max_discount_percent', 'customers.cashier_sees_full_phone', 'returns.max_reprints'] as const;
+export const KNOWN_SETTING_KEYS = ['pos.max_discount_percent', 'customers.cashier_sees_full_phone', 'returns.max_reprints', 'returns.window_days'] as const;
 
 export function settingsBlock(): SettingsBlock {
   const rows = db.prepare(`select d.key as key, d.value_type, d.default_value, d.updated_at as definition_at,

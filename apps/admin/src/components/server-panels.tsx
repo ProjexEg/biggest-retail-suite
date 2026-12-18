@@ -23,6 +23,9 @@ const ADMIN_ROLES = ['super_admin', 'admin'];
 /* ------------------------------------------------------------------ Sales */
 export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: any; companyId: string; role: string; branchId?: string | null; onVoided?: () => void }) {
   const [branches, setBranches] = useState<{ value: string; label: string; online?: boolean }[]>([]);
+  // The return window the office set, printed on both papers from that one setting instead of a number in the code.
+  const [returnWindowDays, setReturnWindowDays] = useState<number | null>(null);
+  useEffect(() => { db.rpc('get_setting', { p_key: 'returns.window_days' }).then((r: any) => { const n = Number(r?.data); setReturnWindowDays(Number.isFinite(n) && n >= 0 ? n : 14); }).catch(() => setReturnWindowDays(null)); }, [db]);
 
   const [open, setOpen] = useState<any>(null);
   // A void is a manager's correction: the server checks the same roles and sales.return, this only decides what is offered.
@@ -37,7 +40,7 @@ export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: an
       setPrintNote(`الفاتورة دي اتطبعت ${res.data.printed} مرة، والحد المسموح ${res.data.limit}. لو محتاج نسخة تانية كلّم مدير النظام.`);
       return;
     }
-    printInvoice(invoiceFrom(row, branchInfo), undefined, kind);
+    printInvoice({ ...invoiceFrom(row, branchInfo), returnWindowDays }, undefined, kind);
   }
   // A printed invoice is recorded like every other document: the log says who printed it, when, and whether this copy is
   // the first or a repeat, so a reprint can be told apart from the original.
@@ -495,6 +498,15 @@ export function ExpensesTable({ db, companyId, refreshKey, branches, role }: { d
 }
 
 export function ReturnsTable({ db, refreshKey, role }: { db: any; refreshKey: number; role: string }) {
+  // Returns from every branch used to arrive in one list with nothing but the الفرع column to tell them apart, while
+  // the invoices screen already let the office narrow to one branch. Same picker, same shape.
+  const [branches, setBranches] = useState<{ value: string; label: string }[]>([]);
+  useEffect(() => { db.from('branches').select('id,name').eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name })))); }, [db]);
+  const filters: FilterDef[] = [
+    { key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches },
+    { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'created_at' },
+    { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'created_at' },
+  ];
   const columns: Col[] = [
     { key: 'doc', header: 'رقم المستند', sort: 'document_no', render: (r) => <b className="code-text">{r.document_no}</b>, exportValue: (r) => r.document_no },
     { key: 'branch', header: 'الفرع', render: (r) => dash(r.branches?.name), exportValue: (r) => r.branches?.name },
@@ -505,7 +517,7 @@ export function ReturnsTable({ db, refreshKey, role }: { db: any; refreshKey: nu
     { key: 'date', header: 'التاريخ', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
   ];
   return <ServerTable db={db} table="returns" select="id,document_no,reason,created_at,original_sale_id,branches(name),sales!returns_original_sale_id_fkey(invoice_no),return_lines(quantity,refund_minor)" columns={columns}
-    filters={[{ key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'created_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'created_at' }]}
+    filters={filters}
     searchColumns={['document_no', 'reason']} searchPlaceholder="رقم المستند أو السبب…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="returns" canExport={ADMIN_ROLES.includes(role) || role === 'branch'} emptyTitle="لا توجد مرتجعات" />;
 }
 

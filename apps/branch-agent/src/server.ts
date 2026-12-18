@@ -1343,11 +1343,20 @@ app.get('/v1/sync/outbox', (_req, res) => res.json(db.prepare("select * from out
 // --- ESC/POS printing -------------------------------------------------------------------
 // The screen rasterises the receipt (576 dots, 203dpi) and posts the packed bitmap here; the agent
 // builds the ESC/POS job and sends it straight to the printer. No browser print dialog.
+/** The office's return window as this till last received it, so the paper can say it without a number of its own. */
+function returnWindowDays(): number {
+  const row = db.prepare("select value from settings where key='returns.window_days'").get() as any;
+  const def = db.prepare("select default_value from setting_definitions where key='returns.window_days'").get() as any;
+  const raw = String(row?.value ?? def?.default_value ?? '14').trim().replace(/^"(.*)"$/, '$1');
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 14;
+}
+
 app.get('/v1/receipt/template', (_req, res) => {
   const row = db.prepare("select value from meta where key='receipt_template'").get() as any;
   let template: any = null;
   try { template = row ? JSON.parse(row.value) : null; } catch { template = null; }
-  res.json({ template });
+  res.json({ template, returnWindowDays: returnWindowDays() });
 });
 
 app.post('/v1/receipt/template', (req, res) => {

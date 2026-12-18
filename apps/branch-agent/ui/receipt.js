@@ -1,8 +1,8 @@
 window.RECEIPT=(function(){
 const DEF={header:['BIGGEST'],showBranch:true,showAddress:true,showPhone:true,showCashier:true,showCustomer:true,showItemMeta:true,showUnitPrice:false,showTotal:true,showPayment:true,footer:['شكرًا لزيارتكم'],paper:576};
-let TPL=null;let LOGO=null;
+let TPL=null;let LOGO=null;let WIN=null;
 function logoImg(){if(!LOGO){LOGO=new Promise(res=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>res(null);im.src='../assets/brand/logo-black.png';});}return LOGO;}
-async function load(){try{const d=await window.branchConfig.request('/v1/receipt/template');if(d&&d.data&&d.data.template)TPL=d.data.template;}catch(e){}return TPL||DEF;}
+async function load(){try{const d=await window.branchConfig.request('/v1/receipt/template');if(d&&d.data&&d.data.template)TPL=d.data.template;if(d&&d.data&&d.data.returnWindowDays!=null)WIN=Number(d.data.returnWindowDays);}catch(e){}return TPL||DEF;}
 const LB={inv:'رقم الفاتورة',date:'التاريخ',total:'الإجمالي'};
 const PM={cash:'نقدي',card:'بطاقة'};
 function lines(sale,t){const b=sale.branch||{};const L=[];const a=o=>L.push(o);
@@ -117,6 +117,8 @@ if(t.showTotal!==false)a({t:'total',k:LB.total,v:fmt(sale.total_minor)});
 if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]||p.method),v:fmt(p.amount_minor)});
 a({t:'rule',d:0});
 for(const f of (t.footer||[])){const line=footerLine(f,t);if(line)a({t:'foot',x:line});}
+// The return window the office set, printed from that one setting on the last line of the footer.
+if(WIN!=null&&Number.isFinite(WIN))a({t:'foot',x:'الاستبدال والاسترجاع خلال '+WIN+' يومًا من الاستلام بالفاتورة'});
 const d=draw(L,W,M);return pack(d.cv,W,d.H);}
 LB.opened='فتح الوردية';LB.closed='إغلاق الوردية';LB.opening='رصيد الافتتاح';LB.cashSales='المبيعات النقدية';LB.expected='النقدية المتوقعة';LB.actual='النقدية الفعلية';LB.variance='الفرق';LB.reportTitle='تقرير إغلاق الوردية';LB.cashier='فتحها';LB.closedBy='أغلقها';LB.drop='توريد للخزنة';LB.payout='دفع لمورد';LB.topup='إضافة للدرج';LB.expense='مصروف';LB.customer='العميل';LB.copy='نسخة - إعادة طباعة';
 LB.beforeDiscount='قبل الخصم';LB.totalDiscount='الخصم';LB.beforeOffer='قبل العرض';

@@ -34,7 +34,9 @@ const PAY_METHODS: Record<string, string> = { cash_on_delivery: 'الدفع عن
 
 const NEXT_STATUS: Record<string, string[]> = { pending: ['confirmed', 'cancelled'], confirmed: ['preparing', 'cancelled'], preparing: ['shipped', 'cancelled'], shipped: ['fulfilled'], fulfilled: [], cancelled: [] };
 const NEXT_PAYMENT: Record<string, string[]> = { unpaid: ['awaiting_verification', 'paid', 'failed'], awaiting_verification: ['paid', 'failed', 'unpaid'], failed: ['unpaid', 'awaiting_verification'], paid: ['refunded'], refunded: [] };
-const ACTION_LABEL: Record<string, string> = { confirmed: 'تأكيد الطلب وحجز المخزون', preparing: 'بدء التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم (خصم المخزون)', cancelled: 'إلغاء الطلب' };
+// The hold exists from the moment the order is placed, and confirming only extends it, so the button promises the
+// confirmation it actually performs instead of a reservation that already happened.
+const ACTION_LABEL: Record<string, string> = { confirmed: 'تأكيد الطلب', preparing: 'بدء التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم (خصم المخزون)', cancelled: 'إلغاء الطلب' };
 
 const tone = (kind: 'status' | 'payment', v: string) => {
   if (kind === 'status') return v === 'fulfilled' ? 'green' : v === 'cancelled' ? 'red' : v === 'pending' ? 'amber' : 'grey';

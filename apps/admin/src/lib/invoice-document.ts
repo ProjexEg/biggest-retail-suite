@@ -12,6 +12,8 @@ export type Invoice = {
   /** payment methods on the sale, e.g. نقدي or بطاقة */
   paymentMethod?: string | null;
   subtotalMinor: number; discountMinor: number; taxMinor?: number; totalMinor: number; paidMinor: number; lines: InvoiceLine[];
+  /** the office's return window in days, printed on the last line of the footer from the one admin setting */
+  returnWindowDays?: number | null;
 };
 
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
@@ -22,6 +24,11 @@ const money = (minor: unknown) => {
   return `<span class="money" dir="rtl">${text} ج.م</span>`;
 };
 const date = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+/** The return window the office set, on the last line of the footer of both papers. Absent when the setting is not known. */
+const windowLine = (inv: Invoice): string => {
+  const days = Number(inv.returnWindowDays);
+  return Number.isFinite(days) && days >= 0 ? `<br>الاستبدال والاسترجاع خلال ${days} يومًا من الاستلام بالفاتورة` : '';
+};
 /** The price a line had before the shop's own offer, or 0 when it was not on offer. */
 const beforePrice = (l: InvoiceLine): number => {
   const unit = Number(l.unitPriceMinor || 0);
@@ -113,7 +120,7 @@ export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
     ${inv.taxMinor ? `<div><span>الضريبة</span><span>${money(inv.taxMinor)}</span></div>` : ''}
     <div class="grand"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div>
     <div><span>المدفوع</span><span>${money(inv.paidMinor)}</span></div></div>
-  <div class="foot">الفاتورة مرحّلة ولا تُعدَّل؛ أي تصحيح يتم بمرتجع مرتبط بهذه الفاتورة.</div>
+  <div class="foot">الفاتورة مرحّلة ولا تُعدَّل؛ أي تصحيح يتم بمرتجع مرتبط بهذه الفاتورة.${windowLine(inv)}</div>
   </body></html>`;
 }
 
@@ -146,7 +153,7 @@ export function invoiceReceiptHtml(inv: Invoice, companyName = 'BIGGEST'): strin
   <table><thead><tr><th class="l">الصنف</th><th class="c">كمية</th><th class="c">قيمة</th></tr></thead><tbody>${rows}</tbody></table>
   <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(totals.before)}</span></div><div><span>الخصم</span><span>${money(totals.discount)}</span></div>
     <div class="grand"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div><div><span>المدفوع</span><span>${money(inv.paidMinor)}</span></div></div>
-  <div class="foot">${inv.customer ? esc(inv.customer) : 'عميل نقدي'} · شكرًا لتعاملكم معنا</div>
+  <div class="foot">${inv.customer ? esc(inv.customer) : 'عميل نقدي'} · شكرًا لتعاملكم معنا${windowLine(inv)}</div>
   </body></html>`;
 }
 

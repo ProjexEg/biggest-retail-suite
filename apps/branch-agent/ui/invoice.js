@@ -81,8 +81,14 @@ window.INVOICE = (function () {
     <div><span>الخصم</span><span>${money(oneDiscount)}</span></div>
     <div class="grand"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div>
     <div><span>المدفوع</span><span>${money(inv.paidMinor)}</span></div></div>
-  <div class="foot">الفاتورة مرحّلة ولا تُعدَّل؛ أي تصحيح يتم بمرتجع مرتبط بهذه الفاتورة.</div>
+  <div class="foot">الفاتورة مرحّلة ولا تُعدَّل؛ أي تصحيح يتم بمرتجع مرتبط بهذه الفاتورة.${windowLine(inv)}</div>
   </body></html>`;
+  }
+
+  // The return window the office set, from the same setting the screen and the roll read, on the last line of the footer.
+  function windowLine(inv) {
+    const days = Number(inv && inv.returnWindowDays);
+    return Number.isFinite(days) && days >= 0 ? '<br>الاستبدال والاسترجاع خلال ' + days + ' يومًا من الاستلام بالفاتورة' : '';
   }
 
   function receiptHtml(inv, companyName) {
@@ -109,7 +115,7 @@ window.INVOICE = (function () {
   <table>${rows}</table>
   ${oneDiscount > 0 ? `<div class="sub">قبل الخصم: ${money(before)} · الخصم: ${money(oneDiscount)}</div>` : ''}
   <div class="tot"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div>
-  <div class="foot">${inv.customer ? esc(inv.customer) : 'عميل نقدي'} · شكرًا لتعاملكم معنا</div>
+  <div class="foot">${inv.customer ? esc(inv.customer) : 'عميل نقدي'} · شكرًا لتعاملكم معنا${windowLine(inv)}</div>
   </body></html>`;
   }
 

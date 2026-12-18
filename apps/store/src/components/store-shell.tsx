@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ChevronDown, Facebook, Heart, Instagram, Menu, Music2, Search, ShoppingBag, X, UserRound, Youtube } from 'lucide-react';
 import { useStore } from './store-provider';
 import { formatPhoneDisplay } from '@/lib/catalog';
+import { DEFAULT_RETURN_WINDOW_DAYS } from '@/lib/storefront';
 import { useStorefront } from '@/lib/use-storefront';
 import { branchHoursRows } from './branch-card';
 
@@ -92,7 +93,7 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
   </>;
 }
 
-export function StoreFooter({ initial }: { initial?: { config: import('@/lib/storefront').StorefrontConfig; branches: import('@/lib/storefront').StoreBranch[] } }) {
+export function StoreFooter({ initial }: { initial?: { config: import('@/lib/storefront').StorefrontConfig; branches: import('@/lib/storefront').StoreBranch[]; returnsWindowDays?: number } }) {
   const { config, branches } = useStorefront(initial);
   const brandName = config.brand?.name || 'BIGGEST';
   const contact = config.contact || {};
@@ -144,7 +145,7 @@ export function StoreFooter({ initial }: { initial?: { config: import('@/lib/sto
     </div>}
     <div className="store-footer-bottom">
       <span>© {brandName} {new Date().getFullYear()} · جميع الحقوق محفوظة</span>
-      <span className="store-footer-trust">الدفع عند الاستلام · شحن لكل المحافظات · استبدال واسترجاع خلال 14 يومًا</span>
+      <span className="store-footer-trust">الدفع عند الاستلام · شحن لكل المحافظات · استبدال واسترجاع خلال {initial?.returnsWindowDays ?? DEFAULT_RETURN_WINDOW_DAYS} يومًا</span>
     </div>
   </footer>;
 }
@@ -157,7 +158,7 @@ function logoSource(url: string | undefined, fallback: string) {
   return chosen.replace(/^\/brand\/(logo-(?:black|white))\.png$/, '/brand/$1-2.webp');
 }
 
-export function StoreShell({ children, initial }: { children: React.ReactNode; initial?: { config: import('@/lib/storefront').StorefrontConfig; branches: import('@/lib/storefront').StoreBranch[] } }) {
+export function StoreShell({ children, initial }: { children: React.ReactNode; initial?: { config: import('@/lib/storefront').StorefrontConfig; branches: import('@/lib/storefront').StoreBranch[]; returnsWindowDays?: number } }) {
   return <div className="store-root" dir="rtl">    <a className="skip-link" href="#store-main">تخطي إلى المحتوى</a>
 <StoreHeader initial={initial}/><div id="store-main" tabIndex={-1}>{children}</div><StoreFooter initial={initial}/></div>;
 }

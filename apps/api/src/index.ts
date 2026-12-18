@@ -905,6 +905,14 @@ app.get('/v1/storefront/public', async c => {
       db.from('storefront_settings').select('setting_key,value,version,updated_at').eq('company_id', storeCompanyId).eq('published', true),
       db.from('branches').select('id,code,name').eq('company_id', storeCompanyId).eq('active', true).order('name'),
     ]);
+    // The return window the office sets is the one number the store prints, so it is read here, from the same settings
+    // table the admin edits, and handed to the pages. A store that cannot read it shows its own default rather than a
+    // second place for someone to edit.
+    const [{ data: windowValue }, { data: windowDefault }] = await Promise.all([
+      db.from('settings_versions').select('value').eq('company_id', storeCompanyId).eq('key', 'returns.window_days').order('version', { ascending: false }).limit(1).maybeSingle(),
+      db.from('setting_definitions').select('default_value').eq('company_id', storeCompanyId).eq('key', 'returns.window_days').maybeSingle(),
+    ]);
+    const returnsWindowDays = Math.max(0, Math.floor(Number(windowValue?.value ?? windowDefault?.default_value ?? 14)));
     if (settingsError || branchesError) { console.error('[store] storefront config failed', settingsError?.message, branchesError?.message); return c.json(jsonError('STOREFRONT_CONFIG_UNAVAILABLE', 503, 'تعذر تحميل إعدادات المتجر: ' + withHint(String(settingsError?.message || branchesError?.message), c.env) + ' — تأكد من تطبيق كل migrations حتى 0028.'), 503); }
     const config: Record<string, any> = {};
     for (const item of settings || []) config[item.setting_key] = item.value;
@@ -915,7 +923,7 @@ app.get('/v1/storefront/public', async c => {
       if (!details || details.visible === false) return [];
       return [{ ...branch, address: String(details.address || ''), phone: String(details.phone || ''), whatsapp_number: String(details.whatsappNumber || ''), maps_url: String(details.mapsUrl || ''), image_url: String(details.imageUrl || ''), opening_hours: details.openingHours || {} }];
     });
-    return c.json({ ok: true, config, branches: publicBranches, version: Math.max(0, ...(settings || []).map((x: any) => Number(x.version || 0))), updatedAt: new Date().toISOString() });
+    return c.json({ ok: true, config, branches: publicBranches, returnsWindowDays, version: Math.max(0, ...(settings || []).map((x: any) => Number(x.version || 0))), updatedAt: new Date().toISOString() });
   } catch (e) {
     console.error('[store] storefront config threw', e instanceof Error ? e.message : e);
     return c.json(jsonError('STOREFRONT_CONFIG_UNAVAILABLE', 503, 'تعذر الاتصال بقاعدة البيانات. راجع SUPABASE_URL والمفتاح السري.'), 503);

@@ -1,5 +1,6 @@
 import { normalizeCategories, normalizeProducts } from './catalog';
 import type { Product, StoreCategory } from './catalog';
+import { DEFAULT_RETURN_WINDOW_DAYS } from './storefront';
 import type { StoreBranch, StorefrontConfig } from './storefront';
 
 import { getPublicApiBase } from './store-env';
@@ -18,16 +19,17 @@ async function loadPublicData(path: string) {
 
 // A listing page asks the API for the page it shows: the first paint must not carry the whole catalogue.
 // Product lookup still uses the full catalogue, because it has to find any piece by slug.
-export async function getServerStoreData(slice?: { page: number; size: number }): Promise<{ products: Product[]; categories: StoreCategory[]; config: StorefrontConfig; branches: StoreBranch[]; live: boolean; total?: number; pages?: number }> {
+export async function getServerStoreData(slice?: { page: number; size: number }): Promise<{ products: Product[]; categories: StoreCategory[]; config: StorefrontConfig; branches: StoreBranch[]; returnsWindowDays: number; live: boolean; total?: number; pages?: number }> {
   void releaseExpiredReservations();
   const path = slice ? `/v1/store/catalog?page=${slice.page}&size=${slice.size}` : '/v1/store/catalog';
   const [catalog, storefront] = await Promise.all([loadPublicData(path), getServerStorefront()]);
   return { products: normalizeProducts(catalog?.products), categories: normalizeCategories(catalog?.categories), ...storefront, live: Array.isArray(catalog?.products), total: typeof catalog?.total === 'number' ? catalog.total : undefined, pages: typeof catalog?.pages === 'number' ? catalog.pages : undefined };
 }
 
-export async function getServerStorefront(): Promise<{ config: StorefrontConfig; branches: StoreBranch[] }> {
+export async function getServerStorefront(): Promise<{ config: StorefrontConfig; branches: StoreBranch[]; returnsWindowDays: number }> {
   const data = await loadPublicData('/v1/storefront/public');
-  return { config: data?.config || {}, branches: Array.isArray(data?.branches) ? data.branches : [] };
+  const days = Number(data?.returnsWindowDays);
+  return { config: data?.config || {}, branches: Array.isArray(data?.branches) ? data.branches : [], returnsWindowDays: Number.isFinite(days) && days >= 0 ? days : DEFAULT_RETURN_WINDOW_DAYS };
 }
 
 export async function getServerProduct(slug: string): Promise<Product | undefined> {

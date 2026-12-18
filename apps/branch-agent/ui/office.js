@@ -65,6 +65,8 @@ window.OFFICE = (function () {
 
   let session = null;
   let context = null;
+  // The office's return window, for the last line of both invoice papers. Read once from the till's own settings.
+  let RETURN_WINDOW = null;
   let view = 'sell';
   const cache = {};
 
@@ -155,6 +157,7 @@ window.OFFICE = (function () {
       const roleLabel = { super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch_manager: 'فرع', branch: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين', server_operator: 'مسؤول السيرفر المحلي' }[role] || role;
       $('userName').textContent = `${context.staff?.name || session?.staff?.displayName || ''}`;
       $('userBranch').textContent = `${context.branch?.name || '—'} · ${roleLabel}`;
+      try { const tpl = await api('/v1/receipt/template'); RETURN_WINDOW = tpl && tpl.returnWindowDays != null ? Number(tpl.returnWindowDays) : null; } catch { /* the paper prints without the line rather than with a number of its own */ }
     } catch (error) {
       $('userBranch').textContent = 'تعذر قراءة بيانات الفرع';
       if (error.code === 'CLOUD_OFFLINE' || error.status === 503) P.message('شاشات الحساب تحتاج إنترنت — نقطة البيع شغالة عادي.', 'error');
@@ -822,6 +825,7 @@ window.OFFICE = (function () {
       customer: sale.customers?.name, phoneLast4: sale.customers?.phone_last4,
       subtotalMinor: subtotal, discountMinor: Number(sale.discount_minor || 0), totalMinor: Number(sale.total_minor || 0),
       paidMinor: Number(sale.paid_minor || 0), lines,
+      returnWindowDays: RETURN_WINDOW,
     };
   }
 

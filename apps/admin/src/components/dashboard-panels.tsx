@@ -194,6 +194,10 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
   const [state, setState] = useState<Record<string, { allowed: boolean; source: 'role' | 'custom' }>>({});
   const [customRole, setCustomRole] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Switching account empties the previous answer and the new one arrives a moment later, so the screen used to read
+  // «0 صلاحية مفعّلة» for a second and look like the account had nothing. Until the new answer is in, it says it is
+  // still loading instead of reporting a count it does not have yet.
+  const [loading, setLoading] = useState(false);
   const [note, setNote] = useState('');
   const staff = (employees || []).filter((row: any) => row.active && row.role !== 'super_admin');
   const person = staff.find((row: any) => row.id === who);
@@ -206,22 +210,27 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
 
   useEffect(() => {
     setState({}); setCustomRole(null); setNote('');
-    if (!person) return;
+    if (!person) { setLoading(false); return; }
     let alive = true;
+    setLoading(true);
     (async () => {
-      const { data: me } = await db.from('profiles').select('id,role,custom_role_id').eq('id', person.id).maybeSingle();
-      if (!alive) return;
-      const custom = me?.custom_role_id || null;
-      setCustomRole(custom);
-      const next: Record<string, { allowed: boolean; source: 'role' | 'custom' }> = {};
-      if (custom) {
-        const { data } = await db.from('role_permission_sets').select('permission,allowed').eq('role_id', custom);
-        for (const row of data || []) next[row.permission] = { allowed: !!row.allowed, source: 'custom' };
-      } else {
-        const { data } = await db.from('role_permissions').select('permission,allowed').eq('company_id', companyId).eq('role', me?.role);
-        for (const row of data || []) next[row.permission] = { allowed: !!row.allowed, source: 'role' };
+      try {
+        const { data: me } = await db.from('profiles').select('id,role,custom_role_id').eq('id', person.id).maybeSingle();
+        if (!alive) return;
+        const custom = me?.custom_role_id || null;
+        setCustomRole(custom);
+        const next: Record<string, { allowed: boolean; source: 'role' | 'custom' }> = {};
+        if (custom) {
+          const { data } = await db.from('role_permission_sets').select('permission,allowed').eq('role_id', custom);
+          for (const row of data || []) next[row.permission] = { allowed: !!row.allowed, source: 'custom' };
+        } else {
+          const { data } = await db.from('role_permissions').select('permission,allowed').eq('company_id', companyId).eq('role', me?.role);
+          for (const row of data || []) next[row.permission] = { allowed: !!row.allowed, source: 'role' };
+        }
+        if (alive) setState(next);
+      } finally {
+        if (alive) setLoading(false);
       }
-      if (alive) setState(next);
     })();
     return () => { alive = false; };
   }, [db, companyId, who]);
@@ -276,7 +285,7 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
   return <Panel title="صلاحيات حساب بعينه" sub="اختار الموظف عشان تشوف إيه اللي يقدر يعمله. لو له صلاحيات خاصة، فهي اللي بتتطبق بدل صلاحيات دوره.">
     <div className="form-grid">
       <Field label="الحساب"><SelectOptions options={staff.map((row: any) => ({ id: row.id, label: row.full_name + ' · ' + (ROLE_NAMES[String(row.role)] || row.role) }))} value={who} onChange={setWho} placeholder="اختر الموظف"/></Field>
-      <Field label="حالة الصلاحيات"><div className="form-hint" style={{margin:0}}>{person ? (customRole ? 'مجموعة مخصصة — ' + allowedCount + ' صلاحية مفعّلة' : 'مصفوفة الدور — ' + allowedCount + ' صلاحية مفعّلة') : 'اختر حسابًا لعرض صلاحياته'}</div></Field>
+      <Field label="حالة الصلاحيات"><div className="form-hint" style={{margin:0}}>{person ? (loading ? 'جارٍ تحميل الصلاحيات…' : (customRole ? 'مجموعة مخصصة — ' + allowedCount + ' صلاحية مفعّلة' : 'مصفوفة الدور — ' + allowedCount + ' صلاحية مفعّلة')) : 'اختر حسابًا لعرض صلاحياته'}</div></Field>
     </div>
     {person && <>
       <div className="model-row-actions">
@@ -284,7 +293,7 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
         {customRole && <button type="button" className="secondary-action" disabled={busy} onClick={dropCustom}>شيل المجموعة ورجّع صلاحيات الدور</button>}
       </div>
       {note && <p className="form-hint">{note}</p>}
-      <div className="table-scroll"><table className="data-table"><thead><tr><th>مسموح يعمل إيه؟</th><th>الحالة</th><th>جاءت من</th><th></th></tr></thead><tbody>
+      {loading ? <div className="loading-line"><span/>جارٍ تحميل الصلاحيات…</div> : <div className="table-scroll"><table className="data-table"><thead><tr><th>مسموح يعمل إيه؟</th><th>الحالة</th><th>جاءت من</th><th></th></tr></thead><tbody>
         {groupedPermissions(keys).map(({group,keys: permissionKeys})=><Fragment key={group}><tr className="permission-group"><th colSpan={4}>{group}</th></tr>{permissionKeys.map(permission=>{
           const info=permissionInfo(permission);
           const entry = state[permission] || { allowed: false, source: customRole ? 'custom' as const : 'role' as const };
@@ -295,7 +304,7 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
             <td><button type="button" className="secondary-action" disabled={busy || !customRole} onClick={() => toggle(permission)}>{entry.allowed ? 'أوقف' : 'فعّل'}</button></td>
           </tr>;
         })}</Fragment>)}
-      </tbody></table></div>
+      </tbody></table></div>}
     </>}
   </Panel>;
 }

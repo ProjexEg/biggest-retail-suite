@@ -10,4 +10,6 @@ export type StorefrontConfig = {
   navigation?: { links?: Array<{ label: string; href: string }>; footerLinks?: Array<{ label: string; href: string; group?: 'shop'|'service'|'brand' }> };
   branches?: { showBranches?: boolean; intro?: string; items?: Array<{ code: string; visible?: boolean; address?: string; phone?: string; whatsappNumber?: string; mapsUrl?: string; imageUrl?: string; openingHours?: Record<string, string> }> };
 };
+/** The office's return window, as the store last read it. The only fallback in the store, mirroring the setting's own default. */
+export const DEFAULT_RETURN_WINDOW_DAYS = 14;
 export type StoreBranch = { id: string; code: string; name: string; address?: string; phone?: string; whatsapp_number?: string; maps_url?: string; image_url?: string; opening_hours?: Record<string, string> };
