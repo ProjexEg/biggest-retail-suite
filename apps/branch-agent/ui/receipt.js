@@ -20,11 +20,16 @@ for(const x of sale.lines){
   // once at the bottom. This copy is not called anywhere; it is kept identical so it cannot mislead the next reader.
   if(compareAt(x)>0)a({t:'note',x:LB.beforeOffer+' '+fmt(compareAt(x))});
   const unit=chargedOf(x);
-  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(unit)+' = '+fmt(unit*Number(x.quantity))});
+  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(unit)+' = '+fmt(unit*Number(x.quantity)-Number(x.discount_minor||0)*Number(x.quantity))});
+  // A cashier's discount on this line is named here, or the row's own arithmetic reads wrong on the paper.
+  if(Number(x.discount_minor||0)>0)a({t:'note',x:'خصم '+fmt(x.discount_minor)});
 }
+// The block must add up: the discount is what is left between the list total and what the customer paid, so the
+// offer and the cashier's own discount are both in it.
 const sums=totalsOf(sale.lines);
-const oneDiscount=sums.before-sums.charged;
-if(oneDiscount>0){a({t:'row',k:LB.beforeDiscount,v:fmt(sums.before)});a({t:'row',k:LB.totalDiscount,v:'\u200E-'+fmt(oneDiscount)});}
+const beforeTotal=Math.max(sums.before,Number(sale.total_minor||0));
+const oneDiscount=Math.max(0,beforeTotal-Number(sale.total_minor||0));
+if(oneDiscount>0){a({t:'row',k:LB.beforeDiscount,v:fmt(beforeTotal)});a({t:'row',k:LB.totalDiscount,v:'\u200E-'+fmt(oneDiscount)});}
 a({t:'rule'});
 if(t.showTotal!==false)a({t:'total',k:LB.total,v:fmt(sale.total_minor)});
 if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]||p.method),v:fmt(p.amount_minor)});
