@@ -20,7 +20,7 @@ for(const x of sale.lines){
   // once at the bottom. This copy is not called anywhere; it is kept identical so it cannot mislead the next reader.
   if(compareAt(x)>0)a({t:'note',x:LB.beforeOffer+' '+fmt(compareAt(x))});
   const unit=chargedOf(x);
-  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(unit)+' = '+fmt(unit*Number(x.quantity)-Number(x.discount_minor||0)*Number(x.quantity))});
+  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(unit-Number(x.discount_minor||0))+' = '+fmt((unit-Number(x.discount_minor||0))*Number(x.quantity))});
   // A cashier's discount on this line is named here, or the row's own arithmetic reads wrong on the paper.
   if(Number(x.discount_minor||0)>0)a({t:'note',x:'خصم '+fmt(x.discount_minor)});
 }
@@ -110,7 +110,7 @@ for(const x of sale.lines){
   // The quantity, the price the piece was charged at and the line amount, so nobody multiplies a line total by the
   // quantity. The discount is not repeated under every item: it is one figure at the bottom, where it belongs.
   const unit=chargedOf(x);
-  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(unit)+' = '+fmt(unit*Number(x.quantity)-Number(x.discount_minor||0)*Number(x.quantity))});
+  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(unit-Number(x.discount_minor||0))+' = '+fmt((unit-Number(x.discount_minor||0))*Number(x.quantity))});
   // A cashier's discount on this line is named here, or the row's own arithmetic reads wrong on the paper.
   if(Number(x.discount_minor||0)>0)a({t:'note',x:'خصم '+fmt(x.discount_minor)});
 }
