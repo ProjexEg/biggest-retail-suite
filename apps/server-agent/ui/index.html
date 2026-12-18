@@ -123,8 +123,14 @@ function setupRender(){
  const backupReady=Boolean(h.lastBackupAt);
  const signedIn=Boolean(c.operatorEmail);
  const rows=[
-  ['قاعدة البيانات المحلية',dbReady?'<span class="pill ok">متصلة</span>':'<span class="pill bad">غير مضبوطة</span><small style="color:var(--mut)"> ثبّت PostgreSQL على نفس الجهاز — البرنامج بيلاقيه لوحده على 127.0.0.1 — أو اكتب الرابط في الإعدادات.</small>'],
-  ['أدوات PostgreSQL (pg_dump و pg_restore)',toolsReady?'<span class="pill ok">جاهزة</span>':'<span class="pill bad">غير موجودة</span><small style="color:var(--mut)"> ثبّت PostgreSQL كامل (فيه الأدوات)، أو حدّد مسار pg_dump.exe في الإعدادات — pg_restore لازم يكون جنبه.</small>'],
+  ['قاعدة البيانات المحلية',dbReady
+    ? `<span class="pill ok">متصلة</span><small style="color:var(--mut)"> ${h.embeddedDatabase?'القاعدة اللي جوه البرنامج شغالة على 127.0.0.1 — مفيش حاجة تثبّتها.':'متوصلة بالرابط المحفوظ في الإعدادات.'}</small>`
+    : (h.embeddedDatabase
+      ? '<span class="pill bad">مش شغالة دلوقتي</span><small style="color:var(--mut)"> البرنامج بيشغّلها بنفسه؛ لو مش راضية تقوم، شوف آخر سطور في سجل PostgreSQL من تاب السجلات.</small>'
+      : '<span class="pill bad">غير مضبوطة</span><small style="color:var(--mut)"> ثبّت PostgreSQL على نفس الجهاز — البرنامج بيلاقيه لوحده على 127.0.0.1 — أو اكتب الرابط في الإعدادات.</small>')],
+  ['أدوات PostgreSQL (pg_dump و pg_restore)',toolsReady
+    ? `<span class="pill ok">جاهزة</span><small style="color:var(--mut)" dir="ltr"> ${esc(h.backupTool?.executable||'')}</small>`
+    : '<span class="pill bad">غير موجودة</span><small style="color:var(--mut)"> ثبّت PostgreSQL كامل (فيه الأدوات)، أو حدّد مسار pg_dump.exe في الإعدادات — pg_restore لازم يكون جنبه.</small>'],
   ['مفتاح التشفير ورمز الـ API',keysReady?'<span class="pill ok">اتولّدوا تلقائي</span><small style="color:var(--mut)"> محفوظين على الجهاز.</small><button class="btn" id="keepKey" style="margin-inline-start:8px">احتفظ بمفتاح التشفير</button>':'<span class="pill bad">غير مضبوطين</span>'],
   ['مكان النسخ الاحتياطي',`<span dir="ltr" style="color:var(--ok)">${esc(h.backupPath||c.backupDir||'')}</span><small style="color:var(--mut)"> بيتغيّر من تاب الإعدادات.</small>`],
   ['أول نسخة احتياطية',backupReady?`<span class="pill ok">موجودة</span><small style="color:var(--mut)"> ${new Date(h.lastBackupAt).toLocaleString('ar-EG')}</small>`:'<span class="pill bad">لسه مفيش</span><button class="btn" id="firstBackup" style="margin-inline-start:8px">اعملها دلوقتي</button>'],
@@ -192,5 +198,17 @@ async function opStatus(){try{const r=await fetch('/ui/api/operator/status');con
 document.getElementById('opSignIn').onclick=async()=>{const email=document.getElementById('opEmail').value.trim(),password=document.getElementById('opPass').value;const r=await fetch('/ui/api/operator/sign-in',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password})});const b=await r.json();if(r.ok){opSay('تم الدخول بحساب '+b.email+' · '+(b.permissions||[]).length+' صلاحية');document.getElementById('opPass').value=''}else opSay(b.error||'تعذر الدخول.',true);opStatus()};
 document.getElementById('opSignOut').onclick=async()=>{await fetch('/ui/api/operator/sign-out',{method:'POST'});opSay('تم الخروج.');opStatus()};
 opStatus();
+// The database that lives inside the program can restart under him. This keeps the setup card and the connection
+// line honest without touching a form he is filling in: the full render is skipped while the settings tab is open.
+async function refreshQuiet(){
+  if(!state||document.getElementById('app').classList.contains('hide'))return;
+  let next; try{next=await api('/ui/api/state')}catch(e){return}
+  state=next;
+  const settingsOpen=[...document.querySelectorAll('[data-p]')].some(s=>s.dataset.p==='settings'&&!s.classList.contains('hide'));
+  if(settingsOpen){setupRender();const h=state.health||{};const pill=document.querySelector('#statusKv span:nth-child(2)');
+    if(pill)pill.innerHTML=h.databaseConfigured?(h.databaseOk?'<span class="pill ok">متصلة</span>':'<span class="pill bad">فشل الاتصال</span>'):'<span class="pill bad">غير مضبوطة</span>';}
+  else render();
+}
+setInterval(refreshQuiet,15000);
 </script>
 </body></html>

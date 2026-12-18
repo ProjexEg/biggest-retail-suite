@@ -13,6 +13,11 @@ export type ServerConfig = {
   port: number;
   timezone: string;
   localDatabaseUrl: string;
+  /**
+   * True when the program started and supervises the PostgreSQL that ships inside it. Set by the desktop shell, never
+   * by hand; the screen uses it to say «القاعدة اللي جوه البرنامج» instead of asking him to install one.
+   */
+  embeddedDatabase: boolean;
   /** The cloud database this machine keeps a full local copy of (Supabase's own Postgres connection). */
   cloudDatabaseUrl: string;
   /** Full copy + continuous catch-up, on by default once a cloud database is configured. */
@@ -61,6 +66,7 @@ function defaults(): ServerConfig {
     port: Number(process.env.SERVER_AGENT_PORT || 4399),
     timezone: process.env.SERVER_TIMEZONE || 'Africa/Cairo',
     localDatabaseUrl: process.env.LOCAL_DATABASE_URL || '',
+    embeddedDatabase: process.env.EMBEDDED_DATABASE === '1',
     cloudDatabaseUrl: process.env.CLOUD_DATABASE_URL || '',
     replicaEnabled: process.env.REPLICA_ENABLED !== '0',
     replicaIntervalSeconds: Number(process.env.REPLICA_INTERVAL_SECONDS || 15),

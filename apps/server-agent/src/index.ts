@@ -476,6 +476,9 @@ async function healthSnapshot() {
     freeMemoryBytes: os.freemem(),
     uptimeSeconds: Math.floor(os.uptime()),
     databaseConfigured: !!pool,
+    // The database that lives inside the program, and whether it answers right now: a restart shows as not answering
+    // and then as answering again, which is what the setup card reads.
+    embeddedDatabase: cfg.embeddedDatabase === true,
     restoreTool: (() => { try { return { available: true, executable: resolvePgRestoreExecutable() }; } catch (error) { return { available: false, error: error instanceof Error ? error.message : 'pg_restore غير متاحة' }; } })(),
     offsiteDir: cfg.offsiteDir || null,
     cloudReporting: Boolean(cfg.cloudApiUrl && cfg.cloudReportToken),

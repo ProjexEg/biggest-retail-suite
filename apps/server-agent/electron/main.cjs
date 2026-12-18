@@ -156,21 +156,25 @@ function ensureEmbeddedDatabase() {
       logLine(`embedded database created at ${pgData}`);
     }
     if (!stored.embeddedDbPassword) { logLine('embedded database exists but its password is missing from the config; the page asks for a database'); return; }
-    startPgProcess(exe('postgres'), pgData, port);
+    // Written before the process is spawned: the password and the URL belong to the database that now exists on disk,
+    // and a failed spawn must not lose them.
     stored.embeddedDatabase = true;
     stored.localDatabaseUrl = embeddedDbUrl(stored, port);
     if (!stored.pgDumpPath) stored.pgDumpPath = exe('pg_dump');
     writeConfig(stored);
+    startPgProcess(exe('postgres'), pgData, port);
   } catch (error) { logLine(`embedded database setup failed: ${error.message}`); }
 }
 
 function startPgProcess(exePath, pgData, port) {
   const logFile = path.join(CONFIG_DIR, 'postgres.log');
-  let stream = null;
-  try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); stream = fs.createWriteStream(logFile, { flags: 'a' }); } catch { stream = null; }
+  // An open descriptor, not a stream: a stream has no descriptor yet when spawn reads its stdio, and spawn refuses it.
+  let fd = null;
+  try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); fd = fs.openSync(logFile, 'a'); } catch { fd = null; }
   pgChild = spawn(exePath, ['-D', pgData, '-p', String(port), '-c', 'listen_addresses=127.0.0.1'], {
-    stdio: stream ? ['ignore', stream, stream] : 'ignore', windowsHide: true,
+    stdio: fd !== null ? ['ignore', fd, fd] : 'ignore', windowsHide: true,
   });
+  if (fd !== null) { try { fs.closeSync(fd); } catch { /* the child holds its own copy */ } }
   pgChild.on('exit', (code) => {
     pgChild = null;
     if (quitting) return;
