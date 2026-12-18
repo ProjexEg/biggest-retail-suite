@@ -94,10 +94,10 @@ export function Stock({ table, rows, locations, variants, form, setForm, showCre
 
 export type CustomerForm = { name: string; phone: string; governorate: string };
 export type TransferForm = { from: string; to: string; variant: string; quantity: string };
-export function Transfers({ tableFactory, rows, locations, variants, role, myLocationId, form, setForm, showCreate, onClose, onApprove, onSave, onDispatch, onReceive, onRefuse }: {
-  tableFactory?: (h: { onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse: (id: string, reason: string) => void }) => ReactNode; rows: any[]; locations: LocationOption[]; variants: VariantOption[]; role?: string; myLocationId?: string | null; form: TransferForm; setForm: Setter<TransferForm>; showCreate: boolean; onClose: () => void; onApprove: (id: string) => void; onSave: () => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse: (id: string, reason: string) => void;
+export function Transfers({ tableFactory, rows, locations, variants, role, myLocationId, form, setForm, showCreate, onClose, onApprove, onSave, onDispatch, onReceive, onRefuse, onDelete }: {
+  tableFactory?: (h: { onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse: (id: string, reason: string) => void; onDelete: (id: string) => void }) => ReactNode; rows: any[]; locations: LocationOption[]; variants: VariantOption[]; role?: string; myLocationId?: string | null; form: TransferForm; setForm: Setter<TransferForm>; showCreate: boolean; onClose: () => void; onApprove: (id: string) => void; onSave: () => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse: (id: string, reason: string) => void; onDelete: (id: string) => void;
 }) {
-  const Tbl = (props: any) => (tableFactory ? tableFactory({ onApprove, onDispatch, onReceive, onRefuse }) : <Tbl {...props} />);
+  const Tbl = (props: any) => (tableFactory ? tableFactory({ onApprove, onDispatch, onReceive, onRefuse, onDelete }) : <Tbl {...props} />);
   // A transfer that left a branch and was never received leaves the sender short and the receiver waiting. Nothing
   // chases it today, so the screen says it out loud once it is more than three days old.
   const staleTransfers = (rows || []).filter((r: any) => ['dispatched', 'in_transit', 'preparing'].includes(String(r.status)) && r.created_at && Date.now() - new Date(r.created_at).getTime() > 3 * 86400000);

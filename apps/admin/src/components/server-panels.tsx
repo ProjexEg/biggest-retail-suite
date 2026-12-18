@@ -335,7 +335,7 @@ export function StockTable({ db, companyId, locations, locationIds, hideLocation
     emptyTitle="لا توجد أرصدة" emptyHint="تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون." rowClassName={(r) => Number(r.on_hand) <= 0 ? 'row-alert' : undefined}  ready={ready}/>;
 }
 
-export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, onDispatch, onReceive, onRefuse, myBranchId, companyWide, companyName: companyNameProp }: { db: any; companyId: string; refreshKey: number; canAct: boolean; onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse?: (id: string, reason: string) => void; myBranchId?: string | null; companyWide?: boolean; companyName?: string }) {
+export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, onDispatch, onReceive, onRefuse, onDelete, myBranchId, companyWide, companyName: companyNameProp }: { db: any; companyId: string; refreshKey: number; canAct: boolean; onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse?: (id: string, reason: string) => void; onDelete?: (id: string) => void; myBranchId?: string | null; companyWide?: boolean; companyName?: string }) {
   const [receiving, setReceiving] = useState<any>(null);
   const [tracking, setTracking] = useState<any>(null);
   const [qtys, setQtys] = useState<Record<string, string>>({});
@@ -353,8 +353,10 @@ export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, o
       .then((result: any) => { if (live) setMyLocationIds((result?.data || []).map((row: any) => String(row.id))); });
     return () => { live = false; };
   }, [db, companyId, myBranchId]);
-  const isSender = (r: any) => Boolean(companyWide) || (Boolean(r?.from_location_id) && myLocationIds.includes(String(r.from_location_id)));
-  const isReceiver = (r: any) => Boolean(companyWide) || (Boolean(r?.to_location_id) && myLocationIds.includes(String(r.to_location_id)));
+  // The transfer table names its two places from_location and to_location. Asking for from_location_id selected a
+  // column that does not exist, and PostgREST answered 400, which emptied the whole list rather than one cell.
+  const isSender = (r: any) => Boolean(companyWide) || (Boolean(r?.from_location) && myLocationIds.includes(String(r.from_location)));
+  const isReceiver = (r: any) => Boolean(companyWide) || (Boolean(r?.to_location) && myLocationIds.includes(String(r.to_location)));
   const openReceive = (r: any) => {
     const next: Record<string, string> = {};
     // Default to "everything on the note arrived"; the receiver corrects a line that does not match the paper.
@@ -386,7 +388,8 @@ export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, o
         {canAct && isSender(r) && r.status === 'draft' && <button type="button" className="secondary-action" onClick={() => onApprove(r.id)}>اعتماد</button>}
         {canAct && isSender(r) && ['approved', 'preparing'].includes(r.status) && <button type="button" className="secondary-action" onClick={() => onDispatch(r.id)}>إرسال</button>}
         {canAct && isReceiver(r) && ['in_transit', 'partially_received'].includes(r.status) && open && <button type="button" className="primary-action" onClick={() => openReceive(r)}>فحص واستلام</button>}
-        {canAct && onRefuse && ['draft', 'approved', 'preparing'].includes(r.status) && <button type="button" className="secondary-action" onClick={() => { const reason = window.prompt('سبب الرفض أو الإلغاء؟') || ''; onRefuse(r.id, reason); }}>رفض</button>}
+        {canAct && ['approved', 'preparing'].includes(r.status) && onRefuse && <button type="button" className="secondary-action" onClick={() => { const reason = window.prompt('سبب الرفض أو الإلغاء؟') || ''; onRefuse(r.id, reason); }}>رفض</button>}
+        {r.status === 'draft' && onDelete && <button type="button" className="danger-action" onClick={() => { if (window.confirm(`حذف المسودة ${r.document_no}؟ المسودة لم تحرّك أي مخزون، والحذف مالوش رجوع.`)) onDelete(r.id); }}>حذف</button>}
       </div>; } },
   ];
   const detail = (r: any) => {
@@ -413,7 +416,7 @@ export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, o
   };
   const ready = receiving && lines(receiving).every((l: any) => Number(qtys[l.variant_id] || 0) >= 0 && Number(qtys[l.variant_id] || 0) <= remaining(receiving, l.variant_id));
   return <>
-    <ServerTable db={db} table="transfers" select="id,document_no,status,created_at,from:locations!transfers_from_location_fkey(id,name),to:locations!transfers_to_location_fkey(id,name),from_location_id,to_location_id,transfer_lines(variant_id,quantity_sent,quantity_received,variants(sku,size,color_name,models(name)))"
+    <ServerTable db={db} table="transfers" select="id,document_no,status,created_at,from:locations!transfers_from_location_fkey(id,name),to:locations!transfers_to_location_fkey(id,name),from_location,to_location,transfer_lines(variant_id,quantity_sent,quantity_received,variants(sku,size,color_name,models(name)))"
       base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['document_no']} searchPlaceholder="رقم المستند…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="transfers" canExport emptyTitle="لا توجد تحويلات" detail={detail} />
     {tracking && <TransferTimeline db={db} transfer={tracking} onClose={() => setTracking(null)} />}
     {receiving && <Modal title={`فحص واستلام التحويل ${receiving.document_no}`} onClose={() => setReceiving(null)}>

@@ -63,6 +63,19 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
       .finally(() => { if (id === req.current) setLoading(false); });
   }, [open, debounced, ctx]);
   useEffect(() => { if (!value) setChosen(null); }, [value]);
+  // A form can carry a chosen item from somewhere else - a transfer started from the availability card, or a dialog
+  // reopened on the same selection. The id alone used to be printed in the field, which is not something a person can
+  // read. The label is looked up once instead, and until it arrives the field says what it is doing.
+  const [resolving, setResolving] = useState(false);
+  useEffect(() => {
+    if (!value || chosen || !ctx?.db) return;
+    let alive = true;
+    setResolving(true);
+    ctx.db.from('variants').select(SELECT).eq('id', value).maybeSingle()
+      .then(({ data }: any) => { if (alive && data) setChosen(data as VariantRow); })
+      .finally(() => { if (alive) setResolving(false); });
+    return () => { alive = false; };
+  }, [value, chosen, ctx]);
   // The results panel closes when the person is done with it: a click anywhere outside, or Escape, or leaving the
   // field. Without this it stayed open over the page after the search was finished with.
   useEffect(() => {
@@ -92,7 +105,7 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
     <div className="variant-picker" ref={box} style={{ position: 'relative' }}>
       {chosen || value ? (
         <div className="variant-picked" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <span dir="auto" style={{ flex: 1 }}>{chosen ? variantLabel(chosen) : value}</span>
+          <span dir="auto" style={{ flex: 1 }}>{chosen ? variantLabel(chosen) : (resolving ? 'جارٍ تحديد الصنف…' : value)}</span>
           <button type="button" className="table-action" onClick={() => { setChosen(null); onChange(''); }} aria-label="تغيير الصنف"><X size={13} /></button>
         </div>
       ) : (
