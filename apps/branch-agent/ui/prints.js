@@ -74,7 +74,6 @@ window.PRINTS = (function () {
 </style></head><body>
   <div class="head">
     <div>${logo()}<h1>${esc(title)}</h1><div class="sub">${esc([companyText(options.company), options.subtitle].filter(Boolean).join(' · '))}</div></div>
-    <div class="sub">${esc(date(new Date().toISOString()))}</div>
   </div>
   <div class="meta">${meta.map((pair) => `<div><span>${esc(pair[0])}</span><br><b${pair[2] === 'ltr' ? ' dir="ltr"' : ''}>${esc(pair[1])}</b></div>`).join('')}</div>
   <table><thead><tr>${columns.map((column) => `<th>${esc(column)}</th>`).join('')}</tr></thead>
