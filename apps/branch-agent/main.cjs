@@ -76,6 +76,8 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/timeline$/i,
     // The website's newer screens, read with the same token: online orders, purchasing, permission requests.
     /^\/v1\/cloud\/(?:orders|purchases|supplier-returns|stock-counts|permission-actions|permission-requests)(?:\?[^#]*)?$/,
+    // The products screen: the catalogue with its pictures, read from the office with the signed-in token.
+    /^\/v1\/catalog\/models(?:\?[^#]*)?$/,
     // Goods in and purchasing: the shelf the person picks from, and the suppliers they have bought from.
     /^\/v1\/stock\/(?:shelf|suppliers)(?:\?[^#]*)?$/,
     // Labels: the design row, and the catalogue the till prints from.
@@ -460,7 +462,9 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 920, minWidth: 900, minHeight: 650, show: false,
     autoHideMenuBar: true, icon: iconPath, backgroundColor: '#f4f5f2',
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs') },
+    // The local address is handed to the page so a product picture can be an <img> pointing at this machine; the
+    // page never learns a token, and pictures are the only thing served without one.
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs'), additionalArguments: [`--branch-api=${api}`] },
   });
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   win.once('ready-to-show', () => win.show());

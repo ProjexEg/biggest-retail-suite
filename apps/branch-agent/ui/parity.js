@@ -67,44 +67,93 @@ window.PARITY = (function () {
   }
 
   // ---- المنتجات والصور -------------------------------------------------------------------------
-  // The catalogue as the device has it: what the product is, its sizes, its prices and what is on the shelf. The
-  // pictures themselves live in the office's storage and are shown on the website; the device does not download
-  // copies of them, so this screen says that in one line instead of showing empty boxes.
-  async function loadModels() {
+  // The catalogue with its pictures. Each picture is fetched by this machine the first time it is looked at and kept
+  // inside a fixed budget, so the screen shows the product rather than a line pointing at the website. When a picture
+  // cannot be had - no internet, no address, no room on the disk, too big - the card says which of those it is.
+  const catalogue = { page: 1, models: [], hasMore: false, cache: null, note: '' };
+
+  function mediaUrl(key) {
+    const base = window.branchConfig?.apiBase || '';
+    if (!base) return '';
+    return `${base}/v1/media?key=${encodeURIComponent(key)}`;
+  }
+
+  function humanBytes(bytes) {
+    const value = Number(bytes || 0);
+    if (value > 1024 * 1024 * 1024) return (value / (1024 * 1024 * 1024)).toFixed(1) + ' جيجا';
+    if (value > 1024 * 1024) return (value / (1024 * 1024)).toFixed(0) + ' ميجا';
+    return (value / 1024).toFixed(0) + ' كيلو';
+  }
+
+  async function loadModels(page) {
     const grid = $('modelsGrid');
     const meta = $('modelsMeta');
     if (!grid) return;
+    if (page) catalogue.page = page;
     grid.innerHTML = '<div class="empty"><b>جارٍ تحميل الكتالوج…</b></div>';
     const text = ($('modelsSearch')?.value || '').trim();
-    let rows = [];
-    try { rows = await request('/v1/stock/shelf' + (text ? '?q=' + encodeURIComponent(text) : '')); }
-    catch (error) { grid.innerHTML = `<div class="empty"><b>تعذر تحميل الكتالوج</b>${esc(error.message || '')}</div>`; return; }
-    const byModel = new Map();
-    for (const row of rows || []) {
-      const key = row.model_code || row.name;
-      if (!byModel.has(key)) byModel.set(key, { code: row.model_code, name: row.name, sizes: [], prices: new Set(), stock: 0 });
-      const entry = byModel.get(key);
-      entry.sizes.push(row.size);
-      entry.prices.add(num(row.price_minor));
-      entry.stock += num(row.on_hand);
-    }
-    if (!byModel.size) {
-      grid.innerHTML = `<div class="empty"><b>مفيش منتجات${text ? ' بالبحث ده' : ''}</b>الكتالوج بيتنزّل من الموقع مع أول مزامنة.</div>`;
+    try {
+      const answer = await request(`/v1/catalog/models?page=${catalogue.page}${text ? '&q=' + encodeURIComponent(text) : ''}`);
+      catalogue.models = answer.models || [];
+      catalogue.hasMore = answer.hasMore === true;
+      catalogue.cache = answer.cache || null;
+      catalogue.note = '';
+    } catch (error) {
+      // Offline is a state, not a failure to hide: say which one it is and what still works.
+      catalogue.models = [];
+      catalogue.note = error.message || 'تعذر تحميل المنتجات.';
+      grid.innerHTML = `<div class="empty"><b>${esc(catalogue.note)}</b>الصور والكتالوج بيتقروا من الموقع، ولازم تكون متصل مرة على الأقل.</div>`;
+      if (meta) meta.textContent = '';
       return;
     }
-    grid.innerHTML = [...byModel.values()].map((entry) => {
-      const prices = [...entry.prices].sort((a, b) => a - b);
-      const price = prices.length === 1 ? money(prices[0]) : `${money(prices[0])} — ${money(prices[prices.length - 1])}`;
-      return `<div class="card" style="margin:0">
-        <div class="card-head"><h2 class="clamp" title="${esc(entry.name)}">${esc(entry.name)}</h2><small dir="ltr">${esc(entry.code || '')}</small></div>
-        <div class="card-body"><div class="kv">
-          <span>السعر</span><span>${esc(price)}</span>
-          <span>المقاسات</span><span dir="ltr">${esc(entry.sizes.join(' · '))}</span>
-          <span>الرصيد في فرعك</span><span>${entry.stock}</span>
-        </div></div>
-      </div>`;
-    }).join('');
-    if (meta) meta.textContent = `${byModel.size} موديل من كتالوج الجهاز — الصور نفسها بتتعرض على الموقع، والجهاز مش بينزّل نسخة منها.`;
+    if (!catalogue.models.length) {
+      grid.innerHTML = `<div class="empty"><b>مفيش منتجات${text ? ' بالبحث ده' : ''}</b></div>`;
+    } else {
+      grid.innerHTML = catalogue.models.map((model, index) => {
+        const cover = (model.images || [])[0];
+        const extra = Math.max(0, (model.images || []).length - 1);
+        const price = money(model.price_minor);
+        const picture = cover
+          ? `<img class="model-pic" data-pic="${index}" alt="${esc(model.name)}" loading="lazy" src="${esc(mediaUrl(cover.key))}"/>`
+          : '<div class="model-pic model-pic-empty">مفيش صورة</div>';
+        return `<div class="card model-card" style="margin:0">
+          ${picture}
+          <div class="card-body"><div class="kv">
+            <span>الكود</span><span dir="ltr">${esc(model.code || '')}</span>
+            <span>السعر</span><span>${esc(price)}</span>
+            <span>المقاسات</span><span dir="ltr">${esc((model.sizes || []).join(' · ') || '—')}</span>
+            ${extra ? `<span>صور إضافية</span><span>${extra}</span>` : ''}
+          </div>
+          <div class="clamp" title="${esc(model.name)}" style="margin-top:8px;font-weight:700">${esc(model.name)}</div></div>
+        </div>`;
+      }).join('');
+      grid.querySelectorAll('[data-pic]').forEach((image) => {
+        image.onerror = () => {
+          const model = catalogue.models[Number(image.dataset.pic)];
+          const box = document.createElement('div');
+          box.className = 'model-pic model-pic-empty';
+          box.textContent = 'الصورة مش متاحة دلوقتي';
+          box.title = 'هتتنزّل لما تكون متصل وتفتح المنتج تاني';
+          image.replaceWith(box);
+          if (model) catalogue.note = 'بعض الصور مش متاحة — محتاجة إنترنت أو مساحة على القرص.';
+        };
+      });
+    }
+    const pager = $('modelsPager');
+    if (pager) {
+      pager.innerHTML = `${catalogue.page > 1 ? '<button class="btn small" id="modelsPrev">السابق</button>' : ''}${catalogue.hasMore ? '<button class="btn small" id="modelsNext">التالي</button>' : ''}`;
+      const prev = $('modelsPrev'), next = $('modelsNext');
+      if (prev) prev.onclick = () => void loadModels(catalogue.page - 1);
+      if (next) next.onclick = () => void loadModels(catalogue.page + 1);
+    }
+    if (meta) {
+      const cache = catalogue.cache;
+      const parts = [`صفحة ${catalogue.page}`, `${catalogue.models.length} منتج`];
+      if (cache) parts.push(`صور محفوظة: ${humanBytes(cache.bytes)} من ${humanBytes(cache.ceilingBytes)}`);
+      if (cache && cache.freeBytes < 500 * 1024 * 1024) parts.push('مساحة القرص قليلة — الصور الجديدة مش هتتنزّل');
+      if (catalogue.note) parts.push(catalogue.note);
+      meta.textContent = parts.join(' · ');
+    }
   }
 
   // ---- إدخال البضائع ---------------------------------------------------------------------------

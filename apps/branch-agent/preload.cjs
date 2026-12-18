@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('branchConfig', Object.freeze({
   deviceId: process.env.BRANCH_DEVICE_ID || '',
+  // Where this machine's own service answers. Pictures are loaded straight from it; nothing else is.
+  apiBase: (() => { const arg = process.argv.find((value) => value.startsWith('--branch-api=')); return arg ? arg.slice('--branch-api='.length) : ''; })(),
   request: (path, options = {}) => ipcRenderer.invoke('branch:request', {
     path,
     method: options.method === 'POST' ? 'POST' : 'GET',

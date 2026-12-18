@@ -14,6 +14,7 @@ import { startLocalBackup } from './backup.js';
 import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueues, savePrinterConfig, saveLabelPrinter } from './printer.js';
 import { STAFF_SIGNIN_ENABLED, closeSession, hasCachedCredential, openSession, rememberCredential, resolveStaff, verifyCachedCredential, verifyOnline, type StaffSession } from './staff-auth.js';
 import { CloudError, q, rpc, selectRows } from './cloud.js';
+import { cacheStats, ensurePicture } from './media.js';
 import { buildBundle, importBundle } from './provision.js';
 import { mirrorAge, mirrorRefreshWindowMs, pendingReplayCount, queueTransfer, queueTransferAction, queueWarehouseRequest, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
 import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity } from './device.js';
@@ -827,6 +828,58 @@ app.get('/v1/summary', (_req, res) => {
       ? 'مفيش أي صنف ليه رصيد للبيع من غير إنترنت — لو النت قطع الكاشير مش هيقدر يبيع. اطلب من الإدارة تنزيل كوتة الفرع.'
       : null;
   res.json({ today: { ...today, voids: Number(voidsToday.n), voidedMinor: Number(voidsToday.total_minor) }, pending: Number(pending.n), failed: Number(failed.n), blocked: Number(blocked.n), shift, products: Number(products.n), flagged: Number(flagged.n), deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured', recovery: bootRecovery, clockSkewMinutes: clock.skewMinutes(), syncIssues, quotaWarning });
+});
+
+/**
+ * The products screen: the catalogue with its pictures, page by page, read with the signed-in person's own token.
+ *
+ * The pictures are not in the answer. Each image is named by the key the office stores it under, and the page points
+ * an <img> at /v1/media?key=..., which fetches that one picture the first time it is looked at and keeps it inside
+ * the cache budget. Nothing here downloads the catalogue's pictures in bulk.
+ */
+app.get('/v1/catalog/models', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل لعرض المنتجات وصورها.' });
+  const page = Math.max(1, Math.min(500, Number(req.query.page || 1) || 1));
+  const size = 24;
+  const text = String(req.query.q || '').trim().slice(0, 80);
+  const select = 'select=id,code,name,base_price_minor,active,model_images(id,storage_key,sort_order),variants(id,sku,size,active,price_minor)';
+  const filter = text ? `&or=(name.ilike.*${q(text)}*,code.ilike.*${q(text)}*)` : '';
+  try {
+    const rows = await selectRows(`models?${select}&active=eq.true${filter}&order=code.asc&offset=${(page - 1) * size}&limit=${size}`, session.accessToken) as any[];
+    const models = (rows || []).map((row) => {
+      const images = [...(row.model_images || [])].sort((a: any, b: any) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+      const variants = (row.variants || []).filter((variant: any) => variant.active !== false);
+      return {
+        id: row.id, code: row.code, name: row.name, price_minor: Number(row.base_price_minor || 0),
+        sizes: [...new Set(variants.map((variant: any) => String(variant.size || '')).filter(Boolean))],
+        variants: variants.map((variant: any) => ({ id: variant.id, sku: variant.sku, size: variant.size, price_minor: variant.price_minor == null ? null : Number(variant.price_minor) })),
+        images: images.map((image: any, index: number) => ({ key: String(image.storage_key || '').replace(/^\/+/, ''), cover: index === 0 })),
+      };
+    });
+    res.json({ page, size, models, hasMore: models.length === size, cache: cacheStats() });
+  } catch (error) {
+    if (error instanceof CloudError) return cloudFailure(res, error);
+    throw error;
+  }
+});
+
+/**
+ * One picture from the cache, fetched on first use. Served without a token on purpose: an <img> cannot carry one.
+ * What that exposes is limited by construction - the address is this machine's loopback only, and the only thing this
+ * route can ever return is a picture file from the cache folder, named by the office's own storage key.
+ */
+app.get('/v1/media', async (req, res) => {
+  const key = String(req.query.key || '').slice(0, 400);
+  if (!key) return res.status(400).json({ error: 'KEY_REQUIRED', message: 'مفيش صورة محددة' });
+  const result = await ensurePicture(key, { cover: req.query.cover === '1' });
+  if (!result.ok) {
+    const status = result.reason === 'NO_ROOM' ? 507 : result.reason === 'TOO_BIG' ? 413 : result.reason === 'NOT_CONFIGURED' ? 501 : 404;
+    return res.status(status).json({ error: result.reason, message: result.message });
+  }
+  res.setHeader('content-type', result.contentType);
+  res.setHeader('cache-control', 'private, max-age=86400');
+  fs.createReadStream(result.file).pipe(res);
 });
 
 app.get('/v1/catalog/search', async (req, res) => {
