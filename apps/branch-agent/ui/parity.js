@@ -203,7 +203,8 @@ window.PARITY = (function () {
       $('mdCompare').value = row.compare_at_minor == null ? '' : (Number(row.compare_at_minor) / 100).toFixed(2);
       $('mdDescription').value = row.description || '';
       $('mdPublished').value = row.published ? '1' : '0';
-      const sizes = [...new Set((row.variants || []).filter((variant) => variant.active !== false).map((variant) => String(variant.size || '')).filter(Boolean))];
+      // A size price is money: the warehouse account does not see the field at all.
+      const sizes = window.__warehouseAccount ? [] : [...new Set((row.variants || []).filter((variant) => variant.active !== false).map((variant) => String(variant.size || '')).filter(Boolean))];
       $('mdSizes').innerHTML = sizes.length
         ? `<div class="field"><span>سعر مقاس مختلف (اختياري)</span>${sizes.map((size) => `<label class="field" style="margin-top:6px"><span>${esc(size)}</span><input data-size-price="${esc(size)}" inputmode="decimal" placeholder="سعر المنتج"/></label>`).join('')}</div>`
         : '';
@@ -265,6 +266,21 @@ window.PARITY = (function () {
         } catch { /* the message already says what happened */ }
       } else hint(box, error.message || 'تعذر حفظ المنتج.', true);
     } finally { button.disabled = false; }
+  }
+
+  // Pictures: the shell picks the files and hands them over; the office stores them; the screen reloads.
+  async function uploadImages() {
+    if (!editing?.id) return;
+    const box = $('mdHint');
+    if (!window.branchConfig?.uploadProductImages) return hint(box, 'رفع الصور مش متاح في النسخة دي.', true);
+    hint(box, 'اختار الصور من النافذة اللي فتحت…');
+    const answer = await window.branchConfig.uploadProductImages(editing.id);
+    if (answer?.canceled) return hint(box, '');
+    if (!answer?.ok && !(answer?.saved || []).length) return hint(box, answer?.message || 'تعذر رفع الصور.', true);
+    const saved = (answer.saved || []).length;
+    const failed = answer.failed || [];
+    hint(box, failed.length ? `اترفعت ${saved} صورة، و${failed.length} فشلت: ${failed.map((item) => item.name + ' — ' + item.message).join(' · ')}` : `اترفعت ${saved} صورة.`);
+    await loadModels();
   }
 
   async function deleteEditor() {
@@ -528,6 +544,8 @@ window.PARITY = (function () {
     if (saveModel && !saveModel.dataset.wired) { saveModel.dataset.wired = '1'; saveModel.onclick = () => void saveEditor(); }
     const deleteModel = $('mdDelete');
     if (deleteModel && !deleteModel.dataset.wired) { deleteModel.dataset.wired = '1'; deleteModel.onclick = () => void deleteEditor(); }
+    const uploadModel = $('mdUpload');
+    if (uploadModel && !uploadModel.dataset.wired) { uploadModel.dataset.wired = '1'; uploadModel.onclick = () => void uploadImages(); }
     const saveIntakeButton = $('intakeSave');
     if (saveIntakeButton && !saveIntakeButton.dataset.wired) { saveIntakeButton.dataset.wired = '1'; saveIntakeButton.onclick = () => void saveIntake(); }
     const savePurchasingButton = $('purchasingSave');

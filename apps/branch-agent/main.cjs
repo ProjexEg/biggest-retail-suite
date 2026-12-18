@@ -113,6 +113,43 @@ function isAllowedLocalPath(pathname, method) {
   return false;
 }
 
+/**
+ * Adding pictures to a product. The page is sandboxed and cannot read a file, so the picker lives here: the person
+ * chooses the files in a real dialog, this reads them, and the local service builds the upload the office expects.
+ * The page never sees a path and never sees the token.
+ */
+ipcMain.handle('catalog:images:pick', async (event, modelId) => {
+  if (!win || event.sender.id !== win.webContents.id) return { ok: false, message: 'طلب غير موثوق.' };
+  if (!/^[0-9a-f-]{36}$/i.test(String(modelId || ''))) return { ok: false, message: 'منتج غير معروف.' };
+  const picked = await dialog.showOpenDialog(win, {
+    title: 'صور المنتج',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'صور', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
+  });
+  if (picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
+  const files = [];
+  for (const file of picked.filePaths.slice(0, 8)) {
+    try {
+      const stat = fs.statSync(file);
+      if (stat.size > 8 * 1024 * 1024) return { ok: false, message: `${path.basename(file)} أكبر من 8 ميجا.` };
+      const extension = path.extname(file).toLowerCase();
+      const type = extension === '.png' ? 'image/png' : extension === '.webp' ? 'image/webp' : 'image/jpeg';
+      files.push({ name: path.basename(file), type, base64: fs.readFileSync(file).toString('base64') });
+    } catch (error) { return { ok: false, message: `تعذر قراءة ${path.basename(file)}.` }; }
+  }
+  const token = sessionToken;
+  try {
+    const response = await fetch(`${api}/v1/catalog/models/${modelId}/images`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-branch-token': process.env.BRANCH_LOCAL_TOKEN, ...(token ? { 'x-session-token': token } : {}) },
+      body: JSON.stringify({ files }),
+    });
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok) return { ok: false, message: answer?.message || 'تعذر رفع الصور.' };
+    return { ok: true, saved: answer.saved || [], failed: answer.failed || [] };
+  } catch (error) { return { ok: false, message: 'تعذر الاتصال بالخدمة المحلية.' }; }
+});
+
 ipcMain.handle('branch:request', async (event, input) => {
   try {
     if (!win || event.sender.id !== win.webContents.id || event.senderFrame !== win.webContents.mainFrame || !String(event.senderFrame.url).startsWith('file://')) {

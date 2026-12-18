@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('branchConfig', Object.freeze({
   }),
   setSession: (token) => ipcRenderer.invoke('branch:session', token),
   openSettings: () => ipcRenderer.invoke('settings:open'),
+  // Choose pictures for a product. The dialog and the reading of the files happen in the shell; the page only asks.
+  uploadProductImages: (modelId) => ipcRenderer.invoke('catalog:images:pick', modelId),
   printDocument: (html, format) => ipcRenderer.invoke('print:document', { html, format }),
   printLabels: (payload) => ipcRenderer.invoke('print:labels', payload),
 }));
