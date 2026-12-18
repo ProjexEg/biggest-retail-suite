@@ -613,7 +613,7 @@ export class Replica {
    *
    * A missing cloud connection is not fatal: the backup itself is on disk, and the caller reports it in the log.
    */
-  async recordBackupRun(run: { startedAt: Date; finishedAt: Date; status: 'success' | 'failed'; file?: string; bytes?: number; error?: string; verifiedRestoreAt?: Date | null }): Promise<void> {
+  async recordBackupRun(run: { startedAt: Date; finishedAt: Date; status: 'ok' | 'failed'; file?: string; bytes?: number; error?: string; verifiedRestoreAt?: Date | null }): Promise<void> {
     const cloud = this.cloudPool();
     await cloud.query(
       `insert into public.backup_runs(started_at, finished_at, status, backup_path, bytes, error, verified_restore_at)

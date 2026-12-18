@@ -349,16 +349,22 @@ async function performBackup(label: BackupLabel) {
     prune(label, keepFor(label));
     let offsite: string | undefined; let offsiteError: string | undefined;
     if (cfg.offsiteDir) { try { offsite = await copyOffsite(created.file, label); } catch (error) { offsiteError = error instanceof Error ? error.message : String(error); console.error('[offsite copy failed]', offsiteError); } }
-    await reportToCloud({ status: 'ok', label, file: path.basename(created.file), bytes: created.bytes, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), verified: true, error: offsiteError ? `offsite copy failed: ${offsiteError}` : undefined,
-      parts: [{ kind: 'database', name: path.basename(created.file), bytes: created.bytes }, ...(media ? [{ kind: 'media', name: path.basename(media.folder), bytes: media.bytes, files: media.count, failed: media.failed, bytesOfImages: media.total }] : [])],
+    // The row below is the record of this backup. The HTTP report is the fallback for an install with no database
+    // connection, so the two never both record the same run as two rows.
+    const createdFile = created.file; const createdBytes = created.bytes;
+    const reportedByApi = async () => reportToCloud({ status: 'ok', label, file: path.basename(createdFile), bytes: createdBytes, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), verified: true, error: offsiteError ? `offsite copy failed: ${offsiteError}` : undefined,
+      parts: [{ kind: 'database', name: path.basename(createdFile), bytes: createdBytes }, ...(media ? [{ kind: 'media', name: path.basename(media.folder), bytes: media.bytes, files: media.count, failed: media.failed, bytesOfImages: media.total }] : [])],
       note: media ? 'نسخة حفظ للصور فقط — الصور الأصلية على السحابة ولم تُرجع للمنتجات.' : 'قاعدة البيانات فقط.' });
     try { await replica.recordBackup(created.file, new Date()); } catch { /* the backup is on disk; the status can lag */ }
     // The history the panel reads and the guard counts. Written here, not behind a cloud API the shop never configures.
     try {
       // No offsite note in this row. The backup itself is good and the row says so; a second copy that did not happen
       // is a line in the server log, not a failure against the backup the shop actually has.
-      await replica.recordBackupRun({ startedAt, finishedAt: new Date(), status: 'success', file: path.basename(created.file), bytes: created.bytes, verifiedRestoreAt: new Date() });
-    } catch (error) { console.error('[backup run not recorded]', error instanceof Error ? error.message : String(error)); }
+      await replica.recordBackupRun({ startedAt, finishedAt: new Date(), status: 'ok', file: path.basename(created.file), bytes: created.bytes, verifiedRestoreAt: new Date() });
+    } catch (error) {
+      console.error('[backup run not recorded]', error instanceof Error ? error.message : String(error));
+      await reportedByApi();
+    }
     return { file: created.file, bytes: created.bytes, startedAt: startedAt.toISOString(), encrypted: true, verified: true, structural: verification.structural, tocEntries: verification.tocEntries, offsite, offsiteError, media };
   } catch (error) {
     if (created) await fs.promises.rm(created.file, { force: true }).catch(() => undefined);
