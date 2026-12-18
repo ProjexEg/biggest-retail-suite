@@ -329,8 +329,74 @@ async function waitForServer(timeoutMs = 20000) {
   throw new Error('لم تستجب خدمة الفرع المحلية خلال المهلة المحددة.');
 }
 const settingAttempts = { count: 0, until: 0 };
+
+/**
+ * What this PC actually is, read from the till's own database rather than from the settings file.
+ *
+ * The identifiers a person sees on this page are not typed in: the device names itself on first sign-in and the
+ * branch and stock location come from the account that signed in. They live in the database, so a settings file
+ * with empty fields is not a machine with no identity - it is the normal state, and showing blank boxes for them
+ * made the page look broken.
+ */
+function liveIdentity() {
+  const out = {
+    deviceId: process.env.BRANCH_DEVICE_ID || '', deviceTokenSet: false, deviceRegisteredAt: '', deviceEnrolment: 'none',
+    branchId: '', branchName: '', companyName: '', locationId: '', locationName: '',
+    dataDir: '', databaseBytes: 0, lastSync: '', lastError: '', signedInAs: '', error: null,
+  };
+  try {
+    out.deviceTokenSet = Boolean(currentSettings.deviceToken);
+    out.dataDir = currentSettings.dataDir;
+    const dbPath = path.join(currentSettings.dataDir, 'branch.sqlite');
+    if (!fs.existsSync(dbPath)) { out.error = 'قاعدة بيانات الفرع لم تُنشأ بعد — أول تشغيل بينشئها.'; return out; }
+    // The live pages sit in the write-ahead log until a checkpoint, so a size read from the main file alone reads
+    // as an empty database on a busy till.
+    out.databaseBytes = [dbPath, `${dbPath}-wal`].reduce((sum, file) => { try { return sum + fs.statSync(file).size; } catch { return sum; } }, 0);
+    const Database = require('better-sqlite3');
+    const db = new Database(dbPath, { readonly: true });
+    try {
+      const meta = (key) => { try { return db.prepare('select value from meta where key=?').get(key)?.value || ''; } catch { return ''; } };
+      const state = (key) => { try { return db.prepare('select value from sync_state where key=?').get(key)?.value || ''; } catch { return ''; } };
+      let context = {};
+      try { context = JSON.parse(meta('branch_context') || '{}'); } catch { context = {}; }
+      out.deviceId = meta('device_id') || out.deviceId;
+      out.deviceEnrolment = meta('device_enrolment') || (out.deviceId ? 'enrolled' : 'none');
+      out.deviceRegisteredAt = meta('device_registered_at') || '';
+      out.branchId = context?.branch?.id || meta('branch_id') || '';
+      out.branchName = context?.branch?.name || '';
+      out.companyName = context?.company?.name || '';
+      out.locationId = meta('branch_location_id') || context?.location?.id || '';
+      out.locationName = context?.location?.name || '';
+      out.lastSync = state('last_success') || '';
+      out.lastError = state('last_error') || '';
+      try { out.signedInAs = db.prepare('select display_name,email from staff_sessions where revoked_at is null order by created_at desc limit 1').get()?.display_name || ''; } catch { out.signedInAs = ''; }
+    } finally { db.close(); }
+  } catch (error) { out.error = error?.message || 'تعذر قراءة هوية الجهاز.'; }
+  return out;
+}
+
+/** The printer as the till's own service sees it: the same answer the print status button gets. */
+async function printerLive() {
+  try {
+    const response = await fetch(`http://127.0.0.1:${currentSettings.port}/v1/print/status`, {
+      headers: { 'x-branch-token': currentSettings.localToken }, signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok) return { ok: false, error: `الخدمة المحلية ردّت ${response.status}` };
+    return { ok: true, status: await response.json() };
+  } catch (error) { return { ok: false, error: 'الخدمة المحلية مش شغالة' }; }
+}
+async function testPrint() {
+  try {
+    const response = await fetch(`http://127.0.0.1:${currentSettings.port}/v1/print/test`, {
+      method: 'POST', headers: { 'x-branch-token': currentSettings.localToken, 'content-type': 'application/json' },
+      body: '{}', signal: AbortSignal.timeout(20000),
+    });
+    const body = await response.json().catch(() => ({}));
+    return response.ok ? { ok: true, result: body } : { ok: false, error: body?.message || `فشلت الطباعة (${response.status})` };
+  } catch (error) { return { ok: false, error: error?.message || 'تعذر الوصول للطابعة' }; }
+}
 function settingsSenderOk(event) { return settingsWin && event.sender.id === settingsWin.webContents.id && String(event.senderFrame.url).startsWith('file://'); }
-ipcMain.handle('settings:get', (event, pin) => {
+ipcMain.handle('settings:get', async (event, pin) => {
   if (!settingsSenderOk(event)) return { ok: false, error: 'UNTRUSTED_RENDERER' };
   const fresh = settingsStore.load(app);
   if (!fresh.adminPinHash) return { ok: true, needsPin: true };
@@ -338,7 +404,8 @@ ipcMain.handle('settings:get', (event, pin) => {
   if (!pin) return { ok: false, needsPin: false };
   if (!settingsStore.verifyPin(pin, fresh.adminPinHash)) { if (++settingAttempts.count >= 5) { settingAttempts.until = Date.now() + 60000; settingAttempts.count = 0; } return { ok: false, error: 'رمز المسؤول غير صحيح.' }; }
   const { adminPinHash, deviceToken, backupKey, localToken, ...safe } = fresh;
-  return { ok: true, settings: { ...safe, hasDeviceToken: Boolean(deviceToken), hasBackupKey: Boolean(backupKey) } };
+  return { ok: true, settings: { ...safe, hasDeviceToken: Boolean(deviceToken), hasBackupKey: Boolean(backupKey) },
+    live: { ...liveIdentity(), printer: await printerLive() } };
 });
 ipcMain.handle('settings:save', (event, payload) => {
   if (!settingsSenderOk(event)) return { ok: false, error: 'UNTRUSTED_RENDERER' };
@@ -354,6 +421,14 @@ ipcMain.handle('settings:save', (event, payload) => {
     settingsStore.save(app, next); currentSettings = next;
     return { ok: true };
   } catch (error) { return { ok: false, error: error?.message || 'تعذر الحفظ.' }; }
+});
+ipcMain.handle('settings:print-status', async (event) => {
+  if (!settingsSenderOk(event)) return { ok: false, error: 'UNTRUSTED_RENDERER' };
+  return printerLive();
+});
+ipcMain.handle('settings:test-print', async (event) => {
+  if (!settingsSenderOk(event)) return { ok: false, error: 'UNTRUSTED_RENDERER' };
+  return testPrint();
 });
 ipcMain.handle('settings:pick-folder', async (event) => {
   if (!settingsSenderOk(event)) return null;
