@@ -11,7 +11,7 @@ import {
   ArrowDownToLine, Boxes, Check, ChevronDown, Clock3, Plus, RefreshCw, ShieldCheck,
   Truck, Users, Wallet, X,
 } from 'lucide-react';
-import { fmtMoney, fmtDateTime } from '@/lib/format';
+import { cairoMinutesOfDay, fmtMoney, fmtDateTime } from '@/lib/format';
 
  type Setter<T> = Dispatch<SetStateAction<T>>;
  type LocationOption = { id: string; name: string; kind?: string };
@@ -317,8 +317,9 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
     const start = String(branchWindow.start || '').slice(0, 5);
     const end = String(branchWindow.end || '').slice(0, 5);
     if (!start || !end) return true;
-    const now = new Date();
-    const minutes = now.getHours() * 60 + now.getMinutes();
+    // The window belongs to the branch, so the clock that decides it is Cairo's: a browser set to another timezone
+    // used to open a branch that was shut, or shut one that was open.
+    const minutes = cairoMinutesOfDay();
     const toMin = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
     const from = toMin(start); const to = toMin(end);
     return from <= to ? (minutes >= from && minutes <= to) : (minutes >= from || minutes <= to);

@@ -25,3 +25,11 @@ test('empty values and plain text survive as they are', () => {
   assert.equal(exportCell(undefined), '');
   assert.equal(exportCell('فرع طنطا'), 'فرع طنطا');
 });
+
+test('a date cell is the instant that was stored, whatever timezone the browser is in', async () => {
+  const { serialDate } = await import('./xlsx');
+  // 18 Dec 2026 is serial 46374 (days since 1899-12-30). Read through the local getters the value moved by the
+  // browser's offset, so a Cairo user exported the 18th and Excel showed the 17th.
+  assert.equal(serialDate(new Date('2026-12-18T00:00:00Z')), 46374);
+  assert.equal(serialDate(new Date('2026-12-18T12:00:00Z')), 46374.5);
+});

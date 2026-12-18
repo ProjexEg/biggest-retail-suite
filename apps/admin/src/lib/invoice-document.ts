@@ -68,7 +68,7 @@ const priceCell = (l: InvoiceLine): string => {
 
 
 /** The office's receipt design. One document for every branch; the branch details still come from the sale. */
-export type ReceiptDesign = { header?: string; footer?: string; logo?: boolean; weight?: 'normal' | 'medium' | 'bold'; marginMm?: number; showCashier?: boolean };
+export type ReceiptDesign = { header?: string; footer?: string; logo?: boolean; weight?: 'normal' | 'medium' | 'bold'; marginMm?: number };
 
 /**
  * The design is applied to the finished document rather than threaded through both templates: a header line after

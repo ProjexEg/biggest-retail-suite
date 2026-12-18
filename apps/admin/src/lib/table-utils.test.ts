@@ -29,6 +29,12 @@ test('search text cannot break a PostgREST or() filter', () => {
   assert.equal(safeSearch(' a%,b(c)*d\\e '), 'a b c d e');
 });
 
+test('a wildcard or a quote in the typed term cannot widen or end the filter', () => {
+  assert.equal(safeSearch('هودي_قطن'), 'هودي قطن');
+  assert.equal(safeSearch('say "hi"'), 'say hi');
+  assert.equal(safeSearch("it's"), 'it s');
+});
+
 test('page window always includes first, last, current and neighbours', () => {
   assert.deepEqual(pageWindow(1, 5), [1, 2, 3, 4, 5]);
   assert.deepEqual(pageWindow(10, 100), [1, '…', 9, 10, 11, '…', 100]);

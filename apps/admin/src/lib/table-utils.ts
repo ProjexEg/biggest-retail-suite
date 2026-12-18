@@ -58,7 +58,9 @@ export function foldArabic(value: string): string {
 }
 
 export function safeSearch(value: string): string {
-  return foldArabic(value).replace(/[%,()*\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  // `_` is a single-character wildcard and `"` closes the quoted value PostgREST builds from the term; both would
+  // let a typed name match rows it does not name, or end the filter early.
+  return foldArabic(value).replace(/[%,()*\\_"']/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export function pageWindow(current: number, total: number): (number | '…')[] {

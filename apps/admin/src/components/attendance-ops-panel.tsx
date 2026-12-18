@@ -6,7 +6,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Plus, Trash2, X } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
-import { fmtDateTime, fmtDay, fmtTime } from '@/lib/format';
+import { cairoToday, fmtDateTime, fmtDay, fmtTime } from '@/lib/format';
+import { cairoStartOfDay } from '@/lib/table-utils';
 
 type Profile = { id: string; company_id: string; branch_id: string | null; full_name: string; role: string };
 type Tab = 'leaves' | 'disputes' | 'holidays' | 'absences' | 'rules';
@@ -46,10 +47,10 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     (async () => {
-      const start = new Date(); start.setHours(0, 0, 0, 0);
+      // The branch's day starts at Cairo midnight, whatever timezone the phone or the office laptop is set to.
       const { data } = await db.from('attendance_events').select('event_type,occurred_at')
         .eq('employee_id', profile.id).in('event_type', ['clock_in', 'clock_out'])
-        .gte('occurred_at', start.toISOString()).order('occurred_at', { ascending: true });
+        .gte('occurred_at', cairoStartOfDay(cairoToday())).order('occurred_at', { ascending: true });
       const rows = (data || []) as { event_type: string; occurred_at: string }[];
       setMine({
         in: rows.filter((r) => r.event_type === 'clock_in').pop()?.occurred_at,

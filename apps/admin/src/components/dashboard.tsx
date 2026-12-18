@@ -24,6 +24,7 @@ import { withSessionRetry } from '@/lib/supabase-call';
 import VariantPicker, { DbContext, BusyContext } from './variant-picker';
 import { fetchAllPages } from '../lib/table-utils';
 import { fmt as fmtNumber, fmtDateTime, fmtMoney } from '@/lib/format';
+import { normalizeEgypt } from '@/lib/phone';
 
 // Every screen below is its own chunk, fetched the first time it is opened. The login screen and the
 // shell used to ship the whole console (panels, tables, charts, barcode and QR encoders) before the
@@ -702,7 +703,6 @@ export default function Dashboard(){
       </div></main>
   </div></BusyContext.Provider></DbContext.Provider>;
 }
-function normalizeEgypt(value:string){let d=value.replace(/[٠-٩]/g,x=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(x))).replace(/[۰-۹]/g,x=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(x))).replace(/\D/g,'');if(d.startsWith('0020'))d=d.slice(4);else if(d.startsWith('20')&&d.length>11)d=d.slice(2);if(d.startsWith('0'))d=d.slice(1);return '+20'+d;}
 function Panel({children,title,sub,tools}:{children:any;title:string;sub?:string;tools?:any}){return <section className="data-panel"><div className="panel-heading"><div><b>{title}</b>{sub&&<small>{sub}</small>}</div>{tools}</div>{children}</section>}
 function Table({headers,rows,details,empty='لا توجد بيانات مسجلة حتى الآن'}:{headers:string[];rows:any[][];details?:(ReactNode|null)[];empty?:string}){
   const loading=useContext(BusyContext);
@@ -717,7 +717,7 @@ function Table({headers,rows,details,empty='لا توجد بيانات مسجل�
     const hasDetail=!!details&&!!details[offset+i];
     const open=openRow===i;
     return <Fragment key={i}>
-      <tr>{details&&<td className="srv-expand">{hasDetail&&<button type="button" className={open?'open':''} aria-expanded={open} aria-label={open?'إخفاء التفاصيل':'عرض التفاصيل'} onClick={()=>setOpenRow(open?null:i)}><ChevronDown size={14}/></button>}</td>}{row.map((cell:any,j:number)=><td key={j} data-label={headers[j]}>{typeof cell==='number'?fmt(cell):(cell??'—')}</td>)}</tr>
+      <tr>{details&&<td className="srv-expand">{hasDetail&&<button type="button" className={open?'open':''} aria-expanded={open} aria-label={open?'إخفاء التفاصيل':'عرض التفاصيل'} onClick={()=>setOpenRow(open?null:i)}><ChevronDown size={14}/></button>}</td>}{row.map((cell:any,j:number)=><td key={j} data-label={headers[j]}>{typeof cell==='number'?fmtNumber(cell):(cell??'—')}</td>)}</tr>
       {hasDetail&&open&&<tr className="srv-detail"><td className="srv-detail-cell" colSpan={headers.length+1}>{details![offset+i]}</td></tr>}
     </Fragment>;
   }):loading?<tr><td colSpan={headers.length}><div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div></td></tr>:<tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>{rows.length>0&&<TablePager pager={pager}/>}</>;

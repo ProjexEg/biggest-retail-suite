@@ -9,7 +9,7 @@ import DeviceSettingsPanel from './device-settings-panel';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { scopeAttendancePeople } from '@/lib/attendance-scope';
 import { PERMISSION_GROUPS, groupedPermissions, permissionInfo, permissionLabel } from '@/lib/permission-labels';
-import { fmtDateTime, fmtTime } from '@/lib/format';
+import { cairoToday, fmtDateTime, fmtTime } from '@/lib/format';
 import { Check } from 'lucide-react';
 
 /** Devices created by the demo seed (supabase/seed/demo.sql); they never check in from a real branch. */
@@ -460,7 +460,7 @@ function EventPicker({ db, companyId, value, onChange }: { db: Db; companyId: st
 
 function Absence({ db, profile, notify }: Props) {
   const [staff, setStaff] = useState<any[]>([]);
-  const [a, setA] = useState({ emp: '', date: new Date().toISOString().slice(0, 10), kind: 'unexcused', reason: '' });
+  const [a, setA] = useState({ emp: '', date: cairoToday(), kind: 'unexcused', reason: '' });
   const { err, busy, run } = useAction(notify);
   useEffect(() => {
     void (async () => {

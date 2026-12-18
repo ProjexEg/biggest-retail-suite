@@ -3,6 +3,7 @@
 // The printed invoice has always used Western digits, while screens used Arabic-Indic ones, so the same
 // figure read ١٢٧ on a table and 127 on the receipt the customer was holding. Every screen now formats
 // through here: Western digits, thousands separator, currency on the same line.
+const CAIRO_TZ = 'Africa/Cairo';
 const INT = new Intl.NumberFormat('en-US');
 const MONEY = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -74,6 +75,16 @@ export const fmtTime = (value: unknown, fallback = '—'): string => {
 
 /** The printed documents write a date exactly as the screen does, so a reprint matches what was reviewed. */
 export const fmtLongDateTime = (value: unknown, fallback = '—'): string => fmtDateTime(value, fallback);
+
+/** Today's calendar day in Cairo, as the `YYYY-MM-DD` a date input and a date column both take. A browser set to
+ *  another timezone would otherwise file today's absence, or today's attendance, on the wrong day. */
+export const cairoToday = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: CAIRO_TZ }).format(new Date());
+
+/** Minutes since midnight on Cairo's clock, which is the clock a branch's opening window is written in. */
+export const cairoMinutesOfDay = (): number => {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: CAIRO_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+  return Number(parts.slice(0, 2)) * 60 + Number(parts.slice(3, 5));
+};
 
 /** Two-digit counter for timers: 09, 14, 60. */
 export const fmtTwoDigits = (value: unknown): string => TWO_DIGITS.format(Number(value) || 0);

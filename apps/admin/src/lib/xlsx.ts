@@ -33,8 +33,10 @@ function col(index: number): string {
 }
 
 /** Excel serial date: days since 1899-12-30, which is how a date cell is stored. */
-function serialDate(d: Date): number {
-  const utc = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds());
+export function serialDate(d: Date): number {
+  // The parts are read in UTC: reading them locally and rebuilding them as UTC moved every exported date by the
+  // browser's offset, so a Cairo user's 18th arrived in Excel as the 17th.
+  const utc = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds());
   return (utc - Date.UTC(1899, 11, 30)) / 86_400_000;
 }
 

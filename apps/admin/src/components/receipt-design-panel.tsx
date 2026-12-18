@@ -19,7 +19,7 @@ const SAMPLE: Invoice = {
 };
 
 export default function ReceiptDesignPanel({ db, notify }: { db: any; notify: (m: string) => void }) {
-  const [design, setDesign] = useState<ReceiptDesign>({ header: '', footer: '', logo: true, weight: 'medium', marginMm: 6, showCashier: true });
+  const [design, setDesign] = useState<ReceiptDesign>({ header: '', footer: '', logo: true, weight: 'medium', marginMm: 6 });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -36,7 +36,7 @@ export default function ReceiptDesignPanel({ db, notify }: { db: any; notify: (m
       // receipt_design() returns a parsed object; the string branch stays for a database that still hands back the raw
       // text row, so the screen works either way.
       const saved = typeof data === 'string' ? JSON.parse(data || '{}') : (data || {});
-      setDesign({ header: '', footer: '', logo: true, weight: 'medium', marginMm: 6, showCashier: true, ...saved });
+      setDesign({ header: '', footer: '', logo: true, weight: 'medium', marginMm: 6, ...saved });
       setLoading(false);
     });
     return () => { alive = false; };
@@ -78,9 +78,6 @@ export default function ReceiptDesignPanel({ db, notify }: { db: any; notify: (m
         <label className="form-field"><span>الهامش الجانبي (مم)</span><input type="number" min={0} max={20} value={Number(design.marginMm ?? 6)} onChange={(e) => setDesign({ ...design, marginMm: Number(e.target.value) })} /></label>
         <label className="form-field"><span>الشعار</span><select value={design.logo === false ? 'off' : 'on'} onChange={(e) => setDesign({ ...design, logo: e.target.value === 'on' })}>
           <option value="on">يتطبع</option><option value="off">بدون شعار</option>
-        </select></label>
-        <label className="form-field"><span>اسم الكاشير</span><select value={design.showCashier === false ? 'off' : 'on'} onChange={(e) => setDesign({ ...design, showCashier: e.target.value === 'on' })}>
-          <option value="on">يتطبع</option><option value="off">بدون اسم</option>
         </select></label>
       </div>
       <div className="receipt-preview-grid">

@@ -114,6 +114,13 @@ const queryStore: { recent: Map<string, { at: number; rows: any[]; total: number
   ((globalThis as any).__biggestQueryStore ||= { recent: new Map(), inFlight: new Map() });
 const recentResults = queryStore.recent;
 const inFlight = queryStore.inFlight;
+/** Remember one answer for the few seconds it is useful, and drop the ones that have aged out: the map otherwise kept
+ *  every query the console ever ran for the life of the tab, rows and all. */
+const rememberResult = (key: string, value: { at: number; rows: any[]; total: number }) => {
+  const now = Date.now();
+  for (const [stale, entry] of recentResults) if (now - entry.at > RECENT_MS) recentResults.delete(stale);
+  recentResults.set(key, value);
+};
 
 export default function ServerTable<T extends Record<string, any>>(props: Props<T>) {
   const {
@@ -247,7 +254,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         // the page no longer exists (e.g. its last row was deleted): go back to the last valid page and let that request render
         const pageCount = Math.max(1, Math.ceil(out.total / pageSize));
         if (page > pageCount) { setTotal(out.total); setPage(pageCount); return; }
-        recentResults.set(queryKey, { at: Date.now(), rows: out.rows, total: out.total });
+        rememberResult(queryKey, { at: Date.now(), rows: out.rows, total: out.total });
         setRows(out.rows as T[]); setTotal(out.total);
       } catch (e: any) {
         if (id !== requestId.current) return;
