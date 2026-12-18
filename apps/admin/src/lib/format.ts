@@ -4,6 +4,8 @@
 // figure read ١٢٧ on a table and 127 on the receipt the customer was holding. Every screen now formats
 // through here: Western digits, thousands separator, currency on the same line.
 const CAIRO_TZ = 'Africa/Cairo';
+import { cairoStartOfDay } from './table-utils';
+
 const INT = new Intl.NumberFormat('en-US');
 const MONEY = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -56,13 +58,16 @@ export const fmtDate = (value: unknown, fallback = '—'): string => {
 };
 
 /**
- * A calendar day stored as a plain date (`2026-12-17`). Read at Cairo noon so a date-only value never
- * slips to the day before in a browser sitting west of Cairo.
+ * A calendar day stored as a plain date (`2026-12-17`). Read as midnight in Cairo, which is the clock the day was
+ * stored on: the old version read noon in the browser's own timezone, so a date-only value could still land on the day
+ * before or after for a browser far enough east or west of Cairo.
  */
 export const fmtDay = (value: unknown, fallback = '—'): string => {
   if (value === null || value === undefined || value === '') return fallback;
-  const date = asDate(`${String(value).slice(0, 10)}T12:00:00`);
-  return date ? dayText(date) : fallback;
+  try {
+    const date = asDate(cairoStartOfDay(String(value).slice(0, 10)));
+    return date ? dayText(date) : fallback;
+  } catch { return fallback; }
 };
 
 /** Time only, 24-hour clock: «17:05». */

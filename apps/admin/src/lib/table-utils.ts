@@ -48,7 +48,6 @@ export function stripArabicMarks(value: string): string {
   return value.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '');
 }
 
-/** Strip characters that have meaning inside a PostgREST `or()` / `ilike` filter. */
 /** The same fold the database applies in models.name_normalized / customers.name_normalized / profiles.full_name_normalized:
  *  harakat, tatweel and the presentation marks dropped, then أ إ آ ٱ ى ة folded to ا ا ا ا ي ه. The typed term and the
  *  stored name end up in the same shape, so «أوفر» finds «اوفر» and the other way round. */

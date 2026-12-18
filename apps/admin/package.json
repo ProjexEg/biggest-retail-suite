@@ -1,6 +1,6 @@
 {
   "name": "@suite/admin",
-  "version": "2.5.0",
+  "version": "2.9.0",
   "private": true,
   "scripts": {
     "dev": "node ../../scripts/sync-brand-assets.mjs && node ../../scripts/embed-brand-logo.mjs && next dev -p 3000",

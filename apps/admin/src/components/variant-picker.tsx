@@ -9,6 +9,8 @@ import { Search, X } from 'lucide-react';
 import { safeSearch } from '../lib/table-utils';
 
 export const DbContext = createContext<{ db: any; companyId: string } | null>(null);
+/** Whether the panel is loading: a table reads it to show the skeleton instead of an empty list. */
+export const BusyContext = createContext<boolean>(false);
 
 type VariantRow = { id: string; model_id?: string; sku: string; size?: string; color_name?: string; barcode?: string | null; models?: { name?: string; code?: string } | null };
 const PAGE = 20;
@@ -133,6 +135,3 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
     </div>
   );
 }
-
-import { createContext as __cc } from 'react';
-export const BusyContext = __cc<boolean>(false);
