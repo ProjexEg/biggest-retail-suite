@@ -1670,7 +1670,15 @@ app.get('/v1/receipt/template', (_req, res) => {
   const row = db.prepare("select value from meta where key='receipt_template'").get() as any;
   let template: any = null;
   try { template = row ? JSON.parse(row.value) : null; } catch { template = null; }
-  res.json({ template });
+  // The office's own receipt design, one for the whole company, arrives as the `receipt.design` setting. Absent or
+  // unreadable is the built-in layout: a receipt must print on the worst morning, not refuse to print.
+  let design: any = null;
+  let designError: string | null = null;
+  try {
+    const raw = setting('receipt.design', '');
+    if (raw) design = JSON.parse(raw);
+  } catch (error) { designError = (error as Error).message; design = null; }
+  res.json({ template, design, designError });
 });
 
 app.post('/v1/receipt/template', (req, res) => {

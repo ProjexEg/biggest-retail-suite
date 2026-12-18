@@ -2,7 +2,42 @@ window.RECEIPT=(function(){
 const DEF={header:['BIGGEST'],showBranch:true,showAddress:true,showPhone:true,showCashier:true,showCustomer:true,showItemMeta:true,showUnitPrice:false,showTotal:true,showPayment:true,footer:['شكرًا لزيارتكم'],paper:576};
 let TPL=null;let LOGO=null;
 function logoImg(){if(!LOGO){LOGO=new Promise(res=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>res(null);im.src='../assets/brand/logo-black.png';});}return LOGO;}
-async function load(){try{const d=await window.branchConfig.request('/v1/receipt/template');if(d&&d.data&&d.data.template)TPL=d.data.template;}catch(e){}return TPL||DEF;}
+let DESIGN=null;
+/** The office's one design for the whole company, laid over this till's own layout.
+ *
+ *  The console stores it as the `receipt.design` setting. Every field is optional and a field we cannot read is the
+ *  built-in one: a design the console changes must never stop a receipt from printing. Names are accepted in the
+ *  shapes the console uses, so a rename there does not silently switch the design off. */
+function pickDesign(d,names){for(const n of names)if(d[n]!==undefined&&d[n]!==null&&d[n]!=='')return d[n];return undefined;}
+function applyDesign(t,d){
+  if(!d||typeof d!=='object'||Array.isArray(d))return t;
+  const out={...t};
+  const top=pickDesign(d,['topLine','lineAboveMark','aboveMark','headerLine','line1']);
+  if(typeof top==='string'&&top.trim())out.header=[top.trim()];
+  const bottom=pickDesign(d,['bottomLine','lineUnderTotal','underTotal','footerLine','line2']);
+  if(typeof bottom==='string'&&bottom.trim())out.footer=[bottom.trim()];
+  const mark=pickDesign(d,['showMark','printMark','showLogo','logo']);
+  if(typeof mark==='boolean')out.showMark=mark;
+  const cashier=pickDesign(d,['showCashier','printCashier','cashier']);
+  if(typeof cashier==='boolean')out.showCashier=cashier;
+  const weight=pickDesign(d,['fontWeight','weight','font']);
+  if(typeof weight==='string'||typeof weight==='number')out.fontWeight=weight;
+  const margin=Number(pickDesign(d,['marginMm','sideMarginMm','marginMillimeters','sideMargin','margin']));
+  if(Number.isFinite(margin)&&margin>=0&&margin<=20)out.marginMm=margin;
+  return out;
+}
+/** The side margin in dots: the design's millimetres at 203dpi, else the layout's own. */
+function marginDots(t,W){const mm=Number(t&&t.marginMm);return Number.isFinite(mm)&&mm>=0&&mm<=20?Math.max(4,Math.round(mm*8)):(W===384?20:36);}
+/** Body and heavy weights, from the design's own word or number. */
+function weights(t){
+  const raw=t&&t.fontWeight;
+  const named={normal:[400,600],medium:[500,700],semibold:[600,800],bold:[700,900],heavy:[800,900]};
+  if(typeof raw==='string'&&named[String(raw).toLowerCase()]){const [body,heavy]=named[String(raw).toLowerCase()];return {body,heavy};}
+  const n=Number(raw);
+  if(Number.isFinite(n)&&n>=100&&n<=900)return {body:n,heavy:Math.min(900,n+200)};
+  return {body:400,heavy:600};
+}
+async function load(){try{const d=await window.branchConfig.request('/v1/receipt/template');if(d&&d.data&&d.data.template)TPL=d.data.template;DESIGN=(d&&d.data&&d.data.design)||null;}catch(e){DESIGN=null;}return applyDesign(TPL||DEF,DESIGN);}
 const LB={inv:'رقم الفاتورة',date:'التاريخ',total:'الإجمالي'};
 const PM={cash:'نقدي',card:'بطاقة'};
 function lines(sale,t){const b=sale.branch||{};const L=[];const a=o=>L.push(o);
@@ -55,7 +90,7 @@ const footerLine=(x,t)=>{const brand=brandOf(t);let v=String(x||'');if(brand)v=v
 const isolate=s=>String(s==null?'':s).replace(/[A-Za-z0-9](?:[A-Za-z0-9._\-\/:,]*[A-Za-z0-9])?/g,r=>'\u2066'+r+'\u2069');
 function put(c,s,x,y){const t=isolate(s);c.direction=isAr(s)?'rtl':'ltr';c.fillText(t,x,y);}
 function wrap(c,text,maxWidth){const words=String(text||'').split(/\s+/);const out=[];let line='';for(const w of words){const next=line?line+' '+w:w;if(c.measureText(next).width<=maxWidth||!line){line=next;}else{out.push(line);line=w;}}if(line)out.push(line);return out.length?out:[''];}
-function draw(L,W,M){const measure=document.createElement('canvas').getContext('2d');measure.font='600 18px "Segoe UI",Tahoma,Arial';
+function draw(L,W,M,t){const FT=weights(t);const measure=document.createElement('canvas').getContext('2d');measure.font=FT.heavy+' 18px "Segoe UI",Tahoma,Arial';
 const fitted=[];for(const o of L){if(o.t==='item'){for(const part of wrap(measure,o.x,W-2*M))fitted.push({t:'item',x:part});}else fitted.push(o);}
 L=fitted;
 const H=L.reduce((s,o)=>s+(o.h||HH[o.t]||0),0)+28;
@@ -67,8 +102,8 @@ for(const o of L){const h=o.h||HH[o.t];const cy=Math.round(y+h/2);
  if(o.t==='brand'){c.textAlign='center';c.font='600 30px "Segoe UI",Tahoma,Arial';put(c,o.x,W/2,cy);}
  else if(o.t==='branch'){c.textAlign='center';c.font='600 20px "Segoe UI",Tahoma,Arial';put(c,o.x,W/2,cy);}
  else if(o.t==='meta'){c.textAlign='center';c.font='500 15px "Segoe UI",Tahoma,Arial';put(c,o.x,W/2,cy);}
- else if(o.t==='row'){c.textAlign='right';c.font='500 16px "Segoe UI",Tahoma,Arial';put(c,o.k,W-M,cy);c.textAlign='left';c.font=(o.b?'700':'400')+' 16px "Segoe UI",Tahoma,Arial';put(c,o.v,M,cy);}
- else if(o.t==='item'){c.textAlign='right';c.font='600 18px "Segoe UI",Tahoma,Arial';put(c,o.x,W-M,cy);}
+ else if(o.t==='row'){c.textAlign='right';c.font=FT.body+' 16px "Segoe UI",Tahoma,Arial';put(c,o.k,W-M,cy);c.textAlign='left';c.font=(o.b?FT.heavy:FT.body)+' 16px "Segoe UI",Tahoma,Arial';put(c,o.v,M,cy);}
+ else if(o.t==='item'){c.textAlign='right';c.font=FT.heavy+' 18px "Segoe UI",Tahoma,Arial';put(c,o.x,W-M,cy);}
  else if(o.t==='note'){c.textAlign='right';c.font='400 13px "Segoe UI",Tahoma,Arial';put(c,o.x,W-M,cy);}
  else if(o.t==='line'){c.textAlign='right';c.font='500 14px "Segoe UI",Tahoma,Arial';put(c,o.m,W-M,cy);c.textAlign='left';c.font='500 14px "Segoe UI",Tahoma,Arial';put(c,o.q,M+96,cy);c.font='600 15px "Segoe UI",Tahoma,Arial';put(c,o.p,M,cy);}
  else if(o.t==='rule'){c.beginPath();if(o.d){c.setLineDash([4,4]);}else{c.setLineDash([]);}c.moveTo(M,y+6);c.lineTo(W-M,y+6);c.lineWidth=1;c.strokeStyle='#000';c.stroke();c.setLineDash([]);}
@@ -80,10 +115,10 @@ function pack(cv,W,H){const img=cv.getContext('2d').getImageData(0,0,W*2,H*2).da
 const SW=W*2;for(let yy=0;yy<H;yy++)for(let xx=0;xx<W;xx++){let acc=0;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const i=((yy*2+dy)*SW+(xx*2+dx))*4;acc+=img[i]*0.299+img[i+1]*0.587+img[i+2]*0.114;}const lum=acc/4;if(lum<168)out[yy*bpr+(xx>>3)]|=0x80>>(xx&7);}
 let bin='';const CH=0x8000;for(let i=0;i<out.length;i+=CH)bin+=String.fromCharCode.apply(null,out.subarray(i,i+CH));
 return {width:W,height:H,data:btoa(bin)};}
-async function render(sale,reprint,width){const t=await load();const W=(width===384?384:576);const M=W===384?20:36;
+async function render(sale,reprint,width){const t=await load();const W=(width===384?384:576);const M=marginDots(t,W);
 const L=[];const a=o=>L.push(o);const b=sale.branch||{};
 const im=await logoImg();
-const useLogo=(t.showLogo!==false)&&!!im;
+const useLogo=(t.showLogo!==false)&&(t.showMark!==false)&&!!im;
 if(useLogo)a({t:'logo',im:im,w:(W===384?110:150),h:(W===384?72:99)});
 (t.header||['BIGGEST']).forEach((h,i)=>{if(i===0&&useLogo)return;a({t:'brand',x:h});});
 if(t.showBranch!==false&&b.name&&b.name!=='BIGGEST')a({t:'branch',x:b.name});
@@ -117,7 +152,7 @@ if(t.showTotal!==false)a({t:'total',k:LB.total,v:fmt(sale.total_minor)});
 if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]||p.method),v:fmt(p.amount_minor)});
 a({t:'rule',d:0});
 for(const f of (t.footer||[])){const line=footerLine(f,t);if(line)a({t:'foot',x:line});}
-const d=draw(L,W,M);return pack(d.cv,W,d.H);}
+const d=draw(L,W,M,t);return pack(d.cv,W,d.H);}
 LB.opened='فتح الوردية';LB.closed='إغلاق الوردية';LB.opening='رصيد الافتتاح';LB.cashSales='المبيعات النقدية';LB.expected='النقدية المتوقعة';LB.actual='النقدية الفعلية';LB.variance='الفرق';LB.reportTitle='تقرير إغلاق الوردية';LB.cashier='فتحها';LB.closedBy='أغلقها';LB.drop='توريد للخزنة';LB.payout='دفع لمورد';LB.topup='إضافة للدرج';LB.expense='مصروف';LB.customer='العميل';LB.copy='نسخة - إعادة طباعة';
 LB.beforeDiscount='قبل الخصم';LB.totalDiscount='الخصم';LB.beforeOffer='قبل العرض';
 LB.void='فاتورة ملغية';LB.voidWhy='سبب الإلغاء';LB.discount='خصم';LB.discounts='إجمالي الخصم';
@@ -129,11 +164,11 @@ function signed(v){const n=Number(v||0);const s=(n<0?'\u200E-':'')+fmt(Math.abs(
 // A return is a document of its own: the customer walks out with it, and the shop keeps it against the
 // invoice it belongs to.
 async function renderReturn(ret,reprint,width){
-  const t=await load();const W=(width===384?384:576);const M=W===384?20:36;
+  const t=await load();const W=(width===384?384:576);const M=marginDots(t,W);
   const L=[];const a=o=>L.push(o);const b=ret.branch||{};
   // Same head as a sale receipt: the logo, not the brand name twice.
   const im=await logoImg();
-  const useLogo=(t.showLogo!==false)&&!!im;
+  const useLogo=(t.showLogo!==false)&&(t.showMark!==false)&&!!im;
   if(useLogo)a({t:'logo',im:im,w:(W===384?110:150),h:(W===384?72:99)});
   (t.header||['BIGGEST']).forEach((h,i)=>{if(i===0&&useLogo)return;a({t:'brand',x:h});});
   if(t.showBranch!==false&&b.name&&b.name!=='BIGGEST')a({t:'branch',x:b.name});
@@ -157,14 +192,14 @@ async function renderReturn(ret,reprint,width){
   if(Number(ret.refund?.cardMinor||0)>0)a({t:'row',k:LB.refundCard,v:fmt(Number(ret.refund.cardMinor))});
   a({t:'rule',d:0});
   for(const f of (t.footer||[])){const line=footerLine(f,t);if(line)a({t:'foot',x:line});}
-  const d=draw(L,W,M);return pack(d.cv,W,d.H);
+  const d=draw(L,W,M,t);return pack(d.cv,W,d.H);
 }
 
-async function renderReport(rep,width){const t=await load();const W=(width===384?384:576);const M=W===384?20:36;
+async function renderReport(rep,width){const t=await load();const W=(width===384?384:576);const M=marginDots(t,W);
 const L=[];const a=o=>L.push(o);const b=rep.branch||{};
 // The same head as a sale receipt: the logo, and no brand name printed beside it.
 const im=await logoImg();
-const useLogo=(t.showLogo!==false)&&!!im;
+const useLogo=(t.showLogo!==false)&&(t.showMark!==false)&&!!im;
 if(useLogo)a({t:'logo',im:im,w:(W===384?110:150),h:(W===384?72:99)});
 if(!useLogo)a({t:'brand',x:brandOf(t)});
 a({t:'meta',x:LB.reportTitle});
@@ -183,6 +218,6 @@ const mv=Array.isArray(rep.cashMovements)?rep.cashMovements:[];
 for(const m of mv){const label=m.kind==='drop'?LB.drop:m.kind==='payout'?LB.payout:m.kind==='topup'?LB.topup:LB.expense;a({t:'row',k:label,v:fmt(m.amount_minor)})}
 a({t:'rule'});
 a({t:'total',k:LB.variance,v:signed(rep.varianceMinor)});
-const d=draw(L,W,M);return pack(d.cv,W,d.H);}
+const d=draw(L,W,M,t);return pack(d.cv,W,d.H);}
 return {render:render,renderReturn:renderReturn,renderReport:renderReport,load:load,defaults:DEF};
 })();
