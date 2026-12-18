@@ -411,9 +411,12 @@ window.OFFICE = (function () {
     }
   }
 
+  const offlineSentence = (error) => (error && (error.status === 503 || error.code === 'CLOUD_OFFLINE' || error.code === 'CLOUD_UNREACHABLE') ? 'الشاشة دي تحتاج إنترنت — البيانات المحفوظة على الجهاز ظاهرة.' : `تعذر تحميل البيانات: ${(error && error.message) || ''}`);
   function renderError(name, error) {
     const target = { stock: 'stockList', transfers: 'transfersList', sales: 'salesList', returns: 'returnsList', attendance: 'attendanceList', shifts: 'shiftsList', reports: 'reportsList', orders: 'ordersList', requests: 'requestsList' }[name];
-    if (!target) return;
+    // A screen with no table of its own still has to answer. It used to leave a silent empty list, so the same
+    // unreachable cloud looked like "nothing here" on one screen and "needs internet" on the next.
+    if (!target) { P.message(offlineSentence(error), 'error'); return; }
     const offline = error.status === 503 || error.code === 'CLOUD_OFFLINE' || error.code === 'CLOUD_UNREACHABLE';
     $(target).innerHTML = `<tr><td colspan="9"><div class="empty"><b>${offline ? 'الشاشة دي تحتاج إنترنت' : 'تعذر تحميل البيانات'}</b>${esc(error.message || '')}<br><button class="btn small" style="margin-top:9px" onclick="window.OFFICE.reload('${name}')">إعادة المحاولة</button></div></td></tr>`;
   }
