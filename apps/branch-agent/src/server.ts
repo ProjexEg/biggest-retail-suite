@@ -331,6 +331,24 @@ function localRowsFor(table: string): any[] {
       local: true,
     }));
   }
+  if (table === 'balances') {
+    // The shelf this machine holds. The stock screen used to depend on a downloaded copy alone, so a device that had
+    // never synced showed nothing offline even though it knew every balance it was holding.
+    const rows = db.prepare('select variant_id, location_id, on_hand, reserved from stock_balances order by variant_id').all() as any[];
+    const variant = db.prepare('select v.sku, v.size, v.color, p.name, p.model_code, p.price_minor from variants v left join products p on p.id = v.product_id where v.id = ?');
+    return rows.map((row) => {
+      const v = (variant.get(row.variant_id) as any) || {};
+      return {
+        variant_id: row.variant_id,
+        location_id: row.location_id,
+        on_hand: row.on_hand,
+        reserved: row.reserved,
+        available_quantity: Number(row.on_hand || 0) - Number(row.reserved || 0),
+        variants: { sku: v.sku || null, size: v.size || null, color_name: v.color || null, models: { name: v.name || null, code: v.model_code || null } },
+        local: true,
+      };
+    });
+  }
   if (table === 'shifts') {
     const rows = db.prepare('select id,cashier_id,cashier_name,opened_at,closed_at,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor from shifts order by opened_at desc limit 500').all() as any[];
     return rows.map((row) => ({ ...row, profiles: { full_name: row.cashier_name || null }, local: true }));
@@ -342,7 +360,14 @@ function localRowsFor(table: string): any[] {
 async function serveMirror(req: express.Request, res: express.Response, table: 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees' | 'schedule' | 'points') {
   const session = requireStaff(req, res); if (!session) return;
   rememberSession(session);
-  const refresh = session.accessToken ? await refreshMirror(session, { force: req.query.refresh === '1' }) : { ok: false, error: 'CLOUD_OFFLINE' };
+  // A refresh that throws is the same answer as a refresh that says no: the screen draws the copy on the device.
+  // Without this, one unreachable cloud blanked a screen that already had every row it needed.
+  let refresh: { ok: boolean; error?: string };
+  try {
+    refresh = session.accessToken ? await refreshMirror(session, { force: req.query.refresh === '1' }) : { ok: false, error: 'CLOUD_OFFLINE' };
+  } catch (error) {
+    refresh = { ok: false, error: (error as Error).message };
+  }
   // We just talked to the cloud, so anything the branch accepted while offline goes now, not on the tick.
   if (refresh.ok && session.accessToken && pendingReplayCount() > 0) void replayNow(session).catch(() => null);
   const local = localRowsFor(table);
