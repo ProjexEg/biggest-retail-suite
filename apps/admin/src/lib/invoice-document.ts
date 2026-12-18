@@ -23,7 +23,7 @@ const money = (minor: unknown) => {
   // Western digits with the currency kept on the same line: what the store shows customers, and no bidi surprises.
   return `<span class="money" dir="rtl">${text} ج.م</span>`;
 };
-const date = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+const date = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—';
 /** The return window the office set, on the last line of the footer of both papers. Absent when the setting is not known. */
 const windowLine = (inv: Invoice): string => {
   const days = Number(inv.returnWindowDays);

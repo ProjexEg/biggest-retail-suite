@@ -23,7 +23,7 @@ const statusAr = (v?: string | null) => TRANSFER_STATUS_AR[String(v || '')] || S
 
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 const num = (v: unknown) => new Intl.NumberFormat('ar-EG').format(Number(v || 0));
-const date = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+const date = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—';
 
 export function transferNoteHtml(note: TransferNote, companyName = 'إذن تحويل مخزني'): string {
   const totalSent = note.lines.reduce((sum, line) => sum + Number(line.sent || 0), 0);

@@ -13,7 +13,7 @@ type Item = {
 type Tab = 'all' | 'unread' | 'archived';
 
 const CHECK_ROLES = ['super_admin', 'admin', 'stock_keeper', 'branch'];
-const when = (v: string) => new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(v));
+const when = (v: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(v));
 
 export default function NotificationBell({ db, role, validModules, onNavigate }: {
   db: any; role: string; validModules: string[]; onNavigate: (moduleKey: string) => void;

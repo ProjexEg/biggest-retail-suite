@@ -16,7 +16,7 @@ import { printInvoice, type Invoice } from '@/lib/invoice-document';
 import { fmt, fmtMoney } from '@/lib/format';
 
 const money = (minor: unknown) => fmtMoney(minor);
-const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v))) : '—';
 const dash = (v: unknown) => v == null || v === '' ? '—' : String(v);
 const ADMIN_ROLES = ['super_admin', 'admin'];
 
@@ -1333,7 +1333,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
           }) },
         { key: 't', header: 'الإجمالي', sort: 'total_cost_minor', render: (r: any) => money(r.total_cost_minor), exportValue: (r: any) => Number(r.total_cost_minor) / 100 },
         { key: 'w', header: 'الكاشير', render: (r: any) => r.cashier_name || '—' },
-        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => new Date(r.occurred_at).toLocaleString('ar-EG'), exportValue: (r: any) => r.occurred_at },
+        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => new Date(r.occurred_at).toLocaleString('ar-EG-u-nu-latn'), exportValue: (r: any) => r.occurred_at },
       ]} />}
 
     {tab === 'returns' && <ServerTable db={db} table="supplier_return_documents" base={[['company_id', 'eq', companyId]]} refreshKey={refresh}
@@ -1350,7 +1350,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
         { key: 'v', header: 'قيمة المرتجع', sort: 'value_minor', render: (r: any) => money(r.value_minor), exportValue: (r: any) => Number(r.value_minor || 0) / 100 },
         { key: 'r', header: 'السبب', render: (r: any) => r.reason || '—', exportValue: (r: any) => r.reason || '' },
         { key: 'w', header: 'الكاشير', render: (r: any) => r.cashier_name || '—' },
-        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => new Date(r.occurred_at).toLocaleString('ar-EG'), exportValue: (r: any) => r.occurred_at },
+        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => new Date(r.occurred_at).toLocaleString('ar-EG-u-nu-latn'), exportValue: (r: any) => r.occurred_at },
       ]} />}
 
     {tab === 'counts' && <ServerTable db={db} table="stock_counts" base={[['company_id', 'eq', companyId]]} refreshKey={refresh}
@@ -1364,7 +1364,7 @@ export function PurchasingPanel({ db, companyId }: { db: any; companyId: string 
             ? <span className="state amber">{r.stale_lines} سطر · فرق {r.stale_max_diff > 0 ? '+' : ''}{r.stale_max_diff}</span>
             : <span className="state green">مطابق</span>) },
         { key: 'w', header: 'الكاشير', render: (r: any) => r.cashier_name || '—' },
-        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => new Date(r.occurred_at).toLocaleString('ar-EG'), exportValue: (r: any) => r.occurred_at },
+        { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => new Date(r.occurred_at).toLocaleString('ar-EG-u-nu-latn'), exportValue: (r: any) => r.occurred_at },
       ]} />}
 
     {tab === 'receipts' && <p className="subtle-note" style={{ display: 'block' }}>

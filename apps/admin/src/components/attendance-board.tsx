@@ -22,7 +22,7 @@ type Row = {
 };
 
 const AR = new Intl.NumberFormat('ar-EG', { minimumIntegerDigits: 2, useGrouping: false });
-const clock = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { hour: '2-digit', minute: '2-digit' }).format(new Date(String(v))) : '—';
+const clock = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }).format(new Date(String(v))) : '—';
 const hhmm = (v?: string | null) => v ? String(v).slice(0, 5) : '—';
 const cairoDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const cairoWeekday = () => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date()) === 'Sun' ? 0 : new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date()) === 'Mon' ? 1 : new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date()) === 'Tue' ? 2 : new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date()) === 'Wed' ? 3 : new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date()) === 'Thu' ? 4 : new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date()) === 'Fri' ? 5 : 6);

@@ -30,7 +30,7 @@ const ERRORS: Record<string, string> = {
   NOTHING_TO_CHANGE: 'لم يتم إدخال بريد أو كلمة مرور جديدة.',
 };
 const explain = (code: string | undefined, fallback: string) => (code && ERRORS[code]) || fallback;
-const when = (v: string | null) => (v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(v)) : '—');
+const when = (v: string | null) => (v ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(v)) : '—');
 
 type Props = { db: any; profile: { id: string; company_id: string; role: string }; notify: (m: string) => void };
 

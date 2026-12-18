@@ -130,7 +130,7 @@ function Tabs({ tabs, value, onChange }: { tabs: [string, string][]; value: stri
     {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={value === k} className={value === k ? "primary-action" : "secondary-action"} onClick={() => onChange(k)}>{l}</button>)}
   </div>;
 }
-const fdate = (v: unknown) => v ? new Date(String(v)).toLocaleString('ar-EG') : '—';
+const fdate = (v: unknown) => v ? new Date(String(v)).toLocaleString('ar-EG-u-nu-latn') : '—';
 
 /* ============================== Approvals + roles + sensitive levels ============================== */
 export function ApprovalsPanel({ db, profile, notify }: Props) {

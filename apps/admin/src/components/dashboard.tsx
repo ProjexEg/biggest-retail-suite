@@ -234,7 +234,7 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
 };
 // Money on this screen goes through the shared formatter, so a figure reads the same here as on the printed invoice.
 const fmt=(minor:number)=>fmtMoney(minor);
-const date=(value:string)=>value?new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
+const date=(value:string)=>value?new Intl.DateTimeFormat('ar-EG-u-nu-latn',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'—';
 const friendlySupabaseAuthError=(message:string,status?:number)=>{
   const value=message.toLowerCase();
   if(value.includes('email not confirmed')) return 'أكّد بريدك الإلكتروني ثم سجّل الدخول مرة أخرى.';

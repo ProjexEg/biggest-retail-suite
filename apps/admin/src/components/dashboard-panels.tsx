@@ -17,7 +17,7 @@ import { fmtMoney } from '@/lib/format';
  type VariantOption = { id: string; sku: string; size?: string; color_name?: string; models?: { name?: string; code?: string } | null };
 
 const money = (minor: unknown) => fmtMoney(minor);
-const date = (value: unknown) => value ? new Date(String(value)).toLocaleString('ar-EG') : '—';
+const date = (value: unknown) => value ? new Date(String(value)).toLocaleString('ar-EG-u-nu-latn') : '—';
 const text = (value: unknown, fallback = '—') => value == null || value === '' ? fallback : String(value);
 
 export function Panel({ title, sub, tools, children }: { title: string; sub?: string; tools?: ReactNode; children: ReactNode }) {
@@ -235,7 +235,7 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
       <Field label="حالة الصلاحيات"><div className="form-hint" style={{margin:0}}>{person ? (loading ? 'جارٍ تحميل الصلاحيات…' : (customRole ? 'مجموعة مخصصة — ' + allowedCount + ' صلاحية مفعّلة' : 'مصفوفة الدور — ' + allowedCount + ' صلاحية مفعّلة')) : 'اختر حسابًا لعرض صلاحياته'}</div></Field>
     </div>
     {person && <>
-      <div className="model-row-actions">
+      <div className="model-row-actions perm-actions">
         {!customRole && <BusyButton type="button" className="secondary-action" busy={busy} busyLabel="جارٍ التفعيل…" onClick={startCustom}>فعّل مجموعة مخصصة لهذا الحساب</BusyButton>}
         {customRole && <button type="button" className="secondary-action" disabled={busy} onClick={dropCustom}>شيل المجموعة ورجّع صلاحيات الدور</button>}
       </div>
@@ -387,7 +387,7 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
   };
 
   return <><Panel title="المرتجعات والاستبدال" sub="مرتجع على فاتورة أصلية، أو استبدال: مرتجع وبديل في نفس الشاشة" tools={<button type="button" className="primary-action" disabled={dayOpen === false} title={dayOpen === false ? 'المرتجعات تُسجَّل داخل مواعيد عمل الفرع فقط' : undefined} onClick={onOpen}>تسجيل مرتجع أو استبدال</button>}><Tbl headers={['رقم المستند','الفرع','الفاتورة الأصلية','السبب','القطع','التاريخ']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.branches?.name), text(row.original_sale_id), text(row.reason), (row.return_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
-    {dayOpen === false && <div className="notice error" role="status">المرتجعات تُسجَّل داخل مواعيد عمل الفرع فقط{branchWindow.start ? ` (من ${String(branchWindow.start).slice(0, 5)} إلى ${String(branchWindow.end).slice(0, 5)})` : ''}. الشاشة مقفولة الآن، وتفتح من نفسها في المواعيد.</div>}
+    {dayOpen === false && <div className="notice" role="status">تسجيل المرتجع متاح داخل مواعيد عمل الفرع فقط{branchWindow.start ? ` (من ${String(branchWindow.start).slice(0, 5)} إلى ${String(branchWindow.end).slice(0, 5)})` : ''}. القائمة ظاهرة للقراءة، والزر يفتح من نفسه في الموعد.</div>}
     {showCreate && <Modal title={mode === 'exchange' ? 'استبدال: مرتجع وبديل' : 'تسجيل مرتجع على فاتورة أصلية'} onClose={onClose}>
       <div className="model-row-actions" style={{marginBottom: 12}}>
         <button type="button" className={mode === 'return' ? 'primary-action' : 'secondary-action'} onClick={() => setMode('return')}>مرتجع فقط</button>

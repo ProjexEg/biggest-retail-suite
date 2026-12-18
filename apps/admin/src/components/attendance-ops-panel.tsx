@@ -10,8 +10,8 @@ import { Field, Modal, Panel } from './dashboard-panels';
 type Profile = { id: string; company_id: string; branch_id: string | null; full_name: string; role: string };
 type Tab = 'leaves' | 'disputes' | 'holidays' | 'absences' | 'rules';
 
-const dayFmt = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium' }).format(new Date(`${String(v).slice(0, 10)}T12:00:00`)) : '—';
-const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+const dayFmt = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium' }).format(new Date(`${String(v).slice(0, 10)}T12:00:00`)) : '—';
+const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v))) : '—';
 const dash = (v: unknown) => v == null || v === '' ? '—' : String(v);
 const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
 const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
