@@ -26,16 +26,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
+    // Anything in here can throw - a browser with storage blocked throws on the read itself, and the cleanup threw
+    // again on the write, which left the whole app stuck on «جارٍ التحميل…» forever. Nothing in the first paint
+    // depends on this finishing, so it finishes in a finally, whatever happens.
     try {
       const savedCart = JSON.parse(localStorage.getItem(CART_KEY) || '[]');
       const savedWishlist = JSON.parse(localStorage.getItem(WISHLIST_KEY) || '[]');
       if (Array.isArray(savedCart)) setCart(savedCart.filter(x => x?.product?.id && x?.variant?.id && Number(x.quantity) > 0));
       if (Array.isArray(savedWishlist)) setWishlist(savedWishlist.filter(x => typeof x === 'string'));
     } catch {
-      localStorage.removeItem(CART_KEY);
-      localStorage.removeItem(WISHLIST_KEY);
+      try { localStorage.removeItem(CART_KEY); localStorage.removeItem(WISHLIST_KEY); } catch { /* storage is closed to us */ }
+    } finally {
+      setHydrated(true);
     }
-    setHydrated(true);
   }, []);
 
   // The server cannot see localStorage, so the bag is mirrored into a small cookie that the checkout
