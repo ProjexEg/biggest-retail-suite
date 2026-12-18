@@ -1176,12 +1176,28 @@ app.get('/v1/store/catalog', async c => {
   // Server-side paging. The whole catalogue used to arrive as one document, which is 75 KB at 28 products and about
   // 270 KB at a hundred; the page size is what keeps that flat as the catalogue grows. Without a page parameter the
   // response stays exactly what it was, so the store and the worker can deploy in either order.
+  // Filtering runs over the whole catalogue, not over the page the customer happens to be looking at. Narrowing the
+  // sixty cards already in the browser was the old behaviour: a customer who asked for 4XL saw whichever 4XLs fell
+  // inside that page and nothing else. The filters are additive and each one is optional.
+  const fit = String(c.req.query('fit') || '').trim().toUpperCase();
+  const categoryWanted = String(c.req.query('category') || '').trim();
+  const colorWanted = String(c.req.query('color') || '').trim();
+  const textWanted = String(c.req.query('q') || '').trim().toLowerCase();
+  const minMinor = Number(c.req.query('min'));
+  const maxMinor = Number(c.req.query('max'));
+  let filtered = result;
+  if (fit) filtered = filtered.filter((m: any) => (m.variants || []).some((v: any) => String(v.size || '').trim().toUpperCase() === fit));
+  if (categoryWanted) filtered = filtered.filter((m: any) => m.category === categoryWanted || m.categorySlug === categoryWanted);
+  if (colorWanted) filtered = filtered.filter((m: any) => (m.variants || []).some((v: any) => v.color === colorWanted));
+  if (Number.isFinite(minMinor) && minMinor > 0) filtered = filtered.filter((m: any) => Number(m.priceMinor) >= minMinor);
+  if (Number.isFinite(maxMinor) && maxMinor > 0) filtered = filtered.filter((m: any) => Number(m.priceMinor) <= maxMinor);
+  if (textWanted) filtered = filtered.filter((m: any) => [m.name, m.code, m.category].some((field: any) => String(field || '').toLowerCase().includes(textWanted)));
   const pageParam = Number(c.req.query('page'));
   const sizeParam = Number(c.req.query('size'));
   const paged = Number.isInteger(pageParam) && pageParam >= 1;
   const size = Number.isInteger(sizeParam) && sizeParam >= 1 ? Math.min(sizeParam, 60) : 24;
-  const total = result.length;
-  const products = paged ? result.slice((pageParam - 1) * size, (pageParam - 1) * size + size) : result;
+  const total = filtered.length;
+  const products = paged ? filtered.slice((pageParam - 1) * size, (pageParam - 1) * size + size) : filtered;
   return c.json({
     version: Date.now(), products, categories, inventoryMode: policy?.mode || null, updatedAt: new Date().toISOString(),
     ...(paged ? { page: pageParam, size, total, pages: Math.max(1, Math.ceil(total / size)) } : { total }),

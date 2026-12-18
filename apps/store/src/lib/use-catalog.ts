@@ -4,7 +4,10 @@ import { normalizeCategories, normalizeProducts, Product, StoreCategory } from '
 import { getPublicApiBase } from './store-env';
 
 type InitialCatalog = { products?: Product[]; categories?: StoreCategory[]; live?: boolean; total?: number; pages?: number };
-export function useCatalog(initial?: InitialCatalog, slice?: { page: number; size: number }, options?: { fetchOnMount?: boolean }) {
+// The filters travel to the API so the whole catalogue is searched, not the page already in the browser. An empty
+// object is the unfiltered catalogue and keeps the plain page/size request.
+export type CatalogFilters = { fit?: string; category?: string; color?: string; q?: string; min?: number; max?: number };
+export function useCatalog(initial?: InitialCatalog, slice?: { page: number; size: number }, options?: { fetchOnMount?: boolean; filters?: CatalogFilters }) {
   const [products, setProducts] = useState<Product[]>(initial?.products || []);
   const [categories, setCategories] = useState<StoreCategory[]>(initial?.categories || []);
   const [live, setLive] = useState(!!initial?.live);
@@ -24,7 +27,16 @@ export function useCatalog(initial?: InitialCatalog, slice?: { page: number; siz
     if (!base) { setLoading(false); if (!initial?.live) { console.error('[store] catalog base unavailable'); setError('المنتجات مش متاحة حاليًا. أعد المحاولة بعد قليل.'); } return; }
     const controller = new AbortController();
     // The listing asks for the slice it shows; the API answers with page, size, total and pages.
-    const query = slice ? `?page=${slice.page}&size=${slice.size}` : '';
+    const params = new URLSearchParams();
+    if (slice) { params.set('page', String(slice.page)); params.set('size', String(slice.size)); }
+    const f = options?.filters || {};
+    if (f.fit) params.set('fit', f.fit);
+    if (f.category) params.set('category', f.category);
+    if (f.color) params.set('color', f.color);
+    if (f.q) params.set('q', f.q);
+    if (f.min) params.set('min', String(f.min));
+    if (f.max) params.set('max', String(f.max));
+    const query = params.toString() ? `?${params.toString()}` : '';
     fetch(`${base}/v1/store/catalog${query}`, { signal: AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]), headers: { accept: 'application/json' } })
       .then(async response => {
         const body = await response.json().catch(() => ({}));
@@ -38,6 +50,6 @@ export function useCatalog(initial?: InitialCatalog, slice?: { page: number; siz
       .catch(reason => { if (!controller.signal.aborted && !initial?.live) { console.error('[store] catalog unavailable',reason); setError('تعذر تحميل المنتجات. تحقق من اتصال الإنترنت وأعد المحاولة.'); } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [initial?.live, attempt, slice?.page, slice?.size, options?.fetchOnMount]);
+  }, [initial?.live, attempt, slice?.page, slice?.size, options?.fetchOnMount, options?.filters?.fit, options?.filters?.category, options?.filters?.color, options?.filters?.q, options?.filters?.min, options?.filters?.max]);
   return { products, categories, live, loading, error, retry, total, pages };
 }
