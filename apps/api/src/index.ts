@@ -100,6 +100,25 @@ function normalizeEgyptPhone(value: string) {
   if (digits.startsWith('0')) digits = digits.slice(1);
   return `+20${digits}`;
 }
+// A number is only an Egyptian mobile if it starts like one: 20 then 10, 11, 12 or 15 and eight digits. The check used
+// to be a length, so +20 999… and +20 123… were accepted and the shop got orders it could never call back.
+function isEgyptMobile(normalized: string) {
+  return /^20(10|11|12|15)\d{8}$/.test(normalizeDigits(normalized));
+}
+// The caller's address, as the edge recorded it. Only cf-connecting-ip is read: x-forwarded-for is a header the
+// client writes, so a caller could send a different one per request and mint a fresh budget each time.
+function clientIp(c: any): string {
+  return c.req.header('cf-connecting-ip') || 'unknown';
+}
+
+// A device token is 32 random bytes in hex (branch-agent writes it), and it is also the per-device rate-limit key.
+// A value that is not token-shaped is ignored rather than counted: an invented key would add a map entry per request.
+const DEVICE_TOKEN = /^[A-Za-z0-9._:-]{6,128}$/;
+function deviceKey(c: any): string {
+  const raw = c.req.header('x-device-token') || c.req.query('deviceId') || '';
+  return DEVICE_TOKEN.test(raw) ? raw : '';
+}
+
 async function fetchAllRows<T = any>(queryFactory: () => any, pageSize = 1000, maximum = 50_000): Promise<T[]> {
   const rows: T[] = [];
   for (let offset = 0; offset < maximum; offset += pageSize) {
@@ -113,7 +132,10 @@ async function fetchAllRows<T = any>(queryFactory: () => any, pageSize = 1000, m
 }
 
 app.use('*', cors({
-  origin: (origin, c) => origin && ALLOWED_ORIGINS(c.env).includes(origin) ? origin : 'null',
+  // Only the sites the suite runs on are answered. An unknown origin used to be echoed as the string 'null', which is
+  // itself a real origin (any sandboxed iframe, any file:// page), so the API handed a stranger's page a pass it
+  // could read with. Nothing is sent back for an origin that is not on the list.
+  origin: (origin, c) => origin && ALLOWED_ORIGINS(c.env).includes(origin) ? origin : undefined,
   allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   allowHeaders: ['Content-Type', 'Authorization', 'X-Device-Token', 'Idempotency-Key'],
   exposeHeaders: ['X-Request-Id'],
@@ -159,8 +181,8 @@ app.use('*', async (c, next) => {
   // The counter is in memory inside this Worker instance and needs no storage binding.
   if (c.req.path.startsWith('/v1/')) {
     const limits = limitForPath(c.req.path);
-    const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown';
-    const device = c.req.header('x-device-token') || c.req.query('deviceId') || '';
+    const ip = clientIp(c);
+    const device = deviceKey(c);
     const ipOk = await hitRateLimit(`ip:${ip}:${c.req.path.split('/').slice(0, 4).join('/')}`, limits.perIp, limits.windowMs);
     const deviceOk = device ? await hitRateLimit(`dev:${device}:${c.req.path.split('/').slice(0, 4).join('/')}`, limits.perDevice, limits.windowMs) : true;
     if (!ipOk || !deviceOk) {
@@ -370,16 +392,32 @@ app.delete('/v1/admin/models/:modelId', async c => {
   const modelId = c.req.param('modelId');
   const { data: model } = await auth.db.from('models').select('id,code,name').eq('id', modelId).eq('company_id', auth.profile.company_id).maybeSingle();
   if (!model) return c.json(jsonError('MODEL_NOT_FOUND', 404, 'المنتج غير موجود أو تم حذفه بالفعل.'), 404);
-  const { data: images } = await auth.db.from('model_images').select('id,storage_key').eq('model_id', modelId);
-  const { error: variantError } = await auth.db.from('variants').delete().eq('model_id', modelId);
-  if (variantError) {
+  const { data: images } = await auth.db.from('model_images').select('id,storage_key,alt,sort_order').eq('model_id', modelId);
+  // PostgREST cannot put two statements in one transaction, so a failure half way is undone here instead of left behind.
+  // The sizes and the pictures are read before they are deleted and written back if the product row refuses to go: a
+  // product that loses its sizes is invisible in the shop, unpriced in the cart and still listed in the console.
+  const { data: variantRows, error: variantReadError } = await auth.db.from('variants').select('*').eq('model_id', modelId);
+  if (variantReadError) return c.json(jsonError('DELETE_FAILED', 503, 'تعذر قراءة مقاسات المنتج. أعد المحاولة أو أبلغ مدير النظام.'), 503);
+  const archive = async (reason: string) => {
     await auth.db.from('models').update({ active: false, published: false, featured: false }).eq('id', modelId).eq('company_id', auth.profile.company_id);
-    await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'model.archived', entity: 'model', entity_id: modelId, after_data: { code: model.code, reason: 'linked_history' } });
+    await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'model.archived', entity: 'model', entity_id: modelId, after_data: { code: model.code, reason } });
     return c.json({ ok: true, archived: true, message: 'المنتج مرتبط بحركات مخزون أو مبيعات، فتمت أرشفته وإخفاؤه من المتجر بدل الحذف النهائي.' });
+  };
+  const { error: variantError } = await auth.db.from('variants').delete().eq('model_id', modelId);
+  if (variantError) return archive('linked_history');
+  const { error: imageError } = await auth.db.from('model_images').delete().eq('model_id', modelId);
+  if (imageError) {
+    if (variantRows?.length) await auth.db.from('variants').insert(variantRows);
+    return c.json(jsonError('DELETE_FAILED', 422, 'تعذر حذف المنتج. أعد المحاولة أو أبلغ مدير النظام.'), 422);
   }
-  await auth.db.from('model_images').delete().eq('model_id', modelId);
   const { error: modelError } = await auth.db.from('models').delete().eq('id', modelId).eq('company_id', auth.profile.company_id);
-  if (modelError) return c.json(jsonError('DELETE_FAILED', 422, 'تعذر حذف المنتج. أعد المحاولة أو أبلغ مدير النظام.'), 422);
+  if (modelError) {
+    // Put the product back exactly as it was, then archive it: the caller asked for it gone, and a half-deleted product
+    // is worse than one that is hidden.
+    if (variantRows?.length) await auth.db.from('variants').insert(variantRows);
+    if (images?.length) await auth.db.from('model_images').insert(images);
+    return archive('delete_refused');
+  }
   if (c.env.PRODUCT_MEDIA && Array.isArray(images)) {
     for (const image of images) {
       const key = String(image?.storage_key || '');
@@ -1301,7 +1339,7 @@ app.get('/v1/store/availability', async c => {
 });
 
 app.post('/v1/store/orders', async c => {
-  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const ip = clientIp(c);
   if (!(await hitRateLimit(`store:${ip}`, 5, 60_000))) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. برجاء الانتظار قليلًا.'), 429);
   const idempotencyKey = c.req.header('Idempotency-Key');
   if (!idempotencyKey || !/^[0-9a-f-]{36}$/i.test(idempotencyKey)) return c.json(jsonError('IDEMPOTENCY_KEY_REQUIRED', 400), 400);
@@ -1316,7 +1354,7 @@ app.post('/v1/store/orders', async c => {
   if (!parsed.success) return c.json(jsonError('INVALID_ORDER', 400, 'راجع بيانات الطلب والكميات.'), 400);
   if (parsed.data.website) return c.json(jsonError('ORDER_REJECTED', 400), 400);
   const phone = normalizeEgyptPhone(parsed.data.customer.phone);
-  if (normalizeDigits(phone).length < 11 || normalizeDigits(phone).length > 13) return c.json(jsonError('INVALID_PHONE', 400, 'رقم الهاتف غير صحيح.'), 400);
+  if (!isEgyptMobile(phone)) return c.json(jsonError('INVALID_PHONE', 400, 'رقم الهاتف غير صحيح.'), 400);
   const db = dbFor(c.env);
   const items = parsed.data.items.map(item => ({ variantId: item.variantId, quantity: item.quantity }));
   // The price the customer was shown, per line. create_store_order compares it with the catalogue row it is about to
@@ -1389,7 +1427,7 @@ app.post('/v1/store/orders', async c => {
 // Guest order tracking: possession of both the order number and the normalized
 // customer phone is required. The endpoint returns no address or other PII.
 app.post('/v1/store/order-status', async c => {
-  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const ip = clientIp(c);
   if (!(await hitRateLimit(`order-track:${ip}`, 8, 60_000))) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.'), 429);
   const trackCompany = await resolveStoreCompany(c.env);
   if ('error' in trackCompany) return c.json(jsonError(trackCompany.error, 503, trackCompany.message), 503);
@@ -1397,7 +1435,7 @@ app.post('/v1/store/order-status', async c => {
   const parsed = schema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json(jsonError('INVALID_TRACKING_REQUEST', 400, 'أدخل رقم الطلب ورقم الموبايل بشكل صحيح.'), 400);
   const phone = normalizeEgyptPhone(parsed.data.phone);
-  if (normalizeDigits(phone).length < 11 || normalizeDigits(phone).length > 13) return c.json(jsonError('INVALID_PHONE', 400, 'رقم الموبايل غير صحيح.'), 400);
+  if (!isEgyptMobile(phone)) return c.json(jsonError('INVALID_PHONE', 400, 'رقم الموبايل غير صحيح.'), 400);
   const db = dbFor(c.env);
   const { data, error } = await db.from('online_orders')
     .select('id,order_no,status,total_minor,created_at,reserved_until,customers!inner(phone_normalized)')
@@ -1675,9 +1713,11 @@ const scheduled = async (_event: unknown, env: Env): Promise<void> => {
   const db = dbFor(env);
   const expiry = await db.rpc('expire_store_visit_events');
   if (expiry.error) console.error('store insight retention failed', expiry.error.code);
-  const { data: companies, error } = await db.from('branches').select('company_id').eq('active', true);
+  // The companies are read from companies, not from branches: a company whose branches are all closed still has held
+  // returns to give up on, and reading branches skipped it entirely.
+  const { data: companies, error } = await db.from('companies').select('id');
   if (error) { console.error('held-return expiry: cannot read companies', error.message); return; }
-  const ids = Array.from(new Set((companies ?? []).map((r: { company_id: string }) => r.company_id)));
+  const ids = Array.from(new Set((companies ?? []).map((r: { id: string }) => r.id)));
   for (const company of ids) {
     const { data, error: rpcError } = await db.rpc('expire_held_returns_for', { p_company: company });
     if (rpcError) console.error('held-return expiry failed', company, rpcError.message);

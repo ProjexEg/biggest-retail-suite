@@ -9,17 +9,34 @@
 // memory only now: a limit holds per instance, not across the whole edge.
 
 const memory = new Map<string, number[]>();
+// A ceiling, not a reset. The map used to be emptied whole the moment it passed 5000 keys, and every key in it is
+// written by a caller (the device token is a header). Sending 5000 made-up device tokens therefore cleared every
+// counter in the instance - the order and the tracking budgets with them - for the price of 5000 requests. Past the
+// ceiling the keys that have gone longest without a hit are dropped instead, so a flood costs the counters nobody is
+// using and never the one being watched.
+export const RATE_LIMIT_MAX_KEYS = 20_000;
+
+// Re-inserting on every hit keeps the map ordered by last use, which is what makes the eviction below drop the
+// quietest key rather than an active one.
+function remember(key: string, times: number[]) {
+  memory.delete(key);
+  memory.set(key, times);
+  if (memory.size <= RATE_LIMIT_MAX_KEYS) return;
+  for (const oldest of memory.keys()) {
+    if (memory.size <= RATE_LIMIT_MAX_KEYS) break;
+    memory.delete(oldest);
+  }
+}
 
 export async function hitRateLimit(key: string, max = 60, windowMs = 60_000): Promise<boolean> {
   const now = Date.now();
   const recent = (memory.get(key) || []).filter((t) => now - t < windowMs);
   if (recent.length >= max) {
-    memory.set(key, recent);
+    remember(key, recent);
     return false;
   }
   recent.push(now);
-  memory.set(key, recent);
-  if (memory.size > 5000) memory.clear();
+  remember(key, recent);
 
   return true;
 }
