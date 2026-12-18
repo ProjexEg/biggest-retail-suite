@@ -97,6 +97,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git merge-base --is-ancestor HEAD origin/main
           if ($LASTEXITCODE -eq 0) { "on_main=true" >> $env:GITHUB_OUTPUT } else { "on_main=false" >> $env:GITHUB_OUTPUT }
+          # "Not an ancestor" is the answer this step exists to get, and merge-base says it with exit code 1.
+          # PowerShell hands that 1 to the step as its exit code, so a build from a branch failed right here and
+          # never reached the draft release below. The step answers in its output, not in its exit code.
+          exit 0
 
       - name: Attach the installer to a release
         if: github.event_name == 'push' && github.ref_name == format('branch-agent-v{0}', steps.version.outputs.value)
