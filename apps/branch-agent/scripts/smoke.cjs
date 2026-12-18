@@ -311,10 +311,11 @@ async function main() {
       await selectSession(stockToken, 'stock_keeper');
       const shown = await visibleNav();
       note(`verified stock keeper; visible nav: ${shown.join(', ')}`);
-      // The stock keeper's own menu, screen by screen on the permission it hangs on: purchasing on the stock keys,
-      // labels on catalog.manage (this fixture holds it), and requests on nothing at all - every account may ask for
-      // a permission, that is what the screen is for.
-      const wanted = warehouseMode ? ['stock', 'transfers', 'sales', 'returns', 'attendance'] : ['sell', 'stock', 'transfers', 'attendance', 'purchasing', 'requests', 'labels'];
+      // The stock keeper's menu: stock, transfers, the store's orders, attendance and labels. This fixture holds
+      // catalog.manage, so labels is there; it holds no sales key, so the print log is not.
+      // The stock keeper's menu follows his work, not one fixed list: the warehouse receives, fulfils the store's
+      // orders and moves stock. No till and no invoices. The branch-location stock keeper is the same person.
+      const wanted = warehouseMode ? ['stock', 'transfers', 'attendance', 'orders', 'labels', 'prints'] : ['stock', 'transfers', 'attendance', 'orders', 'labels'];
       if (shown.join(',') !== wanted.join(',')) fail(`expected nav ${wanted.join(', ')}; got ${shown.join(', ')}`);
       if (warehouseMode) {
         const kind = await cdp.evaluate(`window.OFFICE.context()?.location?.kind`);
@@ -363,10 +364,10 @@ async function main() {
       }
 
       // The branch account must not reach a screen it holds no permission for, however it is asked. This fixture holds
-      // neither reports.view nor branches.view, so both stay hidden; a company that grants them to branch would see
-      // them, which is the matrix's call, not this test's. Shifts is not in that list: 0034 grants shifts.review to
-      // branch, this fixture holds it, and a branch manager reviews their own branch's cashier shifts.
-      const adminOnly = ['reports', 'branches'];
+      // no reports.view, so reports stays hidden; a company that grants it to branch would see it, which is the
+      // matrix's call, not this test's. Attendance is not in that list: the fixture holds attendance.view, and the
+      // cashier shifts are part of that screen now, not a screen of their own.
+      const adminOnly = ['reports'];
       const menu = await cdp.evaluate(`[...document.querySelectorAll('[data-view]')].filter((b) => !b.classList.contains('hidden')).map((b) => b.dataset.view).join(',')`);
       const shown = String(menu || '').split(',').filter(Boolean);
       for (const adminView of adminOnly) {
@@ -388,40 +389,35 @@ async function main() {
         else note(`forcing ${adminView} bounced back to the till`);
       }
 
-      // And the screen this account does hold opens when it is clicked: the shifts screen for a branch manager.
-      const shiftsView = await cdp.evaluate(`(async () => {
-        const button = document.querySelector('[data-view="shifts"]');
+      // And the screen this account does hold opens when it is clicked, with the people and their drawer on it: one
+      // attendance screen that also lists the shifts.
+      const merged = await cdp.evaluate(`(async () => {
+        const button = document.querySelector('[data-view="attendance"]');
         if (button) button.click();
-        await new Promise((r) => setTimeout(r, 1200));
+        await new Promise((r) => setTimeout(r, 1500));
         const view = document.querySelector('[data-view].active');
-        return view ? view.dataset.view : '';
-      })()`).catch(() => '');
-      if (shiftsView !== 'shifts') fail(`the branch account holds shifts.review but clicking shifts left the app on "${shiftsView}"`);
-      else note('shifts opened for the branch account, which holds shifts.review');
-
-      // The same three screens, this time as an admin: gating them for a branch must not have broken them.
-      await selectSession(adminToken, 'admin');
-      for (const adminView of ['reports', 'branches', 'shifts']) {
-        await cdp.evaluate(`window.OFFICE.reload(${JSON.stringify(adminView)})`).catch(() => null);
-        let rows = 0, errorText = '';
-        for (let attempt = 0; attempt < 40; attempt++) {
-          await sleep(250);
-          const state = await cdp.evaluate(`(() => {
-            const list = document.getElementById(${JSON.stringify(`${adminView}List`)});
-            if (!list) return { rows: 0, error: 'missing list' };
-            const body = [...list.querySelectorAll('tr')].filter((row) => !row.querySelector('.empty'));
-            const text = (list.innerText || '').replace(/\\s+/g, ' ');
-            const found = text.match(/تعذر تحميل البيانات|الشاشة دي تحتاج إنترنت[^]*/);
-            return { rows: body.length, error: found ? found[0].slice(0, 140) : '' };
-          })()`).catch(() => ({ rows: 0, error: '' }));
-          rows = state.rows; errorText = state.error;
-          if (errorText || rows > 0) break;
-        }
-        if (errorText) fail(`admin ${adminView}: the screen showed "${errorText}"`);
-        else if (rows < 1) fail(`admin ${adminView}: the screen drew no rows`);
-        else note(`admin ${adminView}: ${rows} row(s)`);
+        const shifts = document.getElementById('shiftsList');
+        const people = document.getElementById('attendanceList');
+        return { view: view ? view.dataset.view : '', shifts: shifts ? shifts.querySelectorAll('tr:not(:has(.empty))').length : -1,
+          people: people ? people.querySelectorAll('tr:not(:has(.empty))').length : -1,
+          nav: [...document.querySelectorAll('[data-view]')].filter((b) => !b.classList.contains('hidden')).map((b) => b.dataset.view) };
+      })()`).catch(() => ({}));
+      if (merged.view !== 'attendance') fail(`clicking attendance left the app on "${merged.view}"`);
+      else if (merged.shifts < 1 || merged.people < 1) fail(`the attendance screen drew ${merged.people} attendance rows and ${merged.shifts} shift rows`);
+      else note(`attendance and shifts on one screen: ${merged.people} attendance rows, ${merged.shifts} shift rows`);
+      for (const gone of ['branches', 'orders', 'purchasing', 'shifts']) {
+        if ((merged.nav || []).includes(gone)) fail(`the ${gone} screen is still offered (menu: ${(merged.nav || []).join(',')})`);
       }
 
+      // The office's own accounts are refused at the door: the till is for the branch and the warehouse only.
+      const refused = await cdp.evaluate(`(async () => {
+        localStorage.setItem('biggest.branch.session', ${JSON.stringify(adminToken)});
+        if (window.branchConfig?.setSession) await window.branchConfig.setSession(${JSON.stringify(adminToken)});
+        const r = await window.branchConfig.request('/v1/auth/session', { method: 'GET' });
+        return { ok: r.ok, status: r.status, error: (r.data || {}).error || '' };
+      })()`).catch(() => ({}));
+      if (refused.ok || refused.status !== 403 || refused.error !== 'ACCOUNT_NOT_FOR_TILL') fail(`an admin account was not refused on the till: ${JSON.stringify(refused)}`);
+      else note('an admin account is refused on the till (403 ACCOUNT_NOT_FOR_TILL)');
     }
 
     if (cdp.scriptErrors.length) {

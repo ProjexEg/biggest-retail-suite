@@ -14,11 +14,12 @@ import { startLocalBackup } from './backup.js';
 import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueues, savePrinterConfig, saveLabelPrinter } from './printer.js';
 import { STAFF_SIGNIN_ENABLED, closeSession, hasCachedCredential, openSession, rememberCredential, resolveStaff, verifyCachedCredential, verifyOnline, type StaffSession } from './staff-auth.js';
 import { CloudError, q, rpc, selectRows } from './cloud.js';
+import { cacheStats, ensurePicture } from './media.js';
 import { buildBundle, importBundle } from './provision.js';
 import { mirrorAge, mirrorRefreshWindowMs, pendingReplayCount, queueTransfer, queueTransferAction, queueWarehouseRequest, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
 import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity } from './device.js';
 import { heartbeatBody, sendHeartbeat, settingsBlock } from './heartbeat.js';
-import { apiUrl, supabaseReady } from './config.js';
+import { apiUrl, supabaseReady, userAgent } from './config.js';
 import * as oplog from './oplog.js';
 import * as clock from './clock.js';
 
@@ -33,6 +34,10 @@ if (process.env.NODE_ENV === 'production' && token.length < 32) {
 }
 app.use((req, res, next) => {
   if (req.path === '/health') return next();
+  // A picture cannot carry a header: an <img> asks for its address and nothing else. This one route is answered
+  // without the token, and what that can expose is bounded by construction - it is bound to loopback, and the only
+  // thing it can ever return is a picture file from this machine's own cache folder, named by a storage key.
+  if (req.path === '/v1/media') return next();
   if (!token || !req.get('x-branch-token') || !safeEqual(req.get('x-branch-token')!, token)) return res.status(401).json({ error: 'UNAUTHORIZED' });
   next();
 });
@@ -57,6 +62,17 @@ function getTodayStart() { return clock.dayStart(); }
 const STAFF_ROUTES = [/^\/v1\/(sales|returns|customers|shifts|attendance|summary|catalog|cloud|stock|cash|auth\/session)/];
 const sessionToken = (req: express.Request) => req.get('x-session-token') || undefined;
 
+/**
+ * Who the till is for.
+ *
+ * Two jobs use this program: the branch account at the counter and the stock keeper in the warehouse. The office's
+ * own accounts - an admin, the online account, an accountant - work on the website, and letting them in here would
+ * give them a half-menu of somebody else's work. They are refused at the door with a sentence that says where to go.
+ */
+const TILL_ROLES = new Set(['branch', 'stock_keeper', 'cashier']);
+const notATillAccount = (role: string | null | undefined) =>
+  (role && !TILL_ROLES.has(String(role)) ? { error: 'ACCOUNT_NOT_FOR_TILL', message: 'الحساب ده للويب. برنامج الفرع بيستخدمه حساب الفرع أو حساب المخزن بس — افتح الموقع بالحساب ده.' } : null);
+
 app.post('/v1/auth/login', async (req, res) => {
   const parsed = z.object({ email: z.string().trim().email().max(200), password: z.string().min(1).max(200) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_SIGN_IN', message: 'أدخل البريد وكلمة المرور.' });
@@ -65,6 +81,8 @@ app.post('/v1/auth/login', async (req, res) => {
   await clock.measureFromServer();
   const online = await verifyOnline(parsed.data.email, parsed.data.password);
   if (online.staff) {
+    const refused = notATillAccount(online.staff.role);
+    if (refused) return res.status(403).json(refused);
     // The offline copy of this person is a convenience, never a condition of signing in: a cache that
     // cannot be written must not turn a good password into a 500 page in English.
     try { rememberCredential(online.staff, parsed.data.password); }
@@ -92,6 +110,7 @@ app.post('/v1/auth/login', async (req, res) => {
   if (online.error === 'WRONG_BRANCH') return res.status(403).json({ error: 'WRONG_BRANCH', message: 'هذا الحساب مش تابع لفرع البرنامج.' });
   if (online.error === 'NO_PROFILE') return res.status(403).json({ error: 'NO_PROFILE', message: 'الحساب مالوش ملف موظف — كلم الإدارة.' });
   const cached = verifyCachedCredential(parsed.data.email, parsed.data.password);
+  if (cached) { const refused = notATillAccount(cached.role); if (refused) return res.status(403).json(refused); }
   if (cached && !process.env.BRANCH_ID && cached.branchId) process.env.BRANCH_ID = cached.branchId;
   if (!cached) {
     // A machine that knows this person and refused the password is a wrong password, not a missing
@@ -118,6 +137,8 @@ app.use(async (req, res, next) => {
   if (!STAFF_SIGNIN_ENABLED || !STAFF_ROUTES.some((pattern) => pattern.test(req.path))) return next();
   const session = await resolveStaff(sessionToken(req));
   if (!session) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع.' });
+  const wrongJob = notATillAccount(session.staff.role);
+  if (wrongJob) return res.status(403).json(wrongJob);
   (req as any).staff = session;
   rememberSession(session);
   next();
@@ -132,7 +153,9 @@ const staffOf = (req: express.Request) => (req as any).staff as StaffSession | u
  */
 function mayTakeReturn(staff: { permissions?: string[] }): boolean {
   const held = staff.permissions;
-  if (!Array.isArray(held) || held.length === 0) return true;
+  // No matrix is not permission: it is an account the office gave no keys to, or a session that never read them.
+  // The credential carries the matrix now, so an offline sign-in arrives with its real keys.
+  if (!Array.isArray(held) || held.length === 0) return false;
   return held.includes('sales.return');
 }
 
@@ -148,7 +171,11 @@ app.get('/v1/auth/session', async (req, res) => {
     const device = await ensureDeviceRegistered(session);
     if (device.registered) void refreshMirror(session, { force: true }).catch(() => null);
   }
-  res.json({ staff: session.staff, expiresAt: session.expiresAt, offline: session.offline, cloud: supabaseReady(), device: deviceStatus() });
+  // Whether this PC can sign this person in with no internet. A machine that never saw them online cannot, and the
+  // screen has to say that rather than show an empty menu that looks like a broken program.
+  let credentialCached = false;
+  try { credentialCached = hasCachedCredential(session.staff.email); } catch { credentialCached = false; }
+  res.json({ staff: session.staff, expiresAt: session.expiresAt, offline: session.offline, credentialCached, cloud: supabaseReady(), device: deviceStatus() });
 });
 
 // --- The website's own data, read with the signed-in person's token ---------------------
@@ -310,6 +337,25 @@ function localRowsFor(table: string): any[] {
       local: true,
     }));
   }
+  if (table === 'balances') {
+    // The shelf this machine holds. The stock screen used to depend on a downloaded copy alone, so a device that had
+    // never synced showed nothing offline even though it knew every balance it was holding.
+    const rows = db.prepare('select variant_id, location_id, on_hand, reserved from stock_balances order by variant_id').all() as any[];
+    const variant = db.prepare('select v.sku, v.size, v.color, p.name, p.model_code, p.price_minor from variants v left join products p on p.id = v.product_id where v.id = ?');
+    return rows.map((row) => {
+      const v = (variant.get(row.variant_id) as any) || {};
+      return {
+        id: `${row.variant_id}:${row.location_id}`,
+        variant_id: row.variant_id,
+        location_id: row.location_id,
+        on_hand: row.on_hand,
+        reserved: row.reserved,
+        available_quantity: Number(row.on_hand || 0) - Number(row.reserved || 0),
+        variants: { sku: v.sku || null, size: v.size || null, color_name: v.color || null, models: { name: v.name || null, code: v.model_code || null } },
+        local: true,
+      };
+    });
+  }
   if (table === 'shifts') {
     const rows = db.prepare('select id,cashier_id,cashier_name,opened_at,closed_at,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor from shifts order by opened_at desc limit 500').all() as any[];
     return rows.map((row) => ({ ...row, profiles: { full_name: row.cashier_name || null }, local: true }));
@@ -321,14 +367,24 @@ function localRowsFor(table: string): any[] {
 async function serveMirror(req: express.Request, res: express.Response, table: 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees' | 'schedule' | 'points') {
   const session = requireStaff(req, res); if (!session) return;
   rememberSession(session);
-  const refresh = session.accessToken ? await refreshMirror(session, { force: req.query.refresh === '1' }) : { ok: false, error: 'CLOUD_OFFLINE' };
+  // A refresh that throws is the same answer as a refresh that says no: the screen draws the copy on the device.
+  // Without this, one unreachable cloud blanked a screen that already had every row it needed.
+  let refresh: { ok: boolean; error?: string };
+  try {
+    refresh = session.accessToken ? await refreshMirror(session, { force: req.query.refresh === '1' }) : { ok: false, error: 'CLOUD_OFFLINE' };
+  } catch (error) {
+    refresh = { ok: false, error: (error as Error).message };
+  }
   // We just talked to the cloud, so anything the branch accepted while offline goes now, not on the tick.
   if (refresh.ok && session.accessToken && pendingReplayCount() > 0) void replayNow(session).catch(() => null);
   const local = localRowsFor(table);
   const mirrored = readMirror(table) as any[];
-  // The branch's own rows win: a sale made here is in front of the copy even before the cloud has it.
-  const seen = new Set(local.map((row) => String(row.id)));
-  const rows = local.concat(mirrored.filter((row) => !seen.has(String(row.id))));
+  // The branch's own rows win: a sale made here is in front of the copy even before the cloud has it. A balance has
+  // no id of its own - it is a quantity per item per place - so it is matched on that pair, or the same shelf appears
+  // twice, once from the device and once from the copy.
+  const keyOf = (row: any) => (table === 'balances' ? `${row.variant_id}:${row.location_id}` : String(row.id));
+  const seen = new Set(local.map(keyOf));
+  const rows = local.concat(mirrored.filter((row) => !seen.has(keyOf(row))));
   const age = mirrorAge();
   if (!rows.length && !refresh.ok) {
     return res.status(503).json({ error: 'MIRROR_EMPTY', message: 'مفيش نسخة محفوظة من البيانات دي على الجهاز، والإنترنت مش متاح. اتصل بالنت مرة واحدة.', fetchedAt: age.fetchedAt, ageMs: age.ageMs, lastError: age.error });
@@ -810,7 +866,274 @@ app.get('/v1/summary', (_req, res) => {
     : (db.prepare("select value from sync_state where key='bootstrapped'").get() as any)?.value === '1'
       ? 'مفيش أي صنف ليه رصيد للبيع من غير إنترنت — لو النت قطع الكاشير مش هيقدر يبيع. اطلب من الإدارة تنزيل كوتة الفرع.'
       : null;
-  res.json({ today: { ...today, voids: Number(voidsToday.n), voidedMinor: Number(voidsToday.total_minor) }, pending: Number(pending.n), failed: Number(failed.n), blocked: Number(blocked.n), shift, products: Number(products.n), flagged: Number(flagged.n), deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured', recovery: bootRecovery, clockSkewMinutes: clock.skewMinutes(), syncIssues, quotaWarning });
+  // The shop's hour, from the shop's own clock correction: a greeting must follow the counter's morning, not the
+  // browser's idea of the time zone.
+  const shopHour = new Date(Date.now() + clock.offsetMs()).getHours();
+  res.json({ shopHour, today: { ...today, voids: Number(voidsToday.n), voidedMinor: Number(voidsToday.total_minor) }, pending: Number(pending.n), failed: Number(failed.n), blocked: Number(blocked.n), shift, products: Number(products.n), flagged: Number(flagged.n), deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured', recovery: bootRecovery, clockSkewMinutes: clock.skewMinutes(), syncIssues, quotaWarning });
+});
+
+/**
+ * The products screen: the catalogue with its pictures, page by page, read with the signed-in person's own token.
+ *
+ * The pictures are not in the answer. Each image is named by the key the office stores it under, and the page points
+ * an <img> at /v1/media?key=..., which fetches that one picture the first time it is looked at and keeps it inside
+ * the cache budget. Nothing here downloads the catalogue's pictures in bulk.
+ */
+app.get('/v1/catalog/models', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل لعرض المنتجات وصورها.' });
+  const page = Math.max(1, Math.min(500, Number(req.query.page || 1) || 1));
+  const size = 24;
+  const text = String(req.query.q || '').trim().slice(0, 80);
+  const select = 'select=id,code,name,base_price_minor,active,model_images(id,storage_key,sort_order),variants(id,sku,size,active,price_minor)';
+  const filter = text ? `&or=(name.ilike.*${q(text)}*,code.ilike.*${q(text)}*)` : '';
+  try {
+    const rows = await selectRows(`models?${select}&active=eq.true${filter}&order=code.asc&offset=${(page - 1) * size}&limit=${size}`, session.accessToken) as any[];
+    const models = (rows || []).map((row) => {
+      const images = [...(row.model_images || [])].sort((a: any, b: any) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+      const variants = (row.variants || []).filter((variant: any) => variant.active !== false);
+      return {
+        id: row.id, code: row.code, name: row.name, price_minor: Number(row.base_price_minor || 0),
+        sizes: [...new Set(variants.map((variant: any) => String(variant.size || '')).filter(Boolean))],
+        variants: variants.map((variant: any) => ({ id: variant.id, sku: variant.sku, size: variant.size, price_minor: variant.price_minor == null ? null : Number(variant.price_minor) })),
+        images: images.map((image: any, index: number) => ({ key: String(image.storage_key || '').replace(/^\/+/, ''), cover: index === 0 })),
+      };
+    });
+    res.json({ page, size, models, hasMore: models.length === size, cache: cacheStats() });
+  } catch (error) {
+    if (error instanceof CloudError) return cloudFailure(res, error);
+    throw error;
+  }
+});
+
+/**
+ * One picture from the cache, fetched on first use. Served without a token on purpose: an <img> cannot carry one.
+ * What that exposes is limited by construction - the address is this machine's loopback only, and the only thing this
+ * route can ever return is a picture file from the cache folder, named by the office's own storage key.
+ */
+app.get('/v1/media', async (req, res) => {
+  const key = String(req.query.key || '').slice(0, 400);
+  if (!key) return res.status(400).json({ error: 'KEY_REQUIRED', message: 'مفيش صورة محددة' });
+  const result = await ensurePicture(key, { cover: req.query.cover === '1' });
+  if (!result.ok) {
+    const status = result.reason === 'NO_ROOM' ? 507 : result.reason === 'TOO_BIG' ? 413 : result.reason === 'NOT_CONFIGURED' ? 501 : 404;
+    return res.status(status).json({ error: result.reason, message: result.message });
+  }
+  res.setHeader('content-type', result.contentType);
+  res.setHeader('cache-control', 'private, max-age=86400');
+  fs.createReadStream(result.file).pipe(res);
+});
+
+/** A call to the company's own API (the worker), with the signed-in person's token: the same door the website uses. */
+async function callApi(path: string, accessToken: string, init: RequestInit = {}) {
+  const base = apiUrl();
+  if (!base) throw new CloudError('CLOUD_NOT_CONFIGURED', 503, 'لم تُضبط بيانات الاتصال بالخادم.');
+  const response = await fetch(`${base}${path}`, {
+    ...init,
+    headers: { authorization: `Bearer ${accessToken}`, 'user-agent': userAgent(), 'content-type': 'application/json', ...(init.headers || {}) },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const text = await response.text();
+  let body: any = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = text; }
+  if (!response.ok) throw new CloudError(String(body?.error || `HTTP_${response.status}`), response.status, String(body?.message || body?.error || 'تعذر تنفيذ العملية.'));
+  return body;
+}
+
+/**
+ * One product, as the edit form needs it: every field the office's own editor sends back, so a save cannot blank a
+ * field the person never saw.
+ */
+app.get('/v1/catalog/models/:id', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  try {
+    const rows = await selectRows(`models?select=id,code,name,slug,description,category_id,base_price_minor,compare_at_minor,seo_title,seo_description,published,featured,is_new_arrival,active,updated_at,model_images(id,storage_key,sort_order),variants(id,sku,size,color_name,active,price_minor)&id=eq.${q(String(req.params.id))}`, session.accessToken) as any[];
+    const row = (rows || [])[0];
+    if (!row) return res.status(404).json({ error: 'MODEL_NOT_FOUND', message: 'المنتج مش موجود — حدّث القائمة.' });
+    res.json({ model: row });
+  } catch (error) {
+    if (error instanceof CloudError) return cloudFailure(res, error);
+    throw error;
+  }
+});
+
+/**
+ * Save one product. The person's screen carries the updated_at it loaded; if the row has moved on since, nothing is
+ * written and the current row comes back, so the screen can show what changed instead of overwriting a colleague.
+ */
+// POST, not PATCH: the program's bridge carries GET and POST only, and one transport for every screen is simpler than
+// two. The route does the same thing either way.
+app.post('/v1/catalog/models/:id/save', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const body = (req.body || {}) as any;
+  const expected = String(body.expectedUpdatedAt || '');
+  if (!expected) return res.status(400).json({ error: 'EXPECTED_VERSION_REQUIRED', message: 'محتاج تحمّل المنتج قبل ما تعدّله.' });
+  try {
+    const rows = await selectRows(`models?select=id,code,name,slug,description,category_id,base_price_minor,compare_at_minor,seo_title,seo_description,published,featured,is_new_arrival,active,updated_at&id=eq.${q(String(req.params.id))}`, session.accessToken) as any[];
+    const current = (rows || [])[0];
+    if (!current) return res.status(404).json({ error: 'MODEL_NOT_FOUND', message: 'المنتج مش موجود — حدّث القائمة.' });
+    if (String(current.updated_at) !== expected) {
+      return res.status(409).json({ error: 'CATALOG_CONFLICT', message: 'المنتج اتغيّر من مكان تاني بعد ما فتحته. شوف اللي اتغيّر وقرر.', model: current });
+    }
+    // Everything the office's editor sends, built from the row that was just read, with the person's changes on top.
+    const next = {
+      name: String(body.name ?? current.name).trim(),
+      slug: current.slug,
+      description: body.description === undefined ? current.description : (String(body.description).trim() || null),
+      category_id: current.category_id ?? null,
+      base_price_minor: Number(body.base_price_minor ?? current.base_price_minor),
+      compare_at_minor: body.compare_at_minor === undefined ? (current.compare_at_minor ?? null) : (body.compare_at_minor === null ? null : Number(body.compare_at_minor)),
+      seo_title: current.seo_title ?? null,
+      seo_description: current.seo_description ?? null,
+      published: body.published === undefined ? current.published === true : body.published === true,
+      featured: current.featured === true,
+      is_new_arrival: current.is_new_arrival === true,
+      active: body.active === undefined ? current.active === true : body.active === true,
+    };
+    const saved = await callApi(`/v1/admin/models/${encodeURIComponent(String(req.params.id))}`, session.accessToken, { method: 'PATCH', body: JSON.stringify(next) });
+    res.json({ ok: true, model: saved?.model || saved || null });
+  } catch (error) {
+    if (error instanceof CloudError) {
+      if (error.status === 409) return res.status(409).json({ error: 'CATALOG_CONFLICT', message: 'المنتج اتغيّر من مكان تاني. حدّث القائمة وشوف.' });
+      return res.status(400).json({ error: error.code, message: error.message });
+    }
+    throw error;
+  }
+});
+
+/** Remove a product. The office decides whether it may go; its refusal is shown, never swallowed. */
+app.post('/v1/catalog/models/:id/delete', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  try {
+    const answer = await callApi(`/v1/admin/models/${encodeURIComponent(String(req.params.id))}`, session.accessToken, { method: 'DELETE' });
+    res.json({ ok: true, answer });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
+});
+
+/** A size with its own price, or back to the product's price when the price is null. The website's own call. */
+app.post('/v1/catalog/size-price', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const body = (req.body || {}) as any;
+  const modelId = String(body.modelId || '');
+  const size = String(body.size || '').trim();
+  if (!modelId || !size) return res.status(400).json({ error: 'SIZE_PRICE_INCOMPLETE', message: 'اختار المنتج والمقاس.' });
+  const priceMinor = body.price_minor === null || body.price_minor === undefined ? null : Number(body.price_minor);
+  if (priceMinor !== null && (!Number.isInteger(priceMinor) || priceMinor < 0)) return res.status(400).json({ error: 'SIZE_PRICE_INVALID', message: 'السعر لازم يكون رقم صحيح.' });
+  try {
+    await rpc('set_size_price', { p_model: modelId, p_size: size, p_price_minor: priceMinor }, session.accessToken);
+    res.json({ ok: true });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
+});
+
+/** Put one picture first, or move it along. The office's own ordering call, so both surfaces agree on the order. */
+app.post('/v1/catalog/models/:id/images/order', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const order = Array.isArray((req.body || {}).imageIds) ? (req.body.imageIds as unknown[]).map(String) : [];
+  if (!order.length) return res.status(400).json({ error: 'ORDER_EMPTY', message: 'مفيش صور ترتبها.' });
+  try {
+    await rpc('set_model_image_order', { p_model: String(req.params.id), p_image_ids: order }, session.accessToken);
+    res.json({ ok: true });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
+});
+
+/** Remove one picture from a product and from the office's storage. */
+app.post('/v1/catalog/models/:id/images/:imageId/delete', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  try {
+    await callApi(`/v1/admin/models/${encodeURIComponent(String(req.params.id))}/images/${encodeURIComponent(String(req.params.imageId))}`, session.accessToken, { method: 'DELETE' });
+    res.json({ ok: true });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
+});
+
+/**
+ * Add pictures to a product. The page cannot read a file from the disk - it is sandboxed on purpose - so the shell
+ * picks the files and hands their bytes here, and this builds the multipart body the office's upload expects.
+ */
+app.post('/v1/catalog/models/:id/images', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const files = Array.isArray((req.body || {}).files) ? (req.body.files as any[]).slice(0, 8) : [];
+  if (!files.length) return res.status(400).json({ error: 'NO_FILES', message: 'مفيش صور مختارة.' });
+  const base = apiUrl();
+  if (!base) return res.status(503).json({ error: 'CLOUD_NOT_CONFIGURED', message: 'لم تُضبط بيانات الاتصال بالخادم.' });
+  const saved: string[] = [];
+  const failed: { name: string; message: string }[] = [];
+  for (const file of files) {
+    const name = String(file?.name || 'image.jpg').slice(0, 120);
+    const bytes = Buffer.from(String(file?.base64 || ''), 'base64');
+    if (!bytes.byteLength) { failed.push({ name, message: 'ملف فاضي' }); continue; }
+    if (bytes.byteLength > 8 * 1024 * 1024) { failed.push({ name, message: 'أكبر من 8 ميجا' }); continue; }
+    try {
+      const form = new FormData();
+      form.append('files', new Blob([bytes], { type: String(file?.type || 'image/jpeg') }), name);
+      const response = await fetch(`${base}/v1/admin/models/${encodeURIComponent(String(req.params.id))}/images`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${session.accessToken}`, 'user-agent': userAgent() },
+        body: form,
+        signal: AbortSignal.timeout(30_000),
+      });
+      const text = await response.text();
+      if (!response.ok) {
+        let message = `تعذر رفع الصورة (${response.status})`;
+        try { const parsed = JSON.parse(text); message = String(parsed?.message || parsed?.error || message); } catch { /* the status is enough */ }
+        failed.push({ name, message });
+        continue;
+      }
+      saved.push(name);
+    } catch (error) {
+      failed.push({ name, message: /timed out|aborted/i.test(String((error as Error).message)) ? 'الرفع خد وقت أطول من المسموح' : 'تعذر رفع الصورة' });
+    }
+  }
+  res.json({ ok: failed.length === 0, saved, failed });
+});
+
+/**
+ * A new product. The office creates one through its own function with the size x colour matrix, so the same rules
+ * apply here: a code, a name, a price, and the variants it makes. Nothing is written twice.
+ */
+app.post('/v1/catalog/models', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const body = (req.body || {}) as any;
+  const code = String(body.code || '').trim().toUpperCase().slice(0, 40);
+  const name = String(body.name || '').trim().slice(0, 160);
+  const priceMinor = Number(body.price_minor);
+  const sizes = [...new Set((Array.isArray(body.sizes) ? body.sizes : []).map((size: any) => String(size).trim().toUpperCase()).filter(Boolean))].slice(0, 30);
+  const colors = [...new Set((Array.isArray(body.colors) ? body.colors : []).map((color: any) => String(color).trim()).filter(Boolean))].slice(0, 20);
+  if (code.length < 2 || name.length < 2) return res.status(400).json({ error: 'MODEL_INCOMPLETE', message: 'كود الموديل والاسم مطلوبين.' });
+  if (!Number.isInteger(priceMinor) || priceMinor < 1) return res.status(400).json({ error: 'MODEL_PRICE_INVALID', message: 'السعر لازم يكون أكبر من صفر.' });
+  if (!sizes.length || !colors.length) return res.status(400).json({ error: 'MODEL_MATRIX_EMPTY', message: 'أضف مقاسًا ولونًا واحدًا على الأقل.' });
+  if (sizes.length * colors.length > 500) return res.status(400).json({ error: 'MODEL_MATRIX_TOO_BIG', message: 'عدد المتغيرات يتجاوز 500.' });
+  try {
+    const created = await rpc('create_model_with_variants', {
+      p_code: code, p_name: name, p_price_minor: priceMinor,
+      p_description: String(body.description || '').trim() || null,
+      p_category: null,
+      p_variants: sizes.flatMap((size) => colors.map((colorName) => ({ size, colorName }))),
+    }, session.accessToken);
+    res.json({ ok: true, model: created });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
 });
 
 app.get('/v1/catalog/search', async (req, res) => {
@@ -1341,8 +1664,6 @@ app.get('/v1/sync/outbox', (_req, res) => res.json(db.prepare("select * from out
 
 
 // --- ESC/POS printing -------------------------------------------------------------------
-// The screen rasterises the receipt (576 dots, 203dpi) and posts the packed bitmap here; the agent
-// builds the ESC/POS job and sends it straight to the printer. No browser print dialog.
 /** The office's return window as this till last received it, so the paper can say it without a number of its own. */
 function returnWindowDays(): number {
   const row = db.prepare("select value from settings where key='returns.window_days'").get() as any;
@@ -1352,11 +1673,21 @@ function returnWindowDays(): number {
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 14;
 }
 
+// The screen rasterises the receipt (576 dots, 203dpi) and posts the packed bitmap here; the agent
+// builds the ESC/POS job and sends it straight to the printer. No browser print dialog.
 app.get('/v1/receipt/template', (_req, res) => {
   const row = db.prepare("select value from meta where key='receipt_template'").get() as any;
   let template: any = null;
   try { template = row ? JSON.parse(row.value) : null; } catch { template = null; }
-  res.json({ template, returnWindowDays: returnWindowDays() });
+  // The office's own receipt design, one for the whole company, arrives as the `receipt.design` setting. Absent or
+  // unreadable is the built-in layout: a receipt must print on the worst morning, not refuse to print.
+  let design: any = null;
+  let designError: string | null = null;
+  try {
+    const raw = setting('receipt.design', '');
+    if (raw) design = JSON.parse(raw);
+  } catch (error) { designError = (error as Error).message; design = null; }
+  res.json({ template, design, designError, returnWindowDays: returnWindowDays() });
 });
 
 app.post('/v1/receipt/template', (req, res) => {

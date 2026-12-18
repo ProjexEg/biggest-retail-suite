@@ -41,6 +41,15 @@ button{cursor:pointer}
 .mod:hover{background:#f4f7f3;color:#2f4a3a}
 .mod.active{background:#eaf2eb;border-color:#cddccf;color:#1b563b;box-shadow:inset -2px 0 var(--sand)}
 .mod i{width:5px;height:5px;border-radius:50%;background:#c6d3c8;display:inline-block}
+/* The menu drawings are the website's own (Lucide), inline SVG so they take the button's colour. */
+.mod .ico-slot{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;opacity:.72;vertical-align:-3px}
+.mod.active .ico-slot,.mod:hover .ico-slot{opacity:1}
+.models-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.model-card{overflow:hidden}
+.model-pic{width:100%;height:170px;object-fit:cover;background:#eef1ed;display:block}
+.model-pic-empty{display:flex;align-items:center;justify-content:center;color:#7b897f;font-size:12px}
+/* A dropdown was clipping its own text: the selected value lost its last letter. Give it room and let it breathe. */
+.full-select{line-height:1.9;min-height:40px;padding:8px 12px;text-align:start}
 .mod.active i{background:var(--sand)}
 .workspace{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:18px;padding:18px 22px 30px;max-width:1900px;width:100%;margin:0 auto}
 .workspace.wide{grid-template-columns:minmax(0,1fr)}
@@ -259,20 +268,24 @@ table.grid tr:last-child td{border-bottom:0}
   </div>
 </header>
 <nav class="mods" id="mods">
-  <button class="mod active" data-view="sell"><i></i> نقطة البيع</button>
-  <button class="mod" data-view="stock"><i></i> المخازن والأرصدة</button>
-  <button class="mod" data-view="transfers"><i></i> التحويلات</button>
-  <button class="mod" data-view="sales"><i></i> الفواتير والمبيعات</button>
-  <button class="mod" data-view="returns"><i></i> المرتجعات والاستبدال</button>
-  <button class="mod" data-view="attendance"><i></i> الحضور والنقاط</button>
-  <button class="mod" data-view="shifts"><i></i> ورديات الكاشير</button>
-  <button class="mod" data-view="reports"><i></i> التقارير</button>
-  <button class="mod" data-view="branches"><i></i> الفروع</button>
-  <button class="mod" data-view="orders"><i></i> الطلبات الإلكترونية</button>
-  <button class="mod" data-view="purchasing"><i></i> المشتريات والتوريدات</button>
-  <button class="mod" data-view="requests"><i></i> طلب صلاحية</button>
-  <button class="mod" data-view="labels"><i></i> الملصقات</button>
-  <button class="mod" data-view="prints"><i></i> سجل الطباعة</button>
+  <!-- One order for both surfaces: the same names, the same drawings and the same sequence as the website's sidebar,
+       so an account that signs in here finds the work where the office put it. The counter's own screens (نقطة البيع,
+       سجل الطباعة) sit at the two ends, because they exist only on this machine. -->
+  <button class="mod active" data-view="sell"><span class="ico-slot" data-icon="scan-barcode"></span> نقطة البيع</button>
+  <button class="mod" data-view="overview"><span class="ico-slot" data-icon="layout-dashboard"></span> نظرة عامة</button>
+  <button class="mod" data-view="models"><span class="ico-slot" data-icon="package"></span> المنتجات والصور</button>
+  <button class="mod" data-view="labels"><span class="ico-slot" data-icon="qr-code"></span> طباعة QR والباركود</button>
+  <button class="mod" data-view="stock"><span class="ico-slot" data-icon="boxes"></span> المخزون</button>
+  <button class="mod" data-view="transfers"><span class="ico-slot" data-icon="truck"></span> التحويلات</button>
+  <button class="mod" data-view="intake"><span class="ico-slot" data-icon="arrow-down-to-line"></span> إدخال البضائع</button>
+  <button class="mod" data-view="purchasing"><span class="ico-slot" data-icon="clipboard"></span> المشتريات والتوريدات</button>
+  <button class="mod" data-view="sales"><span class="ico-slot" data-icon="shopping-cart"></span> الفواتير</button>
+  <button class="mod" data-view="returns"><span class="ico-slot" data-icon="refresh-cw"></span> المرتجعات والاستبدال</button>
+  <button class="mod" data-view="orders"><span class="ico-slot" data-icon="shopping-bag"></span> الطلبات الإلكترونية</button>
+  <button class="mod" data-view="attendance"><span class="ico-slot" data-icon="calendar-clock"></span> الحضور والوردية</button>
+  <button class="mod" data-view="requests"><span class="ico-slot" data-icon="shield-check"></span> الصلاحيات والموافقات</button>
+  <button class="mod" data-view="reports"><span class="ico-slot" data-icon="file-bar-chart"></span> التقارير</button>
+  <button class="mod" data-view="prints"><span class="ico-slot" data-icon="printer"></span> سجل الطباعة</button>
 </nav>
 <div class="workspace" id="workspace">
   <main class="main">
@@ -289,6 +302,37 @@ table.grid tr:last-child td{border-bottom:0}
       <div class="card search-panel"><div class="search-row"><label class="search-box"><span>⌕</span><input id="search" autocomplete="off" autofocus placeholder="امسح الباركود أو اكتب اسم المنتج / SKU..."/><kbd style="font-size:9.5px;color:#7b897f">ENTER</kbd></label><button class="btn primary" id="searchBtn">بحث</button></div><div class="search-hint">قارئ الباركود الذي يعمل كلوحة مفاتيح مدعوم مباشرة · اضغط Enter بعد المسح · F2 للبحث · F8 للحفظ</div></div>
       <div class="card-head" style="border:0;padding:6px 2px 10px"><h2>المنتجات المتاحة</h2><small id="resultCount">ابحث لعرض المنتجات</small></div>
       <div class="products" id="products"><div class="empty"><b>جاهز للبحث عن منتج</b>ابدأ بمسح الباركود أو كتابة اسم الموديل أو كود الصنف.</div></div>
+    </section>
+
+    <section id="overviewView" class="hidden">
+      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>نظرة عامة</h2><small id="overviewMeta">من بيانات الجهاز ونسخة الموقع المحفوظة عليه</small><button class="btn small" id="overviewReload">تحديث</button></div>
+        <div class="card-body"><div class="summary" id="overviewMetrics"><div class="metric"><span>جارٍ التحميل…</span><b>—</b></div></div></div></div>
+      <div class="card"><div class="card-head"><h2>اللي مستني شغل</h2><small>تحويلات واردة، طلبات، وحركات واقفة في المزامنة</small></div>
+        <div class="card-body"><div id="overviewWork"></div></div></div>
+    </section>
+
+    <section id="modelsView" class="hidden">
+      <div class="card"><div class="card-head"><h2>المنتجات والصور</h2><small id="modelsMeta">كتالوج الجهاز</small><div class="row-actions"><button class="btn small" id="modelsNew">منتج جديد</button><button class="btn small" id="modelsReload">تحديث</button></div></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row"><label class="search-box"><span>⌕</span><input id="modelsSearch" placeholder="ابحث بكود الموديل أو الاسم…"/></label></div></div>
+        <div class="card-body"><div class="models-grid" id="modelsGrid"></div></div>
+        <div class="pager" id="modelsPager"></div></div>
+    </section>
+
+    <section id="intakeView" class="hidden">
+      <div class="card"><div class="card-head"><h2>إدخال البضائع</h2><small>استلام من مورد بمستند وتكلفة وحدة — نفس مستند الموقع</small></div>
+        <div class="card-body"><div id="intakeHost"></div>
+          <div class="row-actions" style="margin-top:10px"><button class="btn primary" id="intakeSave">حفظ الاستلام</button></div>
+          <div id="intakeHint" class="notice" style="display:none"></div></div></div>
+    </section>
+
+    <section id="purchasingView" class="hidden">
+      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>المشتريات والتوريدات</h2><small>مرتجع للمورد، وجرد بمقارنة رف الفرع برف النظام</small>
+        <div class="row-actions"><button class="btn small" data-purch-tab="return">مرتجع للمورد</button><button class="btn small" data-purch-tab="count">جرد</button></div></div>
+        <div class="card-body"><div id="purchasingHost"></div>
+          <div class="row-actions" style="margin-top:10px"><button class="btn primary" id="purchasingSave">حفظ المستند</button></div>
+          <div id="purchasingHint" class="notice" style="display:none"></div></div></div>
+      <div class="card"><div class="card-head"><h2>المستندات المسجلة</h2><small>التوريدات ومرتجعات المورد والجرد، من بيانات الموقع</small><button class="btn small" id="purchasesReload">تحديث</button></div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>المستند</th><th>النوع</th><th>المورد أو سبب الجرد</th><th>القطع</th><th>التاريخ</th></tr></thead><tbody id="purchasesList"></tbody></table></div></div>
     </section>
 
     <section id="stockView" class="hidden">
@@ -368,10 +412,8 @@ table.grid tr:last-child td{border-bottom:0}
         </div></div>
         <div class="table-wrap"><table class="grid"><thead><tr><th>الموظف</th><th>الفرع</th><th>الحدث</th><th>النقاط</th><th>مصدر التسجيل</th><th>السبب</th><th>التاريخ</th></tr></thead><tbody id="attendanceList"></tbody></table></div>
       </div>
-    </section>
 
-    <section id="shiftsView" class="hidden">
-      <div class="card"><div class="card-head"><h2>ورديات الكاشير</h2><small id="shiftsMeta">الوردية المفتوحة على هذا الجهاز تُغلق من هنا</small><div class="row-actions"><button class="btn small" id="shiftsReload">تحديث</button></div></div>
+      <div class="card" style="margin-top:14px"><div class="card-head"><h2>الورديات</h2><small id="shiftsMeta">الوردية المفتوحة على هذا الجهاز تُغلق من هنا</small><div class="row-actions"><button class="btn small" id="shiftsReload">تحديث</button></div></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
           <label class="search-box"><span>⌕</span><input id="shiftsSearch" placeholder="اسم الكاشير…"/></label><select id="shiftsStatus" class="status-select"><option value="">كل الورديات</option><option value="open">مفتوحة</option><option value="closed">مغلقة</option><option value="forced">إغلاق إداري</option></select>
           <label class="date-box">من <input type="date" lang="ar-EG" id="shiftsFrom"/></label>
@@ -379,6 +421,16 @@ table.grid tr:last-child td{border-bottom:0}
           <button class="btn" data-clear="shifts">مسح</button>
         </div></div>
         <div class="table-wrap"><table class="grid"><thead><tr><th>الكاشير</th><th>الفرع</th><th>الفتح</th><th>الإغلاق</th><th>رصيد البداية</th><th>المتوقع</th><th>الفعلي</th><th>الفرق</th><th>المراجعة</th></tr></thead><tbody id="shiftsList"></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="ordersView" class="hidden">
+      <div class="card"><div class="card-head"><h2>الطلبات الإلكترونية</h2><small id="ordersMeta">طلبات المتجر الإلكتروني وحالة كل طلب</small><button class="btn small" id="ordersReload">تحديث</button></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
+          <label class="search-box"><span>⌕</span><input id="ordersSearch" placeholder="رقم الطلب أو اسم العميل…"/></label>
+          <select id="ordersStatus" class="status-select"><option value="">كل الحالات</option><option value="pending">في انتظار التأكيد</option><option value="confirmed">مؤكد</option><option value="preparing">قيد التجهيز</option><option value="shipped">تم الشحن</option><option value="fulfilled">تم التسليم</option><option value="cancelled">ملغي</option></select>
+        </div></div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>الطلب</th><th>العميل</th><th>القطع</th><th>الإجمالي</th><th>الحالة</th><th>الدفع</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody id="ordersList"></tbody></table></div>
       </div>
     </section>
 
@@ -397,45 +449,6 @@ table.grid tr:last-child td{border-bottom:0}
           </div>
         </div>
         <div class="table-wrap"><table class="grid"><thead id="reportsHead"></thead><tbody id="reportsList"></tbody></table></div>
-      </div>
-    </section>
-
-    <section id="branchesView" class="hidden">
-      <div class="card"><div class="card-head"><h2>الفروع</h2><small>فروع الشركة ومخازنها</small></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>الكود</th><th>الفرع</th><th>الحالة</th><th>المخازن</th></tr></thead><tbody id="branchesList"></tbody></table></div>
-      </div>
-    </section>
-
-    <section id="ordersView" class="hidden">
-      <div class="card"><div class="card-head"><h2>الطلبات الإلكترونية</h2><small id="ordersMeta">طلبات المتجر الإلكتروني وحالة كل طلب</small><button class="btn small" id="ordersReload">تحديث</button></div>
-        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
-          <label class="search-box"><span>⌕</span><input id="ordersSearch" placeholder="رقم الطلب أو اسم العميل…"/></label>
-          <select id="ordersStatus" class="status-select"><option value="">كل الحالات</option><option value="pending">في انتظار التأكيد</option><option value="confirmed">مؤكد</option><option value="preparing">قيد التجهيز</option><option value="shipped">تم الشحن</option><option value="fulfilled">تم التسليم</option><option value="cancelled">ملغي</option></select>
-        </div></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>الطلب</th><th>العميل</th><th>القطع</th><th>الإجمالي</th><th>الحالة</th><th>الدفع</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody id="ordersList"></tbody></table></div>
-      </div>
-    </section>
-
-    <section id="purchasingView" class="hidden">
-      <div class="card">
-        <div class="card-head"><h2>المشتريات والتوريدات</h2><small id="purchasingMeta">توريدات الموردين، مرتجعات الموردين، والجرد</small>
-          <div class="row-actions"><button class="btn small" data-pur-tab="deliveries">التوريدات</button><button class="btn small" data-pur-tab="returns">مرتجعات الموردين</button><button class="btn small" data-pur-tab="counts">الجرد</button></div></div>
-        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
-          <label class="search-box"><span>⌕</span><input id="purchasingSearch" placeholder="رقم المستند أو المورد…"/></label>
-          <button class="btn small" id="purchasingReload">تحديث</button>
-        </div></div>
-        <div id="purchasesPanel">
-          <div class="card-body"><div class="row-actions"><button class="btn primary small" id="newDelivery">توريد جديد</button></div></div>
-          <div class="table-wrap"><table class="grid"><thead><tr><th>المستند</th><th>المورد</th><th>القطع</th><th>التكلفة</th><th>المستلم</th><th>التاريخ</th></tr></thead><tbody id="purchasesList"></tbody></table></div>
-        </div>
-        <div id="supplierReturnsPanel" class="hidden">
-          <div class="card-body"><div class="row-actions"><button class="btn primary small" id="newSupplierReturn">مرتجع مورد جديد</button></div></div>
-          <div class="table-wrap"><table class="grid"><thead><tr><th>المستند</th><th>المورد</th><th>القطعة</th><th>الكمية</th><th>التكلفة</th><th>السبب</th><th>التاريخ</th></tr></thead><tbody id="supplierReturnsList"></tbody></table></div>
-        </div>
-        <div id="countsPanel" class="hidden">
-          <div class="card-body"><div class="row-actions"><button class="btn primary small" id="newCount">جرد جديد</button></div></div>
-          <div class="table-wrap"><table class="grid"><thead><tr><th>المستند</th><th>السبب</th><th>الفرق</th><th>الجرد بواسطة</th><th>التاريخ</th></tr></thead><tbody id="countsList"></tbody></table></div>
-        </div>
       </div>
     </section>
 
@@ -522,6 +535,22 @@ table.grid tr:last-child td{border-bottom:0}
 
 <div class="veil" id="cashDialog"><div class="dialog"><div class="dialog-head"><h3>حركة نقدية على الدرج</h3><button data-close="cashDialog">×</button></div><div class="form"><label class="field"><span>نوع الحركة</span><select id="cashKind"><option value="drop">توريد للخزنة (خارج من الدرج)</option><option value="payout">دفع لمورد (خارج من الدرج)</option><option value="topup">إضافة نقدية للدرج (داخل)</option></select></label><label class="field"><span>المبلغ (جنيه)</span><input id="cashAmount" inputmode="decimal" value="0"/></label><label class="field"><span>السبب (مطلوب)</span><input id="cashReason" placeholder="مثال: توريد للخزنة / دفع لمورد"/></label><div class="notice" id="cashHint"></div><div class="dialog-actions"><button class="btn" data-close="cashDialog">إلغاء</button><button class="btn primary" id="cashSubmit">تسجيل الحركة</button></div></div></div></div>
 
+<div class="veil" id="modelDialog"><div class="dialog wide"><div class="dialog-head"><h3 id="modelDialogTitle">تعديل المنتج</h3><button data-close="modelDialog">×</button></div>
+<div class="form">
+  <!-- The code first: it is what the warehouse identifies a product by and what they search by. -->
+  <label class="field" id="mdCodeRow"><span>كود الموديل</span><input id="mdCode" dir="ltr" maxlength="40" placeholder="M-105"/></label>
+  <label class="field"><span>اسم المنتج</span><input id="mdName" maxlength="160"/></label>
+  <label class="field"><span>الوصف</span><textarea id="mdDescription" rows="3" maxlength="5000"></textarea></label>
+  <label class="field"><span>السعر (ج.م)</span><input id="mdPrice" inputmode="decimal"/></label>
+  <label class="field"><span>السعر قبل الخصم (اختياري)</span><input id="mdCompare" inputmode="decimal" placeholder="سيبه فاضي لو مفيش خصم"/></label>
+  <label class="field"><span>منشور على الموقع</span><select id="mdPublished" class="full-select"><option value="1">منشور على الموقع</option><option value="0">مخفي من الموقع</option></select></label>
+  <label class="field" id="mdSizesRow"><span>المقاسات (بفاصلة)</span><input id="mdSizesInput" dir="ltr" placeholder="S, M, L, XL"/></label>
+  <label class="field" id="mdColorsRow"><span>الألوان (بفاصلة)</span><input id="mdColorsInput" placeholder="أسود, أبيض"/></label>
+  <div id="mdSizes"></div>
+  <div id="mdHint" class="notice" style="display:none"></div>
+</div>
+<div class="dialog-actions"><button class="btn" data-close="modelDialog">إلغاء</button><button class="btn" id="mdUpload">رفع صور</button><button class="btn danger" id="mdDelete">حذف المنتج</button><button class="btn primary" id="mdSave">حفظ</button></div></div></div>
+
 <div class="veil" id="stockDialog"><div class="dialog wide"><div class="dialog-head"><h3>المخزون</h3><button data-close="stockDialog">×</button></div>
 <div class="form"><div class="tabs" style="display:flex;gap:8px;margin-bottom:10px"><button class="btn small" data-stock-tab="receive">استلام من مورد</button><button class="btn small" data-stock-tab="return">إرجاع للمورد</button><button class="btn small" data-stock-tab="count">جرد</button></div><div id="stockPanel"></div><div class="notice" id="stockHint"></div>
 <div class="dialog-actions"><button class="btn" data-close="stockDialog">إغلاق</button><button class="btn primary" id="stockSave">حفظ</button></div></div></div></div>
@@ -553,6 +582,8 @@ function openDialog(id){$(id).classList.add('open')}function closeDialog(id){$(i
 document.addEventListener('click',e=>{const close=e.target.dataset?.close;if(close)closeDialog(close)});
 
 async function refreshSummary(){try{const d=await request('/v1/summary');
+    // The shop's own hour, so a greeting follows the counter's morning and not the browser's time zone.
+    if (typeof d.shopHour === 'number') window.__shopHour = d.shopHour;
     // A till that was killed mid-sale says so once, in Arabic, on the first screen after it starts.
         // A PC whose clock is wrong puts sales in the wrong day: say it, and say that the time is corrected.
     if(d.clockSkewMinutes&&!window.__clockShown){window.__clockShown=true;const bar=document.createElement('div');bar.id='clockBar';const late=d.clockSkewMinutes>0;bar.innerHTML=`<span>ساعة الجهاز ${late?'متأخرة':'متقدمة'} ${Math.abs(d.clockSkewMinutes)} دقيقة عن السيرفر. وقت تسجيل البيع بيتصحح لوحده، لكن صلّح ساعة الجهاز عشان التقارير تطلع مظبوطة.</span><button type="button" aria-label="إغلاق">×</button>`;document.body.appendChild(bar);bar.querySelector('button').onclick=()=>bar.remove()}
@@ -560,8 +591,18 @@ async function refreshSummary(){try{const d=await request('/v1/summary');
     if(d.quotaWarning){const qb=$('syncIssues');qb.style.display='block';qb.innerHTML='<b>'+esc(d.quotaWarning)+'</b>'}
     // One row per stuck movement: the document number as a chip, what it is, and the reason on its own line. Run
     // together in a paragraph they read as noise, and noise is what makes a real refusal look ignorable.
-    if(Array.isArray(d.syncIssues)&&d.syncIssues.length){const box=$('syncIssues');const label={['sale.posted']:'فاتورة',['return.posted']:'مرتجع',['shift.closed']:'وردية',['cash.moved']:'حركة نقدية',['stock.received']:'استلام',['stock.counted']:'جرد',['sale.voided']:'إلغاء فاتورة',['supplier_return.posted']:'مرتجع مورد'};box.style.display='block';box.innerHTML='<b>حركات لسه ما وصلتش للسيرفر — كل واحدة بسببها:</b><ul class="issue-list">'+d.syncIssues.map((x)=>`<li><span class="issue-chip">${esc(x.document||label[x.type]||x.type)}</span><span class="issue-type">${esc(label[x.type]||x.type)}${x.attempts?` · محاولة ${esc(x.attempts)}`:''}</span><p class="issue-reason">${esc(x.reason||'بدون سبب مسجل')}</p></li>`).join('')+'</ul>'}else if(!d.quotaWarning){$('syncIssues').style.display='none'}
-    if(d.recovery&&!window.__recoveryShown){window.__recoveryShown=true;const bar=document.createElement('div');bar.id='recoveryBar';bar.innerHTML=`<span>${esc(d.recovery)}</span><button type="button" aria-label="إغلاق">×</button>`;document.body.appendChild(bar);bar.querySelector('button').onclick=()=>bar.remove()}$('todaySales').textContent=fmt(d.today.total_minor);$('todayCount').textContent=Number(d.today.invoices).toLocaleString('ar-EG');$('pendingCount').textContent=Number(d.pending).toLocaleString('ar-EG');$('productCount').textContent=Number(d.products||0).toLocaleString('ar-EG');currentShift=d.shift;$('shiftBtn').textContent=currentShift?'إغلاق الوردية':'فتح الوردية';$('shiftBtn').classList.toggle('primary',!!currentShift);$('connection').innerHTML='<i class="dot"></i> الخدمة المحلية متصلة';const blocked=Number(d.blocked||0);$('syncPill').innerHTML=blocked?`<i class="dot red"></i> ${blocked} فاتورة متوقفة عن المزامنة`:d.pending?`<i class="dot amber"></i> ${d.pending} في انتظار المزامنة`:'<i class="dot"></i> المزامنة محدثة';if(blocked)message('فيه '+blocked+' حركة مش متزامنة من فترة — متأكدش إنها وصلت للسيرفر. راجع النت أو كلم الإدارة.','error');}catch(e){$('connection').innerHTML='<i class="dot red"></i> تعذر الاتصال';$('syncPill').innerHTML='<i class="dot red"></i> غير متاح'}}
+    if(Array.isArray(d.syncIssues)&&d.syncIssues.length){const box=$('syncIssues');const label={['sale.posted']:'فاتورة',['return.posted']:'مرتجع',['shift.closed']:'وردية',['cash.moved']:'حركة نقدية',['stock.received']:'استلام',['stock.counted']:'جرد',['sale.voided']:'إلغاء فاتورة',['supplier_return.posted']:'مرتجع مورد'};box.style.display='block';const n=d.syncIssues.length;box.innerHTML='<b>'+esc(n===1?'حركة واحدة لسه ما وصلتش للسيرفر':(n===2?'حركتين لسه ما وصلوش للسيرفر':(n+' حركات لسه ما وصلوش للسيرفر')))+' — البرنامج هيحاول تاني لوحده لما النت يرجع.</b><ul class="issue-list">'+d.syncIssues.map((x)=>`<li><span class="issue-chip">${esc(x.document||label[x.type]||'حركة')}</span><span class="issue-type">${esc(label[x.type]||'حركة')}</span></li>`).join('')+'</ul>'}else if(!d.quotaWarning){$('syncIssues').style.display='none'}
+    if(d.recovery&&!window.__recoveryShown){window.__recoveryShown=true;const bar=document.createElement('div');bar.id='recoveryBar';bar.innerHTML=`<span>${esc(d.recovery)}</span><button type="button" aria-label="إغلاق">×</button>`;document.body.appendChild(bar);bar.querySelector('button').onclick=()=>bar.remove()}// The warehouse account sees no money: not the day's takings, not the invoice count. The tiles are removed
+    // rather than zeroed - a zero is a number, and he asked for no number.
+    const hidesMoney=window.__warehouseAccount===true;
+    $('todaySales').closest('.metric').classList.toggle('hidden',hidesMoney);
+    $('todayCount').closest('.metric').classList.toggle('hidden',hidesMoney);
+    $('todaySales').textContent=hidesMoney?'':fmt(d.today.total_minor);$('todayCount').textContent=hidesMoney?'':Number(d.today.invoices).toLocaleString('ar-EG');// One numeral system on the screen: Arabic-Indic digits next to Latin ones made the zero read as a speck, and a
+    // number nobody can read at a glance is not a number.
+    $('pendingCount').textContent=String(Number(d.pending));$('productCount').textContent=Number(d.products||0).toLocaleString('ar-EG');currentShift=d.shift;$('shiftBtn').textContent=currentShift?'إغلاق الوردية':'فتح الوردية';$('shiftBtn').classList.toggle('primary',!!currentShift);$('connection').innerHTML='<i class="dot"></i> الخدمة المحلية متصلة';const blocked=Number(d.blocked||0);// What this pill means, said plainly: whether anything of ours is still waiting to be sent. It is not a claim
+    // about the copy of the office's data, and it used to read like one - «المزامنة محدثة» beside a screen whose
+    // numbers came from an old copy was the program disagreeing with itself.
+    $('syncPill').innerHTML=blocked?`<i class="dot red"></i> ${blocked} حركة متوقفة عن الإرسال`:d.pending?`<i class="dot amber"></i> ${d.pending} مستنية تتبعت`:'<i class="dot"></i> مفيش حاجة مستنية تتبعت';if(blocked)message('فيه '+blocked+' حركة مش متزامنة من فترة — متأكدش إنها وصلت للسيرفر. راجع النت أو كلم الإدارة.','error');}catch(e){$('connection').innerHTML='<i class="dot red"></i> تعذر الاتصال';$('syncPill').innerHTML='<i class="dot red"></i> غير متاح'}}
 async function search(autoAdd){const text=$('search').value.trim();if(!text)return;try{const rows=await request('/v1/catalog/search?q='+encodeURIComponent(text));renderProducts(rows);if(autoAdd===false)return;const exact=rows.filter(x=>String(x.barcode||'')===text||String(x.sku||'')===text);if(exact.length===1)add(exact[0]);else if(exact.length>1)message('الكود '+text+' مطبوع على أكثر من مقاس. اختر الصنف من القائمة.','error');}catch(e){message(e.message,'error')}}
 // Catalog and inventory APIs already report net availability. Subtract reservations only for legacy raw balances.
 function availableUnits(row){const total=Number(row.available??row.available_quantity??(Number(row.on_hand??0)-Number(row.reserved??0)));return Number.isFinite(total)?Math.max(0,total):0}
@@ -948,6 +989,9 @@ $('settingsBtn').onclick=()=>window.branchConfig.openSettings();
 <script src="vendor/jsbarcode.all.min.js"></script>
 <script src="prints.js"></script>
 <script src="labels.js"></script>
+<script src="icons.js"></script>
 <script src="office.js"></script>
+<script src="parity.js"></script>
+<script>window.suitePaintIcons&&window.suitePaintIcons();</script>
 </body>
 </html>

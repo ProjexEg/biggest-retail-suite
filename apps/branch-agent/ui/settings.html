@@ -7,37 +7,62 @@ body{margin:0;font-family:"Segoe UI",Tahoma,sans-serif;background:#f4f6f3;color:
 label{display:grid;gap:5px;font-weight:600;font-size:12px;color:#3d5246}label small{font-weight:400;color:#6a7c70}input{font:inherit;padding:9px 11px;border:1px solid #d3dcd5;border-radius:9px;width:100%;box-sizing:border-box}
 .row{display:flex;gap:8px}.row input{flex:1}button{font:inherit;border:1px solid #d3dcd5;background:#fff;border-radius:10px;padding:9px 16px;cursor:pointer}button.pri{background:#285b45;color:#fff;border-color:#285b45}
 .msg{padding:10px 14px;border-radius:10px;margin-bottom:12px;font-weight:600}.err{background:#fbe6e3;color:#b3392b}.ok{background:#e3f3e8;color:#23824a}.hide{display:none}
+.badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;vertical-align:middle;margin-inline-start:6px}
+.badge.auto{background:#e6f0ea;color:#285b45}.badge.opt{background:#f1f2f0;color:#6a7c70}.badge.req{background:#fdf0e3;color:#a5601a}
+.note{font-size:12px;color:#6a7c70;margin:0 0 10px;line-height:1.6}
+.live{background:#f7faf7;border:1px solid #e3e9e3;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:13px}
+.live .r{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px dashed #e3e9e3}
+.live .r:last-child{border-bottom:0}.live .r b{font-weight:600}.live .r span{color:#3d5246;direction:ltr;text-align:left}
+.live .ok{color:#23824a;font-weight:600}.live .bad{color:#b3392b;font-weight:600}
+details.adv{margin-top:12px}details.adv summary{cursor:pointer;font-weight:600;color:#3d5246;font-size:13px}
 </style></head><body>
 <header><b>إعدادات برنامج الفرع — للمسؤول فقط</b></header>
 <main><div id="msg"></div>
 <section id="gate" class="card"><h3 id="gateTitle">أدخل رمز المسؤول</h3><p id="gateHint" style="color:#6a7c70"></p>
 <label>رمز المسؤول (PIN)<input type="password" id="pin" autocomplete="off"></label><br><button class="pri" id="open">فتح الإعدادات</button></section>
 <form id="form" class="hide">
+<div class="card"><h3>هوية الجهاز <span class="badge auto">تلقائي</span></h3>
+  <p class="note">كل اللي في الكارت ده البرنامج بيعرفه بنفسه: الجهاز بيسجل نفسه أول دخول، والفرع ومخزن الفرع بييجوا من الحساب اللي بيدخل. مش محتاج تكتب حاجة، ومينفعش تتعدل من هنا — عدّلها من لوحة الإدارة.</p>
+  <div class="live" id="liveIdentity">جارٍ القراءة…</div>
+</div>
 <div class="card"><h3>أماكن الحفظ</h3><div class="grid">
 <label style="display:flex;align-items:center;gap:8px;grid-column:1/-1"><input type="checkbox" name="allowDataDirChange" style="width:auto"> السماح بتغيير مكان حفظ البيانات على هذا الجهاز<small style="display:block;font-weight:400;color:#6a7c70">مقفول افتراضيًا. لما يتفتح بيظهر مكان الحفظ تحت، والبيانات الحالية تتنقل معاه زي ما هي من غير ما تتحمل تاني.</small></label>
 <label id="dataDirRow" class="hide">مكان حفظ بيانات الفرع<div class="row"><input name="dataDir" dir="ltr"><button type="button" data-pick="dataDir">اختيار…</button></div><small>التغيير بيتم عند إعادة التشغيل: تُنسخ قاعدة البيانات والملفات للمكان الجديد، ومن غير ما تُحمَّل من السيرفر تاني.</small></label>
 <label>مكان النسخ الاحتياطية الثانوية<div class="row"><input name="backupDir" dir="ltr"><button type="button" data-pick="backupDir">اختيار…</button></div><small>يُفضَّل قرص آخر أو فلاش خارجي.</small></label>
 </div></div>
-<div class="card"><h3>الاتصال بالسحابة</h3><div class="grid">
+<div class="card"><h3>الاتصال بالسحابة <span class="badge auto">مضبوط من المصنع</span></h3>
+<p class="note">العنوان والمفتاح بييجوا مع البرنامج، ونفس المشروع اللي الموقع شغال عليه. متغيّرهاش إلا لو الإدارة قالت لك.</p>
+<div class="grid">
 <label>رابط الـ API<input name="cloudApiUrl" dir="ltr" placeholder="https://retail-suite-api.biggest.workers.dev"></label>
-<label>رابط قاعدة البيانات (Supabase)<input name="supabaseUrl" dir="ltr" placeholder="https://xxxx.supabase.co"><small>نفس المشروع اللي الموقع شغال عليه. الحساب بيدخل بنفس بريده وكلمة مروره.</small></label>
+<label>رابط قاعدة البيانات (Supabase)<input name="supabaseUrl" dir="ltr" placeholder="https://xxxx.supabase.co"></label>
 <label>المفتاح العام (anon key)<input name="supabaseAnonKey" dir="ltr" placeholder="sb_publishable_…"><small>مفتاح عام مقيد بصلاحيات الصفوف — مش مفتاح خدمة.</small></label>
-<label>معرّف الجهاز<input name="deviceId" dir="ltr" placeholder="pos-cairo-01"></label>
-<label>رمز الجهاز (من لوحة الإدارة ← أجهزة الفروع)<input name="deviceToken" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"></label>
-<label>معرّف الفرع (UUID)<input name="branchId" dir="ltr"><small>اختياري: بيتحدد تلقائيًا من حساب الفرع اللي بيسجل الدخول.</small></label>
-<label>معرّف موقع مخزون الفرع (UUID)<input name="locationId" dir="ltr"><small>اختياري: بيتحدد تلقائيًا من حساب الفرع.</small></label>
-</div></div>
-<div class="card"><h3>الجهاز</h3><div class="grid">
-<label>المنفذ المحلي<input name="port" type="number" min="1024" max="65535"></label>
-<label>طريقة توصيل الطابعة<select name="printerTransport"><option value="windows">USB — طابور طباعة ويندوز (RAW)</option><option value="network">شبكة — TCP 9100</option></select></label>
-<label>اسم طابعة ويندوز<input name="printerQueue" dir="ltr" placeholder="EPSON TM-T20III Receipt"><small>اسم الطابور كما يظهر في إعدادات ويندوز ← الطابعات. تُرسل الأوامر الخام (RAW) حتى لا يعيد التعريف تفسيرها.</small></label>
-<label>طابعة الملصقات — اسم الطابور<input name="labelPrinter" dir="ltr" placeholder="Zebra ZD220"><small>اسم الطابور كما يظهر في ويندوز ← الطابعات. لو مكتوب هنا، هو اللي يُستخدم مهما كان المختار في شاشة الملصقات — مفيد لو البرنامج مش قادر يقرأ قايمة الطابعات.</small></label>
-<label>طابعة الإيصالات (IP أو اسم الجهاز)<input name="printerHost" dir="ltr" placeholder="192.168.1.50"><small>تُطبع الإيصالات مباشرة على الطابعة عبر ESC/POS دون نافذة طباعة. اتركه فارغًا لاستخدام طباعة المتصفح.</small></label>
+</div>
+<details class="adv"><summary>تجاوز يدوي لهوية الجهاز — للحالة الاستثنائية فقط</summary>
+  <p class="note">سيبها فاضية. الفرع ومخزن الفرع بيتحددوا من الحساب، والجهاز بيسجل نفسه. املاها بس لو الإدارة طلبت منك تسجيل جهاز باسم معيّن أو ربطه بجهاز موجود في لوحة الإدارة.</p>
+  <div class="grid">
+  <label>معرّف الجهاز <span class="badge opt">اختياري</span><input name="deviceId" dir="ltr" placeholder="pos-cairo-01"></label>
+  <label>رمز الجهاز (من لوحة الإدارة ← أجهزة الفروع) <span class="badge opt">اختياري</span><input name="deviceToken" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"></label>
+  <label>معرّف الفرع (UUID) <span class="badge opt">اختياري</span><input name="branchId" dir="ltr"></label>
+  <label>معرّف موقع مخزون الفرع (UUID) <span class="badge opt">اختياري</span><input name="locationId" dir="ltr"></label>
+  </div>
+</details></div>
+<div class="card"><h3>طابعة الإيصالات</h3>
+  <div class="live" id="livePrinter">جارٍ قراءة حالة الطابعة…</div>
+  <div class="grid">
+<label>طريقة التوصيل <span class="badge req">مطلوب</span><select name="printerTransport"><option value="windows">USB — طابور طباعة ويندوز (RAW)</option><option value="network">شبكة — TCP 9100</option></select></label>
+<label>اسم طابعة ويندوز <span class="badge req">مطلوب لو USB</span><input name="printerQueue" dir="ltr" placeholder="EPSON TM-T20III Receipt"><small>اسم الطابور كما يظهر في إعدادات ويندوز ← الطابعات. تُرسل الأوامر الخام (RAW) حتى لا يعيد التعريف تفسيرها.</small></label>
+<label>عنوان الطابعة على الشبكة <span class="badge req">مطلوب لو شبكة</span><input name="printerHost" dir="ltr" placeholder="192.168.1.50"><small>تُطبع الإيصالات مباشرة على الطابعة عبر ESC/POS دون نافذة طباعة.</small></label>
 <label>منفذ الطابعة<input name="printerPort" type="number" min="1" max="65535"></label>
 <label>عرض ورق الطابعة<select name="printerWidth"><option value="576">80 مم (576 نقطة)</option><option value="384">58 مم (384 نقطة)</option></select></label>
 <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="printerCut" style="width:auto"> قص الورق تلقائيًا بعد كل إيصال</label>
-<label>مفتاح تشفير النسخ (32+ حرفًا)<input name="backupKey" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"></label>
-<label>رمز مسؤول جديد (اختياري، 6 أرقام/حروف فأكثر)<input name="newPin" type="password" autocomplete="new-password"></label>
+<label>طابعة الملصقات — اسم الطابور <span class="badge opt">اختياري</span><input name="labelPrinter" dir="ltr" placeholder="Zebra ZD220"><small>اسم الطابور كما يظهر في ويندوز ← الطابعات. لو مكتوب هنا، هو اللي يُستخدم مهما كان المختار في شاشة الملصقات — مفيد لو البرنامج مش قادر يقرأ قايمة الطابعات.</small></label>
+  </div>
+  <div class="row" style="margin-top:10px"><button type="button" id="testPrint">طباعة تجريبية</button><span class="note" style="margin:0">بتطبع سطر تجربة على الطابعة المحفوظة، وتقول لك لو الورق مقطوع أو الغطاء مفتوح.</span></div>
+</div>
+<div class="card"><h3>الجهاز والحماية</h3><div class="grid">
+<label>المنفذ المحلي <span class="badge opt">افتراضي 4317</span><input name="port" type="number" min="1024" max="65535"></label>
+<label>مفتاح تشفير النسخ (32+ حرفًا) <span class="badge opt">اختياري</span><input name="backupKey" type="password" placeholder="اتركه فارغًا للإبقاء على الحالي"></label>
+<label>رمز مسؤول جديد <span class="badge opt">اختياري</span><input name="newPin" type="password" autocomplete="new-password"><small>6 خانات فأكثر. سيبه فاضي لو مش عايز تغيّره.</small></label>
 </div></div>
 <div class="card"><h3>النسخ الاحتياطي (تصدير واستيراد)</h3>
 <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="allowBackupTools" style="width:auto"> السماح بتصدير واستيراد نسخة احتياطية على هذا الجهاز<small style="display:block;font-weight:400;color:#6a7c70">مقفول افتراضيًا. لما يتفتح بتظهر أزرار التصدير والاستيراد تحت.</small></label>
@@ -52,15 +77,62 @@ const say=(t,k)=>{$('#msg').innerHTML=`<div class="msg ${k||'ok'}">${t}</div>`;s
 async function init(){const r=await window.adminSettings.get('');needsPin=r.needsPin;if(needsPin){$('#gateTitle').textContent='إنشاء رمز المسؤول';$('#gateHint').textContent='أول مرة: اختر رمزًا (6 خانات فأكثر). لا يمكن فتح هذه الشاشة بدونه لاحقًا.';$('#open').textContent='حفظ الرمز وفتح الإعدادات'}}
 $('#open').onclick=async()=>{pin=$('#pin').value;if(pin.length<6)return say('الرمز يجب ألا يقل عن 6 خانات.','err');
  if(needsPin){const r=await window.adminSettings.save('',{},pin);if(!r.ok)return say(r.error,'err');needsPin=false}
- const r=await window.adminSettings.get(pin);if(!r.ok)return say(r.error||'رمز غير صحيح.','err');const s=r.settings||{};fill(s);$('#gate').classList.add('hide');try{$('#form').elements.printerCut.checked=s.printerCut!==false;$('#form').elements.allowDataDirChange.checked=s.allowDataDirChange===true;syncDataDirRow();$('#form').elements.allowBackupTools.checked=s.allowBackupTools===true;syncBackupCard()}catch(e){}$('#form').classList.remove('hide')};
+ const r=await window.adminSettings.get(pin);if(!r.ok)return say(r.error||'رمز غير صحيح.','err');const s=r.settings||{};fill(s);renderLive(r.live||{});$('#gate').classList.add('hide');try{$('#form').elements.printerCut.checked=s.printerCut!==false;$('#form').elements.allowDataDirChange.checked=s.allowDataDirChange===true;syncDataDirRow();$('#form').elements.allowBackupTools.checked=s.allowBackupTools===true;syncBackupCard()}catch(e){}$('#form').classList.remove('hide')};
 function syncDataDirRow(){$('#dataDirRow').classList.toggle('hide',!$('#form').elements.allowDataDirChange.checked)}
 function syncBackupCard(){$('#backupCard').classList.toggle('hide',!$('#form').elements.allowBackupTools.checked)}
 document.addEventListener('change',e=>{if(e.target.name==='allowDataDirChange')syncDataDirRow();if(e.target.name==='allowBackupTools')syncBackupCard()});
-function fill(s){syncDataDirRow();for(const k of ['dataDir','backupDir','cloudApiUrl','supabaseUrl','supabaseAnonKey','deviceId','branchId','locationId','port','printerHost','printerPort','printerWidth','printerTransport','printerQueue','labelPrinter'])$('#form').elements[k].value=s[k]??''}
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const row=(k,v,cls)=>`<div class="r"><b>${esc(k)}</b><span class="${cls||''}">${esc(v||'—')}</span></div>`;
+function when(iso){if(!iso)return '—';const d=new Date(iso);return isNaN(d)?String(iso):d.toLocaleString('ar-EG')}
+function renderLive(live){
+  const id=live||{};
+  const token=id.deviceTokenSet?'محفوظ على الجهاز':'لسه ما اتسجلش';
+  const enrol=id.deviceEnrolment==='enrolled'?'مسجل على السيرفر':id.deviceEnrolment==='pending'?'في انتظار أول اتصال':'لسه ما اتسجلش';
+  $('#liveIdentity').innerHTML=[
+    row('الفرع',id.branchName||(id.branchId?'':'لسه ما اتحددش — بيدخل بحساب الفرع'),id.branchName?'ok':'bad'),
+    row('الشركة',id.companyName),
+    row('مخزن الفرع',id.locationName||(id.locationId?'':'لسه ما اتحددش')),
+    row('معرّف الفرع',id.branchId),
+    row('معرّف مخزن الفرع',id.locationId),
+    row('معرّف الجهاز',id.deviceId||'لسه ما اتسجلش — بيتسجل أول دخول',id.deviceId?'ok':'bad'),
+    row('رمز الجهاز',token,id.deviceTokenSet?'ok':'bad'),
+    row('حالة تسجيل الجهاز',enrol),
+    row('آخر مزامنة ناجحة',when(id.lastSync),id.lastSync?'ok':''),
+    id.lastError?row('آخر خطأ في المزامنة',id.lastError,'bad'):'',
+    row('مكان حفظ البيانات',id.dataDir),
+    row('حجم قاعدة البيانات',id.databaseBytes?`${(id.databaseBytes/1024/1024).toFixed(1)} م.ب`:'—'),
+    id.error?row('ملاحظة',id.error,'bad'):'',
+  ].join('');
+  renderPrinter(id.printer);
+}
+function renderPrinter(p){
+  const box=$('#livePrinter');if(!box)return;
+  if(!p||!p.ok){box.innerHTML=`<div class="r"><b>الطابعة</b><span class="bad">${esc(p&&p.error?p.error:'الخدمة المحلية مش شغالة')}</span></div>`;return}
+  const st=p.status||{};
+  if(!st.configured){
+    box.innerHTML=`<div class="r"><b>الطابعة</b><span class="bad">مش متهيّأة — الإيصالات هتتطبع من نافذة الطباعة العادية</span></div>`;
+    return;
+  }
+  const where=st.transport==='network'?`${st.host||'?'}:${st.port||9100}`:st.transport==='windows'?`طابور ${st.queue||'?'}`:(st.fileTarget?'ملف على الجهاز':'—');
+  box.innerHTML=[
+    row('الطابعة',where,'ok'),
+    row('طريقة التوصيل',st.transport==='network'?'شبكة (ESC/POS)':st.transport==='windows'?'USB عبر ويندوز (RAW)':st.transport),
+    row('عرض الورق',st.width===384?'58 مم':'80 مم'),
+    row('قص تلقائي',st.cut?'مفعّل':'متوقف'),
+    row('درج النقدية',st.drawer?'مفعّل':'متوقف'),
+    row('طابعة الملصقات',st.labelPrinter||'مش محددة — بتُختار من شاشة الملصقات'),
+  ].join('');
+}
+function fill(s){syncDataDirRow();
+ // A till that has never been told how its printer is wired is on the Windows queue, which is the default the
+ // program itself uses; an empty select would read as "no printer at all".
+ for(const k of ['dataDir','backupDir','cloudApiUrl','supabaseUrl','supabaseAnonKey','deviceId','branchId','locationId','port','printerHost','printerPort','printerWidth','printerTransport','printerQueue','labelPrinter'])$('#form').elements[k].value=s[k]??'';
+ if(!$('#form').elements.printerTransport.value)$('#form').elements.printerTransport.value='windows';}
 document.addEventListener('click',async e=>{const k=e.target.dataset?.pick;if(!k)return;const r=await window.adminSettings.pickFolder();if(r)$('#form').elements[k].value=r});
 async function save(relaunch){const f=$('#form').elements;const values={};for(const k of ['dataDir','backupDir','cloudApiUrl','deviceId','deviceToken','branchId','locationId','backupKey'])values[k]=f[k].value;values.port=Number(f.port.value); values.printerPort=Number(f.printerPort.value||9100); values.printerTransport=f.printerTransport.value; values.printerQueue=f.printerQueue.value; values.labelPrinter=f.labelPrinter.value; values.printerWidth=Number(f.printerWidth.value||576); values.printerCut=f.printerCut.checked; values.allowDataDirChange=f.allowDataDirChange.checked; values.allowBackupTools=f.allowBackupTools.checked;
  const r=await window.adminSettings.save(pin,values,f.newPin.value||undefined);if(!r.ok)return say(r.error,'err');if(f.newPin.value)pin=f.newPin.value;f.newPin.value='';f.deviceToken.value='';f.backupKey.value='';
  say(relaunch?'تم الحفظ، جارٍ إعادة التشغيل…':'تم الحفظ. أعد تشغيل البرنامج لتسري التغييرات.');if(relaunch)setTimeout(()=>window.adminSettings.relaunch(),800)}
+$('#testPrint').onclick=async()=>{const b=$('#testPrint');b.disabled=true;b.textContent='جارٍ الطباعة…';try{const r=await window.adminSettings.testPrint();if(r.ok)say('الطباعة التجريبية وصلت للطابعة'+(r.result&&r.result.bytes?' ('+r.result.bytes+' بايت)':'')+'.');else say(r.error||'فشلت الطباعة.','err')}finally{b.disabled=false;b.textContent='طباعة تجريبية'}};
 $('#backupExport').onclick=async()=>{const r=await window.adminSettings.exportBackup();if(r.ok)say('تم حفظ النسخة الاحتياطية: '+r.path+' ('+Math.round((r.size||0)/1024)+' ك.ب)');else if(!r.canceled)say(r.error||'تعذر التصدير.','err')};
 $('#backupImport').onclick=async()=>{const r=await window.adminSettings.inspectBackup();if(!r.ok){if(!r.canceled)say(r.error||'تعذر قراءة الملف.','err');return}
  const c=r.counts||{},cur=r.current||{};

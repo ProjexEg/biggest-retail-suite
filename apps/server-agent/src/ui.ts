@@ -100,6 +100,37 @@ export function uiRouter(deps: Deps): Router {
   router.get('/ui/api/logs', auth, (_req, res) => res.json({ lines: deps.logs() }));
   router.post('/ui/api/generate-secret', auth, (_req, res) => res.json({ secret: randomSecret() }));
 
+  /**
+   * The backup key, shown once and written to a file he can keep elsewhere.
+   *
+   * The key is generated on this machine, so it exists only here: if this disk dies the backup files are still there
+   * and unreadable. He owns the machine and the key, so showing it to him is the point - once, with the file, and with
+   * the sentence that says why.
+   */
+  router.post('/ui/api/backup-key/export', auth, (_req, res) => {
+    const fresh = loadConfig();
+    if (!fresh.backupEncryptionKey || fresh.backupEncryptionKey.length < 32) return res.status(422).json({ error: 'مفتاح التشفير لسه ما اتولّدش. أعد تشغيل السيرفر مرة.' });
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const file = path.join(fresh.backupDir, `BIGGEST-backup-key-${stamp}.txt`);
+    const body = [
+      'BIGGEST — مفتاح تشفير النسخ الاحتياطية للسيرفر المحلي',
+      '',
+      `المفتاح: ${fresh.backupEncryptionKey}`,
+      '',
+      'من غير المفتاح ده ملفات النسخ الاحتياطية مفتوحة ولا ليها معنى.',
+      'احفظ الملف ده على فلاشة أو في مكان تاني غير الجهاز ده، ومتحطوش في نفس مجلد النسخ.',
+      `اتصدّر بتاريخ: ${new Date().toISOString()}`,
+      '',
+    ].join('\n');
+    try {
+      fs.mkdirSync(fresh.backupDir, { recursive: true });
+      fs.writeFileSync(file, body, { mode: 0o600 });
+    } catch (error) {
+      return res.status(500).json({ error: `تعذر كتابة ملف المفتاح: ${error instanceof Error ? error.message : 'خطأ غير معروف'}` });
+    }
+    res.json({ ok: true, key: fresh.backupEncryptionKey, file });
+  });
+
   router.put('/ui/api/config', auth, express.json({ limit: '32kb' }), (req, res) => {
     try {
       const current = loadConfig();
@@ -145,6 +176,6 @@ export function uiRouter(deps: Deps): Router {
     try { res.json({ ok: true, ...(await deps.replicaStop()) as object }); }
     catch (e) { res.status(422).json({ error: e instanceof Error ? e.message : 'تعذر إيقاف النسخة المحلية.' }); }
   });
-  router.post('/ui/api/restart', auth, (_req, res) => { res.json({ ok: true }); setTimeout(deps.restart, 300); });
+  router.post('/ui/api/restart', auth, (_req: Request, res: Response) => { res.json({ ok: true }); setTimeout(deps.restart, 300); });
   return router;
 }

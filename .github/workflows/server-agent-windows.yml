@@ -4,6 +4,13 @@ name: Local Server (Windows installer)
 # installer. It is not the till's local service; that one ships with the branch program.
 on:
   workflow_dispatch:
+    inputs:
+      # Re-pinning aid, never a build: prints the SHA-256 of the PostgreSQL zip it downloaded and then fails on
+      # purpose, so a run that carries unverified binaries cannot be mistaken for a release.
+      print_pg_hash:
+        description: 'Print the SHA-256 of the PostgreSQL binaries and stop (no build)'
+        type: boolean
+        default: false
   push:
     tags: ['server-agent-v*']
 
@@ -30,6 +37,56 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --filter @suite/server-agent... 2>&1 | Tee-Object -FilePath ci-install.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # The shop machine will never have PostgreSQL installed by hand, so the server carries its own: the official
+      # Windows binaries, fetched from the PostgreSQL project's own host, checked against a pinned SHA-256 before a
+      # single byte of them is packaged. A mismatch fails the build rather than shipping a binary nobody verified.
+      - name: Fetch the portable PostgreSQL the server carries
+        shell: pwsh
+        run: |
+          $url = 'https://get.enterprisedb.com/postgresql/postgresql-17.5-1-windows-x64-binaries.zip'
+          # The expected hash lives in the repo, pinned once from the real download. It is deliberately not generated
+          # here: a hash computed from whatever arrived verifies nothing.
+          if (-not (Test-Path 'scripts/postgres-binaries.sha256')) { throw 'scripts/postgres-binaries.sha256 is missing: pin the hash of the PostgreSQL binaries before building.' }
+          # The first line that is a hash: the file carries its provenance above it as comments.
+          $pinned = @(Get-Content 'scripts/postgres-binaries.sha256' | Where-Object { $_ -match '^[0-9a-fA-F]{64}\s' })
+          if ($pinned.Count -ne 1) { throw 'scripts/postgres-binaries.sha256 must carry exactly one pinned hash line.' }
+          $sha = ($pinned[0] -split '\s+')[0]
+          if ($sha -notmatch '^[0-9a-fA-F]{64}$') { throw "The pinned PostgreSQL hash is not a SHA-256: '$sha'" }
+          $zip = Join-Path $env:RUNNER_TEMP 'pgsql.zip'
+          Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          # Printed on every build, so the number is in the log whether it matches or not.
+          $bytes = (Get-Item $zip).Length
+          "postgresql zip: sha256=$actual bytes=$bytes" | Tee-Object -FilePath ci-pg.log -Append
+          "pinned:         sha256=$($sha.ToLower())" | Tee-Object -FilePath ci-pg.log -Append
+          if ('${{ inputs.print_pg_hash }}' -eq 'true') {
+            throw "PRINT-ONLY: nothing was built and nothing was packaged. Pin this line in scripts/postgres-binaries.sha256 and rebuild: $actual  postgresql-17.5-1-windows-x64-binaries.zip"
+          }
+          if ($actual -ne $sha.ToLower()) { throw "PostgreSQL binaries checksum mismatch: $actual" }
+          Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'pgsql') -Force
+          $src = Join-Path $env:RUNNER_TEMP 'pgsql/pgsql'
+          $dst = 'apps/server-agent/vendor/pgsql'
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          foreach ($folder in @('bin', 'lib', 'share')) { Copy-Item -Recurse -Force (Join-Path $src $folder) (Join-Path $dst $folder) }
+          # The EDB build links against the Visual C++ runtime and does not carry it. App-local is the supported
+          # way to ship it: the runtime sits next to postgres.exe, so a shop machine that never had a Visual C++
+          # redistributable installed still starts its own database. Microsoft's redistributable license allows
+          # this deployment of these files; the list is printed so it is reviewable.
+          $crt = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'concrt140.dll')
+          $crtSource = $null
+          $vs = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio' -Recurse -Directory -Filter 'Microsoft.VC*.CRT' -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
+          if ($vs) { $crtSource = $vs.FullName } else { $crtSource = Join-Path $env:SystemRoot 'System32' }
+          foreach ($dll in $crt) {
+            $from = Join-Path $crtSource $dll
+            if (Test-Path $from) { Copy-Item $from (Join-Path $dst 'bin') -Force; "runtime: $dll <- $from" | Tee-Object -FilePath ci-pg.log -Append }
+            else { throw "The Visual C++ runtime file $dll is missing from $crtSource: the packaged database would not start on a machine without it." }
+          }
+          # The server needs the programs and their libraries, not the development headers or the documentation.
+          foreach ($junk in @('lib\pgxs', 'share\doc', 'share\man', 'bin\pgAdmin*', 'bin\stackbuilder*')) { Get-ChildItem -Recurse -Path (Join-Path $dst $junk) -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
+          $size = (Get-ChildItem -Recurse $dst | Measure-Object -Property Length -Sum).Sum
+          "vendored PostgreSQL: {0:N1} MB" -f ($size / 1MB) | Tee-Object -FilePath ci-pg.log
+
       - name: Build and package the installer
         shell: pwsh
         run: |
@@ -37,7 +94,51 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: List the installer that was produced
         shell: pwsh
-        run: Get-ChildItem -Recurse apps/server-agent/release -Filter *.exe | Select-Object FullName, Length
+        run: |
+          Get-ChildItem -Recurse apps/server-agent/release -Filter *.exe | Select-Object FullName, Length
+          $exe = @(Get-ChildItem apps/server-agent/release -File -Filter '*Setup*.exe')[0]
+          # The number that matters for the decision, measured rather than estimated, and printed on every build.
+          "installer size: {0:N1} MB" -f ($exe.Length / 1MB) | Tee-Object -FilePath ci-size.log
+
+      # The database lives inside the program now, so the only honest proof is the packaged program starting it on
+      # Windows: initdb on a fresh machine, the generated superuser, the port, the auth. A reading of the log is not
+      # that. This runs the unpacked build from the installer's own output with a clean config folder and refuses to
+      # let the build through unless /health reports the database as green.
+      - name: Prove the packaged server starts its own database on Windows
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          $unpacked = Get-ChildItem 'apps/server-agent/release' -Directory -Filter 'win-unpacked' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $unpacked) { throw 'win-unpacked not found: cannot prove the embedded database' }
+          $exe = Get-ChildItem $unpacked.FullName -File -Filter '*.exe' | Where-Object { $_.Name -notmatch '^unins' } | Select-Object -First 1
+          if (-not $exe) { throw 'No program exe in win-unpacked' }
+          $vendor = Join-Path $unpacked.FullName 'resources/pgsql/bin/postgres.exe'
+          if (-not (Test-Path $vendor)) { throw "The installer does not carry PostgreSQL: $vendor is missing" }
+          # A fresh config folder, so this is a first run and initdb runs exactly as it will on a shop machine.
+          $env:PROGRAMDATA = Join-Path $env:RUNNER_TEMP 'programdata-first-run'
+          New-Item -ItemType Directory -Force -Path $env:PROGRAMDATA | Out-Null
+          $out = Join-Path $env:RUNNER_TEMP 'first-run.out.log'
+          $err = Join-Path $env:RUNNER_TEMP 'first-run.err.log'
+          $proc = Start-Process -FilePath $exe.FullName -ArgumentList '--background' -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          $green = $false
+          $body = $null
+          for ($i = 0; $i -lt 90; $i++) {
+            Start-Sleep -Seconds 2
+            try { $body = Invoke-RestMethod -Uri 'http://127.0.0.1:4399/health' -TimeoutSec 3 } catch { }
+            if ($body -and $body.embeddedDatabase -eq $true -and $body.databaseOk -eq $true) { $green = $true; break }
+          }
+          $cfg = Join-Path $env:PROGRAMDATA 'BIGGEST/server-agent'
+          $srv = Join-Path $cfg 'server-agent.log'
+          if (Test-Path $srv) { Get-Content $srv -Tail 40 | Tee-Object -FilePath ci-firstrun.log }
+          if (Test-Path $out) { Get-Content $out -Tail 40 | Tee-Object -FilePath ci-firstrun.log -Append }
+          if ($body) { ($body | ConvertTo-Json -Depth 4) | Tee-Object -FilePath ci-firstrun.log -Append }
+          try { taskkill /pid $proc.Id /T /F | Out-Null } catch { }
+          if (-not $green) { throw 'The packaged server did not report a working embedded database within 180 seconds: see ci-firstrun.log' }
+          if ($body.backupTool.available -ne $true) { throw "The server cannot find pg_dump: $($body.backupTool.error)" }
+          $stored = Get-Content (Join-Path $cfg 'server-config.json') -Raw | ConvertFrom-Json
+          if (-not $stored.embeddedDbPassword -or $stored.embeddedDbPassword.Length -lt 32) { throw 'The generated superuser password is missing from the config' }
+          if (-not (Test-Path (Join-Path $cfg 'data/pgdata/PG_VERSION'))) { throw 'initdb did not create a cluster on the first run' }
+          'embedded database: green, password stored, cluster created' | Tee-Object -FilePath ci-firstrun.log -Append
 
       - name: Verify upgrade, packaged migrations, embedded icon and uninstall
         shell: pwsh
@@ -68,6 +169,9 @@ jobs:
             ci-package.log
             ci-check.log
             ci-autostart.log
+            ci-pg.log
+            ci-size.log
+            ci-firstrun.log
           if-no-files-found: ignore
 
       - name: Read the program version

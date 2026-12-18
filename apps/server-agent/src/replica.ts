@@ -603,6 +603,26 @@ export class Replica {
     await this.patch({ last_backup_file: file, last_backup_at: at });
   }
 
+  /**
+   * The backup history the admin panel shows, written where the panel reads it.
+   *
+   * The panel's backup screen reads public.backup_runs, and the daily guard in the database looks at the same rows to
+   * decide whether to raise «no successful backup». The server used to post this to a cloud API endpoint that a normal
+   * install never configures, so the screen stayed empty and the guard fired every morning. This writes the row over
+   * the database connection the server already holds, so the history is true whether or not any API is configured.
+   *
+   * A missing cloud connection is not fatal: the backup itself is on disk, and the caller reports it in the log.
+   */
+  async recordBackupRun(run: { startedAt: Date; finishedAt: Date; status: 'ok' | 'failed'; file?: string; bytes?: number; error?: string; verifiedRestoreAt?: Date | null }): Promise<void> {
+    const cloud = this.cloudPool();
+    await cloud.query(
+      `insert into public.backup_runs(started_at, finished_at, status, backup_path, bytes, error, verified_restore_at)
+       values($1,$2,$3,$4,$5,$6,$7)`,
+      [run.startedAt, run.finishedAt, run.status, run.file ?? null, run.bytes ?? null,
+       run.error ? String(run.error).slice(0, 1000) : null, run.verifiedRestoreAt ?? null],
+    );
+  }
+
   async catchUpOnce(): Promise<{ applied: number; failed: number }> {
     const cloud = this.cloudPool();
     const status = await this.status();

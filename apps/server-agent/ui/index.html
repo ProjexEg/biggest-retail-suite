@@ -33,7 +33,10 @@ pre{background:#111c15;color:#cfe3d5;padding:14px;border-radius:12px;max-height:
     <p id="loginHint" style="color:var(--mut)"></p><button class="btn pri" id="loginBtn" style="width:100%">دخول</button></section>
   <div id="app" class="hide">
     <nav id="tabs"><button data-t="status" class="on">الحالة</button><button data-t="backups">النسخ الاحتياطية</button><button data-t="settings">الإعدادات</button><button data-t="logs">السجل</button></nav>
-    <section data-p="status"><div class="card"><h3>حالة الجهاز</h3><div class="kv" id="statusKv"></div></div>
+    <section data-p="status">
+      <div class="card" id="setupCard"><h3>التهيئة الأولى</h3><div id="setupRows" class="kv"></div><div id="setupFoot" style="margin-top:10px"></div></div>
+      <div id="keyOnce"></div>
+      <div class="card"><h3>حالة الجهاز</h3><div class="kv" id="statusKv"></div></div>
       <div class="card"><h3>النسخة المحلية من قاعدة البيانات</h3>
         <p style="color:var(--mut);margin-top:0">نسخة كاملة من قاعدة البيانات السحابية على هذا الجهاز، ثم كل تغيير بعدها. بها يشتغل السيرفر بدون إنترنت. تحتاج رابط القاعدة السحابية ومفتاح تشفير النسخ، وبعد أول نسخة كاملة تُؤخذ نسخة مشفّرة تلقائيًا لأن الجهاز يحمل بيانات العملاء.</p>
         <div class="kv" id="repKv"></div>
@@ -111,12 +114,50 @@ function showLogin(needs){$('#app').classList.add('hide');$('#logout').classList
  if(needs!==undefined){$('#loginTitle').textContent=needs?'إنشاء كلمة مرور المسؤول':'تسجيل دخول المسؤول';$('#loginHint').textContent=needs?'أول تشغيل: اختر كلمة مرور قوية (8 أحرف على الأقل).':'';$('#loginBtn').textContent=needs?'حفظ ودخول':'دخول'}}
 async function boot(){const s=await fetch('/ui/api/session').then(r=>r.json());if(!s.authenticated)return showLogin(s.needsPassword);await load()}
 async function load(){state=await api('/ui/api/state');$('#loginBox').classList.add('hide');$('#app').classList.remove('hide');$('#logout').classList.remove('hide');render()}
-function render(){replicaRender();const h=state.health||{},c=state.config;
+function setupRender(){
+ const h=state.health||{},c=state.config||{};
+ const ok=(v)=>v?'<span class="pill ok">تم</span>':'<span class="pill bad">مطلوب</span>';
+ const dbReady=Boolean(h.databaseConfigured&&h.databaseOk);
+ const toolsReady=Boolean(h.backupTool?.available&&h.restoreTool?.available);
+ const keysReady=Boolean(c.backupEncryptionKey&&c.apiToken);
+ const backupReady=Boolean(h.lastBackupAt);
+ const signedIn=Boolean(c.operatorEmail);
+ const rows=[
+  ['قاعدة البيانات المحلية',dbReady
+    ? `<span class="pill ok">متصلة</span><small style="color:var(--mut)"> ${h.embeddedDatabase?'القاعدة اللي جوه البرنامج شغالة على 127.0.0.1 — مفيش حاجة تثبّتها.':'متوصلة بالرابط المحفوظ في الإعدادات.'}</small>`
+    : (h.embeddedDatabase
+      ? '<span class="pill bad">مش شغالة دلوقتي</span><small style="color:var(--mut)"> البرنامج بيشغّلها بنفسه؛ لو مش راضية تقوم، شوف آخر سطور في سجل PostgreSQL من تاب السجلات.</small>'
+      : '<span class="pill bad">غير مضبوطة</span><small style="color:var(--mut)"> ثبّت PostgreSQL على نفس الجهاز — البرنامج بيلاقيه لوحده على 127.0.0.1 — أو اكتب الرابط في الإعدادات.</small>')],
+  ['أدوات PostgreSQL (pg_dump و pg_restore)',toolsReady
+    ? `<span class="pill ok">جاهزة</span><small style="color:var(--mut)" dir="ltr"> ${esc(h.backupTool?.executable||'')}</small>`
+    : '<span class="pill bad">غير موجودة</span><small style="color:var(--mut)"> ثبّت PostgreSQL كامل (فيه الأدوات)، أو حدّد مسار pg_dump.exe في الإعدادات — pg_restore لازم يكون جنبه.</small>'],
+  ['مفتاح التشفير ورمز الـ API',keysReady?'<span class="pill ok">اتولّدوا تلقائي</span><small style="color:var(--mut)"> محفوظين على الجهاز.</small><button class="btn" id="keepKey" style="margin-inline-start:8px">احتفظ بمفتاح التشفير</button>':'<span class="pill bad">غير مضبوطين</span>'],
+  ['مكان النسخ الاحتياطي',`<span dir="ltr" style="color:var(--ok)">${esc(h.backupPath||c.backupDir||'')}</span><small style="color:var(--mut)"> بيتغيّر من تاب الإعدادات.</small>`],
+  ['أول نسخة احتياطية',backupReady?`<span class="pill ok">موجودة</span><small style="color:var(--mut)"> ${new Date(h.lastBackupAt).toLocaleString('ar-EG')}</small>`:'<span class="pill bad">لسه مفيش</span><button class="btn" id="firstBackup" style="margin-inline-start:8px">اعملها دلوقتي</button>'],
+  ['حساب مسؤول السيرفر',signedIn?'<span class="pill ok">مسجل</span>':'<span class="pill bad">غير مسجل</span><small style="color:var(--mut)"> سجّل بحسابك من تاب الحساب فوق — ده اللي بيبعت تنبيهات النسخ للإدارة.</small>'],
+ ];
+ $('#setupRows').innerHTML=rows.map(([a,b])=>`<span>${a}</span><span>${b}</span>`).join('');
+ const done=[dbReady,toolsReady,keysReady,backupReady].filter(Boolean).length;
+ $('#setupFoot').innerHTML=done===4
+  ? '<span class="pill ok">كل حاجة جاهزة — النسخ الاحتياطي شغال</span>'
+  : `<span class="pill ${done>0?'ok':'bad'}">${done} من 4 خطوات جاهزة</span> <small style="color:var(--mut)">اللي مكتوب جنبه مطلوب محتاج خطوة واحدة منك، والباقي البرنامج بيعمله لوحده.</small>`;
+ const b=$('#firstBackup'); if(b) b.onclick=async()=>{b.disabled=true;b.textContent='جارٍ النسخ…';try{await api('/ui/api/backup',{method:'POST',body:{label:'daily'}});say('اتعملت نسخة احتياطية.');await load()}catch(e){say(e.message,'bad');b.disabled=false;b.textContent='اعملها دلوقتي'}};
+ const k=$('#keepKey'); if(k) k.onclick=async()=>{k.disabled=true;try{const r=await api('/ui/api/backup-key/export',{method:'POST'});
+  $('#keyOnce').innerHTML=`<div class="card" style="border-color:#a5601a"><h3>مفتاح التشفير — يتعرض مرة واحدة</h3>
+   <p style="color:var(--mut);margin:0 0 8px">من غير المفتاح ده ملفات النسخ الاحتياطية مفتوحة ولا ليها معنى. لو القرص ده باظ، النسخ موجودة ومش هتتقرا. احفظه على فلاشة أو في مكان تاني غير الجهاز ده.</p>
+   <div class="kv"><span>المفتاح</span><span><code dir="ltr" style="user-select:all">${esc(r.key)}</code></span><span>الملف</span><span dir="ltr">${esc(r.file)}</span></div>
+   <p style="color:var(--mut);margin:8px 0 0">الملف اتحفظ في نفس مجلد النسخ — انقله لمكان تاني، ومتسيبهوش هناك.</p></div>`;
+  say('اتحفظ ملف المفتاح: '+r.file)}catch(e){say(e.message,'bad')}finally{k.disabled=false}};
+}
+function render(){setupRender();replicaRender();const h=state.health||{},c=state.config;
  $('#statusKv').innerHTML=[['الاتصال بالقاعدة',h.databaseConfigured?(h.databaseOk?'<span class="pill ok">متصلة</span>':'<span class="pill bad">فشل الاتصال</span>'):'<span class="pill bad">غير مضبوطة</span>'],
  ['أداة pg_dump',h.backupTool?.available?'<span class="pill ok">جاهزة</span>':'<span class="pill bad">'+esc(h.backupTool?.error||'غير متاحة')+'</span>'],
  ['مكان البيانات','<span dir="ltr">'+esc(h.dataPath)+'</span>'],['مكان النسخ','<span dir="ltr">'+esc(h.backupPath)+'</span>'],
  ['المساحة الحرة',size(h.freeDiskBytes||0)],['اسم الجهاز',esc(h.hostname)],['المنطقة الزمنية',esc(h.timezone)],
- ['أداة pg_restore',h.restoreTool?.available?'<span class="pill ok">جاهزة</span>':'<span class="pill bad">'+esc(h.restoreTool?.error||'غير متاحة')+'</span>'],['نسخة خارجية',h.offsiteDir?'<span class="pill ok">'+esc(h.offsiteDir)+'</span>':'<span class="pill bad">غير مفعّلة</span>'],['الإبلاغ للسحابة',h.cloudReporting?'<span class="pill ok">مفعّل</span>':'<span class="pill bad">غير مفعّل — لن تصل تنبيهات النسخ للإدارة</span>'],['آخر نسخة',h.lastBackupAt?new Date(h.lastBackupAt).toLocaleString('ar-EG'):'<span class="pill bad">لا توجد</span>'],
+ ['أداة pg_restore',h.restoreTool?.available?'<span class="pill ok">جاهزة</span>':'<span class="pill bad">'+esc(h.restoreTool?.error||'غير متاحة')+'</span>'],// A second copy is the owner's decision, not a fault: when it is not set the line says so in plain grey and nothing
+ // about it is red. A warning that can never be cleared is a warning that gets ignored.
+ ['نسخة خارجية',h.offsiteDir?'<span class="pill ok">'+esc(h.offsiteDir)+'</span>':'<span class="pill">غير مستخدمة</span>'],
+ ['سجل النسخ للإدارة',h.historyWrites?'<span class="pill ok">يتكتب في قاعدة البيانات</span>':(h.cloudReporting?'<span class="pill ok">مفعّل</span>':'<span class="pill">غير مفعّل</span>')],['آخر نسخة',h.lastBackupAt?new Date(h.lastBackupAt).toLocaleString('ar-EG'):'<span class="pill bad">لا توجد</span>'],
   ['مفتاح التشفير',c.backupEncryptionKey?'<span class="pill ok">مضبوط</span>':'<span class="pill bad">غير مضبوط — لن تعمل النسخ</span>'],
  ['رمز الـ API',c.apiToken?'<span class="pill ok">مضبوط</span>':'<span class="pill bad">غير مضبوط</span>']].map(([a,b])=>`<span>${a}</span><span>${b}</span>`).join('');
  $('#rsFile').innerHTML=state.backups.map(b=>`<option value="${esc(b.file)}">${esc(b.file)}</option>`).join('');
@@ -160,5 +201,17 @@ async function opStatus(){try{const r=await fetch('/ui/api/operator/status');con
 document.getElementById('opSignIn').onclick=async()=>{const email=document.getElementById('opEmail').value.trim(),password=document.getElementById('opPass').value;const r=await fetch('/ui/api/operator/sign-in',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password})});const b=await r.json();if(r.ok){opSay('تم الدخول بحساب '+b.email+' · '+(b.permissions||[]).length+' صلاحية');document.getElementById('opPass').value=''}else opSay(b.error||'تعذر الدخول.',true);opStatus()};
 document.getElementById('opSignOut').onclick=async()=>{await fetch('/ui/api/operator/sign-out',{method:'POST'});opSay('تم الخروج.');opStatus()};
 opStatus();
+// The database that lives inside the program can restart under him. This keeps the setup card and the connection
+// line honest without touching a form he is filling in: the full render is skipped while the settings tab is open.
+async function refreshQuiet(){
+  if(!state||document.getElementById('app').classList.contains('hide'))return;
+  let next; try{next=await api('/ui/api/state')}catch(e){return}
+  state=next;
+  const settingsOpen=[...document.querySelectorAll('[data-p]')].some(s=>s.dataset.p==='settings'&&!s.classList.contains('hide'));
+  if(settingsOpen){setupRender();const h=state.health||{};const pill=document.querySelector('#statusKv span:nth-child(2)');
+    if(pill)pill.innerHTML=h.databaseConfigured?(h.databaseOk?'<span class="pill ok">متصلة</span>':'<span class="pill bad">فشل الاتصال</span>'):'<span class="pill bad">غير مضبوطة</span>';}
+  else render();
+}
+setInterval(refreshQuiet,15000);
 </script>
 </body></html>
