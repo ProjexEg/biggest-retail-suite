@@ -40,7 +40,14 @@ const brandOf=t=>String((t&&t.header&&t.header[0])||'BIGGEST').trim();
 // A stored footer often reads "شكرًا لزيارتكم BIGGEST". The logo already says BIGGEST, so the name is taken out of the
 // line rather than the line being dropped: the customer still reads the thank-you, once, without the wordmark twice.
 const footerLine=(x,t)=>{const brand=brandOf(t);let v=String(x||'');if(brand)v=v.replace(new RegExp('(^|\\s)'+brand.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=\\s|$)','gi'),' ');return v.replace(/\s{2,}/g,' ').trim();};
-function put(c,s,x,y){c.direction=isAr(s)?'rtl':'ltr';c.fillText(s,x,y);}
+// A printed line can mix a Latin code with Arabic size and colour: «0011-02-L - L - كحلي». Inside a right-to-left run
+// the bidi algorithm moves the code's last part to the front, so the roll read «L-0011-02». Each Latin run is wrapped as
+// its own left-to-right island (LRI … PDI), which no neighbouring Arabic can reorder. The characters are invisible and
+// do not print; they only tell the shaper where a code starts and ends.
+// The run may carry the separators a code or a number uses (0011-02-L, 1,525, 2026-12-18), but never starts or ends
+// with one, so a number stays one island and is not split around its comma.
+const isolate=s=>String(s==null?'':s).replace(/[A-Za-z0-9](?:[A-Za-z0-9._\-\/:,]*[A-Za-z0-9])?/g,r=>'\u2066'+r+'\u2069');
+function put(c,s,x,y){const t=isolate(s);c.direction=isAr(s)?'rtl':'ltr';c.fillText(t,x,y);}
 function wrap(c,text,maxWidth){const words=String(text||'').split(/\s+/);const out=[];let line='';for(const w of words){const next=line?line+' '+w:w;if(c.measureText(next).width<=maxWidth||!line){line=next;}else{out.push(line);line=w;}}if(line)out.push(line);return out.length?out:[''];}
 function draw(L,W,M){const measure=document.createElement('canvas').getContext('2d');measure.font='600 18px "Segoe UI",Tahoma,Arial';
 const fitted=[];for(const o of L){if(o.t==='item'){for(const part of wrap(measure,o.x,W-2*M))fitted.push({t:'item',x:part});}else fitted.push(o);}

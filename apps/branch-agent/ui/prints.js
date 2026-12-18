@@ -24,6 +24,8 @@ window.PRINTS = (function () {
     whatsapp: 'واتساب', whatsapp_business: 'واتساب', instagram: 'إنستجرام', facebook: 'فيسبوك', messenger: 'ماسنجر',
     tiktok: 'تيك توك', snapchat: 'سناب شات', google: 'جوجل', youtube: 'يوتيوب', telegram: 'تليجرام',
     branch: 'الفرع', shop: 'الفرع', pos: 'الفرع', office: 'المكتب', console: 'المكتب', phone: 'تليفون', call: 'تليفون',
+    // A purchase receipt names where the goods came in from, not a campaign.
+    supplier: 'مورد', warehouse: 'المخزن', purchase: 'شراء', transfer: 'تحويل', return: 'مرتجع', count: 'جرد',
   };
   function sourceLabel(source) {
     const value = String(source == null ? '' : source).trim();
@@ -85,6 +87,7 @@ window.PRINTS = (function () {
         ['إجمالي المرتجع', money(lines.reduce((sum, line) => sum + Number(line.refund_minor || 0), 0))],
       ],
       columns: ['الصنف', 'الكود', 'المقاس', 'اللون', 'الكمية', 'قيمة المرتجع'],
+      ltrColumns: [1],
       rows: lines.map((line) => [
         line.variants?.models?.name || '—', line.variants?.sku || '—', line.variants?.size || '—',
         line.variants?.color_name || '—', num(line.quantity), money(line.refund_minor),
@@ -103,11 +106,12 @@ window.PRINTS = (function () {
         ['رقم التوريد', row.document_no || '—'],
         ['المورد', row.supplier_name || '—'],
         ['التاريخ', date(row.occurred_at)],
-        ['المصدر', row.source || '—'],
+        ['المصدر', sourceLabel(row.source)],
         ['المستلم', row.cashier_name || '—'],
         ['الإجمالي', money(row.total_cost_minor)],
       ],
       columns: ['الكود', 'الكمية', 'تكلفة الوحدة', 'الإجمالي'],
+      ltrColumns: [0],
       rows: lines.map((line) => [line.sku || '—', num(line.quantity), money(line.unit_cost_minor), money(Number(line.quantity || 0) * Number(line.unit_cost_minor || 0))]),
       footer: 'توقيع المورد ____________________        توقيع المستلم ____________________',
     });
