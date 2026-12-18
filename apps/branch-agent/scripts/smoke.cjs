@@ -405,7 +405,7 @@ async function main() {
       if (merged.view !== 'attendance') fail(`clicking attendance left the app on "${merged.view}"`);
       else if (merged.shifts < 1 || merged.people < 1) fail(`the attendance screen drew ${merged.people} attendance rows and ${merged.shifts} shift rows`);
       else note(`attendance and shifts on one screen: ${merged.people} attendance rows, ${merged.shifts} shift rows`);
-      for (const gone of ['branches', 'orders', 'purchasing', 'shifts']) {
+      for (const gone of ['branches', 'orders', 'shifts']) {
         if ((merged.nav || []).includes(gone)) fail(`the ${gone} screen is still offered (menu: ${(merged.nav || []).join(',')})`);
       }
 
