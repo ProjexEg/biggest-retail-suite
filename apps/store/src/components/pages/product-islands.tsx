@@ -14,7 +14,7 @@ export function ProductMedia({ images, name, badge }: { images: string[]; name: 
   const [imageIndex, setImageIndex] = useState(0);
   return <div className="product-detail-gallery">
     <div className="product-thumbs">{images.map((src, i) => <button key={src} className={imageIndex === i ? 'active' : ''} onClick={() => setImageIndex(i)}><img src={src} alt={`${name} ${i + 1}`} loading="lazy"/></button>)}</div>
-    <div className="product-main-image"><Image src={images[imageIndex] || images[0]} alt={name} fill priority={imageIndex === 0} sizes="(max-width:760px) 100vw, 42vw" style={{ objectFit: 'cover' }}/><span>{badge || 'BIGGEST COLLECTION'}</span></div>
+    <div className="product-main-image"><Image src={images[imageIndex] || images[0]} alt={name} fill priority={imageIndex === 0} sizes="(max-width:760px) 100vw, 42vw" style={{ objectFit: 'contain' }}/><span>{badge || 'BIGGEST COLLECTION'}</span></div>
   </div>;
 }
 
