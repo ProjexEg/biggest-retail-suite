@@ -35,6 +35,7 @@ pre{background:#111c15;color:#cfe3d5;padding:14px;border-radius:12px;max-height:
     <nav id="tabs"><button data-t="status" class="on">الحالة</button><button data-t="backups">النسخ الاحتياطية</button><button data-t="settings">الإعدادات</button><button data-t="logs">السجل</button></nav>
     <section data-p="status">
       <div class="card" id="setupCard"><h3>التهيئة الأولى</h3><div id="setupRows" class="kv"></div><div id="setupFoot" style="margin-top:10px"></div></div>
+      <div id="keyOnce"></div>
       <div class="card"><h3>حالة الجهاز</h3><div class="kv" id="statusKv"></div></div>
       <div class="card"><h3>النسخة المحلية من قاعدة البيانات</h3>
         <p style="color:var(--mut);margin-top:0">نسخة كاملة من قاعدة البيانات السحابية على هذا الجهاز، ثم كل تغيير بعدها. بها يشتغل السيرفر بدون إنترنت. تحتاج رابط القاعدة السحابية ومفتاح تشفير النسخ، وبعد أول نسخة كاملة تُؤخذ نسخة مشفّرة تلقائيًا لأن الجهاز يحمل بيانات العملاء.</p>
@@ -124,7 +125,7 @@ function setupRender(){
  const rows=[
   ['قاعدة البيانات المحلية',dbReady?'<span class="pill ok">متصلة</span>':'<span class="pill bad">غير مضبوطة</span><small style="color:var(--mut)"> ثبّت PostgreSQL على نفس الجهاز — البرنامج بيلاقيه لوحده على 127.0.0.1 — أو اكتب الرابط في الإعدادات.</small>'],
   ['أدوات PostgreSQL (pg_dump و pg_restore)',toolsReady?'<span class="pill ok">جاهزة</span>':'<span class="pill bad">غير موجودة</span><small style="color:var(--mut)"> ثبّت PostgreSQL كامل (فيه الأدوات)، أو حدّد مسار pg_dump.exe في الإعدادات — pg_restore لازم يكون جنبه.</small>'],
-  ['مفتاح التشفير ورمز الـ API',keysReady?'<span class="pill ok">اتولّدوا تلقائي</span><small style="color:var(--mut)"> محفوظين على الجهاز. احتفظ بالمفتاح لو هتسترجع النسخ على جهاز تاني.</small>':'<span class="pill bad">غير مضبوطين</span>'],
+  ['مفتاح التشفير ورمز الـ API',keysReady?'<span class="pill ok">اتولّدوا تلقائي</span><small style="color:var(--mut)"> محفوظين على الجهاز.</small><button class="btn" id="keepKey" style="margin-inline-start:8px">احتفظ بمفتاح التشفير</button>':'<span class="pill bad">غير مضبوطين</span>'],
   ['مكان النسخ الاحتياطي',`<span dir="ltr" style="color:var(--ok)">${esc(h.backupPath||c.backupDir||'')}</span><small style="color:var(--mut)"> بيتغيّر من تاب الإعدادات.</small>`],
   ['أول نسخة احتياطية',backupReady?`<span class="pill ok">موجودة</span><small style="color:var(--mut)"> ${new Date(h.lastBackupAt).toLocaleString('ar-EG')}</small>`:'<span class="pill bad">لسه مفيش</span><button class="btn" id="firstBackup" style="margin-inline-start:8px">اعملها دلوقتي</button>'],
   ['حساب مسؤول السيرفر',signedIn?'<span class="pill ok">مسجل</span>':'<span class="pill bad">غير مسجل</span><small style="color:var(--mut)"> سجّل بحسابك من تاب الحساب فوق — ده اللي بيبعت تنبيهات النسخ للإدارة.</small>'],
@@ -135,6 +136,12 @@ function setupRender(){
   ? '<span class="pill ok">كل حاجة جاهزة — النسخ الاحتياطي شغال</span>'
   : `<span class="pill ${done>0?'ok':'bad'}">${done} من 4 خطوات جاهزة</span> <small style="color:var(--mut)">اللي مكتوب جنبه مطلوب محتاج خطوة واحدة منك، والباقي البرنامج بيعمله لوحده.</small>`;
  const b=$('#firstBackup'); if(b) b.onclick=async()=>{b.disabled=true;b.textContent='جارٍ النسخ…';try{await api('/ui/api/backup',{method:'POST',body:{label:'daily'}});say('اتعملت نسخة احتياطية.');await load()}catch(e){say(e.message,'bad');b.disabled=false;b.textContent='اعملها دلوقتي'}};
+ const k=$('#keepKey'); if(k) k.onclick=async()=>{k.disabled=true;try{const r=await api('/ui/api/backup-key/export',{method:'POST'});
+  $('#keyOnce').innerHTML=`<div class="card" style="border-color:#a5601a"><h3>مفتاح التشفير — يتعرض مرة واحدة</h3>
+   <p style="color:var(--mut);margin:0 0 8px">من غير المفتاح ده ملفات النسخ الاحتياطية مفتوحة ولا ليها معنى. لو القرص ده باظ، النسخ موجودة ومش هتتقرا. احفظه على فلاشة أو في مكان تاني غير الجهاز ده.</p>
+   <div class="kv"><span>المفتاح</span><span><code dir="ltr" style="user-select:all">${esc(r.key)}</code></span><span>الملف</span><span dir="ltr">${esc(r.file)}</span></div>
+   <p style="color:var(--mut);margin:8px 0 0">الملف اتحفظ في نفس مجلد النسخ — انقله لمكان تاني، ومتسيبهوش هناك.</p></div>`;
+  say('اتحفظ ملف المفتاح: '+r.file)}catch(e){say(e.message,'bad')}finally{k.disabled=false}};
 }
 function render(){setupRender();replicaRender();const h=state.health||{},c=state.config;
  $('#statusKv').innerHTML=[['الاتصال بالقاعدة',h.databaseConfigured?(h.databaseOk?'<span class="pill ok">متصلة</span>':'<span class="pill bad">فشل الاتصال</span>'):'<span class="pill bad">غير مضبوطة</span>'],
