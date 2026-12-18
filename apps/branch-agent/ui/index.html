@@ -310,7 +310,7 @@ table.grid tr:last-child td{border-bottom:0}
     </section>
 
     <section id="modelsView" class="hidden">
-      <div class="card"><div class="card-head"><h2>المنتجات والصور</h2><small id="modelsMeta">كتالوج الجهاز</small><button class="btn small" id="modelsReload">تحديث</button></div>
+      <div class="card"><div class="card-head"><h2>المنتجات والصور</h2><small id="modelsMeta">كتالوج الجهاز</small><div class="row-actions"><button class="btn small" id="modelsNew">منتج جديد</button><button class="btn small" id="modelsReload">تحديث</button></div></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row"><label class="search-box"><span>⌕</span><input id="modelsSearch" placeholder="ابحث بكود الموديل أو الاسم…"/></label></div></div>
         <div class="card-body"><div class="models-grid" id="modelsGrid"></div></div>
         <div class="pager" id="modelsPager"></div></div>
@@ -330,7 +330,7 @@ table.grid tr:last-child td{border-bottom:0}
           <div class="row-actions" style="margin-top:10px"><button class="btn primary" id="purchasingSave">حفظ المستند</button></div>
           <div id="purchasingHint" class="notice" style="display:none"></div></div></div>
       <div class="card"><div class="card-head"><h2>المستندات المسجلة</h2><small>التوريدات ومرتجعات المورد والجرد، من بيانات الموقع</small><button class="btn small" id="purchasesReload">تحديث</button></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>المستند</th><th>النوع</th><th>المورد / السبب</th><th>القطع</th><th>التاريخ</th></tr></thead><tbody id="purchasesList"></tbody></table></div></div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>المستند</th><th>النوع</th><th>المورد أو سبب الجرد</th><th>القطع</th><th>التاريخ</th></tr></thead><tbody id="purchasesList"></tbody></table></div></div>
     </section>
 
     <section id="stockView" class="hidden">
@@ -539,7 +539,10 @@ table.grid tr:last-child td{border-bottom:0}
   <label class="field"><span>السعر (ج.م)</span><input id="mdPrice" inputmode="decimal"/></label>
   <label class="field"><span>السعر قبل الخصم (اختياري)</span><input id="mdCompare" inputmode="decimal" placeholder="سيبه فاضي لو مفيش خصم"/></label>
   <label class="field"><span>الوصف</span><textarea id="mdDescription" rows="3" maxlength="5000"></textarea></label>
+  <label class="field" id="mdCodeRow"><span>كود الموديل</span><input id="mdCode" dir="ltr" maxlength="40" placeholder="M-105"/></label>
   <label class="field"><span>منشور على الموقع</span><select id="mdPublished"><option value="1">منشور</option><option value="0">مخفي</option></select></label>
+  <label class="field" id="mdSizesRow"><span>المقاسات (بفاصلة)</span><input id="mdSizesInput" dir="ltr" placeholder="S, M, L, XL"/></label>
+  <label class="field" id="mdColorsRow"><span>الألوان (بفاصلة)</span><input id="mdColorsInput" placeholder="أسود, أبيض"/></label>
   <div id="mdSizes"></div>
   <div id="mdHint" class="notice" style="display:none"></div>
 </div>

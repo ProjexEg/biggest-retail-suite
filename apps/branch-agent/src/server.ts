@@ -1067,6 +1067,37 @@ app.post('/v1/catalog/models/:id/images', async (req, res) => {
   res.json({ ok: failed.length === 0, saved, failed });
 });
 
+/**
+ * A new product. The office creates one through its own function with the size x colour matrix, so the same rules
+ * apply here: a code, a name, a price, and the variants it makes. Nothing is written twice.
+ */
+app.post('/v1/catalog/models', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const body = (req.body || {}) as any;
+  const code = String(body.code || '').trim().toUpperCase().slice(0, 40);
+  const name = String(body.name || '').trim().slice(0, 160);
+  const priceMinor = Number(body.price_minor);
+  const sizes = [...new Set((Array.isArray(body.sizes) ? body.sizes : []).map((size: any) => String(size).trim().toUpperCase()).filter(Boolean))].slice(0, 30);
+  const colors = [...new Set((Array.isArray(body.colors) ? body.colors : []).map((color: any) => String(color).trim()).filter(Boolean))].slice(0, 20);
+  if (code.length < 2 || name.length < 2) return res.status(400).json({ error: 'MODEL_INCOMPLETE', message: 'كود الموديل والاسم مطلوبين.' });
+  if (!Number.isInteger(priceMinor) || priceMinor < 1) return res.status(400).json({ error: 'MODEL_PRICE_INVALID', message: 'السعر لازم يكون أكبر من صفر.' });
+  if (!sizes.length || !colors.length) return res.status(400).json({ error: 'MODEL_MATRIX_EMPTY', message: 'أضف مقاسًا ولونًا واحدًا على الأقل.' });
+  if (sizes.length * colors.length > 500) return res.status(400).json({ error: 'MODEL_MATRIX_TOO_BIG', message: 'عدد المتغيرات يتجاوز 500.' });
+  try {
+    const created = await rpc('create_model_with_variants', {
+      p_code: code, p_name: name, p_price_minor: priceMinor,
+      p_description: String(body.description || '').trim() || null,
+      p_category: null,
+      p_variants: sizes.flatMap((size) => colors.map((colorName) => ({ size, colorName }))),
+    }, session.accessToken);
+    res.json({ ok: true, model: created });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
+});
+
 app.get('/v1/catalog/search', async (req, res) => {
   const text = String(req.query.q || '').trim().slice(0, 80);
   if (!text) return res.json([]);

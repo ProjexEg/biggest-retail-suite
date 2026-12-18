@@ -412,6 +412,18 @@ window.OFFICE = (function () {
   }
 
   // --- stock -----------------------------------------------------------------------------
+  // Two different states, two different sentences. A search that matches nothing is not an empty warehouse, and
+  // telling a person to record an intake to explain a filter is how a balance gets corrupted.
+  function stockEmptyRow() {
+    const searched = ($('stockSearch')?.value || '').trim();
+    const size = ($('stockSize')?.value || '').trim();
+    if (searched || size) {
+      const what = [searched, size].filter(Boolean).join(' · ');
+      return `<tr><td colspan="7"><div class="empty"><b>مفيش صنف مطابق للبحث ده</b>«${esc(what)}» مش لاقي حاجة في مخزنك.<br><button class="btn small" style="margin-top:9px" id="stockClearFilters">إلغاء البحث</button></div></td></tr>`;
+    }
+    return '<tr><td colspan="7"><div class="empty"><b>مفيش أرصدة لسه</b>الأرصدة بتظهر هنا بعد أول استلام أو جرد يتسجل على المخزن.</div></td></tr>';
+  }
+
   async function loadStock(force) {
     const meta = await fetchMirror('stock', { refresh: force });
     // This screen is only the signed-in account's own location, whether it is a branch or warehouse.
@@ -433,16 +445,21 @@ window.OFFICE = (function () {
     const slice = renderPaged('stockList', sortRows('stockList', filtered), (row) => {
       const variant = row.variants || {};
       const available = P.availableUnits(row);
+      // Numbers right, text left, and a long name kept on one line with the whole of it on hover: a row that grows
+      // to five lines because one product has a long name is a row a person cannot scan.
+      const model = variant.models?.name || '—';
       return `<tr class="${Number(row.on_hand || 0) <= 0 ? 'row-alert' : ''}">
-        <td>${esc(row.locations?.name || locationName)}</td>
+        <td class="clamp" title="${esc(row.locations?.name || locationName)}">${esc(row.locations?.name || locationName)}</td>
         <td><span class="code">${esc(variant.sku || '—')}</span></td>
-        <td>${esc(variant.models?.name || '—')}</td>
+        <td class="clamp" title="${esc(model)}">${esc(model)}</td>
         <td>${esc(variant.size || '—')} / ${esc(variant.color_name || '—')}</td>
-        <td>${Number(row.on_hand || 0) < 0 ? `<span class="state red">${Number(row.on_hand)} · رصيد سالب</span>` : Number(row.on_hand || 0)}</td>
-        <td>${Number(row.reserved || 0)}</td>
-        <td>${available <= 0 ? '<span class="state red">نفد</span>' : available <= 3 ? `<span class="state amber">${available}</span>` : `<span class="state green">${available}</span>`}</td>
+        <td class="num">${Number(row.on_hand || 0) < 0 ? `<span class="state red">${Number(row.on_hand)} · رصيد سالب</span>` : Number(row.on_hand || 0)}</td>
+        <td class="num">${Number(row.reserved || 0)}</td>
+        <td class="num">${available <= 0 ? '<span class="state red">نفد</span>' : available <= 3 ? `<span class="state amber">${available}</span>` : `<span class="state green">${available}</span>`}</td>
       </tr>`;
-    }, '<tr><td colspan="7"><div class="empty"><b>لا توجد أرصدة</b>تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون.</div></td></tr>', () => loadStock(false).catch(() => {}));
+    }, stockEmptyRow(), () => loadStock(false).catch(() => {}));
+    const clearFilters = $('stockClearFilters');
+    if (clearFilters) clearFilters.onclick = () => { $('stockSearch').value = ''; if ($('stockSize')) $('stockSize').value = ''; loadStock(false).catch(() => {}); };
     bindFilters('stock', () => loadStock(false).catch(() => {}));
   }
 

@@ -179,9 +179,54 @@ window.PARITY = (function () {
   // overwrite, and a refusal is never silent.
   let editing = null;
 
+  function setCreateMode(on) {
+    ['mdCodeRow', 'mdSizesRow', 'mdColorsRow'].forEach((id) => { const row = $(id); if (row) row.classList.toggle('hidden', !on); });
+    const del = $('mdDelete'); if (del) del.classList.toggle('hidden', on);
+  }
+
+  async function openCreate() {
+    editing = { id: null, loaded: null, create: true };
+    $('modelDialogTitle').textContent = 'منتج جديد';
+    $('mdName').value = '';
+    $('mdPrice').value = '';
+    $('mdCompare').value = '';
+    $('mdDescription').value = '';
+    $('mdPublished').value = '1';
+    $('mdCode').value = '';
+    $('mdSizesInput').value = '';
+    $('mdColorsInput').value = '';
+    $('mdSizes').innerHTML = '';
+    hint($('mdHint'), '');
+    setCreateMode(true);
+    ['mdPrice', 'mdCompare'].forEach((id) => { const field = $(id); if (field) field.closest('.field')?.classList.remove('hidden'); });
+    document.getElementById('modelDialog').classList.add('open');
+  }
+
+  async function saveCreate() {
+    const box = $('mdHint');
+    const code = ($('mdCode').value || '').trim().toUpperCase();
+    const name = ($('mdName').value || '').trim();
+    const price = Math.round((Number(String($('mdPrice').value).replace(',', '.')) || 0) * 100);
+    const sizes = ($('mdSizesInput').value || '').split(',').map((value) => value.trim()).filter(Boolean);
+    const colors = ($('mdColorsInput').value || '').split(',').map((value) => value.trim()).filter(Boolean);
+    if (code.length < 2 || name.length < 2) return hint(box, 'اكتب كود الموديل واسمه.', true);
+    if (!price) return hint(box, 'اكتب سعر المنتج.', true);
+    if (!sizes.length || !colors.length) return hint(box, 'اكتب مقاسًا ولونًا واحدًا على الأقل.', true);
+    const button = $('mdSave');
+    button.disabled = true;
+    try {
+      await request('/v1/catalog/models', { method: 'POST', body: JSON.stringify({ code, name, price_minor: price, description: $('mdDescription').value, sizes, colors }) });
+      closeEditor();
+      message('اتضاف المنتج ' + code + '.');
+      await loadModels();
+    } catch (error) { hint(box, error.message || 'تعذر إضافة المنتج.', true); }
+    finally { button.disabled = false; }
+  }
+
   async function openEditor(model) {
     if (!model) return;
-    editing = { id: model.id, loaded: null };
+    editing = { id: model.id, loaded: null, create: false };
+    setCreateMode(false);
     $('modelDialogTitle').textContent = model.name || 'تعديل المنتج';
     $('mdName').value = model.name || '';
     $('mdPrice').value = (Number(model.price_minor || 0) / 100).toFixed(2);
@@ -215,10 +260,12 @@ window.PARITY = (function () {
 
   function closeEditor() {
     document.getElementById('modelDialog').classList.remove('open');
+    setCreateMode(false);
     editing = null;
   }
 
   async function saveEditor() {
+    if (editing?.create) return saveCreate();
     if (!editing?.loaded) return;
     const button = $('mdSave');
     const box = $('mdHint');
@@ -559,6 +606,8 @@ window.PARITY = (function () {
     if (reloadPurchases && !reloadPurchases.dataset.wired) { reloadPurchases.dataset.wired = '1'; reloadPurchases.onclick = () => void loadPurchaseDocuments(); }
     const overviewReload = $('overviewReload');
     if (overviewReload && !overviewReload.dataset.wired) { overviewReload.dataset.wired = '1'; overviewReload.onclick = () => void loadOverview(); }
+    const modelsNew = $('modelsNew');
+    if (modelsNew && !modelsNew.dataset.wired) { modelsNew.dataset.wired = '1'; modelsNew.onclick = () => void openCreate(); }
     const modelsReload = $('modelsReload');
     if (modelsReload && !modelsReload.dataset.wired) { modelsReload.dataset.wired = '1'; modelsReload.onclick = () => void loadModels(); }
     const modelsSearch = $('modelsSearch');
