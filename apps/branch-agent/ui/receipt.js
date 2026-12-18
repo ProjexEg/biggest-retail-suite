@@ -110,7 +110,9 @@ for(const x of sale.lines){
   // The quantity, the price the piece was charged at and the line amount, so nobody multiplies a line total by the
   // quantity. The discount is not repeated under every item: it is one figure at the bottom, where it belongs.
   const unit=chargedOf(x);
-  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(unit)+' = '+fmt(unit*Number(x.quantity))});
+  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(unit)+' = '+fmt(unit*Number(x.quantity)-Number(x.discount_minor||0)*Number(x.quantity))});
+  // A cashier's discount on this line is named here, or the row's own arithmetic reads wrong on the paper.
+  if(Number(x.discount_minor||0)>0)a({t:'note',x:'خصم '+fmt(x.discount_minor)});
 }
 // One discount on the roll too: what the pieces cost before it, then the single figure the offer and the cashier's own
 // discount make together. A sale with no discount prints no row, exactly as before.
