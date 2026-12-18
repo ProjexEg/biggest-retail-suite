@@ -355,7 +355,28 @@ ipcMain.handle('settings:save', (event, payload) => {
   if (!settingsSenderOk(event)) return { ok: false, error: 'UNTRUSTED_RENDERER' };
   try {
     const fresh = settingsStore.load(app);
-    if (fresh.adminPinHash && !settingsStore.verifyPin(String(payload?.pin || ''), fresh.adminPinHash)) return { ok: false, error: 'رمز المسؤول غير صحيح.' };
+    // One counter for reading and writing: guessing the PIN is not cheaper just because it is the save button.
+    if (settingAttempts.until > Date.now()) return { ok: false, error: 'محاولات كثيرة، انتظر دقيقة.' };
+    if (fresh.adminPinHash) {
+      if (!settingsStore.verifyPin(String(payload?.pin || ''), fresh.adminPinHash)) {
+        if (++settingAttempts.count >= 5) { settingAttempts.until = Date.now() + 60000; settingAttempts.count = 0; }
+        return { ok: false, error: 'رمز المسؤول غير صحيح.' };
+      }
+      settingAttempts.count = 0;
+    } else {
+      // A machine with no PIN yet accepts exactly one thing: the PIN that creates it. Before this, the first person to
+      // open this screen could set a PIN and repoint cloudApiUrl and the device token in the same save, which handed
+      // them the branch's data. The screen already offers this as "إنشاء رمز المسؤول" with no other values.
+      const wanted = String(payload?.newPin || '');
+      if (wanted.length < 6) return { ok: false, error: 'الجهاز ده لسه من غير رمز مسؤول. حدّد رمزًا (6 خانات على الأقل) الأول.' };
+      const values = payload?.values || {};
+      const changed = Object.keys(values).filter((key) => {
+        const value = values[key];
+        if (value === undefined || value === null || value === '') return false;
+        return String(value) !== String(fresh?.[key] ?? '');
+      });
+      if (changed.length) return { ok: false, error: 'أول مرة: احفظ رمز المسؤول لوحده، وبعدها عدّل بقية الإعدادات.' };
+    }
     const next = settingsStore.validate(payload?.values || {}, fresh);
     // A folder change is applied on the next start, by copying, not by re-downloading anything.
     if (next.dataDir !== fresh.dataDir) next.pendingDataMove = { from: fresh.dataDir, to: next.dataDir };
