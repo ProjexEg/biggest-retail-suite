@@ -71,7 +71,8 @@ window.OFFICE = (function () {
   // The greeting follows the clock on this machine, in the shop's own time: a shop at five in the morning is not
   // having an evening. Split at noon, which is how the language does it.
   function greeting() {
-    const hour = new Date().getHours();
+    const reported = Number(window.__shopHour);
+    const hour = Number.isFinite(reported) && reported >= 0 && reported <= 23 ? reported : new Date().getHours();
     return hour >= 4 && hour < 12 ? 'صباح الخير، نبدأ البيع؟' : 'مساء الخير، نبدأ البيع؟';
   }
 
@@ -156,7 +157,9 @@ window.OFFICE = (function () {
     } else if (!open.includes(view)) setView(open.includes('overview') ? 'overview' : open[0]);
     hideAuth();
     await refreshSummaryQuiet();
-    await loadView(view);
+    // setView, not loadView: it paints the screen's own heading and the greeting too. Calling loadView alone left the
+    // static heading in the page - which is how a till at five in the morning still greeted the evening.
+    setView(view);
   }
 
   async function loadContext(force) {
@@ -373,7 +376,7 @@ window.OFFICE = (function () {
     $('workspace').classList.toggle('wide', next !== 'sell');
     const meta = MODULES[next] || MODULES.sell;
     $('pageEyebrow').textContent = meta.eyebrow;
-    $('pageTitle').textContent = meta.title;
+    $('pageTitle').textContent = next === 'sell' ? greeting() : meta.title;
     $('pageHint').textContent = meta.hint;
     void loadView(next);
   }

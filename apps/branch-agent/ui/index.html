@@ -582,6 +582,8 @@ function openDialog(id){$(id).classList.add('open')}function closeDialog(id){$(i
 document.addEventListener('click',e=>{const close=e.target.dataset?.close;if(close)closeDialog(close)});
 
 async function refreshSummary(){try{const d=await request('/v1/summary');
+    // The shop's own hour, so a greeting follows the counter's morning and not the browser's time zone.
+    if (typeof d.shopHour === 'number') window.__shopHour = d.shopHour;
     // A till that was killed mid-sale says so once, in Arabic, on the first screen after it starts.
         // A PC whose clock is wrong puts sales in the wrong day: say it, and say that the time is corrected.
     if(d.clockSkewMinutes&&!window.__clockShown){window.__clockShown=true;const bar=document.createElement('div');bar.id='clockBar';const late=d.clockSkewMinutes>0;bar.innerHTML=`<span>ساعة الجهاز ${late?'متأخرة':'متقدمة'} ${Math.abs(d.clockSkewMinutes)} دقيقة عن السيرفر. وقت تسجيل البيع بيتصحح لوحده، لكن صلّح ساعة الجهاز عشان التقارير تطلع مظبوطة.</span><button type="button" aria-label="إغلاق">×</button>`;document.body.appendChild(bar);bar.querySelector('button').onclick=()=>bar.remove()}

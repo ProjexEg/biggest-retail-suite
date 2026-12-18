@@ -345,6 +345,7 @@ function localRowsFor(table: string): any[] {
     return rows.map((row) => {
       const v = (variant.get(row.variant_id) as any) || {};
       return {
+        id: `${row.variant_id}:${row.location_id}`,
         variant_id: row.variant_id,
         location_id: row.location_id,
         on_hand: row.on_hand,
@@ -378,9 +379,12 @@ async function serveMirror(req: express.Request, res: express.Response, table: '
   if (refresh.ok && session.accessToken && pendingReplayCount() > 0) void replayNow(session).catch(() => null);
   const local = localRowsFor(table);
   const mirrored = readMirror(table) as any[];
-  // The branch's own rows win: a sale made here is in front of the copy even before the cloud has it.
-  const seen = new Set(local.map((row) => String(row.id)));
-  const rows = local.concat(mirrored.filter((row) => !seen.has(String(row.id))));
+  // The branch's own rows win: a sale made here is in front of the copy even before the cloud has it. A balance has
+  // no id of its own - it is a quantity per item per place - so it is matched on that pair, or the same shelf appears
+  // twice, once from the device and once from the copy.
+  const keyOf = (row: any) => (table === 'balances' ? `${row.variant_id}:${row.location_id}` : String(row.id));
+  const seen = new Set(local.map(keyOf));
+  const rows = local.concat(mirrored.filter((row) => !seen.has(keyOf(row))));
   const age = mirrorAge();
   if (!rows.length && !refresh.ok) {
     return res.status(503).json({ error: 'MIRROR_EMPTY', message: 'مفيش نسخة محفوظة من البيانات دي على الجهاز، والإنترنت مش متاح. اتصل بالنت مرة واحدة.', fetchedAt: age.fetchedAt, ageMs: age.ageMs, lastError: age.error });
@@ -862,7 +866,10 @@ app.get('/v1/summary', (_req, res) => {
     : (db.prepare("select value from sync_state where key='bootstrapped'").get() as any)?.value === '1'
       ? 'مفيش أي صنف ليه رصيد للبيع من غير إنترنت — لو النت قطع الكاشير مش هيقدر يبيع. اطلب من الإدارة تنزيل كوتة الفرع.'
       : null;
-  res.json({ today: { ...today, voids: Number(voidsToday.n), voidedMinor: Number(voidsToday.total_minor) }, pending: Number(pending.n), failed: Number(failed.n), blocked: Number(blocked.n), shift, products: Number(products.n), flagged: Number(flagged.n), deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured', recovery: bootRecovery, clockSkewMinutes: clock.skewMinutes(), syncIssues, quotaWarning });
+  // The shop's hour, from the shop's own clock correction: a greeting must follow the counter's morning, not the
+  // browser's idea of the time zone.
+  const shopHour = new Date(Date.now() + clock.offsetMs()).getHours();
+  res.json({ shopHour, today: { ...today, voids: Number(voidsToday.n), voidedMinor: Number(voidsToday.total_minor) }, pending: Number(pending.n), failed: Number(failed.n), blocked: Number(blocked.n), shift, products: Number(products.n), flagged: Number(flagged.n), deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured', recovery: bootRecovery, clockSkewMinutes: clock.skewMinutes(), syncIssues, quotaWarning });
 });
 
 /**
