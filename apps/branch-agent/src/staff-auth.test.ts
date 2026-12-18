@@ -71,3 +71,9 @@ test('an inactive account is refused even with the switch open', () => {
 test('a company-wide account with no branch is let in, as it always was', () => {
   assert.deepEqual(signInAllowed({ active: true, profileBranch: null, deviceBranch: 'branch-a', allowAny: false }), { ok: true });
 });
+
+test('a PC that is not set to a branch turns a branch account away instead of accepting anyone', () => {
+  assert.deepEqual(signInAllowed({ active: true, profileBranch: 'branch-b', deviceBranch: '', allowAny: false }), { ok: false, error: 'BRANCH_NOT_SET' });
+  // With the trial switch open the account is let in anyway: that is what the switch is for.
+  assert.deepEqual(signInAllowed({ active: true, profileBranch: 'branch-b', deviceBranch: '', allowAny: true }), { ok: true });
+});

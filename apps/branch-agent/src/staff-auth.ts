@@ -196,11 +196,14 @@ async function loadPermissions(accessToken: string, userId: string, profile: any
  * program turns that rule off for a while ("any active account"), and any active account in its own company may look
  * around. An inactive account is refused either way - the switch is about which branch, never about who is still hired.
  */
-export function signInAllowed(input: { active?: boolean | null; profileBranch?: string | null; deviceBranch?: string | null; allowAny?: boolean }): { ok: true } | { ok: false; error: 'ACCOUNT_INACTIVE' | 'WRONG_BRANCH' } {
+export function signInAllowed(input: { active?: boolean | null; profileBranch?: string | null; deviceBranch?: string | null; allowAny?: boolean }): { ok: true } | { ok: false; error: 'ACCOUNT_INACTIVE' | 'WRONG_BRANCH' | 'BRANCH_NOT_SET' } {
   if (input.active === false) return { ok: false, error: 'ACCOUNT_INACTIVE' };
   if (input.allowAny) return { ok: true };
   const deviceBranch = String(input.deviceBranch || '');
   const profileBranch = String(input.profileBranch || '');
+  // A PC with no branch of its own is not a licence for every branch: it used to accept an account from any branch at
+  // all, so a machine that was never set up could trade as anyone. It says so and waits to be set up.
+  if (!deviceBranch && profileBranch) return { ok: false, error: 'BRANCH_NOT_SET' };
   if (deviceBranch && profileBranch && profileBranch !== deviceBranch) return { ok: false, error: 'WRONG_BRANCH' };
   return { ok: true };
 }

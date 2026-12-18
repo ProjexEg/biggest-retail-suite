@@ -703,12 +703,14 @@ window.OFFICE = (function () {
     const totalPages = Math.max(1, Math.ceil(combined.length / state.size));
     if (state.page > totalPages) state.page = totalPages;
     const slice = combined.slice((state.page - 1) * state.size, state.page * state.size);
+    // The buttons below read their row out of the page that was drawn, so the number in the markup has to be the
+    // position on that page. It used to be the position in the whole list, and the moment a filter or a second page
+    // moved a row, "اعتماد" approved a different transfer - stock moving between branches on the wrong document.
+    const visible = slice.filter((entry) => entry.row).map((entry) => entry.row);
     $('transfersList').innerHTML = slice.length
-      ? slice.map((entry) => (entry.queued ? queuedHtml(entry.queued) : rowHtml(entry.row, entry.index))).join('')
+      ? slice.map((entry) => (entry.queued ? queuedHtml(entry.queued) : rowHtml(entry.row, visible.indexOf(entry.row)))).join('')
       : '<tr><td colspan="7"><div class="empty"><b>لا توجد تحويلات</b>اطلب صنفًا من شاشة المخازن أو من زر «طلب تحويل جديد».</div></td></tr>';
     paintPager('transfersList', combined.length, () => loadTransfers().catch(() => {}));
-
-    const visible = slice.filter((entry) => entry.row).map((entry) => entry.row);
     $('transfersList').querySelectorAll('[data-view-transfer]').forEach((button) => { button.onclick = () => showTransfer(visible[Number(button.dataset.viewTransfer)]); });
     $('transfersList').querySelectorAll('[data-receive]').forEach((button) => { button.onclick = () => openReceiveDialog(visible[Number(button.dataset.receive)]); });
     bindFilters('transfers', () => loadTransfers().catch(() => {}));

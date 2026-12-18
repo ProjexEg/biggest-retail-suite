@@ -105,6 +105,9 @@ export async function ensureDeviceRegistered(session: StaffSession): Promise<{ r
     setMeta('device_registered_at', new Date().toISOString());
     // A machine that came from a provisioning bundle is enrolled-pending until this moment.
     setMeta('device_enrolment', 'enrolled');
+    // Events the old identity had refused go up again now that this PC is registered: 'rejected' was a dead end, and a
+    // machine that has just been enrolled is exactly when those sales can finally be accepted.
+    db.prepare("update outbox set status='pending', attempts=0, last_error=null, next_attempt_at=null where status='rejected'").run();
     process.env.BRANCH_DEVICE_ID = deviceId;
     process.env.BRANCH_DEVICE_TOKEN = token;
     if (!process.env.BRANCH_ID && deviceBranch) process.env.BRANCH_ID = deviceBranch;

@@ -696,7 +696,7 @@ function BranchProgramAccess({ db, profile, notify }: Props) {
     <ErrorLine text={err} />
     {open === null ? <p className="muted">جارٍ القراءة…</p> : <>
       {missing && <div className="notice" role="status">الإعداد ده لسه مش متفعّل على قاعدة البيانات (migration 0220 لسه ما اتطبّقتش). لحد ما تتطبّق، برنامج الفرع بيقبل حسابات الفرع بس.</div>}
-      {open && <div className="notice error" role="alert">الوضع <b>مفتوح</b> الآن: أي حساب نشط في الشركة يقدر يدخل برنامج الفرع. اقفله بعد التجربة.</div>}
+      {open && <div className="inline-error" role="alert" style={{ marginBottom: 12 }}>الوضع <b>مفتوح</b> الآن: أي حساب نشط في الشركة يقدر يدخل برنامج الفرع. اقفله بعد التجربة.</div>}
       <div className="form-grid stack-12">
         <label className="form-field"><span><input type="checkbox" checked={open} disabled={!isSuper || busy || missing} onChange={(e) => run(() => db.rpc('set_branch_program_any_account', { p_allow: e.target.checked }), e.target.checked ? 'تم فتح الوضع: أي حساب نشط في الشركة يقدر يدخل برنامج الفرع' : 'تم القفل: حسابات الفرع بس', load)} /> السماح بأي حساب على برنامج الفرع</span></label>
         <p className="form-hint">{isSuper ? 'الحسابات الموقوفة مرفوضة دايمًا. الفحص بيحصل وقت الدخول، فالجلسات المفتوحة لازم تخرج وتدخل تاني بعد التغيير.' : 'التعديل للسوبر أدمن فقط.'}</p>

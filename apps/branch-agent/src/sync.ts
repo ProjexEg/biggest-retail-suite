@@ -397,7 +397,9 @@ async function syncOnce(): Promise<boolean> {
     console.error('[sync]',(error as Error).message);
     setState('last_error',(error as Error).message.slice(0,500));
     setState('last_attempt',new Date().toISOString());
-    return true;
+    // Not "work was done": returning true here reset the backoff and re-armed the fast tick, so a branch that could
+    // not reach the website tried again every 15 seconds for as long as the outage lasted.
+    return false;
   } finally { running = false; }
 }
 

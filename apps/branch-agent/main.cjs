@@ -392,7 +392,9 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 920, minWidth: 900, minHeight: 650, show: false,
     autoHideMenuBar: true, icon: iconPath, backgroundColor: '#f4f5f2',
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs') },
+    // The page fetches each product picture from the local service (preload.cjs reads --branch-api). Without this the
+    // address was empty, every mediaUrl came back '', and the catalogue showed no pictures at all.
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs'), additionalArguments: [`--branch-api=${api}`] },
   });
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   win.once('ready-to-show', () => win.show());

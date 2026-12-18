@@ -181,7 +181,10 @@ db.exec(`create table if not exists sale_voids(id text primary key, sale_id text
 export const pendingCountPath = path.join(root, 'pending-count.txt');
 export function writePendingCountFile(): void {
   try {
-    const row = db.prepare("select count(*) n from cloud_outbox where status='pending'").get() as any;
+    // Two queues hold unsent work: `outbox` carries the till's own events (sales, returns, shifts) and `cloud_outbox`
+    // the transfers and requests queued against the website. Counting one of them told a shop "nothing pending" while
+    // its invoices were still on the PC, and the uninstaller then offered to delete them.
+    const row = db.prepare("select (select count(*) from outbox where status in ('pending','failed')) + (select count(*) from cloud_outbox where status='pending') n").get() as any;
     fs.writeFileSync(pendingCountPath, String(Number(row?.n) || 0));
   } catch { /* no number is better than a wrong one */ }
 }

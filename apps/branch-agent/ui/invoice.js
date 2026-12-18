@@ -46,7 +46,7 @@ window.INVOICE = (function () {
     const priceCell = (l) => (compareAt(l) > 0
       ? `<td class="c"><s class="was">${money(compareAt(l))}</s><br><b>${money(l.unitPriceMinor)}</b></td>`
       : `<td class="c">${money(l.unitPriceMinor)}</td>`);
-    const rows = inv.lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(l.sku || '—')}</td><td>${esc(l.name || '—')}</td><td class="c">${esc(l.size || '—')}</td><td class="c">${esc(l.color || '—')}</td><td class="c">${Number(l.quantity || 0)}</td>${priceCell(l)}<td class="c b">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0) * Number(l.quantity || 0))}</td></tr>`).join('');
+    const rows = inv.lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(l.sku || '—')}</td><td>${esc(l.name || '—')}</td><td class="c">${esc(l.size || '—')}</td><td class="c">${esc(l.color || '—')}</td><td class="c">${Number(l.quantity || 0)}</td>${priceCell(l)}<td class="c b">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0))}</td></tr>`).join('');
     // One discount on the paper, as the shop keeps one: what the pieces cost before it, the discount itself - the
     // offer and the cashier's own both inside it - and then the total.
     // Same rule as the console: the block must add up on its own. The old line subtracted only the offer, so a sale with
@@ -95,7 +95,7 @@ window.INVOICE = (function () {
 
   function receiptHtml(inv, companyName) {
     // On the roll an offer is a plain line under the name, not struck text: 9px struck type is unreadable on thermal.
-    const rows = inv.lines.map((l) => `<tr><td class="l"><span class="mono">${esc(l.sku || '')}</span><br><span class="sm">${esc(l.name || '')}${l.size ? ` · مقاس <span dir="ltr">${esc(l.size)}</span>` : ''}${l.color ? ' · ' + esc(l.color) : ''}</span>${compareAt(l) > 0 ? `<br><span class="sm">قبل العرض ${money(compareAt(l))}</span>` : ''}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0) * Number(l.quantity || 0))}${Number(l.discountMinor || 0) > 0 ? `<br><span class="sm">خصم ${money(l.discountMinor)}</span>` : ''}</td></tr>`).join('');
+    const rows = inv.lines.map((l) => `<tr><td class="l"><span class="mono">${esc(l.sku || '')}</span><br><span class="sm">${esc(l.name || '')}${l.size ? ` · مقاس <span dir="ltr">${esc(l.size)}</span>` : ''}${l.color ? ' · ' + esc(l.color) : ''}</span>${compareAt(l) > 0 ? `<br><span class="sm">قبل العرض ${money(compareAt(l))}</span>` : ''}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0))}${Number(l.discountMinor || 0) > 0 ? `<br><span class="sm">خصم ${money(l.discountMinor)}</span>` : ''}</td></tr>`).join('');
     const sums = totalsOf(inv.lines);
     const before = Math.max(sums.before, Number(inv.totalMinor || 0));
     const oneDiscount = Math.max(0, before - Number(inv.totalMinor || 0));

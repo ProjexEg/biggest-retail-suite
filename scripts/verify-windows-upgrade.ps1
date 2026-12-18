@@ -62,6 +62,11 @@ try {
       if ((Get-FileHash $file).Hash -ne (Get-FileHash $source.FullName).Hash) { throw "Packaged migration differs: $($source.Name)" }
     }
     Write-Host "All $($sourceMigrations.Count) source migrations match the installed files"
+    # USB printing runs this script through powershell.exe, which cannot read inside app.asar: it has to be a real file
+    # beside the executable. Without it every print on an installed copy fails with SPOOLER_FAILED.
+    $rawPrint = Join-Path $dir 'resources\scripts\raw-print.ps1'
+    if (-not (Test-Path $rawPrint -PathType Leaf)) { throw "Print script missing from the installed copy: $rawPrint" }
+    Write-Host 'Print script shipped beside the executable'
   }
 } finally {
   if (Test-Path $dir) {

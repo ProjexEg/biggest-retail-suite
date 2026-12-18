@@ -214,13 +214,29 @@ export function sendJob(bytes: Buffer, cfg: PrinterConfig): Promise<{ transport:
   });
 }
 
+/**
+ * Where raw-print.ps1 actually is. In the installed copy it ships as an extra resource beside the executable
+ * (resources/scripts/raw-print.ps1); a script inside app.asar cannot be run by powershell.exe at all, which is why it
+ * is not simply part of `files`. In the tree it sits next to dist.
+ */
+function rawPrintScript(): string {
+  const candidates = [
+    process.env.BRANCH_RAW_PRINT_SCRIPT || '',
+    path.join(path.dirname(process.execPath), 'resources', 'scripts', 'raw-print.ps1'),
+    path.join((process as any).resourcesPath || '', 'scripts', 'raw-print.ps1'),
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/raw-print.ps1'),
+  ].filter(Boolean);
+  for (const candidate of candidates) { try { if (fs.existsSync(candidate)) return candidate; } catch { /* next */ } }
+  return candidates[candidates.length - 1];
+}
+
 /** USB printers on a cashier PC are installed as Windows printer queues. The job is spooled in RAW
  * mode (datatype RAW) so the driver passes the ESC/POS bytes through untouched. */
 function sendWindowsQueue(bytes: Buffer, cfg: PrinterConfig): Promise<{ transport: string; bytes: number }> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'biggest-print-'));
   const jobPath = path.join(dir, 'receipt.bin');
   fs.writeFileSync(jobPath, bytes);
-  const script = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/raw-print.ps1');
+  const script = rawPrintScript();
   const cleanup = () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* temp dir only */ } };
   return new Promise((resolve, reject) => {
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Queue', cfg.queue, '-Path', jobPath], { windowsHide: true });

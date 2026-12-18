@@ -108,6 +108,7 @@ app.post('/v1/auth/login', async (req, res) => {
   if (online.error === 'INVALID_CREDENTIALS') return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'البريد أو كلمة المرور غير صحيحة.' });
   if (online.error === 'ACCOUNT_INACTIVE') return res.status(403).json({ error: 'ACCOUNT_INACTIVE', message: 'الحساب موقوف — كلم الإدارة.' });
   if (online.error === 'WRONG_BRANCH') return res.status(403).json({ error: 'WRONG_BRANCH', message: 'هذا الحساب مش تابع لفرع البرنامج.' });
+  if (online.error === 'BRANCH_NOT_SET') return res.status(403).json({ error: 'BRANCH_NOT_SET', message: 'الجهاز ده لسه مش متسجل على فرع. اضبط فرع الجهاز من الإعدادات الأول، وبعدها ادخل بأي حساب فرع.' });
   if (online.error === 'NO_PROFILE') return res.status(403).json({ error: 'NO_PROFILE', message: 'الحساب مالوش ملف موظف — كلم الإدارة.' });
   const cached = verifyCachedCredential(parsed.data.email, parsed.data.password);
   if (cached) { const refused = notATillAccount(cached.role); if (refused) return res.status(403).json(refused); }

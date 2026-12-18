@@ -146,9 +146,11 @@ export const createSale = db.transaction((input: SaleInput) => {
   }
   for (const payment of payments) insertPayment.run(crypto.randomUUID(), saleId, payment.method, payment.amountMinor, payment.reference || null);
   // Cash into the drawer, recorded the way the cloud records its cashbox movement.
-  const movement = db.prepare('insert into cash_movements(id,kind,amount_minor,reference_type,reference_id,created_at) values(?,?,?,?,?,?)');
+  const movement = db.prepare('insert into cash_movements(id,kind,amount_minor,reference_type,reference_id,created_at,shift_id) values(?,?,?,?,?,?,?)');
   for (const payment of payments) {
-    if (payment.method === 'cash') movement.run(crypto.randomUUID(), 'sale', Number(payment.amountMinor), 'sale', saleId, now);
+    // Without the shift the drawer's takings never reach that shift's report: the close-of-shift expected cash was
+    // short by every cash sale, because the refunds carried a shift id and the sales did not.
+    if (payment.method === 'cash') movement.run(crypto.randomUUID(), 'sale', Number(payment.amountMinor), 'sale', saleId, now, shiftId);
   }
   // A test hook, and only a test hook: it proves what a kill in the middle of writing a sale leaves
   // behind. Nothing in a shop sets it.

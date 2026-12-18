@@ -66,6 +66,12 @@
       "runAfterFinish": true,
       "include": "installer.nsh"
     },
-    "icon": "assets/brand/icon.png"
+    "icon": "assets/brand/icon.png",
+    "extraResources": [
+      {
+        "from": "scripts/raw-print.ps1",
+        "to": "scripts/raw-print.ps1"
+      }
+    ]
   }
 }
