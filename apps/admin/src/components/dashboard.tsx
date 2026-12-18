@@ -491,7 +491,7 @@ export default function Dashboard(){
       {error&&<div className="notice error" role="alert"><X size={16}/>{error}{loadFailed && <button type="button" className="secondary-action" onClick={()=>{setError('');void loadData()}}>إعادة التحميل</button>}<button type="button" aria-label="إخفاء الرسالة" onClick={()=>setError('')}><X size={14}/></button></div>}{success&&<div className="notice success"><Check size={16}/>{success}</div>}
       {allowed.length===0&&<section className="data-panel" style={{ padding: 20 }}><b>حسابك مفعّل، ومفيش شاشات مخصصة لدورك في لوحة الإدارة.</b><p className="form-hint" style={{ marginTop: 8 }}>دور «{(roleLabel||'')}» بيشتغل من التطبيق المخصص له. لو محتاج تشوف شاشة هنا، مدير النظام يضيفها لدورك من الصلاحيات.</p></section>}
       {allowed.length>0&&currentModule==='overview'&&<OverviewPanel db={db} role={profile.role} onNavigate={(k)=>go(k as ModuleKey)}/>}
-      {currentModule==='labels'&&<Labels variants={variants}/> }
+      {currentModule==='labels'&&<PanelBoundary name="labels"><Labels variants={variants}/></PanelBoundary> }
       {currentModule==='models'&&<ModelsPager page={modelPage} setPage={setModelPage} search={modelSearch} setSearch={setModelSearch} sort={modelSort} setSort={setModelSort} dir={modelDir} setDir={setModelDir} count={modelCount} size={24} busy={busy} loading={busy}/>}
       {currentModule==='models'&&<PanelBoundary name="product-catalog"><Models rows={filtered} categories={categories} busy={busy} showCreate={modelCreate} form={modelForm} setForm={setModelForm} actionIssue={error} onClose={()=>setModelCreate(false)} onUploadImage={(modelId,files)=>runMutation(async()=>{
           for (const file of files) await validateCatalogImage(db,file,'catalog');

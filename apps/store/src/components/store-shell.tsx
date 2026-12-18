@@ -1,4 +1,5 @@
 'use client';
+import { useDismissable } from '@/lib/dismissable';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ChevronDown, Facebook, Heart, Instagram, Menu, Music2, Search, ShoppingBag, X, UserRound, Youtube } from 'lucide-react';
@@ -40,7 +41,10 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
   const { config } = useStorefront(initial);
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  // A click anywhere else, or Escape, closes the «خدمة العملاء» menu. Opening the mobile menu closes it too.
+  const moreRef = useDismissable<HTMLDivElement>({ open: moreOpen, onClose: () => setMoreOpen(false) });
   const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useDismissable<HTMLDivElement>({ open: searchOpen, onClose: () => setSearchOpen(false) });
   const [query, setQuery] = useState('');
   const brandName = config.brand?.name || 'BIGGEST';
   // A configured navigation may only shrink the primary row: anything it adds that does not fit there joins the
@@ -71,11 +75,11 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
   return <>
     <div className="store-announcement"><span>{config.homepage?.announcement || 'ملابس رجالي بمقاسات كبيرة — BIG & TALL'}</span><i/><span>اعرف مقاسك قبل الطلب من دليل المقاسات</span></div>
     <header className="store-header" dir="rtl">
-      <button className="store-mobile-toggle" onClick={() => setMenuOpen(v => !v)} aria-label="فتح القائمة" aria-expanded={menuOpen}>{menuOpen ? <X/> : <Menu/>}</button>
+      <button className="store-mobile-toggle" onClick={() => { setMenuOpen(v => !v); setMoreOpen(false); }} aria-label="فتح القائمة" aria-expanded={menuOpen}>{menuOpen ? <X/> : <Menu/>}</button>
       <Link href="/" className="store-logo" aria-label={brandName}><img src={logoSource(config.brand?.logoUrl, '/brand/logo-black.png')} alt={brandName}/></Link>
       <nav className={`store-nav ${menuOpen ? 'is-open' : ''}`} aria-label="القائمة الرئيسية">
         {navLinks.map(item => <Link key={`${item.href}-${item.label}`} className={optionalHrefs.has(item.href) ? 'nav-optional' : undefined} href={safeHref(item.href)} onClick={() => setMenuOpen(false)}>{item.label}</Link>)}
-        <div className={`nav-more ${moreOpen ? 'open' : ''}`}>
+        <div className={`nav-more ${moreOpen ? 'open' : ''}`} ref={moreRef}>
           <button type="button" className="nav-more-toggle" aria-expanded={moreOpen} aria-haspopup="true" onClick={() => setMoreOpen(v => !v)}>خدمة العملاء<ChevronDown size={14}/></button>
           <div className="nav-more-panel" role="menu">
             {menuLinks.map(item => <Link key={`${item.href}-${item.label}`} className={optionalHrefs.has(item.href) ? 'menu-optional' : undefined} role="menuitem" href={safeHref(item.href)} onClick={() => { setMoreOpen(false); setMenuOpen(false); }}>{item.label}</Link>)}
@@ -89,7 +93,7 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
         <Link aria-label={`حقيبة التسوق ${cartCount}`} href="/cart" className="store-count-link"><ShoppingBag size={20}/><small>{cartCount}</small></Link>
       </div>
     </header>
-    {searchOpen && <div className="store-search-bar" dir="rtl"><Search size={18}/><input autoFocus placeholder="ابحث باسم القطعة أو كود الموديل" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') search(); }}/><button onClick={search}>بحث</button><button aria-label="إغلاق البحث" onClick={() => setSearchOpen(false)}><X size={18}/></button></div>}
+    {searchOpen && <div className="store-search-bar" dir="rtl" ref={searchRef}><Search size={18}/><input autoFocus placeholder="ابحث باسم القطعة أو كود الموديل" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') search(); }}/><button onClick={search}>بحث</button><button aria-label="إغلاق البحث" onClick={() => setSearchOpen(false)}><X size={18}/></button></div>}
   </>;
 }
 
