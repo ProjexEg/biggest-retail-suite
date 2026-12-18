@@ -19,7 +19,7 @@ import { buildBundle, importBundle } from './provision.js';
 import { mirrorAge, mirrorRefreshWindowMs, pendingReplayCount, queueTransfer, queueTransferAction, queueWarehouseRequest, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
 import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity } from './device.js';
 import { heartbeatBody, sendHeartbeat, settingsBlock } from './heartbeat.js';
-import { apiUrl, supabaseReady } from './config.js';
+import { apiUrl, supabaseReady, userAgent } from './config.js';
 import * as oplog from './oplog.js';
 import * as clock from './clock.js';
 
@@ -884,6 +884,117 @@ app.get('/v1/media', async (req, res) => {
   res.setHeader('content-type', result.contentType);
   res.setHeader('cache-control', 'private, max-age=86400');
   fs.createReadStream(result.file).pipe(res);
+});
+
+/** A call to the company's own API (the worker), with the signed-in person's token: the same door the website uses. */
+async function callApi(path: string, accessToken: string, init: RequestInit = {}) {
+  const base = apiUrl();
+  if (!base) throw new CloudError('CLOUD_NOT_CONFIGURED', 503, 'لم تُضبط بيانات الاتصال بالخادم.');
+  const response = await fetch(`${base}${path}`, {
+    ...init,
+    headers: { authorization: `Bearer ${accessToken}`, 'user-agent': userAgent(), 'content-type': 'application/json', ...(init.headers || {}) },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const text = await response.text();
+  let body: any = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = text; }
+  if (!response.ok) throw new CloudError(String(body?.error || `HTTP_${response.status}`), response.status, String(body?.message || body?.error || 'تعذر تنفيذ العملية.'));
+  return body;
+}
+
+/**
+ * One product, as the edit form needs it: every field the office's own editor sends back, so a save cannot blank a
+ * field the person never saw.
+ */
+app.get('/v1/catalog/models/:id', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  try {
+    const rows = await selectRows(`models?select=id,code,name,slug,description,category_id,base_price_minor,compare_at_minor,seo_title,seo_description,published,featured,is_new_arrival,active,updated_at,model_images(id,storage_key,sort_order),variants(id,sku,size,color_name,active,price_minor)&id=eq.${q(String(req.params.id))}`, session.accessToken) as any[];
+    const row = (rows || [])[0];
+    if (!row) return res.status(404).json({ error: 'MODEL_NOT_FOUND', message: 'المنتج مش موجود — حدّث القائمة.' });
+    res.json({ model: row });
+  } catch (error) {
+    if (error instanceof CloudError) return cloudFailure(res, error);
+    throw error;
+  }
+});
+
+/**
+ * Save one product. The person's screen carries the updated_at it loaded; if the row has moved on since, nothing is
+ * written and the current row comes back, so the screen can show what changed instead of overwriting a colleague.
+ */
+// POST, not PATCH: the program's bridge carries GET and POST only, and one transport for every screen is simpler than
+// two. The route does the same thing either way.
+app.post('/v1/catalog/models/:id/save', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const body = (req.body || {}) as any;
+  const expected = String(body.expectedUpdatedAt || '');
+  if (!expected) return res.status(400).json({ error: 'EXPECTED_VERSION_REQUIRED', message: 'محتاج تحمّل المنتج قبل ما تعدّله.' });
+  try {
+    const rows = await selectRows(`models?select=id,code,name,slug,description,category_id,base_price_minor,compare_at_minor,seo_title,seo_description,published,featured,is_new_arrival,active,updated_at&id=eq.${q(String(req.params.id))}`, session.accessToken) as any[];
+    const current = (rows || [])[0];
+    if (!current) return res.status(404).json({ error: 'MODEL_NOT_FOUND', message: 'المنتج مش موجود — حدّث القائمة.' });
+    if (String(current.updated_at) !== expected) {
+      return res.status(409).json({ error: 'CATALOG_CONFLICT', message: 'المنتج اتغيّر من مكان تاني بعد ما فتحته. شوف اللي اتغيّر وقرر.', model: current });
+    }
+    // Everything the office's editor sends, built from the row that was just read, with the person's changes on top.
+    const next = {
+      name: String(body.name ?? current.name).trim(),
+      slug: current.slug,
+      description: body.description === undefined ? current.description : (String(body.description).trim() || null),
+      category_id: current.category_id ?? null,
+      base_price_minor: Number(body.base_price_minor ?? current.base_price_minor),
+      compare_at_minor: body.compare_at_minor === undefined ? (current.compare_at_minor ?? null) : (body.compare_at_minor === null ? null : Number(body.compare_at_minor)),
+      seo_title: current.seo_title ?? null,
+      seo_description: current.seo_description ?? null,
+      published: body.published === undefined ? current.published === true : body.published === true,
+      featured: current.featured === true,
+      is_new_arrival: current.is_new_arrival === true,
+      active: body.active === undefined ? current.active === true : body.active === true,
+    };
+    const saved = await callApi(`/v1/admin/models/${encodeURIComponent(String(req.params.id))}`, session.accessToken, { method: 'PATCH', body: JSON.stringify(next) });
+    res.json({ ok: true, model: saved?.model || saved || null });
+  } catch (error) {
+    if (error instanceof CloudError) {
+      if (error.status === 409) return res.status(409).json({ error: 'CATALOG_CONFLICT', message: 'المنتج اتغيّر من مكان تاني. حدّث القائمة وشوف.' });
+      return res.status(400).json({ error: error.code, message: error.message });
+    }
+    throw error;
+  }
+});
+
+/** Remove a product. The office decides whether it may go; its refusal is shown, never swallowed. */
+app.post('/v1/catalog/models/:id/delete', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  try {
+    const answer = await callApi(`/v1/admin/models/${encodeURIComponent(String(req.params.id))}`, session.accessToken, { method: 'DELETE' });
+    res.json({ ok: true, answer });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
+});
+
+/** A size with its own price, or back to the product's price when the price is null. The website's own call. */
+app.post('/v1/catalog/size-price', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const body = (req.body || {}) as any;
+  const modelId = String(body.modelId || '');
+  const size = String(body.size || '').trim();
+  if (!modelId || !size) return res.status(400).json({ error: 'SIZE_PRICE_INCOMPLETE', message: 'اختار المنتج والمقاس.' });
+  const priceMinor = body.price_minor === null || body.price_minor === undefined ? null : Number(body.price_minor);
+  if (priceMinor !== null && (!Number.isInteger(priceMinor) || priceMinor < 0)) return res.status(400).json({ error: 'SIZE_PRICE_INVALID', message: 'السعر لازم يكون رقم صحيح.' });
+  try {
+    await rpc('set_size_price', { p_model: modelId, p_size: size, p_price_minor: priceMinor }, session.accessToken);
+    res.json({ ok: true });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
 });
 
 app.get('/v1/catalog/search', async (req, res) => {

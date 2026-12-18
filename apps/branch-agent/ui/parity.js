@@ -133,15 +133,17 @@ window.PARITY = (function () {
           : '<div class="model-pic model-pic-empty">مفيش صورة</div>';
         return `<div class="card model-card" style="margin:0">
           ${picture}
-          <div class="card-body"><div class="kv">
-            <span>الكود</span><span dir="ltr">${esc(model.code || '')}</span>
-            <span>السعر</span><span>${esc(price)}</span>
-            <span>المقاسات</span><span dir="ltr">${esc((model.sizes || []).join(' · ') || '—')}</span>
-            ${extra ? `<span>صور إضافية</span><span>${extra}</span>` : ''}
+          <div class="card-body"><div style="display:grid;grid-template-columns:auto 1fr;gap:5px 10px;font-size:12.5px">
+            <span style="color:#7b897f">الكود</span><span dir="ltr" style="text-align:start">${esc(model.code || '')}</span>
+            <span style="color:#7b897f">السعر</span><span style="text-align:start">${esc(price)}</span>
+            <span style="color:#7b897f">المقاسات</span><span dir="ltr" style="text-align:start">${esc((model.sizes || []).join(' · ') || '—')}</span>
+            ${extra ? `<span style="color:#7b897f">صور إضافية</span><span style="text-align:start">${extra}</span>` : ''}
           </div>
-          <div class="clamp" title="${esc(model.name)}" style="margin-top:8px;font-weight:700">${esc(model.name)}</div></div>
+          <div class="clamp" title="${esc(model.name)}" style="margin-top:8px;font-weight:700">${esc(model.name)}</div>
+          <div class="row-actions" style="margin-top:8px"><button class="btn small" data-edit="${index}">تعديل</button></div></div>
         </div>`;
       }).join('');
+      grid.querySelectorAll('[data-edit]').forEach((button) => { button.onclick = () => void openEditor(catalogue.models[Number(button.dataset.edit)]); });
       grid.querySelectorAll('[data-pic]').forEach((image) => {
         image.onerror = () => {
           const model = catalogue.models[Number(image.dataset.pic)];
@@ -169,6 +171,109 @@ window.PARITY = (function () {
       if (catalogue.note) parts.push(catalogue.note);
       meta.textContent = parts.join(' · ');
     }
+  }
+
+  // ---- تعديل المنتج ---------------------------------------------------------------------------
+  // One form, the same fields the office's editor writes, and one save. The screen sends the version it loaded; if the
+  // product moved on since, nothing is written and the person is shown what it is now - a save is never a blind
+  // overwrite, and a refusal is never silent.
+  let editing = null;
+
+  async function openEditor(model) {
+    if (!model) return;
+    editing = { id: model.id, loaded: null };
+    $('modelDialogTitle').textContent = model.name || 'تعديل المنتج';
+    $('mdName').value = model.name || '';
+    $('mdPrice').value = (Number(model.price_minor || 0) / 100).toFixed(2);
+    $('mdCompare').value = '';
+    $('mdDescription').value = '';
+    $('mdPublished').value = '1';
+    $('mdSizes').innerHTML = '';
+    hint($('mdHint'), '');
+    document.getElementById('modelDialog').classList.add('open');
+    try {
+      const answer = await request(`/v1/catalog/models/${encodeURIComponent(model.id)}`);
+      const row = answer.model;
+      editing.loaded = row;
+      $('mdName').value = row.name || '';
+      $('mdPrice').value = (Number(row.base_price_minor || 0) / 100).toFixed(2);
+      $('mdCompare').value = row.compare_at_minor == null ? '' : (Number(row.compare_at_minor) / 100).toFixed(2);
+      $('mdDescription').value = row.description || '';
+      $('mdPublished').value = row.published ? '1' : '0';
+      const sizes = [...new Set((row.variants || []).filter((variant) => variant.active !== false).map((variant) => String(variant.size || '')).filter(Boolean))];
+      $('mdSizes').innerHTML = sizes.length
+        ? `<div class="field"><span>سعر مقاس مختلف (اختياري)</span>${sizes.map((size) => `<label class="field" style="margin-top:6px"><span>${esc(size)}</span><input data-size-price="${esc(size)}" inputmode="decimal" placeholder="سعر المنتج"/></label>`).join('')}</div>`
+        : '';
+    } catch (error) {
+      hint($('mdHint'), error.message || 'تعذر تحميل بيانات المنتج.', true);
+    }
+  }
+
+  function closeEditor() {
+    document.getElementById('modelDialog').classList.remove('open');
+    editing = null;
+  }
+
+  async function saveEditor() {
+    if (!editing?.loaded) return;
+    const button = $('mdSave');
+    const box = $('mdHint');
+    const name = ($('mdName').value || '').trim();
+    const price = Math.round((Number(String($('mdPrice').value).replace(',', '.')) || 0) * 100);
+    const compareRaw = String($('mdCompare').value || '').trim();
+    const compare = compareRaw ? Math.round((Number(compareRaw.replace(',', '.')) || 0) * 100) : null;
+    if (name.length < 2) return hint(box, 'اسم المنتج قصير.', true);
+    if (!price) return hint(box, 'السعر لازم يكون أكبر من صفر.', true);
+    if (compare !== null && compare < price) return hint(box, 'السعر قبل الخصم ما ينفعش يقل عن سعر البيع.', true);
+    button.disabled = true;
+    try {
+      await request(`/v1/catalog/models/${encodeURIComponent(editing.id)}/save`, {
+        method: 'POST',
+        body: JSON.stringify({
+          expectedUpdatedAt: editing.loaded.updated_at,
+          name,
+          base_price_minor: price,
+          compare_at_minor: compare,
+          description: $('mdDescription').value,
+          published: $('mdPublished').value === '1',
+        }),
+      });
+      // A size with its own price is its own call, exactly as the website makes it.
+      const sizeInputs = [...document.querySelectorAll('[data-size-price]')];
+      for (const input of sizeInputs) {
+        const raw = String(input.value || '').trim();
+        if (!raw) continue;
+        await request('/v1/catalog/size-price', { method: 'POST', body: JSON.stringify({ modelId: editing.id, size: input.dataset.sizePrice, price_minor: Math.round((Number(raw.replace(',', '.')) || 0) * 100) }) });
+      }
+      closeEditor();
+      message('تم حفظ المنتج.');
+      await loadModels();
+    } catch (error) {
+      if (error.code === 'CATALOG_CONFLICT') {
+        // Someone else changed it. Show theirs, keep the person's words on screen, and say what to do.
+        hint(box, 'المنتج اتغيّر من مكان تاني بعد ما فتحته. اللي على الشاشة دلوقتي هو اللي محفوظ — راجع الفرق واحفظ تاني لو لسه عايز تعدّلك.', true);
+        try {
+          const fresh = await request(`/v1/catalog/models/${encodeURIComponent(editing.id)}`);
+          editing.loaded = fresh.model;
+          $('mdName').value = fresh.model.name || '';
+          $('mdPrice').value = (Number(fresh.model.base_price_minor || 0) / 100).toFixed(2);
+          $('mdDescription').value = fresh.model.description || '';
+          $('mdPublished').value = fresh.model.published ? '1' : '0';
+        } catch { /* the message already says what happened */ }
+      } else hint(box, error.message || 'تعذر حفظ المنتج.', true);
+    } finally { button.disabled = false; }
+  }
+
+  async function deleteEditor() {
+    if (!editing?.loaded) return;
+    const name = editing.loaded.name || '';
+    if (!window.confirm(`حذف «${name}» من الكتالوج؟`)) return;
+    try {
+      await request(`/v1/catalog/models/${encodeURIComponent(editing.id)}/delete`, { method: 'POST' });
+      closeEditor();
+      message('تم حذف المنتج.');
+      await loadModels();
+    } catch (error) { hint($('mdHint'), error.message || 'تعذر حذف المنتج.', true); }
   }
 
   // ---- إدخال البضائع ---------------------------------------------------------------------------
@@ -412,6 +517,10 @@ window.PARITY = (function () {
   }
 
   function wire() {
+    const saveModel = $('mdSave');
+    if (saveModel && !saveModel.dataset.wired) { saveModel.dataset.wired = '1'; saveModel.onclick = () => void saveEditor(); }
+    const deleteModel = $('mdDelete');
+    if (deleteModel && !deleteModel.dataset.wired) { deleteModel.dataset.wired = '1'; deleteModel.onclick = () => void deleteEditor(); }
     const saveIntakeButton = $('intakeSave');
     if (saveIntakeButton && !saveIntakeButton.dataset.wired) { saveIntakeButton.dataset.wired = '1'; saveIntakeButton.onclick = () => void saveIntake(); }
     const savePurchasingButton = $('purchasingSave');

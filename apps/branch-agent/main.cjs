@@ -78,6 +78,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/cloud\/(?:orders|purchases|supplier-returns|stock-counts|permission-actions|permission-requests)(?:\?[^#]*)?$/,
     // The products screen: the catalogue with its pictures, read from the office with the signed-in token.
     /^\/v1\/catalog\/models(?:\?[^#]*)?$/,
+    /^\/v1\/catalog\/models\/[0-9a-f-]{36}$/i,
     // Goods in and purchasing: the shelf the person picks from, and the suppliers they have bought from.
     /^\/v1\/stock\/(?:shelf|suppliers)(?:\?[^#]*)?$/,
     // Labels: the design row, and the catalogue the till prints from.
@@ -102,6 +103,9 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/cloud\/permission-requests$/,
     // A delivery in, part of it back to the supplier, and a count: the three stock documents a warehouse writes.
     /^\/v1\/stock\/(?:receipt|supplier-return|count)$/,
+    // Editing the catalogue: the office's own endpoints do the writing, and a conflict comes back instead of a save.
+    /^\/v1\/catalog\/models\/[0-9a-f-]{36}\/(?:save|delete)$/i,
+    /^\/v1\/catalog\/size-price$/,
     /^\/v1\/labels\/printer$/,
     /^\/v1\/labels\/printed$/,
     /^\/v1\/prints\/record$/,

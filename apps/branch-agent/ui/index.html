@@ -533,6 +533,18 @@ table.grid tr:last-child td{border-bottom:0}
 
 <div class="veil" id="cashDialog"><div class="dialog"><div class="dialog-head"><h3>حركة نقدية على الدرج</h3><button data-close="cashDialog">×</button></div><div class="form"><label class="field"><span>نوع الحركة</span><select id="cashKind"><option value="drop">توريد للخزنة (خارج من الدرج)</option><option value="payout">دفع لمورد (خارج من الدرج)</option><option value="topup">إضافة نقدية للدرج (داخل)</option></select></label><label class="field"><span>المبلغ (جنيه)</span><input id="cashAmount" inputmode="decimal" value="0"/></label><label class="field"><span>السبب (مطلوب)</span><input id="cashReason" placeholder="مثال: توريد للخزنة / دفع لمورد"/></label><div class="notice" id="cashHint"></div><div class="dialog-actions"><button class="btn" data-close="cashDialog">إلغاء</button><button class="btn primary" id="cashSubmit">تسجيل الحركة</button></div></div></div></div>
 
+<div class="veil" id="modelDialog"><div class="dialog wide"><div class="dialog-head"><h3 id="modelDialogTitle">تعديل المنتج</h3><button data-close="modelDialog">×</button></div>
+<div class="form">
+  <label class="field"><span>اسم المنتج</span><input id="mdName" maxlength="160"/></label>
+  <label class="field"><span>السعر (ج.م)</span><input id="mdPrice" inputmode="decimal"/></label>
+  <label class="field"><span>السعر قبل الخصم (اختياري)</span><input id="mdCompare" inputmode="decimal" placeholder="سيبه فاضي لو مفيش خصم"/></label>
+  <label class="field"><span>الوصف</span><textarea id="mdDescription" rows="3" maxlength="5000"></textarea></label>
+  <label class="field"><span>منشور على الموقع</span><select id="mdPublished"><option value="1">منشور</option><option value="0">مخفي</option></select></label>
+  <div id="mdSizes"></div>
+  <div id="mdHint" class="notice" style="display:none"></div>
+</div>
+<div class="dialog-actions"><button class="btn" data-close="modelDialog">إلغاء</button><button class="btn danger" id="mdDelete">حذف المنتج</button><button class="btn primary" id="mdSave">حفظ</button></div></div></div>
+
 <div class="veil" id="stockDialog"><div class="dialog wide"><div class="dialog-head"><h3>المخزون</h3><button data-close="stockDialog">×</button></div>
 <div class="form"><div class="tabs" style="display:flex;gap:8px;margin-bottom:10px"><button class="btn small" data-stock-tab="receive">استلام من مورد</button><button class="btn small" data-stock-tab="return">إرجاع للمورد</button><button class="btn small" data-stock-tab="count">جرد</button></div><div id="stockPanel"></div><div class="notice" id="stockHint"></div>
 <div class="dialog-actions"><button class="btn" data-close="stockDialog">إغلاق</button><button class="btn primary" id="stockSave">حفظ</button></div></div></div></div>
