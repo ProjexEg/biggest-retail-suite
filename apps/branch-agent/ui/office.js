@@ -1338,7 +1338,7 @@ window.OFFICE = (function () {
       const units = (row.online_order_lines || []).reduce((sum, line) => sum + Number(line.quantity || 0), 0);
       const next = (ORDER_NEXT[row.status] || []).map((status2) => `<button class="btn small ${status2 === 'cancelled' ? '' : 'primary'}" data-order="${row.id}" data-status="${status2}">${ORDER_LABEL[status2]}</button>`).join(' ');
       const print = `<button class="btn small" data-order-print="${row.id}">طباعة الورقة</button>`;
-      return `<tr><td><span class="code">${esc(row.order_no || '—')}</span></td><td>${esc(row.customers?.name || 'عميل')}</td><td>${units}</td><td>${money(row.total_minor)}</td>
+      return `<tr><td><span class="code">${esc(row.order_no || '—')}</span></td><td>${esc(row.customers?.name || 'عميل')}</td><td>${units}</td><td>${window.__warehouseAccount ? '—' : money(row.total_minor)}</td>
         <td><span class="state ${tone}">${esc(label)}</span></td><td><span class="state ${payTone}">${esc(payLabel)}</span></td><td>${date(row.created_at)}</td><td>${[print, next].filter(Boolean).join(' ')}</td></tr>`;
     }, '<tr><td colspan="8"><div class="empty"><b>لا طلبات إلكترونية</b>مفيش طلبات من المتجر لحد دلوقتي.</div></td></tr>', () => loadOrders().catch(() => {}));
   }
