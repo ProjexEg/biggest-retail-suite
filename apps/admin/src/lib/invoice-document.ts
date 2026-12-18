@@ -1,3 +1,5 @@
+import { BRAND_LOGO_DATA_URI, BRAND_LOGO_WIDTH, BRAND_LOGO_HEIGHT } from './brand-logo';
+
 /**
  * Invoice in the two papers the shops actually use: A4 for the customer file and the 80mm receipt
  * the POS already prints. Same numbers, same order, one source so they can never disagree.
@@ -26,8 +28,12 @@ export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(inv.invoiceNo)}</title><style>
   @page { size: A4 portrait; margin: 16mm 14mm; } * { box-sizing: border-box; }
   body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #111; margin: 0; padding: 2mm 2mm 0; font-size: 12px; line-height: 1.5; }
-  .head { display: flex; justify-content: space-between; border-bottom: 2px solid #111; padding-bottom: 8px; }
-  .head h1 { font-size: 18px; margin: 0 0 4px; } .sub { font-size: 11px; color: #444; }
+  /* padding trimmed so the taller mark leaves the block under the rule exactly where it was */
+  .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111; padding-bottom: 1px; }
+  /* The mark is embedded in the document itself, 14mm tall and never wider than 60mm, so the paper
+     carries the brand even when it prints from a frame with no site behind it. */
+  .brand-logo { display: block; height: 14mm; width: auto; max-width: 60mm; object-fit: contain; margin: 0 0 4px; }
+  .sub { font-size: 11px; color: #444; }
   .no { text-align: left; min-width: 190px; white-space: nowrap; } .no b { display: block; font-size: 20px; font-family: Consolas, monospace; direction: ltr; }
   .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
   .party { border: 1px solid #bbb; border-radius: 6px; padding: 10px 12px; min-height: 58px; } .party span { display: block; font-size: 10px; color: #555; } .party b { font-size: 14px; }
@@ -55,7 +61,7 @@ export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
     .totals { width: 100%; }
   }
   </style></head><body>
-  <div class="head"><div><h1>${esc(companyName)}</h1><div class="sub">فاتورة مبيعات</div></div>
+  <div class="head"><div><img class="brand-logo" src="${BRAND_LOGO_DATA_URI}" alt="${esc(companyName)}" width="${BRAND_LOGO_WIDTH}" height="${BRAND_LOGO_HEIGHT}"><div class="sub">فاتورة مبيعات</div></div>
     <div class="no"><span class="sub">رقم الفاتورة</span><b>${esc(inv.invoiceNo)}</b><span class="sub">${esc(date(inv.at))}</span></div></div>
   <div class="parties"><div class="party"><span>الفرع</span><b>${esc(inv.branch || '—')}</b>${inv.branchAddress ? `<span class="wrap">${esc(inv.branchAddress)}</span>` : ''}${inv.branchPhone ? `<span dir="ltr" class="phone">${esc(inv.branchPhone)}</span>` : ''}</div>
     <div class="party"><span>العميل</span><b>${esc(inv.customer || 'عميل نقدي')}</b>${inv.phoneLast4 ? `<span>هاتف ينتهي بـ ${esc(inv.phoneLast4)}</span>` : ''}</div></div>
