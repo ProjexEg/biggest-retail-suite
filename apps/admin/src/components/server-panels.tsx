@@ -976,13 +976,20 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
       const list = (data || []) as any[];
       setRows(list);
       const ids = [...new Set(list.map((r) => r.variant_id))];
-      const [{ data: variants }, { data: locs }] = await Promise.all([
-        ids.length ? db.from('variants').select('id,sku,size,color_name,models(name)').in('id', ids) : Promise.resolve({ data: [] }),
-        db.from('locations').select('id,branch_id').not('branch_id', 'is', null),
-      ]);
+      // The catalogue is bigger than one request: asking for every variant id at once is a URL the API refuses, and when
+      // that failed the search had nothing to match against, so the panel looked like it did not work at all. Ask in
+      // batches.
+      const variantRows: any[] = [];
+      for (let i = 0; i < ids.length; i += 100) {
+        const chunk = ids.slice(i, i + 100);
+        const { data: part, error: partError } = await db.from('variants').select('id,sku,size,color_name,models(name)').in('id', chunk);
+        if (partError) { if (live) setErr('تعذر تحميل بيانات الأصناف.'); return; }
+        variantRows.push(...(part || []));
+      }
+      const { data: locs } = await db.from('locations').select('id,branch_id').not('branch_id', 'is', null);
       if (!live) return;
       const map: Record<string, any> = {};
-      for (const v of variants || []) map[v.id] = { sku: v.sku, name: v.models?.name, size: v.size, color: v.color_name };
+      for (const v of variantRows) map[v.id] = { sku: v.sku, name: v.models?.name, size: v.size, color: v.color_name };
       setInfo(map);
       const locMap: Record<string, string> = {};
       for (const l of locs || []) locMap[l.branch_id] = l.id;
@@ -1021,7 +1028,7 @@ export function BranchAvailability({ db, onPick, myLocationId }: { db: any; onPi
         </div>
         <div className="availability-side">
           <span className="availability-qty"><b>{fmt(Number(r.available))}</b><small>متاح</small></span>
-          <button type="button" className="secondary-action" onClick={() => onPick(r.location_id || locations[r.branch_id] || '', r.variant_id)}>{r.location_kind === 'main_warehouse' ? 'اطلب من المخزن' : 'اطلب من الفرع'}</button>
+          <button type="button" className="secondary-action" disabled={!!myLocationId && (r.location_id || locations[r.branch_id]) === myLocationId} onClick={() => onPick(r.location_id || locations[r.branch_id] || '', r.variant_id)}>{r.location_kind === 'main_warehouse' ? 'اطلب من المخزن' : 'اطلب من الفرع'}</button>
         </div>
       </div>)}
     </div>}
