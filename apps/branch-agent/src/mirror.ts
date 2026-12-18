@@ -50,8 +50,10 @@ function ownLocation(): string {
   return (db.prepare("select value from meta where key='branch_location_id'").get() as any)?.value || '';
 }
 
-const QUERIES: Record<MirrorTable, string> = {
-  sales: 'sales?select=id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,branches(name),customers(name,phone_last4),sale_lines(quantity,unit_price_minor,discount_minor,list_price_minor,compare_at_minor,variants(sku,size,color_name,models(name))),sale_payments(method,amount_minor)&order=occurred_at.desc&limit=200',
+// Exported so a test can hold every query against the website's own schema: a column this device has and the
+// website does not (list_price_minor) answered 42703 and, with the reads batched, emptied every list.
+export const QUERIES: Record<MirrorTable, string> = {
+  sales: 'sales?select=id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,branches(name),customers(name,phone_last4),sale_lines(quantity,unit_price_minor,discount_minor,compare_at_minor,variants(sku,size,color_name,models(name))),sale_payments(method,amount_minor)&order=occurred_at.desc&limit=200',
   returns: 'returns?select=id,document_no,reason,created_at,original_sale_id,branches(name),sales!returns_original_sale_id_fkey(invoice_no),return_lines(quantity,refund_minor,variants(sku,size,color_name,models(name)))&order=created_at.desc&limit=200',
   attendance: 'attendance_events?select=id,employee_id,event_type,occurred_at,clock_source,points,reason,profiles:profiles!attendance_events_employee_id_fkey(full_name),branches(name)&order=occurred_at.desc&limit=200',
   shifts: 'cash_shifts?select=id,cashier_id,opened_at,closed_at,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor,reviewed_at,review_note,force_closed,profiles!cash_shifts_cashier_id_fkey(full_name),branches(name)&order=opened_at.desc&limit=100',
@@ -199,7 +201,9 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
       const weekday = new Date().getDay();
       // balances and employees are always mirrored now: with no branch or no place they are read unscoped, not skipped.
       const tables = (Object.keys(QUERIES) as MirrorTable[]).filter((table) => (table !== 'balances' || locationId || !session.staff.branchId) && (table !== 'employees' || branchId || !session.staff.branchId));
-      const results = await Promise.all(tables.map(async (table) => {
+      // One table the website cannot answer must not blank the other screens: each read fails on its own,
+      // and the ones that worked are still stored. (A single wrong column used to empty every list.)
+      const settled = await Promise.allSettled(tables.map(async (table) => {
         if (table === 'points') {
           // The month's points come from the website's own report function: same numbers, same meaning.
           const now = new Date();
@@ -222,11 +226,14 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
         if (!Array.isArray(rows)) throw new Error(`MIRROR_BAD_RESPONSE:${table}`);
         return { table, rows };
       }));
+      const results = settled.filter((r) => r.status === 'fulfilled').map((r) => (r as PromiseFulfilledResult<any>).value);
+      const failures = settled.filter((r) => r.status === 'rejected').map((r) => `${tables[settled.indexOf(r)]}: ${(r as PromiseRejectedResult).reason?.message || 'failed'}`);
       db.transaction(() => {
         for (const result of results) store(result.table, result.rows);
       })();
-      setState('last_ok', new Date().toISOString());
-      setState('last_error', '');
+      if (results.length) setState('last_ok', new Date().toISOString());
+      setState('last_error', failures.join(' | ').slice(0, 300));
+      if (!results.length) return { ok: false, error: failures.join(' | ').slice(0, 300) || 'MIRROR_FAILED' };
       if (replayed.sent || replayed.rejected) setState('last_replay', JSON.stringify(replayed));
       return { ok: true };
     } catch (error) {
