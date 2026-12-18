@@ -790,6 +790,7 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
 .custom-roles-panel .permission-list fieldset{border:0;margin:0;padding:0;display:grid;gap:6px}
 .custom-roles-panel .permission-list legend{font-size:12px;font-weight:700;color:#4b5b50;padding:2px 0}
 .custom-roles-panel .permission-item{display:flex;align-items:flex-start;gap:6px;font-size:12px;min-width:210px}
+.custom-roles-panel .permission-item input[type=checkbox]{width:16px;height:16px;flex:none;margin:3px 0 0;accent-color:#285b45}
 .custom-roles-panel .permission-item>span{display:flex;flex-direction:column;gap:1px}
 .custom-roles-panel .permission-item small{font-size:11px;color:#8a8d84;line-height:1.6}
 .custom-roles-panel .form-actions{grid-column:1/-1;display:flex;gap:8px}
