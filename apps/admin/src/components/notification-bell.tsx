@@ -1,6 +1,7 @@
 'use client';
 
 import { useDismissable } from '@/lib/dismissable';
+import { withSessionRetry } from '@/lib/supabase-call';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Archive, Bell, Check, CheckCheck, RotateCcw } from 'lucide-react';
 import { fmt } from '@/lib/format';
@@ -30,7 +31,7 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
 
   const refreshCount = useCallback(async () => {
     if (!db) return;
-    const { data, error: e } = await db.rpc('unread_notification_count');
+    const { data, error: e } = await withSessionRetry(db, () => db.rpc('unread_notification_count'));
     if (!e && typeof data === 'number') setUnread(data);
   }, [db]);
 

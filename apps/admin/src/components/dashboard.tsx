@@ -18,6 +18,7 @@ import NotificationBell from './notification-bell';
 import PanelBoundary from './panel-boundary';
 import { workerFetch, SESSION_EXPIRED_EVENT } from '@/lib/authed-fetch';
 import { useDismissable } from '@/lib/dismissable';
+import { withSessionRetry } from '@/lib/supabase-call';
 import VariantPicker, { DbContext, BusyContext } from './variant-picker';
 import { fetchAllPages } from '../lib/table-utils';
 import { fmt as fmtNumber, fmtMoney } from '@/lib/format';
@@ -414,7 +415,7 @@ export default function Dashboard(){
   // Who sees the branches screen is the permission's decision, not the role's: branches.view is grantable, so a grant
   // decides it. Until the list arrives the role keeps the screen visible, so a slow read never hides it from an admin.
   const [perms,setPerms]=useState<string[]>([]);
-  useEffect(()=>{ if(!db) return; let live=true; db.rpc('caller_permissions').then(({data}:any)=>{ if(live&&Array.isArray(data)) setPerms(data.map(String)); }).catch(()=>{}); return ()=>{live=false}; },[db]);
+  useEffect(()=>{ if(!db) return; let live=true; withSessionRetry(db,()=>db.rpc('caller_permissions')).then(({data}:any)=>{ if(live&&Array.isArray(data)) setPerms(data.map(String)); }).catch(()=>{}); return ()=>{live=false}; },[db]);
   // The two roles that manage branches and accounts always see it. The permission list used to be able to hide it from
   // them - `branches.view` missing from the matrix took the screen off the sidebar of the person whose job it is, and
   // with it the child entry where accounts are created and passwords reset. A grant still opens it for anyone else.
