@@ -922,3 +922,16 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
 .collapse-toggle:hover{border-color:#b8cabc;background:#fafcf9}
 .collapse-toggle .chev{transition:transform .18s}
 .collapse-toggle .chev.open{transform:rotate(180deg)}
+
+/* Phones: the table stops being a scroll box inside a scrolling page. With the filters stacked above it the fixed
+   52vh box left the rows below the fold while the pager sat in view, so the screen looked like an empty table. */
+@media(max-width:700px){
+  .srv-table-wrap,.table-scroll{max-height:none;overflow:visible}
+  .srv-toolbar .secondary-action,.srv-toolbar .primary-action{white-space:nowrap;flex:0 0 auto;padding:9px 11px;font-size:12px}
+  .srv-table-head{flex-wrap:wrap;row-gap:6px}
+}
+/* A long amount must never be cut in a stat card on a narrow phone. */
+@media(max-width:430px){
+  .metric-card>b{font-size:19px;line-height:1.25;overflow-wrap:anywhere}
+  .metric-card>small{overflow-wrap:anywhere}
+}
