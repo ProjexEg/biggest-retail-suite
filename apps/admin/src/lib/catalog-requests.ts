@@ -1,3 +1,4 @@
+import { workerFetch } from './authed-fetch';
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787').replace(/\/$/, '');
 
 /** Only explicitly written messages cross from request handling into the UI. */
@@ -41,13 +42,13 @@ export function catalogFailure(payload: unknown, fallback: string): string {
 }
 
 export async function catalogRequest(db: any, path: string, init: RequestInit, fallback: string) {
+  // The session is read at the moment of the request and refreshed once on a 401, so a token that turned over while
+  // the dialog was open does not turn into a silent failed save.
   const { data, error } = await db.auth.getSession();
   if (error || !data?.session?.access_token) throw new CatalogActionMessage(messages.AUTH_REQUIRED);
   let response: Response;
   try {
-    const headers = new Headers(init.headers);
-    headers.set('Authorization', `Bearer ${data.session.access_token}`);
-    response = await fetch(`${API_BASE}${path}`, { ...init, headers, signal: AbortSignal.timeout(30_000) });
+    response = await workerFetch(db, `${API_BASE}${path}`, { ...init, signal: AbortSignal.timeout(30_000) });
   } catch (cause) {
     console.error('[catalog] request failed', { path, method: init.method, cause });
     throw new CatalogActionMessage('تعذر الوصول للخادم. تحقق من اتصال الإنترنت ثم أعد المحاولة.');

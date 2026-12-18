@@ -1,5 +1,6 @@
 'use client';
 
+import { workerFetch } from '@/lib/authed-fetch';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 /**
@@ -45,16 +46,11 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
   const [customRole, setCustomRole] = useState<string>('');
   useEffect(() => { setCustomRole(selected?.customRoleId || ''); }, [selected]);
 
-  const token = useCallback(async () => {
-    const { data } = await db.auth.getSession();
-    return data.session?.access_token || '';
-  }, [db]);
-
   const load = useCallback(async () => {
     setErr('');
     let response: Response;
     try {
-      response = await fetch(`${API}/v1/admin/staff/accounts`, { signal: AbortSignal.timeout(20_000), headers: { Authorization: `Bearer ${await token()}` } });
+      response = await workerFetch(db, `${API}/v1/admin/staff/accounts`, { signal: AbortSignal.timeout(20_000) });
     } catch {
       setErr('تعذر الوصول إلى خدمة الحسابات. تحقق من الاتصال ثم أعد المحاولة.');
       return;
@@ -68,7 +64,7 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
     ]);
     setRoles(roleRes.data || []);
     setBranches(branchRes.data || []);
-  }, [db, profile.company_id, token]);
+  }, [db, profile.company_id]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -79,10 +75,10 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
   async function post(payload: Record<string, unknown>, okMessage: string) {
     setBusy(true); setErr('');
     try {
-      const response = await fetch(`${API}/v1/admin/staff/credentials`, {
+      const response = await workerFetch(db, `${API}/v1/admin/staff/credentials`, {
         method: 'POST',
         signal: AbortSignal.timeout(20_000),
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
       const body = await response.json().catch(() => ({}));

@@ -188,13 +188,21 @@ app.use('*', async (c, next) => {
 app.get('/health', c => c.json({ ok: true, service: 'retail-suite-api', time: new Date().toISOString() }));
 
 
+// A session that cannot be checked is not the same as a session that has ended. Supabase answers an expired or tampered
+// token with 400/401; a timeout, a rate limit or an outage answers something else, and reading that as «انتهت جلسة
+// الدخول» sends the person to the login screen while their token is still good. Only a real rejection is a 401.
+function sessionFailure(authError: any) {
+  const status = Number(authError?.status || authError?.statusCode || 0);
+  return status && status !== 400 && status !== 401 && status !== 403 ? 'PERMISSION_CHECK_FAILED' as const : 'INVALID_SESSION' as const;
+}
+
 async function authorizedCompanyAdmin(c: any) {
   const authorization = c.req.header('Authorization') || '';
   const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) return { error: 'AUTH_REQUIRED' as const };
   const db = dbFor(c.env);
   const { data: authData, error: authError } = await db.auth.getUser(match[1]);
-  if (authError || !authData.user) return { error: 'INVALID_SESSION' as const };
+  if (authError || !authData.user) return { error: sessionFailure(authError) };
   const { data: profile, error: profileError } = await db.from('profiles')
     .select('id,company_id,branch_id,full_name,role,active')
     .eq('id', authData.user.id).eq('active', true).maybeSingle();
@@ -209,7 +217,7 @@ async function authorizedStorefrontEditor(c: any, settingKey: string) {
   if (!match) return { error: 'AUTH_REQUIRED' as const };
   const db = dbFor(c.env);
   const { data: authData, error: authError } = await db.auth.getUser(match[1]);
-  if (authError || !authData.user) return { error: 'INVALID_SESSION' as const };
+  if (authError || !authData.user) return { error: sessionFailure(authError) };
   const { data: profile, error: profileError } = await db.from('profiles')
     .select('id,company_id,branch_id,full_name,role,active')
     .eq('id', authData.user.id).eq('active', true).maybeSingle();
