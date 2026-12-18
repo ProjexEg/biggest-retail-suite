@@ -83,8 +83,6 @@ export const formatDateTime = (value: string | number | Date) => {
   const hour24 = date.getHours();
   return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${hour24 % 12 || 12}:${pad(date.getMinutes())} ${hour24 < 12 ? 'ص' : 'م'}`;
 };
-export const slugify = (value: string) => value.trim().toLocaleLowerCase('ar').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
-
 export function normalizeProducts(data: unknown): Product[] {
   if (!Array.isArray(data)) return [];
   return data.map((item: any) => ({

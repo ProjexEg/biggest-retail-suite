@@ -115,6 +115,32 @@ function normalizeEgyptPhone(value: string) {
   if (digits.startsWith('0')) digits = digits.slice(1);
   return `+20${digits}`;
 }
+// The 27 governorates the checkout offers, and the spellings people arrive with. The order used to store whatever text
+// the caller sent, so the same governorate was counted as three different places in the reports.
+const GOVERNORATES = ['القاهرة', 'الجيزة', 'القليوبية', 'الإسكندرية', 'البحيرة', 'مطروح', 'الدقهلية', 'الغربية', 'كفر الشيخ', 'المنوفية',
+  'الشرقية', 'دمياط', 'بورسعيد', 'الإسماعيلية', 'السويس', 'شمال سيناء', 'جنوب سيناء', 'الفيوم', 'بني سويف', 'المنيا',
+  'أسيوط', 'سوهاج', 'قنا', 'الأقصر', 'أسوان', 'البحر الأحمر', 'الوادي الجديد'];
+const GOVERNORATE_ALIASES: Record<string, string> = {
+  cairo: 'القاهرة', giza: 'الجيزة', alexandria: 'الإسكندرية', dakahlia: 'الدقهلية', 'red sea': 'البحر الأحمر',
+  behira: 'البحيرة', beheira: 'البحيرة', fayoum: 'الفيوم', gharbia: 'الغربية', ismailia: 'الإسماعيلية',
+  menoufia: 'المنوفية', minya: 'المنيا', qaliubiya: 'القليوبية', 'new valley': 'الوادي الجديد', suez: 'السويس',
+  aswan: 'أسوان', assiut: 'أسيوط', 'beni suef': 'بني سويف', 'port said': 'بورسعيد', damietta: 'دمياط', sharqia: 'الشرقية',
+  'south sinai': 'جنوب سيناء', 'kafr el-sheikh': 'كفر الشيخ', matrouh: 'مطروح', luxor: 'الأقصر', qena: 'قنا',
+  'north sinai': 'شمال سيناء', sohag: 'سوهاج',
+};
+const looseArabic = (text: string) => text.replace(/[أإآا]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim();
+function normalizeGovernorate(value: string): string {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const exact = GOVERNORATES.find(item => item === raw);
+  if (exact) return exact;
+  const alias = GOVERNORATE_ALIASES[raw.toLowerCase().replace(/^el-|^al-/, '')];
+  if (alias) return alias;
+  const loose = looseArabic(raw);
+  // A name that is not one of the 27 is kept as typed: refusing the order over a spelling is worse than a stray row.
+  return GOVERNORATES.find(item => looseArabic(item) === loose) || raw.slice(0, 80);
+}
+
 // A number is only an Egyptian mobile if it starts like one: 20 then 10, 11, 12 or 15 and eight digits. The check used
 // to be a length, so +20 999… and +20 123… were accepted and the shop got orders it could never call back.
 function isEgyptMobile(normalized: string) {
@@ -226,7 +252,9 @@ app.use('*', async (c, next) => {
   // catalogue is the slowest thing the store asks for and the one the customer waits on. A minute at the edge with five
   // minutes of stale-while-revalidate keeps the first paint fast, and the office's own save still purges it.
   const publicRead = c.req.method === 'GET' && ['/v1/store/catalog', '/v1/storefront/public'].includes(c.req.path);
-  c.header('Cache-Control', publicRead ? 'public, max-age=30, s-maxage=60, stale-while-revalidate=300' : 'no-store');
+  // No browser cache: the office's save purges the edge, but nothing can purge a copy already in a customer's browser,
+  // and a stale price on the card is a price the customer cannot buy at. The edge copy keeps the shop fast.
+  c.header('Cache-Control', publicRead ? 'public, max-age=0, s-maxage=60, stale-while-revalidate=300' : 'no-store');
   if (publicRead) c.header('CDN-Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
   if (isImageUpload(c.req.method, c.req.path, c.req.header('content-type'))) {
     return bodyLimit({ maxSize: bodyCapForRequest(c.req.method, c.req.path, c.req.header('content-type')),
@@ -976,12 +1004,17 @@ app.get('/v1/admin/staff/accounts', async c => {
     .eq('company_id', auth.profile.company_id)
     .order('full_name');
   if (listError) return c.json(jsonError('STAFF_LIST_FAILED', 422, listError.message), 422);
+  // One read per account this company owns. The screen used to page through every login in the project - up to 5,000
+  // users, most of them belonging to somebody else - every time an admin opened it.
   const auth_users = new Map<string, { email: string; confirmed: string | null; lastSignIn: string | null }>();
-  for (let page = 1; page <= 25; page += 1) {
-    const { data, error: pageError } = await auth.db.auth.admin.listUsers({ page, perPage: 200 });
-    if (pageError) break;
-    for (const u of data.users) auth_users.set(u.id, { email: u.email || '', confirmed: u.email_confirmed_at || null, lastSignIn: u.last_sign_in_at || null });
-    if (data.users.length < 200) break;
+  const wanted = (profiles || []).slice(0, 500).map(p => p.id);
+  for (let i = 0; i < wanted.length; i += 10) {
+    const batch = wanted.slice(i, i + 10);
+    const answers = await Promise.all(batch.map(async id => {
+      const { data, error } = await auth.db.auth.admin.getUserById(id);
+      return [id, error || !data?.user ? null : { email: data.user.email || '', confirmed: data.user.email_confirmed_at || null, lastSignIn: data.user.last_sign_in_at || null }] as const;
+    }));
+    for (const [id, value] of answers) if (value) auth_users.set(id, value);
   }
   const rows = (profiles || [])
     .filter(p => (auth.profile.role === 'super_admin' || p.role !== 'server_operator')
@@ -1415,7 +1448,7 @@ app.post('/v1/store/orders', async c => {
     p_customer_name: parsed.data.customer.name,
     p_phone_normalized: phone,
     p_address: parsed.data.customer.address,
-    p_governorate: parsed.data.customer.governorate,
+    p_governorate: normalizeGovernorate(parsed.data.customer.governorate),
     p_items: items,
     p_idempotency_key: idempotencyKey,
     p_source: parsed.data.source,

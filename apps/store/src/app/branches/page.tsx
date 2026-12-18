@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getServerStorefront } from '@/lib/store-api';
 import { BranchCard } from '@/components/branch-card';
@@ -18,7 +19,7 @@ export default async function BranchesPage() {
     <main className="content-page branches-page" dir="rtl">
       <div className="content-title"><span className="fashion-kicker">OUR BRANCHES</span><h1>فروع {brand}</h1><p>{config.branches?.intro || 'زوروا أقرب فرع لتجربة المقاس واختيار القطعة المناسبة.'}</p></div>
       {branches.length === 0 ? (
-        <div className="contact-card-unconfigured">لا توجد فروع معروضة حاليًا. للاستفسار تواصل معنا عبر واتساب أو الهاتف من صفحة <a href="/contact">تواصل معنا</a>.</div>
+        <div className="contact-card-unconfigured">لا توجد فروع معروضة حاليًا. للاستفسار تواصل معنا عبر واتساب أو الهاتف من صفحة <Link href="/contact">تواصل معنا</Link>.</div>
       ) : (
         <div className="branches-grid">{branches.map(branch => <BranchCard key={branch.id} branch={branch} />)}</div>
       )}

@@ -77,7 +77,7 @@ export function ProductBuyBox({ product, live: initialLive }: { product: Product
     const s = String(size || '').trim().toUpperCase();
     const xl = /^(\d*)XL$/.exec(s);
     if (xl) return 100 + (xl[1] ? Number(xl[1]) : 1);
-    const letter: Record<string, number> = { 'XXS': 90, 'XS': 91, 'S': 92, 'M': 93, 'L': 94 };
+    const letter: Record<string, number> = { 'XXS': 90, 'XS': 91, 'S': 92, 'M': 93, 'L': 94, 'XXL': 102, 'XXXL': 103, 'XXXXL': 104 };
     if (s in letter) return letter[s];
     const n = Number(s);
     if (!Number.isNaN(n) && s !== '') return n;

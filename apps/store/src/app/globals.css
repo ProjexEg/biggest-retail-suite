@@ -124,7 +124,7 @@ html,body{overflow-x:hidden}
    ============================================================ */
 .store-tools button,.store-tools>a{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:0;border-radius:8px}
 .store-tools svg{width:20px;height:20px}
-.store-count-link small{top:2px;left:4px;min-width:17px;height:17px;font-size:11px}
+.store-count-link small{inset-block-start:2px;inset-inline-end:4px;min-width:17px;height:17px;font-size:11px}
 .store-mobile-toggle{min-width:44px;min-height:44px}
 .fashion-wishlist{width:44px;height:44px;display:grid;place-items:center}
 .fashion-wishlist svg{width:20px;height:20px}
@@ -232,7 +232,7 @@ html,body{overflow-x:hidden}
   .store-announcement i{display:none}
   .store-announcement span{font-size:12px;line-height:1.5}
   .store-announcement span:last-child{display:block}
-  .store-count-link small{top:-3px;left:-2px}
+  .store-count-link small{inset-block-start:-3px;inset-inline-end:-2px}
   .fashion-hero-actions{gap:14px;flex-wrap:wrap}
   .fashion-text-link{font-size:14px;white-space:nowrap}
 }

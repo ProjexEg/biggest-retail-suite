@@ -9,7 +9,7 @@ type StoreContextValue = {
   hydrated: boolean;
   addToCart: (product: Product, variant: Variant, quantity?: number) => { ok: boolean; message?: string };
   removeFromCart: (variantId: string) => void;
-  setQuantity: (variantId: string, quantity: number) => void;
+  setQuantity: (variantId: string, quantity: number) => { ok: boolean; message?: string };
   toggleWishlist: (productId: string) => void;
   clearCart: () => void;
   cartCount: number;
@@ -74,12 +74,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       removeFromCart(variantId) { setCart(previous => previous.filter(line => line.variant.id !== variantId)); },
       setQuantity(variantId, quantity) {
-        setCart(previous => previous.map(line => {
-          if (line.variant.id !== variantId) return line;
-          const safe = Math.max(1, Math.floor(quantity || 1));
-          if (line.variant.available !== undefined && safe > line.variant.available) return line;
-          return { ...line, quantity: safe };
-        }));
+        const line = cart.find(item => item.variant.id === variantId);
+        if (!line) return { ok: false, message: 'القطعة لم تعد في الحقيبة.' };
+        const safe = Math.max(1, Math.floor(quantity || 1));
+        // The stock on the line is what the shop last said. Asking for more than that used to do nothing at all, which
+        // reads as a broken button; it says how many are there instead.
+        if (line.variant.available !== undefined && safe > line.variant.available) {
+          return { ok: false, message: `المتاح من مقاس ${line.variant.size} هو ${line.variant.available} قطعة.` };
+        }
+        setCart(previous => previous.map(item => item.variant.id === variantId ? { ...item, quantity: safe } : item));
+        return { ok: true };
       },
       toggleWishlist(productId) { setWishlist(previous => previous.includes(productId) ? previous.filter(id => id !== productId) : [...previous, productId]); },
       clearCart() { setCart([]); },
