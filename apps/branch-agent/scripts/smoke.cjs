@@ -325,6 +325,10 @@ async function main() {
       if (warehouseMode) {
         const kind = await cdp.evaluate(`window.OFFICE.context()?.location?.kind`);
         if (kind !== 'main_warehouse') fail('warehouse fixture resolved to another location kind');
+        // Open the stock screen before reading it: the assertion below read stockList without ever clicking the
+        // screen, so it was judging a view that had never been drawn.
+        await cdp.evaluate(`(async () => { const b = document.querySelector('[data-view="stock"]'); if (b) b.click(); })()`);
+        await sleep(1200);
         for (let attempt = 0; attempt < 30; attempt++) {
           const text = await cdp.evaluate(`document.getElementById('stockList').textContent`);
           if (text.includes('SMOKE-001')) break;
