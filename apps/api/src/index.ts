@@ -229,10 +229,60 @@ async function verifyLocalJwt(token: string, secret: string) {
   } catch { return null; }
 }
 
+// This project signs session tokens with ES256 and publishes the public key at the auth service's JWKS endpoint, so the
+// worker can check a token without any shared secret at all: fetch the keys, keep them, and verify. The secret path
+// below stays for a project that still signs symmetrically, and the auth service stays as the last resort.
+type Jwk = JsonWebKey & { kid?: string };
+let jwksCache: { keys: Jwk[]; at: number } | null = null;
+
+async function projectJwks(env: Env, force = false) {
+  if (!force && jwksCache && Date.now() - jwksCache.at < 10 * 60_000) return jwksCache.keys;
+  try {
+    const response = await fetch(`${String(env.SUPABASE_URL).replace(/\/$/, '')}/auth/v1/.well-known/jwks.json`);
+    if (!response.ok) return jwksCache?.keys || [];
+    const body: any = await response.json();
+    const keys = Array.isArray(body?.keys) ? body.keys as Jwk[] : [];
+    jwksCache = { keys, at: Date.now() };
+    return keys;
+  } catch { return jwksCache?.keys || []; }
+}
+
+async function verifyJwksJwt(env: Env, token: string) {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  let header: any;
+  try { header = JSON.parse(new TextDecoder().decode(base64UrlBytes(parts[0]))); } catch { return null; }
+  if (!header?.kid || (header.alg !== 'ES256' && header.alg !== 'RS256')) return null;
+  let keys = await projectJwks(env);
+  let jwk = keys.find(key => key.kid === header.kid);
+  if (!jwk) { keys = await projectJwks(env, true); jwk = keys.find(key => key.kid === header.kid); }
+  if (!jwk) return null;
+  try {
+    const algorithm = header.alg === 'ES256' ? { name: 'ECDSA', namedCurve: 'P-256' } : { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' };
+    const key = await crypto.subtle.importKey('jwk', jwk, algorithm as any, false, ['verify']);
+    const valid = await crypto.subtle.verify(algorithm as any, key, base64UrlBytes(parts[2]), new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
+    if (!valid) return null;
+    const payload = JSON.parse(new TextDecoder().decode(base64UrlBytes(parts[1])));
+    const now = Math.floor(Date.now() / 1000);
+    if (payload.exp && Number(payload.exp) + 30 < now) return null;
+    if (payload.nbf && Number(payload.nbf) - 30 > now) return null;
+    if (payload.aud && payload.aud !== 'authenticated') return null;
+    if (typeof payload.sub !== 'string') return null;
+    return { id: payload.sub as string, exp: Number(payload.exp || 0) };
+  } catch { return null; }
+}
+
 async function resolveSession(env: Env, db: any, token: string): Promise<{ id: string } | { error: 'INVALID_SESSION' | 'PERMISSION_CHECK_FAILED' }> {
   const cacheKey = await sha256Hex(token);
   const cached = sessionCache.get(cacheKey);
   if (cached && cached.until > Date.now()) return { id: cached.id };
+  const published = await verifyJwksJwt(env, token);
+  if (published) {
+    const until = published.exp ? Math.min(published.exp * 1000 - 5_000, Date.now() + 5 * 60_000) : Date.now() + 60_000;
+    if (sessionCache.size > 500) sessionCache.clear();
+    sessionCache.set(cacheKey, { id: published.id, until });
+    return { id: published.id };
+  }
   if (env.SUPABASE_JWT_SECRET) {
     const local = await verifyLocalJwt(token, env.SUPABASE_JWT_SECRET);
     if (local) {

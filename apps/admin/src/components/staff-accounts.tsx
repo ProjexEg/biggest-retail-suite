@@ -82,7 +82,16 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
         body: JSON.stringify(payload),
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) { setErr(explain(String(body.error || ''), body.message || 'تعذر تنفيذ التغيير.')); return false; }
+      if (!response.ok) {
+        // The toast used to blame the data for every failure, including a 401 from the worker, which is why a session
+        // problem read as "check the form". The status decides the message now.
+        const code = String(body.error || '');
+        if (response.status === 401) { setErr('انتهت جلسة الدخول ولم يتم إنشاء الحساب. سجّل الدخول من جديد ثم أعد المحاولة.'); return false; }
+        if (response.status === 403) { setErr('حسابك لا يملك صلاحية إنشاء الحسابات. اطلب من مدير النظام منحك الصلاحية.'); return false; }
+        if (response.status >= 500) { setErr(`تعذر إنشاء الحساب بسبب خطأ في الخادم (${response.status}${code ? ` · ${code}` : ''}). لم يُنشأ الحساب — أعد المحاولة، ولو تكرر أبلغ مدير النظام.`); return false; }
+        setErr(explain(code, body.message || 'تعذر تنفيذ التغيير.'));
+        return false;
+      }
       notify(body.passwordChanged && body.sessionsRevoked ? `${okMessage} — وتم إنهاء جلسات الحساب المفتوحة (${body.sessionsRevoked}).` : okMessage);
       setForm({ email: '', confirmEmail: '', password: '', currentPassword: '' });
       await load();

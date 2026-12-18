@@ -45,9 +45,18 @@ function discountPercentOf(priceMinor:number,compareAtMinor:number|null):number{
 function priceAfterDiscount(listMinor:number,percent:number):number{
   return Math.max(1,Math.round(listMinor*(100-percent)/100));
 }
+// A lazily imported screen whose chunk fails to arrive - a deploy that replaced the file names while the tab was open is
+// the usual way - used to sit on «جارٍ تحميل الشاشة…» forever with no request and nothing said. The import is tried
+// once more, and if it still fails the screen says so and offers a reload instead of pretending to load.
 const screen=<P,>(loader:()=>Promise<ComponentType<P>>)=>{
-  const Screen=dynamic<P>(loader,{ssr:false,loading:()=> <ScreenLoading/>});
-  return function IsolatedScreen(props: P & React.JSX.IntrinsicAttributes){ return <PanelBoundary name="workspace-panel"><Screen {...props}/></PanelBoundary>; };
+  const load=()=>loader().catch(()=>new Promise<ComponentType<P>>((resolve,reject)=>{setTimeout(()=>loader().then(resolve,reject),400);}));
+  const Screen=dynamic<P>(load,{ssr:false,loading:()=> <ScreenLoading/>});
+  return function IsolatedScreen(props: P & React.JSX.IntrinsicAttributes){
+    const [failed,setFailed]=useState(false);
+    useEffect(()=>{let live=true;load().catch(()=>{if(live)setFailed(true);});return()=>{live=false};},[]);
+    if(failed)return <div className="data-panel"><div className="notice error" role="alert">لم تفتح هذه الشاشة. الصفحة اتحمّلت قبل تحديث للنظام، والملف المطلوب مش موجود دلوقتي. <button type="button" className="secondary-action" onClick={()=>window.location.reload()}>إعادة تحميل الصفحة</button></div></div>;
+    return <PanelBoundary name="workspace-panel"><Screen {...props}/></PanelBoundary>;
+  };
 };
 const Attendance=screen(()=>import('./dashboard-panels').then(m=>m.Attendance));
 const Branches=screen(()=>import('./dashboard-panels').then(m=>m.Branches));
