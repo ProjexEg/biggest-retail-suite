@@ -9,6 +9,11 @@ window.INVOICE = (function () {
   };
   const date = (v) => (v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—');
 
+  // The one logo the shop already prints on the receipt, embedded as a data URI: the paper is written to a temporary
+  // folder with no assets beside it, so a file path would come out blank on a real printout and in a print-to-PDF.
+  const LOGO = (typeof window !== 'undefined' && window.BRAND_LOGO) || '';
+  const logo = () => (LOGO ? `<img class="brand-logo" src="${LOGO}" alt="BIGGEST">` : '');
+
   function html(inv, companyName) {
     const rows = inv.lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(l.sku || '—')}</td><td>${esc(l.name || '—')}</td><td class="c">${esc(l.size || '—')}</td><td class="c">${esc(l.color || '—')}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(l.unitPriceMinor)}</td><td class="c b">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
     return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(inv.invoiceNo)}</title><style>
@@ -16,6 +21,7 @@ window.INVOICE = (function () {
   body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #111; margin: 0; padding: 2mm 2mm 0; font-size: 12px; line-height: 1.5; }
   .head { display: flex; justify-content: space-between; border-bottom: 2px solid #111; padding-bottom: 8px; }
   .head h1 { font-size: 18px; margin: 0 0 4px; } .sub { font-size: 11px; color: #444; }
+  .brand-logo { height: 14mm; width: auto; max-width: 60mm; display: block; margin: 0 0 2mm; object-fit: contain; }
   .no { text-align: left; min-width: 190px; white-space: nowrap; } .no b { display: block; font-size: 20px; font-family: Consolas, monospace; direction: ltr; }
   .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
   .party { border: 1px solid #bbb; border-radius: 6px; padding: 10px 12px; min-height: 58px; } .party span { display: block; font-size: 10px; color: #555; } .party b { font-size: 14px; }
@@ -28,7 +34,7 @@ window.INVOICE = (function () {
   .totals .grand { border-top: 2px solid #111; border-bottom: 2px solid #111; font-size: 14px; font-weight: 700; padding: 8px 0; }
   .foot { margin-top: 16px; font-size: 10px; color: #444; }
   </style></head><body>
-  <div class="head"><div><h1>${esc(companyName || 'BIGGEST')}</h1><div class="sub">فاتورة مبيعات</div></div>
+  <div class="head"><div>${logo()}<h1>${esc(companyName || 'BIGGEST')}</h1><div class="sub">فاتورة مبيعات</div></div>
     <div class="no"><span class="sub">رقم الفاتورة</span><b>${esc(inv.invoiceNo)}</b><span class="sub">${esc(date(inv.at))}</span></div></div>
   <div class="parties"><div class="party"><span>الفرع</span><b>${esc(inv.branch || '—')}</b></div>
     <div class="party"><span>العميل</span><b>${esc(inv.customer || 'عميل نقدي')}</b>${inv.phoneLast4 ? `<span>هاتف ينتهي بـ ${esc(inv.phoneLast4)}</span>` : ''}</div></div>
@@ -48,6 +54,7 @@ window.INVOICE = (function () {
   @page { size: 80mm auto; margin: 3mm; } * { box-sizing: border-box; }
   body { width: 74mm; margin: 0; font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #000; font-size: 11px; }
   h1 { font-size: 14px; margin: 0; text-align: center; } .sub { text-align: center; font-size: 10px; color: #333; }
+  .brand-logo { height: 12mm; width: auto; max-width: 46mm; display: block; margin: 0 auto 2mm; object-fit: contain; }
   .no { text-align: center; font-family: Consolas, monospace; font-weight: 700; font-size: 14px; margin: 4px 0; }
   table { width: 100%; border-collapse: collapse; margin-top: 6px; } td { padding: 3px 0; border-bottom: 1px dashed #999; vertical-align: top; font-size: 10px; }
   .l { text-align: right; } .c { text-align: center; white-space: nowrap; } .sm { color: #333; }
@@ -55,7 +62,7 @@ window.INVOICE = (function () {
   .tot { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-top: 8px; border-top: 1px solid #000; padding-top: 6px; }
   .foot { text-align: center; font-size: 10px; margin-top: 8px; }
   </style></head><body>
-  <h1>${esc(companyName || 'BIGGEST')}</h1><div class="sub">فاتورة بيع</div>
+  ${logo()}<h1>${esc(companyName || 'BIGGEST')}</h1><div class="sub">فاتورة بيع</div>
   <div class="no">${esc(inv.invoiceNo)}</div><div class="sub">${esc(date(inv.at))}</div>
   <div class="sub">${esc(inv.branch || '')}</div>
   <table>${rows}</table>

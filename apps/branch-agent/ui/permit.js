@@ -4,6 +4,9 @@ window.PERMIT = (function () {
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const date = (v) => (v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—');
   const num = (v) => Number(v || 0).toLocaleString('en-US');
+  // Same embedded logo as the invoice, so every A4 sheet from the till is one shop's paper.
+  const LOGO = (typeof window !== 'undefined' && window.BRAND_LOGO) || '';
+  const logo = () => (LOGO ? `<img class="brand-logo" src="${LOGO}" alt="BIGGEST">` : '');
   const STATUS = { draft: 'مسودة', approved: 'معتمد', preparing: 'قيد التجهيز', in_transit: 'في الطريق', partially_received: 'استلام جزئي', completed: 'مكتمل', cancelled: 'ملغي', refused: 'مرفوض' };
 
   function html(transfer, companyName) {
@@ -24,6 +27,7 @@ window.PERMIT = (function () {
   body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #111; margin: 0; padding: 2mm 2mm 0; font-size: 12px; line-height: 1.5; }
   .head { display: flex; justify-content: space-between; border-bottom: 2px solid #111; padding-bottom: 8px; }
   .head h1 { font-size: 18px; margin: 0 0 4px; } .sub { font-size: 11px; color: #444; }
+  .brand-logo { height: 14mm; width: auto; max-width: 60mm; display: block; margin: 0 0 2mm; object-fit: contain; }
   .no { text-align: left; min-width: 190px; white-space: nowrap; } .no b { display: block; font-size: 20px; font-family: Consolas, monospace; direction: ltr; }
   .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
   .party { border: 1px solid #bbb; border-radius: 6px; padding: 10px 12px; min-height: 58px; } .party span { display: block; font-size: 10px; color: #555; } .party b { font-size: 14px; }
@@ -33,7 +37,7 @@ window.PERMIT = (function () {
   .sign div { border-top: 1px solid #111; padding-top: 6px; font-size: 11px; color: #333; text-align: center; }
   .foot { margin-top: 16px; font-size: 10px; color: #444; }
   </style></head><body>
-  <div class="head"><div><h1>${esc(companyName || 'BIGGEST')}</h1><div class="sub">إذن تحويل مخزون بين المخازن</div></div>
+  <div class="head"><div>${logo()}<h1>${esc(companyName || 'BIGGEST')}</h1><div class="sub">إذن تحويل مخزون بين المخازن</div></div>
     <div class="no"><span class="sub">رقم الإذن</span><b>${esc(transfer.document_no || '—')}</b><span class="sub">${esc(date(transfer.created_at))}</span></div></div>
   <div class="parties">
     <div class="party"><span>من</span><b>${esc(transfer.from?.name || '—')}</b></div>

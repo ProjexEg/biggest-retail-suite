@@ -7,6 +7,10 @@ window.PRINTS = (function () {
   const num = (value) => Number(value || 0).toLocaleString('en-US');
   const money = (minor) => (Number(minor || 0) / 100).toFixed(2);
 
+  // One embedded logo for every A4 sheet this file builds, the same one the invoice and the receipt print.
+  const LOGO = (typeof window !== 'undefined' && window.BRAND_LOGO) || '';
+  const logo = () => (LOGO ? `<img class="brand-logo" src="${LOGO}" alt="BIGGEST">` : '');
+
   // The source on an order is whatever the store's utm_source said, so it arrives in English. Paper is Arabic: map the
   // ones the shop actually uses, and give anything else a plain Arabic name instead of letting the raw value print.
   const SOURCE_AR = {
@@ -35,6 +39,7 @@ window.PRINTS = (function () {
   body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #111; font-size: 12px; margin: 0 }
   .head { display: flex; justify-content: space-between; border-bottom: 2px solid #111; padding-bottom: 8px }
   .head h1 { font-size: 18px; margin: 0 0 4px }
+  .brand-logo { height: 14mm; width: auto; max-width: 60mm; display: block; margin: 0 0 2mm; object-fit: contain }
   .sub { font-size: 11px; color: #444 }
   .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 12px 0 }
   .meta div { border-bottom: 1px dotted #bbb; padding: 3px 0 }
@@ -48,7 +53,7 @@ window.PRINTS = (function () {
   .foot { margin-top: 16px; display: flex; justify-content: space-between; font-size: 11px; color: #333 }
 </style></head><body>
   <div class="head">
-    <div><h1>${esc(title)}</h1><div class="sub">${esc(options.company || 'BIGGEST')}${options.subtitle ? ' · ' + esc(options.subtitle) : ''}</div></div>
+    <div>${logo()}<h1>${esc(title)}</h1><div class="sub">${esc(options.company || 'BIGGEST')}${options.subtitle ? ' · ' + esc(options.subtitle) : ''}</div></div>
     <div class="sub">${esc(date(new Date().toISOString()))}</div>
   </div>
   <div class="meta">${meta.map((pair) => `<div><span>${esc(pair[0])}</span><br><b${pair[2] === 'ltr' ? ' dir="ltr"' : ''}>${esc(pair[1])}</b></div>`).join('')}</div>
