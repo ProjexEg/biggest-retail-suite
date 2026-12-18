@@ -57,6 +57,17 @@ function getTodayStart() { return clock.dayStart(); }
 const STAFF_ROUTES = [/^\/v1\/(sales|returns|customers|shifts|attendance|summary|catalog|cloud|stock|cash|auth\/session)/];
 const sessionToken = (req: express.Request) => req.get('x-session-token') || undefined;
 
+/**
+ * Who the till is for.
+ *
+ * Two jobs use this program: the branch account at the counter and the stock keeper in the warehouse. The office's
+ * own accounts - an admin, the online account, an accountant - work on the website, and letting them in here would
+ * give them a half-menu of somebody else's work. They are refused at the door with a sentence that says where to go.
+ */
+const TILL_ROLES = new Set(['branch', 'stock_keeper', 'cashier']);
+const notATillAccount = (role: string | null | undefined) =>
+  (role && !TILL_ROLES.has(String(role)) ? { error: 'ACCOUNT_NOT_FOR_TILL', message: 'الحساب ده للويب. برنامج الفرع بيستخدمه حساب الفرع أو حساب المخزن بس — افتح الموقع بالحساب ده.' } : null);
+
 app.post('/v1/auth/login', async (req, res) => {
   const parsed = z.object({ email: z.string().trim().email().max(200), password: z.string().min(1).max(200) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_SIGN_IN', message: 'أدخل البريد وكلمة المرور.' });
@@ -65,6 +76,8 @@ app.post('/v1/auth/login', async (req, res) => {
   await clock.measureFromServer();
   const online = await verifyOnline(parsed.data.email, parsed.data.password);
   if (online.staff) {
+    const refused = notATillAccount(online.staff.role);
+    if (refused) return res.status(403).json(refused);
     // The offline copy of this person is a convenience, never a condition of signing in: a cache that
     // cannot be written must not turn a good password into a 500 page in English.
     try { rememberCredential(online.staff, parsed.data.password); }
@@ -92,6 +105,7 @@ app.post('/v1/auth/login', async (req, res) => {
   if (online.error === 'WRONG_BRANCH') return res.status(403).json({ error: 'WRONG_BRANCH', message: 'هذا الحساب مش تابع لفرع البرنامج.' });
   if (online.error === 'NO_PROFILE') return res.status(403).json({ error: 'NO_PROFILE', message: 'الحساب مالوش ملف موظف — كلم الإدارة.' });
   const cached = verifyCachedCredential(parsed.data.email, parsed.data.password);
+  if (cached) { const refused = notATillAccount(cached.role); if (refused) return res.status(403).json(refused); }
   if (cached && !process.env.BRANCH_ID && cached.branchId) process.env.BRANCH_ID = cached.branchId;
   if (!cached) {
     // A machine that knows this person and refused the password is a wrong password, not a missing
@@ -118,6 +132,8 @@ app.use(async (req, res, next) => {
   if (!STAFF_SIGNIN_ENABLED || !STAFF_ROUTES.some((pattern) => pattern.test(req.path))) return next();
   const session = await resolveStaff(sessionToken(req));
   if (!session) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع.' });
+  const wrongJob = notATillAccount(session.staff.role);
+  if (wrongJob) return res.status(403).json(wrongJob);
   (req as any).staff = session;
   rememberSession(session);
   next();

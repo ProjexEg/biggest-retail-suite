@@ -265,6 +265,7 @@ table.grid tr:last-child td{border-bottom:0}
   <button class="mod" data-view="sales"><i></i> الفواتير والمبيعات</button>
   <button class="mod" data-view="returns"><i></i> المرتجعات والاستبدال</button>
   <button class="mod" data-view="attendance"><i></i> الحضور والورديات</button>
+  <button class="mod" data-view="orders"><i></i> الطلبات الإلكترونية</button>
   <button class="mod" data-view="reports"><i></i> التقارير</button>
   <button class="mod" data-view="requests"><i></i> طلب صلاحية</button>
   <button class="mod" data-view="labels"><i></i> الملصقات</button>
@@ -373,6 +374,16 @@ table.grid tr:last-child td{border-bottom:0}
           <button class="btn" data-clear="shifts">مسح</button>
         </div></div>
         <div class="table-wrap"><table class="grid"><thead><tr><th>الكاشير</th><th>الفرع</th><th>الفتح</th><th>الإغلاق</th><th>رصيد البداية</th><th>المتوقع</th><th>الفعلي</th><th>الفرق</th><th>المراجعة</th></tr></thead><tbody id="shiftsList"></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="ordersView" class="hidden">
+      <div class="card"><div class="card-head"><h2>الطلبات الإلكترونية</h2><small id="ordersMeta">طلبات المتجر الإلكتروني وحالة كل طلب</small><button class="btn small" id="ordersReload">تحديث</button></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
+          <label class="search-box"><span>⌕</span><input id="ordersSearch" placeholder="رقم الطلب أو اسم العميل…"/></label>
+          <select id="ordersStatus" class="status-select"><option value="">كل الحالات</option><option value="pending">في انتظار التأكيد</option><option value="confirmed">مؤكد</option><option value="preparing">قيد التجهيز</option><option value="shipped">تم الشحن</option><option value="fulfilled">تم التسليم</option><option value="cancelled">ملغي</option></select>
+        </div></div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>الطلب</th><th>العميل</th><th>القطع</th><th>الإجمالي</th><th>الحالة</th><th>الدفع</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody id="ordersList"></tbody></table></div>
       </div>
     </section>
 

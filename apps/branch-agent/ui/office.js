@@ -13,6 +13,7 @@ window.OFFICE = (function () {
     sales: { eyebrow: 'SALES', title: 'الفواتير والمبيعات', hint: 'فواتير الفرع من نفس قاعدة بيانات الموقع، وطباعة أي فاتورة.' },
     returns: { eyebrow: 'RETURNS', title: 'المرتجعات والاستبدال', hint: 'سجّل مرتجع من فاتورة، وشوف كل مرتجعات الفرع.' },
     attendance: { eyebrow: 'ATTENDANCE', title: 'الحضور والورديات', hint: 'حضور الفريق ونقاطه، وورديات الكاشير ونقدية كل وردية — في شاشة واحدة.' },
+    orders: { eyebrow: 'ONLINE ORDERS', title: 'الطلبات الإلكترونية', hint: 'طلبات المتجر وحالة كل طلب — التأكيد والتجهيز والشحن والتسليم من هنا، وورقة الطلب تُطبع على A4.' },
     reports: { eyebrow: 'REPORTING', title: 'التقارير', hint: 'تقارير الفرع: المبيعات والأرباح، الحضور والنقاط، والمصروفات.' },
     requests: { eyebrow: 'PERMISSIONS', title: 'طلب صلاحية', hint: 'اطلب الصلاحية اللي محتاجها بسببها، وتابع رد الإدارة.' },
     labels: { eyebrow: 'LABELS', title: 'ملصقات المنتجات', hint: 'اطبع ملصقات المنتج بالمقاسات اللي تختارها على طابعة الملصقات، بتصميم الإدارة.' },
@@ -159,8 +160,28 @@ window.OFFICE = (function () {
   }
 
   const ownLocation = () => context?.location || null;
-  const isWarehouseAccount = () => ['main_warehouse', 'warehouse'].includes(ownLocation()?.kind);
-  const warehouseViews = new Set(['stock', 'transfers', 'sales', 'returns', 'attendance']);
+  // A stock keeper is the warehouse account even when his profile still names a branch: his work is receiving,
+  // fulfilling the store's orders and moving stock, and the counter is not his. His place decides the rest.
+  const isWarehouseAccount = () => ['main_warehouse', 'warehouse'].includes(ownLocation()?.kind) || String(session?.staff?.role || '') === 'stock_keeper';
+  // What the warehouse actually does. No till, no invoices, no returns: it does not sell retail.
+  const warehouseViews = new Set(['stock', 'transfers', 'orders', 'attendance', 'labels', 'prints']);
+
+  // Who does what, from the office's own screens: the same role lists the web console's menu uses, so a person
+  // finds the same work in both places. The matrix still decides inside a role; a role not named here for a screen
+  // never sees it, whatever a grant says.
+  const ROLE_VIEWS = {
+    sell: ['super_admin', 'admin', 'branch', 'cashier'],
+    stock: ['super_admin', 'admin', 'stock_keeper', 'branch'],
+    transfers: ['super_admin', 'admin', 'stock_keeper', 'branch'],
+    sales: ['super_admin', 'admin', 'branch'],
+    returns: ['super_admin', 'admin', 'branch'],
+    orders: ['super_admin', 'admin', 'online_manager', 'stock_keeper'],
+    attendance: ['super_admin', 'admin', 'branch', 'stock_keeper'],
+    reports: ['super_admin', 'admin'],
+    requests: ['super_admin', 'admin', 'branch'],
+    labels: ['super_admin', 'admin', 'stock_keeper'],
+    prints: ['super_admin', 'admin', 'branch', 'stock_keeper'],
+  };
   // A company-wide account has no branch of its own, so there is no branch to narrow it to: the context says so
   // (companyWide) and that is the fact, not the role name. Filtering it by name was the same defect as the empty
   // mirror — it showed one branch and called it everything.
@@ -299,6 +320,8 @@ window.OFFICE = (function () {
   function viewAllowed(name, keys) {
     if (!name) return true;
     if (isWarehouseAccount() && !warehouseViews.has(name)) return false;
+    const roles = ROLE_VIEWS[name];
+    if (roles && !roles.includes(String(session?.staff?.role || ''))) return false;
     return allowedWith(keys, VIEW_PERMISSIONS[name]);
   }
   let permissionRun = 0;
@@ -329,7 +352,7 @@ window.OFFICE = (function () {
     view = next;
     void applyPermissions();
     document.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === next));
-    const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'reportsView', 'requestsView', 'labelsView', 'printsView'];
+    const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'ordersView', 'reportsView', 'requestsView', 'labelsView', 'printsView'];
     sections.forEach((id) => $(id).classList.toggle('hidden', id !== `${next}View`));
     $('cartAside').classList.toggle('hidden', next !== 'sell');
     $('workspace').classList.toggle('wide', next !== 'sell');
@@ -355,6 +378,7 @@ window.OFFICE = (function () {
         if (!viewAllowed(name, await permissionKeys())) { P.message('الحساب مش مسموح له بالشاشة دي — كلّم الإدارة.', 'error'); setView('sell'); return; }
         await loadReports();
       }
+      else if (name === 'orders') await loadOrders();
       else if (name === 'requests') await loadRequests();
       else if (name === 'labels') await loadLabels();
       else if (name === 'prints') await loadPrints();
@@ -364,7 +388,7 @@ window.OFFICE = (function () {
   }
 
   function renderError(name, error) {
-    const target = { stock: 'stockList', transfers: 'transfersList', sales: 'salesList', returns: 'returnsList', attendance: 'attendanceList', shifts: 'shiftsList', reports: 'reportsList' }[name];
+    const target = { stock: 'stockList', transfers: 'transfersList', sales: 'salesList', returns: 'returnsList', attendance: 'attendanceList', shifts: 'shiftsList', reports: 'reportsList', orders: 'ordersList' }[name];
     if (!target) return;
     const offline = error.status === 503 || error.code === 'CLOUD_OFFLINE' || error.code === 'CLOUD_UNREACHABLE';
     $(target).innerHTML = `<tr><td colspan="9"><div class="empty"><b>${offline ? 'الشاشة دي تحتاج إنترنت' : 'تعذر تحميل البيانات'}</b>${esc(error.message || '')}<br><button class="btn small" style="margin-top:9px" onclick="window.OFFICE.reload('${name}')">إعادة المحاولة</button></div></td></tr>`;
@@ -1255,6 +1279,56 @@ window.OFFICE = (function () {
   $('reportsCsv').onclick = reportCsv;
   bindFilters('reports', () => loadReports().catch(() => {}));
 
+  // --- online orders ---------------------------------------------------------------------
+  // The list is the company's orders; the transitions are the API's own function, and it answers with the reason
+  // when this account may not make one. The buttons are offered to whoever holds the orders key — the office decides
+  // in the matrix who that is, and the API's refusal is shown as the sentence it returns.
+  const ORDER_NEXT = { pending: ['confirmed', 'cancelled'], confirmed: ['preparing', 'cancelled'], preparing: ['shipped', 'cancelled'], shipped: ['fulfilled'] };
+  const ORDER_LABEL = { confirmed: 'تأكيد', preparing: 'تجهيز', shipped: 'شحن', fulfilled: 'تسليم', cancelled: 'إلغاء' };
+  const ORDER_STATE = { pending: ['في انتظار التأكيد', 'amber'], confirmed: ['مؤكد', 'blue'], preparing: ['قيد التجهيز', 'blue'], shipped: ['تم الشحن', 'amber'], fulfilled: ['تم التسليم', 'green'], cancelled: ['ملغي', 'red'] };
+  const PAY_STATE = { unpaid: ['غير مدفوع', 'red'], awaiting_verification: ['في انتظار التحقق', 'amber'], paid: ['مدفوع', 'green'], failed: ['فشل', 'red'], refunded: ['مسترد', 'grey'] };
+
+  async function loadOrders() {
+    const rows = await api('/v1/cloud/orders');
+    cache.orders = rows;
+    const text = ($('ordersSearch').value || '').trim().toLowerCase();
+    const status = $('ordersStatus').value;
+    const filtered = (rows || []).filter((row) => {
+      if (status && row.status !== status) return false;
+      return matches(text, `${row.order_no || ''} ${row.customers?.name || ''}`);
+    });
+    $('ordersMeta').textContent = `${(rows || []).length} طلب · ${filtered.length} معروض`;
+    renderPaged('ordersList', filtered, (row) => {
+      const [label, tone] = ORDER_STATE[row.status] || [row.status || '—', 'grey'];
+      const [payLabel, payTone] = PAY_STATE[row.payment_status] || [row.payment_status || '—', 'grey'];
+      const units = (row.online_order_lines || []).reduce((sum, line) => sum + Number(line.quantity || 0), 0);
+      const next = (ORDER_NEXT[row.status] || []).map((status2) => `<button class="btn small ${status2 === 'cancelled' ? '' : 'primary'}" data-order="${row.id}" data-status="${status2}">${ORDER_LABEL[status2]}</button>`).join(' ');
+      const print = `<button class="btn small" data-order-print="${row.id}">طباعة الورقة</button>`;
+      return `<tr><td><span class="code">${esc(row.order_no || '—')}</span></td><td>${esc(row.customers?.name || 'عميل')}</td><td>${units}</td><td>${money(row.total_minor)}</td>
+        <td><span class="state ${tone}">${esc(label)}</span></td><td><span class="state ${payTone}">${esc(payLabel)}</span></td><td>${date(row.created_at)}</td><td>${[print, next].filter(Boolean).join(' ')}</td></tr>`;
+    }, '<tr><td colspan="8"><div class="empty"><b>لا طلبات إلكترونية</b>مفيش طلبات من المتجر لحد دلوقتي.</div></td></tr>', () => loadOrders().catch(() => {}));
+  }
+
+  /** The A4 order sheet: printed from the order the API returned, so a reprint later prints the same paper. */
+  async function printOrderSheet(order) {
+    if (!order) return;
+    try {
+      const result = await window.branchConfig.printDocument(window.PRINTS.orderSheet(order, context?.company?.name), 'a4');
+      if (!result?.ok) throw new Error('تعذر إرسال ورقة الطلب للطابعة.');
+      await recordPrint('order', order.order_no, 'ورقة تجهيز وشحن الطلب', { orderId: order.id }, 'a4');
+      P.message(`طُبعت ورقة الطلب ${order.order_no}.`);
+      await loadPrints();
+    } catch (error) { P.message(error.message || 'تعذر طباعة ورقة الطلب.', 'error'); }
+  }
+
+  async function changeOrderStatus(id, status) {
+    try {
+      await api(`/v1/cloud/orders/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
+      P.message('تم تحديث حالة الطلب.');
+      await loadOrders();
+    } catch (error) { P.message(error.message, 'error'); }
+  }
+
   // --- asking for a permission ---------------------------------------------------------------
   const REQUEST_STATE = { pending: ['في انتظار الإدارة', 'amber'], approved: ['موافق عليه', 'green'], denied: ['مرفوض', 'red'], rejected: ['مرفوض', 'red'], expired: ['انتهى', 'grey'], revoked: ['مسحوب', 'grey'] };
 
@@ -1539,6 +1613,15 @@ window.OFFICE = (function () {
     } catch (error) { P.message(error.message || 'تعذر حفظ الطابعة.', 'error'); }
   }
 
+  $('ordersReload').onclick = () => loadOrders().catch(() => {});
+  $('ordersList').addEventListener('click', (event) => {
+    const sheet = event.target.closest('[data-order-print]');
+    if (sheet) { void printOrderSheet((cache.orders || []).find((row) => row.id === sheet.dataset.orderPrint)); return; }
+    const button = event.target.closest('[data-order]');
+    if (button) changeOrderStatus(button.dataset.order, button.dataset.status);
+  });
+  $('ordersSearch').addEventListener('input', () => { if (cache.orders) loadOrders().catch(() => {}); });
+  $('ordersStatus').addEventListener('change', () => { if (cache.orders) loadOrders().catch(() => {}); });
   $('requestsReload').onclick = () => loadRequests().catch(() => {});
   $('printsReload').onclick = () => loadPrints(true).catch(() => {});
   $('reportsPrint').onclick = () => { printReport().catch((error) => P.message(error.message || 'تعذر طباعة التقرير.', 'error')); };
