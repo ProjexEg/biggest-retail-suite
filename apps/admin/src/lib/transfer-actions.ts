@@ -46,7 +46,9 @@ export function transferActions(caller: TransferCaller, row: TransferRow, openLi
     approve: sender && status === 'draft',
     dispatch: sender && ['approved', 'preparing'].includes(status),
     receive: (receiver || virtualReceipt) && ['in_transit', 'partially_received'].includes(status) && openLines,
-    refuse: (sender || receiver) && PENDING.includes(status),
+    // A draft is the sender's own work, so only the sender withdraws one; the receiving side declines from the moment
+    // the transfer is approved, which is when the sender has committed to it (0214).
+    refuse: (sender && PENDING.includes(status)) || (receiver && ['approved', 'preparing'].includes(status)),
     remove: status === 'draft' && (sender || Boolean(caller.me && row.created_by && row.created_by === caller.me)),
   };
 }
