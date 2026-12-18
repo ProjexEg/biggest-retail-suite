@@ -82,7 +82,10 @@ export function invoiceReceiptHtml(inv: Invoice, companyName = 'BIGGEST'): strin
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(inv.invoiceNo)}</title><style>
   @page { size: 80mm auto; margin: 3mm; } * { box-sizing: border-box; }
   body { width: 74mm; margin: 0; padding: 0 1mm; font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #000; font-size: 11px; font-weight: 500; overflow-wrap: anywhere; }
-  h1 { font-size: 14px; margin: 0; text-align: center; } .sub { text-align: center; font-size: 10px; color: #333; }
+  /* The mark sits centred above the branch block on the roll, embedded like the A4 one. It is capped at
+     half the 74mm body so the paper's usable width and every column below stay exactly as they were. */
+  .brand-logo { display: block; height: 12mm; width: auto; max-width: 50mm; margin: 0 auto 2mm; object-fit: contain; }
+  .sub { text-align: center; font-size: 10px; color: #333; }
   .no { text-align: center; font-family: Consolas, monospace; font-weight: 700; font-size: 14px; margin: 4px 0; }
   table { width: 100%; border-collapse: collapse; margin-top: 4px; } th, td { border-bottom: 1px dashed #999; padding: 3px 2px; font-size: 10px; vertical-align: top; } th { border-bottom: 1px solid #000; }
   .c { text-align: center; white-space: nowrap; } .l { text-align: right; max-width: 42mm; overflow-wrap: anywhere; } .b { font-weight: 700; } .money { white-space: nowrap; unicode-bidi: isolate; } .mono { font-family: Consolas, monospace; direction: ltr; display: inline-block; } .sm { font-size: 9px; color: #333; }
@@ -95,7 +98,7 @@ export function invoiceReceiptHtml(inv: Invoice, companyName = 'BIGGEST'): strin
     th, td { font-size: 11px; }
   }
   </style></head><body>
-  <h1>${esc(companyName)}</h1><div class="sub">${esc(inv.branch || '')}</div>
+  <img class="brand-logo" src="${BRAND_LOGO_DATA_URI}" alt="${esc(companyName)}" width="${BRAND_LOGO_WIDTH}" height="${BRAND_LOGO_HEIGHT}"><div class="sub">${esc(inv.branch || '')}</div>
   ${inv.branchAddress ? `<div class="sub">${esc(inv.branchAddress)}</div>` : ''}${inv.branchPhone ? `<div class="sub" dir="ltr">${esc(inv.branchPhone)}</div>` : ''}
   <div class="no">${esc(inv.invoiceNo)}</div><div class="sub">${esc(date(inv.at))}</div>
   <div class="sub">الفرع: ${esc(inv.branch || '—')}</div>${inv.paymentMethod ? `<div class="sub">الدفع: ${esc(inv.paymentMethod)}</div>` : ''}
