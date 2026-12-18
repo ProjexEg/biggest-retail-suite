@@ -18,18 +18,35 @@ const tail = (value: unknown) => { const d = digits(value); return d.length > 10
 
 type OrderLine = { quantity: number; unit_price_minor: number; variants?: { size?: string; color_name?: string; sku?: string; models?: { name?: string; code?: string } } };
 
+// One counter per caller, bounded: the map used to grow for the life of the instance, and a caller who tried a fresh
+// address every time grew it by one entry per request. Past the ceiling the keys that went longest without a hit go.
 const hits = new Map<string, number[]>();
+const HITS_MAX_KEYS = 5_000;
 function rateLimited(key: string) {
   const now = Date.now();
   const recent = (hits.get(key) || []).filter(t => now - t < 60_000);
   recent.push(now);
+  hits.delete(key);
   hits.set(key, recent);
+  if (hits.size > HITS_MAX_KEYS) {
+    for (const oldest of hits.keys()) {
+      if (hits.size <= HITS_MAX_KEYS) break;
+      hits.delete(oldest);
+    }
+  }
   return recent.length > 20;
+}
+
+// The address the platform saw. x-forwarded-for is a header the caller can write, so only its last value (the one the
+// proxy in front of us appended) is used, and cf-connecting-ip / x-real-ip win when they are there.
+function clientIp(request: Request) {
+  const forwarded = (request.headers.get('x-forwarded-for') || '').split(',').map(value => value.trim()).filter(Boolean);
+  return request.headers.get('cf-connecting-ip') || request.headers.get('x-real-ip') || forwarded.at(-1) || 'unknown';
 }
 
 export async function POST(request: Request) {
   if (!SUPABASE_URL || !SUPABASE_SECRET) return NextResponse.json({ error: 'TRACKING_UNAVAILABLE', message: 'خدمة متابعة الطلب غير متصلة حاليًا.' }, { status: 503 });
-  const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || request.headers.get('x-real-ip') || 'unknown';
+  const ip = clientIp(request);
   if (rateLimited(`track:${ip}`)) return NextResponse.json({ error: 'RATE_LIMITED', message: 'محاولات كثيرة. انتظر دقيقة ثم حاول مرة أخرى.' }, { status: 429 });
 
   let body: { orderNo?: string; phone?: string } = {};

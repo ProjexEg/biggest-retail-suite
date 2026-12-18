@@ -1,7 +1,7 @@
 'use client';
 import { useDismissable } from '@/lib/dismissable';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { Search, SlidersHorizontal } from 'lucide-react';
 import { useCatalog } from '@/lib/use-catalog';
@@ -93,7 +93,13 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
   }, [products, query, category, selectedSize, selectedColor, mode, minPrice, maxPrice, sort]);
   // A new search or filter starts again at page one: page four of the old list is rarely page four of the new one.
   const filterSignature = `${query}|${category}|${selectedSize}|${selectedColor}|${minPrice}|${maxPrice}|${sort}|${mode}`;
-  useEffect(() => { setPage(1); }, [filterSignature]);
+  // The reset belongs to a filter the customer changed, not to the first render: on mount this effect runs after the
+  // address bar has been read, and setPage(1) there is what made /shop?page=3 always open on page one.
+  const filterChanged = useRef(false);
+  useEffect(() => {
+    if (!filterChanged.current) { filterChanged.current = true; return; }
+    setPage(1);
+  }, [filterSignature]);
   useEffect(() => {
     setFiltersActive(Boolean(query.trim() || (category && category !== 'الكل') || selectedSize || selectedColor || minPrice || maxPrice || mode === 'new'));
   }, [query, category, selectedSize, selectedColor, minPrice, maxPrice, mode]);
