@@ -48,6 +48,8 @@ button{cursor:pointer}
 .model-card{overflow:hidden}
 .model-pic{width:100%;height:170px;object-fit:cover;background:#eef1ed;display:block}
 .model-pic-empty{display:flex;align-items:center;justify-content:center;color:#7b897f;font-size:12px}
+/* A dropdown was clipping its own text: the selected value lost its last letter. Give it room and let it breathe. */
+.full-select{line-height:1.9;min-height:40px;padding:8px 12px;text-align:start}
 .mod.active i{background:var(--sand)}
 .workspace{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:18px;padding:18px 22px 30px;max-width:1900px;width:100%;margin:0 auto}
 .workspace.wide{grid-template-columns:minmax(0,1fr)}
@@ -535,12 +537,13 @@ table.grid tr:last-child td{border-bottom:0}
 
 <div class="veil" id="modelDialog"><div class="dialog wide"><div class="dialog-head"><h3 id="modelDialogTitle">تعديل المنتج</h3><button data-close="modelDialog">×</button></div>
 <div class="form">
+  <!-- The code first: it is what the warehouse identifies a product by and what they search by. -->
+  <label class="field" id="mdCodeRow"><span>كود الموديل</span><input id="mdCode" dir="ltr" maxlength="40" placeholder="M-105"/></label>
   <label class="field"><span>اسم المنتج</span><input id="mdName" maxlength="160"/></label>
+  <label class="field"><span>الوصف</span><textarea id="mdDescription" rows="3" maxlength="5000"></textarea></label>
   <label class="field"><span>السعر (ج.م)</span><input id="mdPrice" inputmode="decimal"/></label>
   <label class="field"><span>السعر قبل الخصم (اختياري)</span><input id="mdCompare" inputmode="decimal" placeholder="سيبه فاضي لو مفيش خصم"/></label>
-  <label class="field"><span>الوصف</span><textarea id="mdDescription" rows="3" maxlength="5000"></textarea></label>
-  <label class="field" id="mdCodeRow"><span>كود الموديل</span><input id="mdCode" dir="ltr" maxlength="40" placeholder="M-105"/></label>
-  <label class="field"><span>منشور على الموقع</span><select id="mdPublished"><option value="1">منشور</option><option value="0">مخفي</option></select></label>
+  <label class="field"><span>منشور على الموقع</span><select id="mdPublished" class="full-select"><option value="1">منشور على الموقع</option><option value="0">مخفي من الموقع</option></select></label>
   <label class="field" id="mdSizesRow"><span>المقاسات (بفاصلة)</span><input id="mdSizesInput" dir="ltr" placeholder="S, M, L, XL"/></label>
   <label class="field" id="mdColorsRow"><span>الألوان (بفاصلة)</span><input id="mdColorsInput" placeholder="أسود, أبيض"/></label>
   <div id="mdSizes"></div>
