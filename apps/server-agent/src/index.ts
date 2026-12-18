@@ -353,10 +353,19 @@ async function performBackup(label: BackupLabel) {
       parts: [{ kind: 'database', name: path.basename(created.file), bytes: created.bytes }, ...(media ? [{ kind: 'media', name: path.basename(media.folder), bytes: media.bytes, files: media.count, failed: media.failed, bytesOfImages: media.total }] : [])],
       note: media ? 'نسخة حفظ للصور فقط — الصور الأصلية على السحابة ولم تُرجع للمنتجات.' : 'قاعدة البيانات فقط.' });
     try { await replica.recordBackup(created.file, new Date()); } catch { /* the backup is on disk; the status can lag */ }
+    // The history the panel reads and the guard counts. Written here, not behind a cloud API the shop never configures.
+    try {
+      await replica.recordBackupRun({ startedAt, finishedAt: new Date(), status: 'success', file: path.basename(created.file), bytes: created.bytes,
+        error: offsiteError ? `offsite copy failed: ${offsiteError}` : undefined, verifiedRestoreAt: new Date() });
+    } catch (error) { console.error('[backup run not recorded]', error instanceof Error ? error.message : String(error)); }
     return { file: created.file, bytes: created.bytes, startedAt: startedAt.toISOString(), encrypted: true, verified: true, structural: verification.structural, tocEntries: verification.tocEntries, offsite, offsiteError, media };
   } catch (error) {
     if (created) await fs.promises.rm(created.file, { force: true }).catch(() => undefined);
     await reportToCloud({ status: 'failed', label, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), error: error instanceof Error ? error.message : String(error) });
+    // A failure is the row that matters most: it is what the panel shows and what the guard counts as no backup at all.
+    try {
+      await replica.recordBackupRun({ startedAt, finishedAt: new Date(), status: 'failed', error: error instanceof Error ? error.message : String(error) });
+    } catch (recordError) { console.error('[backup run not recorded]', recordError instanceof Error ? recordError.message : String(recordError)); }
     throw error;
   }
 }
