@@ -77,19 +77,28 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
     await call('تم إغلاق يوم الفرع.', () => db.rpc('close_cash_shift', { p_actual_cash_minor: 0, p_device_id: 'admin-web' }));
     setBusy(false);
   };
-  return <section className="data-panel" style={{ marginBottom: 16 }}>
-    <div className="panel-heading"><div><b>حضورك اليوم</b><small>تسجيل حضورك وانصرافك أنت فقط. تسجيل حضور بقية الموظفين من المكتب.</small></div></div>
-    <div style={{ padding: 16, display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-      <span>حضور: <b>{time(mine.in)}</b></span>
-      <span>انصراف: <b>{time(mine.out)}</b></span>
-      <button type="button" className="primary-action" disabled={busy || !!mine.in} onClick={() => void punch('clock_in')}>تسجيل الحضور</button>
-      <button type="button" className="primary-action" disabled={busy || !mine.in || !!mine.out} onClick={() => void punch('clock_out')}>تسجيل الانصراف</button>
-      <span style={{ marginInlineStart: 'auto' }} />
-      {day
-        ? <><span>يوم الفرع مفتوح منذ <b>{time(day.opened_at)}</b></span><button type="button" className="primary-action" disabled={busy} onClick={() => void closeDay()}>إغلاق اليوم</button></>
-        : <><span>يوم الفرع مغلق</span><button type="button" className="primary-action" disabled={busy} onClick={() => void openDay()}>فتح اليوم</button></>}
-    </div>
-  </section>;
+  return <div className="att-ops-top">
+    <section className="data-panel att-punch">
+      <div className="panel-heading"><div><b>حضورك اليوم</b><small>تسجيل حضورك وانصرافك أنت فقط. تسجيل حضور بقية الموظفين من شاشة «الحضور والانصراف» بزر «إجراء جديد».</small></div></div>
+      <div className="att-punch-body">
+        <div className="att-punch-item"><span>الحضور</span><b dir="ltr">{time(mine.in)}</b></div>
+        <div className="att-punch-item"><span>الانصراف</span><b dir="ltr">{time(mine.out)}</b></div>
+        <div className="att-punch-actions">
+          <button type="button" className="primary-action" disabled={busy || !!mine.in} onClick={() => void punch('clock_in')}>تسجيل الحضور</button>
+          <button type="button" className="secondary-action" disabled={busy || !mine.in || !!mine.out} onClick={() => void punch('clock_out')}>تسجيل الانصراف</button>
+        </div>
+      </div>
+    </section>
+    {profile.branch_id && <section className="data-panel att-day">
+      <div className="panel-heading"><div><b>يوم الفرع</b><small>المرتجع النقدي لا يُسجَّل قبل فتح يوم الفرع. افتحه في بداية اليوم وأغلقه في نهايته.</small></div></div>
+      <div className="att-punch-body">
+        <div className="att-punch-item"><span>الحالة</span><b>{day ? `مفتوح منذ ${time(day.opened_at)}` : 'مغلق'}</b></div>
+        {day
+          ? <button type="button" className="primary-action" disabled={busy} onClick={() => void closeDay()}>إغلاق اليوم</button>
+          : <button type="button" className="primary-action" disabled={busy} onClick={() => void openDay()}>فتح اليوم</button>}
+      </div>
+    </section>}
+  </div>
 }
 
 export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: Profile }) {
@@ -218,6 +227,7 @@ function Disputes({ db, profile, isManager, call, refresh }: { db: any; profile:
   const [show, setShow] = useState(false);
   const [events, setEvents] = useState<any[]>([]);
   const [form, setForm] = useState({ event: '', reason: '' });
+  const [pickDay, setPickDay] = useState('');
   const [decide, setDecide] = useState<any>(null);
   const [dform, setDform] = useState({ accept: true, delta: '', reason: '' });
   const [bump, setBump] = useState(0);
@@ -246,7 +256,19 @@ function Disputes({ db, profile, isManager, call, refresh }: { db: any; profile:
       </Panel>
       {show && (
         <Modal title="اعتراض على سجل حضور" onClose={() => setShow(false)}>
-          <Field label="السجل (آخر ٣٠ يومًا)"><select value={form.event} onChange={(e) => setForm((f) => ({ ...f, event: e.target.value }))}><option value="">اختر السجل…</option>{events.map((e) => <option key={e.id} value={e.id}>{e.event_type === 'clock_in' ? 'حضور' : 'انصراف'} · {when(e.occurred_at)} · {Number(e.points)} نقطة</option>)}</select></Field>
+          <p className="form-hint">اختر اليوم ثم اضغط على السجل الذي تريد الاعتراض عليه. تظهر آخر ٣٠ يومًا فقط.</p>
+          <Field label="اليوم"><input type="date" lang="ar-EG" dir="rtl" value={pickDay} onChange={(e) => setPickDay(e.target.value)} /></Field>
+          <div className="pick-list" role="listbox" aria-label="السجل المعترض عليه">
+            {events.filter((e) => !pickDay || new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date(e.occurred_at)) === pickDay).map((e) => (
+              <button key={e.id} type="button" role="option" aria-selected={form.event === e.id} className={`pick-row ${form.event === e.id ? 'is-picked' : ''}`} onClick={() => setForm((f) => ({ ...f, event: e.id }))}>
+                <span className={`state ${e.event_type === 'clock_in' ? 'green' : 'grey'}`}>{e.event_type === 'clock_in' ? 'حضور' : 'انصراف'}</span>
+                <b>{when(e.occurred_at)}</b>
+                <small>{Number(e.points)} نقطة</small>
+                {form.event === e.id && <Check size={15} />}
+              </button>
+            ))}
+            {!events.filter((e) => !pickDay || new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date(e.occurred_at)) === pickDay).length && <p className="form-hint">لا توجد أحداث مسجلة في هذا اليوم.</p>}
+          </div>
           <Field label="سبب الاعتراض"><textarea value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} /></Field>
           <button type="button" className="primary-action" disabled={!form.event || form.reason.trim().length < 5} onClick={async () => { const ok = await call('تم إرسال الاعتراض.', () => db.rpc('dispute_attendance', { p_event: form.event, p_reason: form.reason.trim() })); if (ok) { setShow(false); setForm({ event: '', reason: '' }); setBump((n) => n + 1); } }}>إرسال الاعتراض</button>
         </Modal>
@@ -345,7 +367,8 @@ function ScopedRules({ db, profile, employees, branches, empName, branchName, ca
   return (
     <>
       <Panel title="قواعد النقاط حسب النطاق والتاريخ" sub="الأكثر تخصيصًا يغلب (موظف ← فرع ← شركة)، وفي نفس النطاق يغلب أحدث إصدار. تغيير القاعدة يسري على الأحداث الجديدة فقط ولا يغيّر النتائج السابقة.">
-        <div className="form-grid rules-form">
+        <div className="att-form-head"><b>إضافة إصدار جديد</b><small>اختر القاعدة والنقاط ثم النطاق الذي تسري عليه، ثم احفظ.</small></div>
+        <div className="att-pad"><div className="form-grid att-rules-grid">
           <Field label="القاعدة"><select value={form.key} onChange={(e) => setForm((f) => ({ ...f, key: e.target.value }))}>{Object.entries(RULE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
           <Field label="اللون"><select value={form.color} onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))}>{Object.entries(COLORS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
           <Field label="النقاط"><input type="number" step="0.5" min="-50" max="50" value={form.points} onChange={(e) => setForm((f) => ({ ...f, points: e.target.value }))} /></Field>
@@ -359,7 +382,7 @@ function ScopedRules({ db, profile, employees, branches, empName, branchName, ca
         <button type="button" className="primary-action compact" disabled={form.scope !== 'company' && !form.target} onClick={async () => {
           const ok = await call('تم حفظ إصدار جديد من القاعدة.', () => db.rpc('save_attendance_rule_scoped', { p_rule_key: form.key, p_color: form.color, p_points: Number(form.points), p_active: form.active, p_scope_kind: form.scope, p_scope_id: form.scope === 'company' ? null : form.target, p_effective_from: form.from || null, p_effective_to: form.to || null }));
           if (ok) setBump((n) => n + 1);
-        }}>حفظ كإصدار جديد</button>
+        }}>حفظ كإصدار جديد</button></div>
         <ServerTable db={db} table="attendance_point_rules" select="id,rule_key,color,points,active,version,scope_kind,scope_id,effective_from,effective_to" base={[['company_id', 'eq', profile.company_id]]} columns={columns}
           filters={[{ key: 'rule', label: 'القاعدة', kind: 'select', column: 'rule_key', options: Object.entries(RULE_LABELS).map(([value, label]) => ({ value, label })) }, { key: 'scope', label: 'النطاق', kind: 'select', column: 'scope_kind', options: [{ value: 'company', label: 'الشركة' }, { value: 'branch', label: 'فرع' }, { value: 'employee', label: 'موظف' }] }]}
           defaultSort={{ column: 'version', asc: false }} refreshKey={refresh + bump} emptyTitle="لا توجد قواعد" />

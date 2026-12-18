@@ -9,6 +9,11 @@ import { cairoStartOfDay } from '@/lib/table-utils';
  * the shift each person is on today, and their points this month.
  * Reads attendance_events (append-only), employee_weekly_schedule + attendance_schedules,
  * and attendance_month_report for the points column.
+ *
+ * The board is a day view, so it answers three questions in this order: how many people are in
+ * right now, what your own day looks like, and the state of every person on the team. The four
+ * counters under each person are labelled in place — they used to be colour dots whose meaning
+ * only existed in a tooltip.
  */
 
 type Profile = { id: string; company_id: string; branch_id: string | null; role: string; full_name?: string };
@@ -40,6 +45,7 @@ export default function AttendanceBoard({ db, profile }: { db: any; profile: Pro
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [now, setNow] = useState(Date.now());
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
   const [tick, setTick] = useState(0);
 
   useEffect(() => { const id = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(id); }, []);
@@ -57,7 +63,7 @@ export default function AttendanceBoard({ db, profile }: { db: any; profile: Pro
       const people=await peopleQuery;
       if(people.error)throw people.error;
       const visiblePeople=scopeAttendancePeople<{id:string;full_name:string;branch_id:string|null}>(people.data || [],profile);
-      if(!visiblePeople.length){setRows([]);return;}
+      if(!visiblePeople.length){setRows([]);setLoadedAt(new Date());return;}
       let reportQuery=db.rpc('attendance_month_report',{p_year:Number(today.slice(0,4)),p_month:Number(today.slice(5,7)),p_branch:scope.branchId,p_cumulative:false});
       let eventsQuery=db.from('attendance_events').select('employee_id,event_type,occurred_at').eq('company_id',profile.company_id).gte('occurred_at',start).order('occurred_at',{ascending:true}).limit(2000);
       if(scope.branchId) eventsQuery=eventsQuery.eq('branch_id',scope.branchId);
@@ -86,6 +92,7 @@ export default function AttendanceBoard({ db, profile }: { db: any; profile: Pro
         };
       });
       setRows(list);
+      setLoadedAt(new Date());
     } catch (e: any) {
       console.error('[admin] attendance overview failed',e);setErr('تعذر تحميل بيانات الحضور. اضغط تحديث البيانات للمحاولة مرة أخرى.');setRows([]);
     } finally { setLoading(false); }
@@ -95,6 +102,8 @@ export default function AttendanceBoard({ db, profile }: { db: any; profile: Pro
 
   const me = useMemo(() => rows.find((r) => r.id === profile.id), [rows, profile.id]);
   const inNow = rows.filter((r) => r.state === 'in').length;
+  const outNow = rows.filter((r) => r.state === 'out').length;
+  const notYet = rows.filter((r) => r.state === 'none').length;
   const ordered = useMemo(() => [...rows].sort((a, b) => (a.state === b.state ? a.full_name.localeCompare(b.full_name, 'ar') : a.state === 'in' ? -1 : b.state === 'in' ? 1 : a.state === 'none' ? 1 : -1)), [rows]);
 
   const stateChip = (s: Row['state']) => s === 'in'
@@ -104,45 +113,55 @@ export default function AttendanceBoard({ db, profile }: { db: any; profile: Pro
   return <div className="attendance-board">
     {err && <div className="notice error" role="alert">{err}</div>}
 
-    <div className="attendance-summary">
-      <div className="attendance-card attendance-me">
-        <span className="eyebrow">حالتك الآن</span>
-        {me ? <>
-          <div className="attendance-me-row">{stateChip(me.state)}<b>{me.state === 'in' ? 'الوقت المنقضي' : 'آخر تسجيل'}</b></div>
-          <div className="attendance-timer" dir="ltr">{me.state === 'in' ? elapsed(me.since, now) : clock(me.since)}</div>
-          <div className="attendance-meta">
-            <span>الشيفت اليوم: {me.shift ? `${me.shift.name} · ${hhmm(me.shift.start)} – ${hhmm(me.shift.end)}` : 'لا يوجد شيفت مجدول'}</span>
-            <span>نقاط الشهر: <b>{me.points}</b></span>
-          </div>
-        </> : <p className="form-hint">لا يوجد سجل حضور لك في هذا الشهر.</p>}
+    <div className="att-toolbar">
+      <div className="att-tiles">
+        <div className="att-tile is-in"><b>{inNow}</b><span>داخل الوردية الآن</span></div>
+        <div className="att-tile is-out"><b>{outNow}</b><span>انصرفوا اليوم</span></div>
+        <div className="att-tile is-none"><b>{notYet}</b><span>لم يسجّلوا بعد</span></div>
+        <div className="att-tile is-total"><b>{rows.length}</b><span>إجمالي الفريق</span></div>
       </div>
-      <div className="attendance-card">
-        <span className="eyebrow">الفريق اليوم</span>
-        <div className="attendance-stats">
-          <div><b>{inNow}</b><span>داخل الوردية</span></div>
-          <div><b>{rows.filter((r) => r.state === 'out').length}</b><span>انصرف</span></div>
-          <div><b>{rows.filter((r) => r.state === 'none').length}</b><span>لم يسجّل</span></div>
-        </div>
+      <div className="att-toolbar-side">
+        <small className="att-updated">{loadedAt ? `آخر تحديث ${clock(loadedAt)}` : 'جارٍ التحميل…'}</small>
         <button type="button" className="secondary-action" onClick={() => setTick((t) => t + 1)} disabled={loading}>{loading ? 'جارٍ التحديث…' : 'تحديث البيانات'}</button>
       </div>
     </div>
 
-    <div className="attendance-grid">
-      {ordered.map((r) => <div key={r.id} className={`attendance-person ${r.state === 'in' ? 'is-in' : ''}`}>
-        <div className="attendance-person-head"><b>{r.full_name}</b>{stateChip(r.state)}</div>
-        <div className="attendance-person-timer" dir="ltr">{r.state === 'in' ? elapsed(r.since, now) : clock(r.since)}</div>
-        <div className="attendance-meta">
-          <span>الشيفت: {r.shift ? `${hhmm(r.shift.start)} – ${hhmm(r.shift.end)}` : '—'}</span>
-          <span>النقاط: <b>{r.points}</b></span>
+    {me && <section className="att-me-strip" aria-label="يومك">
+      <span className="eyebrow">يومك</span>
+      {stateChip(me.state)}
+      <span className="att-me-timer" dir="ltr">{me.state === 'in' ? elapsed(me.since, now) : clock(me.since)}</span>
+      <span className="att-me-meta">الشيفت اليوم: <b>{me.shift ? `${me.shift.name} · ${hhmm(me.shift.start)} – ${hhmm(me.shift.end)}` : 'لا يوجد شيفت مجدول'}</b></span>
+      <span className="att-me-meta">نقاط الشهر: <b>{me.points}</b></span>
+      <span className="att-me-hint">تسجيل حضورك وانصرافك من شاشة «الحضور والإجازات» ← «حضورك اليوم».</span>
+    </section>}
+
+    <section className="data-panel">
+      <div className="panel-heading">
+        <div>
+          <b>الفريق اليوم</b>
+          <small>حالة كل موظف الآن والوقت المنقضي منذ آخر تسجيل. العدّادات أسفل كل بطاقة هي أحداث الشهر: في الموعد، تبكير، تأخير، غياب.</small>
         </div>
-        <div className="attendance-dots">
-          <span title="في الموعد" className="dot green">{r.green}</span>
-          <span title="تبكير" className="dot blue">{r.blue}</span>
-          <span title="تأخير" className="dot red">{r.red}</span>
-          <span title="غياب" className="dot grey">{r.absences}</span>
-        </div>
-      </div>)}
-      {!loading && !ordered.length && <p className="form-hint">لا يوجد موظفون نشطون في الشركة.</p>}
-    </div>
+      </div>
+      <div className="attendance-grid att-grid-pad">
+        {ordered.map((r) => <div key={r.id} className={`attendance-person ${r.state === 'in' ? 'is-in' : ''}`}>
+          <div className="attendance-person-head"><b>{r.full_name}</b>{stateChip(r.state)}</div>
+          <div className="att-person-timer-row">
+            <small>{r.state === 'in' ? 'الوقت المنقضي' : 'آخر تسجيل'}</small>
+            <span className="attendance-person-timer" dir="ltr">{r.state === 'in' ? elapsed(r.since, now) : clock(r.since)}</span>
+          </div>
+          <div className="attendance-meta">
+            <span>الشيفت: <b>{r.shift ? `${hhmm(r.shift.start)} – ${hhmm(r.shift.end)}` : '—'}</b></span>
+            <span>نقاط الشهر: <b>{r.points}</b></span>
+          </div>
+          <div className="att-counts" aria-label="أحداث الشهر">
+            <span className="att-count green"><b>{r.green}</b> في الموعد</span>
+            <span className="att-count blue"><b>{r.blue}</b> تبكير</span>
+            <span className="att-count red"><b>{r.red}</b> تأخير</span>
+            <span className="att-count grey"><b>{r.absences}</b> غياب</span>
+          </div>
+        </div>)}
+        {!loading && !ordered.length && <p className="form-hint">لا يوجد موظفون نشطون في الشركة.</p>}
+      </div>
+    </section>
   </div>;
 }

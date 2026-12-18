@@ -9,6 +9,7 @@ import DeviceSettingsPanel from './device-settings-panel';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { scopeAttendancePeople } from '@/lib/attendance-scope';
 import { PERMISSION_GROUPS, groupedPermissions, permissionInfo, permissionLabel } from '@/lib/permission-labels';
+import { Check } from 'lucide-react';
 
 /** Devices created by the demo seed (supabase/seed/demo.sql); they never check in from a real branch. */
 const DEMO_DEVICE_IDS = ['POS-DCAI','POS-DALX','POS-DTNT','POS2-DCAI','POS2-DALX','POS2-DTNT','OLDPC-DCAI','WAREHOUSE-1'];
@@ -328,15 +329,19 @@ function Levels({ db, isSuper, notify }: { db: Db; isSuper: boolean; notify: (m:
 
 /* ============================== Staff + attendance administration ============================== */
 export function TeamAdminPanel({ db, profile, notify }: Props) {
+  // Absence and correction were one tab with three unrelated tools stacked on top of each other. They are two
+  // different jobs — one records a day, the other fixes points on an existing event — so each gets its own tab,
+  // and closing a month sits with the monthly report where the month is chosen.
   const [tab, setTab] = useState('staff');
   return <>
-    <Tabs value={tab} onChange={setTab} tabs={[['staff', 'الموظفون والأدوار'], ['accounts', 'حسابات الدخول'], ['schedules', 'المواعيد والورديات'], ['rules', 'قواعد الألوان والنقاط'], ['absence', 'الغياب والتصحيح'], ['report', 'تقرير الحضور الشهري']]} />
+    <Tabs value={tab} onChange={setTab} tabs={[['staff', 'الموظفون والأدوار'], ['accounts', 'حسابات الدخول'], ['schedules', 'المواعيد والورديات'], ['rules', 'قواعد الألوان والنقاط'], ['absence', 'تسجيل غياب'], ['correction', 'تصحيح النقاط'], ['report', 'تقرير الحضور الشهري']]} />
     {tab === 'staff' && <Staff db={db} profile={profile} notify={notify} />}
     {tab === 'accounts' && <StaffAccountsPanel db={db} profile={profile} notify={notify} />}
     {tab === 'schedules' && <Schedules db={db} profile={profile} notify={notify} />}
     {tab === 'rules' && <Rules db={db} notify={notify} />}
     {tab === 'absence' && <Absence db={db} profile={profile} notify={notify} />}
-    {tab === 'report' && <MonthReport db={db} profile={profile} notify={notify} />}
+    {tab === 'correction' && <Correction db={db} profile={profile} notify={notify} />}
+    {tab === 'report' && <><MonthReport db={db} profile={profile} notify={notify} /><CloseMonth db={db} notify={notify} /></>}
   </>;
 }
 
@@ -394,6 +399,21 @@ function Schedules({ db, profile, notify }: { db: Db; profile: Profile; notify: 
   const [f, setF] = useState({ id: '', branch: '', name: '', start: '09:00', end: '17:00', grace: '10', early: '10', active: true });
   const [emp, setEmp] = useState('');
   const [days, setDays] = useState<Record<number, { off: boolean; schedule: string }>>({});
+  // Opening an employee used to show seven empty days even when the week was already saved, so pressing «حفظ الجدول»
+  // without touching anything erased it. The saved week is loaded first, and the form says when there is none yet.
+  const [weekLoaded, setWeekLoaded] = useState(false);
+  useEffect(() => {
+    if (!emp) { setDays({}); setWeekLoaded(false); return; }
+    let alive = true;
+    setWeekLoaded(false);
+    void db.from('employee_weekly_schedule').select('weekday,off_day,schedule_id').eq('employee_id', emp).then((r: any) => {
+      if (!alive) return;
+      const next: Record<number, { off: boolean; schedule: string }> = {};
+      for (const row of r.data || []) next[Number(row.weekday)] = { off: !!row.off_day, schedule: row.schedule_id || '' };
+      setDays(next); setWeekLoaded(true);
+    });
+    return () => { alive = false; };
+  }, [db, emp]);
   const { err, busy, run } = useAction(notify);
   const load = useCallback(async () => {
     const all = <T,>(table: string, cols: string, order: string, filter?: (q: any) => any) => fetchAllPages<T>((from, to) => { let q = db.from(table).select(cols); if (filter) q = filter(q); return q.order(order).order('id').range(from, to); });
@@ -425,7 +445,7 @@ function Schedules({ db, profile, notify }: { db: Db; profile: Profile; notify: 
     </Box>
     <Box title="الجدول الأسبوعي للموظف" sub="اختر وردية لكل يوم أو حدده كإجازة.">
       <label className="form-field"><span>الموظف</span><select value={emp} onChange={(e) => setEmp(e.target.value)}><option value="">اختر…</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></label>
-      {emp && <><Grid headers={['اليوم', 'إجازة', 'الوردية']} rows={DAYS.map((d, i) => [d,
+      {emp && <><p className="form-hint">{weekLoaded ? 'هذا هو الأسبوع المحفوظ حاليًا. عدّل الأيام التي تحتاج تغييرًا ثم اضغط «حفظ الجدول».' : 'جارٍ تحميل الأسبوع المحفوظ…'}</p><Grid headers={['اليوم', 'إجازة', 'الوردية']} rows={DAYS.map((d, i) => [d,
         <input key="o" type="checkbox" checked={days[i]?.off ?? false} onChange={(e) => setDays({ ...days, [i]: { off: e.target.checked, schedule: days[i]?.schedule || '' } })} />,
         <select key="s" disabled={days[i]?.off} value={days[i]?.schedule || ''} onChange={(e) => setDays({ ...days, [i]: { off: false, schedule: e.target.value } })}><option value="">—</option>{shifts.filter((s) => s.active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>])} />
         <button className="primary-action" disabled={busy} onClick={saveSchedule} style={{ marginTop: 12 }}>حفظ الجدول</button></>}
@@ -481,25 +501,29 @@ function EventPicker({ db, companyId, value, onChange }: { db: Db; companyId: st
     return () => window.clearTimeout(t);
   }, [fetchPage]);
   const loadMore = async () => { const id = ++req.current; setBusy(true); try { const d = await fetchPage(rows.length); if (id === req.current) { setRows((p) => [...p, ...d.slice(0, PAGE)]); setMore(d.length > PAGE); } } catch (e: any) { setError(e.message); } finally { setBusy(false); } };
-  return <div style={{ display: 'grid', gap: 8 }}>
-    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+  return <div className="att-picker">
+    <div className="att-picker-search">
       <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم الموظف…" aria-label="اسم الموظف" />
       <input type="date" lang="ar-EG" dir="rtl" value={day} onChange={(e) => setDay(e.target.value)} aria-label="تاريخ الحدث" />
     </div>
-    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="الحدث">
-      <option value="">{busy ? 'جارٍ البحث…' : rows.length ? 'اختر حدثًا…' : 'لا توجد أحداث مطابقة'}</option>
-      {rows.map((e) => <option key={e.id} value={e.id}>{e.profiles?.full_name} · {EVENT_KIND[e.event_type] || e.event_type} · {fdate(e.occurred_at)} ({e.points})</option>)}
-    </select>
+    <div className="pick-list" role="listbox" aria-label="الحدث">
+      {rows.map((e) => <button key={e.id} type="button" role="option" aria-selected={value === e.id} className={`pick-row ${value === e.id ? 'is-picked' : ''}`} onClick={() => onChange(e.id)}>
+        <span className={`state ${e.event_type === 'clock_in' ? 'green' : 'grey'}`}>{EVENT_KIND[e.event_type] || e.event_type}</span>
+        <b>{e.profiles?.full_name}</b>
+        <small>{fdate(e.occurred_at)} · {e.points} نقطة</small>
+        {value === e.id && <Check size={15} />}
+      </button>)}
+      {busy && !rows.length && <p className="form-hint">جارٍ البحث…</p>}
+      {!busy && !rows.length && <p className="form-hint">لا توجد أحداث مطابقة. جرّب اسمًا آخر أو امسح التاريخ.</p>}
+    </div>
     {error && <small role="alert" className="inline-error">{error}</small>}
-    {more && <button type="button" className="secondary-action" disabled={busy} onClick={() => void loadMore()}>تحميل المزيد</button>}
+    {more && <button type="button" className="secondary-action att-more" disabled={busy} onClick={() => void loadMore()}>تحميل المزيد</button>}
   </div>;
 }
 
 function Absence({ db, profile, notify }: Props) {
   const [staff, setStaff] = useState<any[]>([]);
   const [a, setA] = useState({ emp: '', date: new Date().toISOString().slice(0, 10), kind: 'unexcused', reason: '' });
-  const [c, setC] = useState({ event: '', delta: '0', reason: '' });
-  const [m, setM] = useState({ year: String(new Date().getFullYear()), month: String(new Date().getMonth() + 1) });
   const { err, busy, run } = useAction(notify);
   useEffect(() => {
     void (async () => {
@@ -509,30 +533,50 @@ function Absence({ db, profile, notify }: Props) {
   return <>
     <ErrorLine text={err} />
     <Box title="تسجيل غياب" sub="الغياب سجل مستقل بنقاطه حسب قاعدة «غياب».">
-      <div className="form-grid" style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))' }}>
-        <label className="form-field"><span>الموظف</span><select value={a.emp} onChange={(e) => setA({ ...a, emp: e.target.value })}><option value="">اختر…</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></label>
-        <label className="form-field"><span>التاريخ</span><input type="date" lang="ar-EG" dir="rtl" value={a.date} onChange={(e) => setA({ ...a, date: e.target.value })} /></label>
-        <label className="form-field"><span>النوع</span><select value={a.kind} onChange={(e) => setA({ ...a, kind: e.target.value })}><option value="unexcused">بدون عذر</option><option value="excused">بعذر</option></select></label>
-        <label className="form-field"><span>السبب</span><input value={a.reason} onChange={(e) => setA({ ...a, reason: e.target.value })} /></label>
+      <div className="att-pad">
+        <div className="form-grid">
+          <label className="form-field"><span>الموظف</span><select value={a.emp} onChange={(e) => setA({ ...a, emp: e.target.value })}><option value="">اختر…</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></label>
+          <label className="form-field"><span>التاريخ</span><input type="date" lang="ar-EG" dir="rtl" value={a.date} onChange={(e) => setA({ ...a, date: e.target.value })} /></label>
+          <label className="form-field"><span>النوع</span><select value={a.kind} onChange={(e) => setA({ ...a, kind: e.target.value })}><option value="unexcused">بدون عذر</option><option value="excused">بعذر</option></select></label>
+          <label className="form-field"><span>السبب</span><input value={a.reason} onChange={(e) => setA({ ...a, reason: e.target.value })} /></label>
+        </div>
+        <p className="form-hint">سجّل غياب يوم واحد هنا. الغياب التلقائي لفترة كاملة من شاشة «الحضور والإجازات» ← «الغياب التلقائي».</p>
         <button className="primary-action" disabled={busy || !a.emp || a.reason.trim().length < 3} onClick={() => run(() => db.rpc('mark_absence', { p_employee: a.emp, p_date: a.date, p_kind: a.kind, p_reason: a.reason.trim() }), 'تم تسجيل الغياب')}>تسجيل</button>
       </div>
     </Box>
+  </>;
+}
+
+function Correction({ db, profile, notify }: Props) {
+  const [c, setC] = useState({ event: '', delta: '0', reason: '' });
+  const { err, busy, run } = useAction(notify);
+  return <>
+    <ErrorLine text={err} />
     <Box title="تصحيح نقاط حدث" sub="الأحداث لا تُعدل ولا تُحذف؛ التصحيح يضاف كفرق نقاط مع سبب، ويتطلب تصريحًا إن كان الشهر مغلقًا.">
-      <div className="form-grid" style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))' }}>
-        <div className="form-field"><span>الحدث</span><EventPicker db={db} companyId={profile.company_id} value={c.event} onChange={(id) => setC({ ...c, event: id })} /></div>
-        <label className="form-field"><span>فرق النقاط</span><input type="number" step="0.5" value={c.delta} onChange={(e) => setC({ ...c, delta: e.target.value })} /></label>
-        <label className="form-field"><span>السبب</span><input value={c.reason} onChange={(e) => setC({ ...c, reason: e.target.value })} /></label>
+      <div className="att-pad">
+        <label className="form-field"><span>الحدث</span><EventPicker db={db} companyId={profile.company_id} value={c.event} onChange={(id) => setC({ ...c, event: id })} /></label>
+        <div className="form-grid">
+          <label className="form-field"><span>فرق النقاط</span><input type="number" step="0.5" value={c.delta} onChange={(e) => setC({ ...c, delta: e.target.value })} /></label>
+          <label className="form-field"><span>السبب</span><input value={c.reason} onChange={(e) => setC({ ...c, reason: e.target.value })} /></label>
+        </div>
+        <p className="form-hint">ابحث باسم الموظف أو بتاريخ الحدث، ثم اختر الحدث من القائمة. الفرق يضاف فوق نقاط الحدث الأصلية، ويظهر في سجل النشاط باسمك.</p>
         <button className="primary-action" disabled={busy || !c.event || c.reason.trim().length < 3} onClick={() => run(() => db.rpc('correct_attendance', { p_event: c.event, p_points_delta: Number(c.delta), p_reason: c.reason.trim() }), 'تم تسجيل التصحيح')}>تطبيق</button>
       </div>
     </Box>
-    <Box title="إغلاق شهر" sub="بعد الإغلاق تُسجَّل أي إضافات لاحقة على أنها «بعد الإغلاق» دون تغيير أرقام الشهر.">
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'end' }}>
-        <label className="form-field"><span>السنة</span><input type="number" value={m.year} onChange={(e) => setM({ ...m, year: e.target.value })} /></label>
-        <label className="form-field"><span>الشهر</span><input type="number" min={1} max={12} value={m.month} onChange={(e) => setM({ ...m, month: e.target.value })} /></label>
-        <button className="primary-action" disabled={busy} onClick={() => { if (window.confirm('إغلاق الشهر لا يمكن التراجع عنه. متابعة؟')) void run(() => db.rpc('close_attendance_month', { p_year: Number(m.year), p_month: Number(m.month) }), 'تم إغلاق الشهر'); }}>إغلاق الشهر</button>
-      </div>
-    </Box>
   </>;
+}
+
+function CloseMonth({ db, notify }: { db: Db; notify: (m: string) => void }) {
+  const [m, setM] = useState({ year: String(new Date().getFullYear()), month: String(new Date().getMonth() + 1) });
+  const { err, busy, run } = useAction(notify);
+  return <Box title="إغلاق شهر" sub="بعد الإغلاق تُسجَّل أي إضافات لاحقة على أنها «بعد الإغلاق» دون تغيير أرقام الشهر.">
+    <ErrorLine text={err} />
+    <div className="att-pad att-close-month">
+      <label className="form-field"><span>السنة</span><input type="number" value={m.year} onChange={(e) => setM({ ...m, year: e.target.value })} /></label>
+      <label className="form-field"><span>الشهر</span><input type="number" min={1} max={12} value={m.month} onChange={(e) => setM({ ...m, month: e.target.value })} /></label>
+      <button className="primary-action" disabled={busy} onClick={() => { if (window.confirm('إغلاق الشهر لا يمكن التراجع عنه. متابعة؟')) void run(() => db.rpc('close_attendance_month', { p_year: Number(m.year), p_month: Number(m.month) }), 'تم إغلاق الشهر'); }}>إغلاق الشهر</button>
+    </div>
+  </Box>;
 }
 
 function MonthReport({ db, profile, notify }: Props) {
@@ -556,9 +600,16 @@ function MonthReport({ db, profile, notify }: Props) {
       <button className="primary-action" disabled={busy} onClick={go}>عرض التقرير</button>
     </div>
     <ErrorLine text={err} />
-    <Grid headers={['الموظف', 'أخضر', 'أزرق', 'أحمر', 'غياب', 'النقاط', 'بعد الإغلاق']}
+    <div className="att-report-legend">
+      <span><i style={{ background: COLOR_HEX.green }} />أخضر: حضور أو انصراف في الموعد</span>
+      <span><i style={{ background: COLOR_HEX.blue }} />أزرق: تبكير أو انصراف إضافي</span>
+      <span><i style={{ background: COLOR_HEX.red }} />أحمر: تأخير أو انصراف مبكر</span>
+      <span><i style={{ background: COLOR_HEX.grey }} />غياب: أيام مسجلة غيابًا</span>
+    </div>
+    <Grid headers={['الموظف', 'أحداث خضراء', 'أحداث زرقاء', 'أحداث حمراء', 'غياب', 'النقاط', 'بعد الإغلاق']}
       rows={rows.map((r) => [r.full_name, <b key="g" style={{ color: COLOR_HEX.green }}>{r.green_count}</b>, <b key="b" style={{ color: COLOR_HEX.blue }}>{r.blue_count}</b>, <b key="r" style={{ color: COLOR_HEX.red }}>{r.red_count}</b>, r.absence_count, Number(r.points).toFixed(1), r.after_close_count])}
-      empty="اضغط «عرض التقرير»." />
+      empty="اختر السنة والشهر ثم اضغط «عرض التقرير»." />
+    <p className="att-report-note">«بعد الإغلاق» = أحداث سُجّلت بعد إغلاق الشهر؛ تُحسب في النقاط ولا تغيّر أرقام الشهر المغلق. الألوان هي ألوان قواعد النقاط نفسها.</p>
   </Box>;
 }
 
