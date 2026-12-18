@@ -298,7 +298,7 @@ export function StockTable({ db, companyId, locations, locationIds, hideLocation
     { key: 'var', header: 'المقاس / اللون', render: (r) => `${dash(r.variants?.size)} / ${dash(r.variants?.color_name)}`, exportValue: (r) => `${r.variants?.size} / ${r.variants?.color_name}` },
     { key: 'on', header: 'الرصيد الفعلي', sort: 'on_hand', render: (r) => <span className={Number(r.on_hand) <= 0 ? 'score-negative' : ''}>{Number(r.on_hand || 0)}</span>, exportValue: (r) => Number(r.on_hand || 0) },
     { key: 'res', header: 'المحجوز', sort: 'reserved', render: (r) => Number(r.reserved || 0), exportValue: (r) => Number(r.reserved || 0) },
-    { key: 'av', header: 'المتاح', sort: 'available_quantity', render: (r) => <b>{Number(r.available_quantity ?? (Number(r.on_hand || 0) - Number(r.reserved || 0)))}</b>, exportValue: (r) => Number(r.available_quantity ?? 0) },
+    { key: 'av', header: 'المتاح للبيع (الفعلي − المحجوز)', sort: 'available_quantity', render: (r) => <b>{Number(r.available_quantity ?? (Number(r.on_hand || 0) - Number(r.reserved || 0)))}</b>, exportValue: (r) => Number(r.available_quantity ?? 0) },
     { key: 'req', header: '', render: (r) => (Number(r.available_quantity ?? (Number(r.on_hand || 0) - Number(r.reserved || 0))) > 0 ? null : <RequestFromLocation db={db} variantId={r.variant_id} toLocationId={r.location_id} />) },
   ];
   const filters: FilterDef[] = [
@@ -498,6 +498,9 @@ export function ExpensesTable({ db, companyId, refreshKey, branches, role, onVoi
     { key: 'amt', header: 'القيمة', sort: 'amount_minor', render: (r) => <b>{money(r.amount_minor)}</b>, exportValue: (r) => Number(r.amount_minor) / 100 },
     { key: 'desc', header: 'البيان', render: (r) => dash(r.description), exportValue: (r) => r.description },
     { key: 'date', header: 'التاريخ', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
+    // D6: twelve expenses worth 45,300 have no cashbox, so nothing ever left a drawer for them and they still sit in
+    // the period total. The row says so instead of looking like the eleven that were paid out properly.
+    { key: 'cash', header: 'الخزينة', render: (r) => r.cashbox_id ? <span className="state green">خصم من خزنة</span> : (r.voided_at ? <small className="muted">—</small> : <span className="state amber" title="مسجّل بلا خزينة: المبلغ داخل إجمالي المصروفات ولم يخرج من أي خزنة">بلا خزينة</span>), exportValue: (r) => (r.cashbox_id ? 'خصم من خزنة' : 'بلا خزينة') },
     { key: 'state', header: 'الحالة', render: (r) => r.voided_at ? <span className="state red" title={r.void_reason || ''}>ملغي</span> : <span className="state green">مسجّل</span>, exportValue: (r) => (r.voided_at ? 'ملغي' : 'مسجّل') },
     { key: 'act', header: 'الإجراءات', render: (r) => r.voided_at ? <small className="muted">{r.void_reason || '—'}</small> : (onVoid ? <button type="button" className="danger-action" onClick={() => onVoid(r)}>إلغاء</button> : null) },
   ];
@@ -506,7 +509,7 @@ export function ExpensesTable({ db, companyId, refreshKey, branches, role, onVoi
     { key: 'cat', label: 'التصنيف', kind: 'text', column: 'category' },
     { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'created_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'created_at' },
   ];
-  return <ServerTable db={db} table="expenses" select="id,category,amount_minor,description,created_at,voided_at,void_reason,branches(name)" base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters}
+  return <ServerTable db={db} table="expenses" select="id,category,amount_minor,description,created_at,voided_at,void_reason,cashbox_id,branches(name)" base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters}
     searchColumns={['category', 'description']} searchPlaceholder="تصنيف أو بيان…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="expenses" canExport={ADMIN_ROLES.includes(role)} emptyTitle="لا توجد مصروفات" />;
 }
 
@@ -766,12 +769,37 @@ export function CashboxLedger({ db, refreshKey, role }: { db: any; refreshKey: n
   const [balances, setBalances] = useState<any[]>([]);
   const [boxes, setBoxes] = useState<{ value: string; label: string }[]>([]);
   const [error, setError] = useState('');
+  // Money reaches a cashbox when the shift closes, not when the sale is rung. A shop that sells all day and never closes
+  // its shift therefore has takings that appear nowhere in the ledger. This lists the open shifts and what each one is
+  // holding, so the gap is visible instead of silent. The alternative - writing a cashbox movement per sale - would
+  // double every figure the closing already writes, so the warning is the honest, small fix.
+  const [openShifts, setOpenShifts] = useState<any[]>([]);
+  const [shiftTakings, setShiftTakings] = useState<Record<string, { count: number; total: number }>>({});
+
   // The panel told the reader «لا توجد خزائن» while its own request was still out, then filled with rows a moment later.
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    db.rpc('admin_cashbox_balances').then((r: any) => { if (r.error) setError(r.error.message.includes('FORBIDDEN') ? '' : r.error.message); else { setBalances(r.data || []); setBoxes((r.data || []).map((b: any) => ({ value: b.cashbox_id, label: b.cashbox_name }))); } }).finally(() => setLoading(false));
+    db.from('cash_shifts').select('id,branch_id,device_id,opened_at,opening_cash_minor,branches(name),profiles(full_name)')
+      .is('closed_at', null).order('opened_at').limit(20)
+      .then(async (r: any) => {
+        const rows = Array.isArray(r.data) ? r.data : [];
+        setOpenShifts(rows);
+        const totals: Record<string, { count: number; total: number }> = {};
+        for (const shift of rows) {
+          const sales = await db.from('sales').select('total_minor').eq('branch_id', shift.branch_id).eq('status', 'posted').gte('occurred_at', shift.opened_at);
+          const list = Array.isArray(sales.data) ? sales.data : [];
+          totals[shift.id] = { count: list.length, total: list.reduce((n: number, x: any) => n + Number(x.total_minor || 0), 0) };
+        }
+        setShiftTakings(totals);
+      });
+    db.rpc('admin_cashbox_balances').then((r: any) => { if (r.error) setError(r.error.message.includes('FORBIDDEN') ? '' : r.error.message); else { setBalances(r.data || []); setBoxes((r.data || []).filter((b: any) => b.cashbox_active !== false).map((b: any) => ({ value: b.cashbox_id, label: b.cashbox_name }))); } }).finally(() => setLoading(false));
   }, [db, refreshKey]);
   if (!['super_admin', 'admin', 'branch'].includes(role)) return null;
+  // U5: a closed cashbox is an archive, not a drawer with money in it. The main cashbox was closed and still showed a
+  // figure built from movements alone, with no opening balance behind it. Closed boxes leave the list; their movements
+  // stay in the log below, so nothing is lost and nothing reads as spendable money.
+  const liveBoxes = balances.filter((b) => b.cashbox_active !== false);
+  const archived = balances.length - liveBoxes.length;
   const columns: Col[] = [
     { key: 'box', header: 'الخزينة', render: (r) => <b>{dash(r.cashboxes?.name)}</b>, exportValue: (r) => r.cashboxes?.name },
     { key: 'kind', header: 'النوع', sort: 'kind', render: (r) => KIND_LABEL[r.kind] || r.kind, exportValue: (r) => KIND_LABEL[r.kind] },
@@ -782,11 +810,17 @@ export function CashboxLedger({ db, refreshKey, role }: { db: any; refreshKey: n
   ];
   return (
     <>
+      {openShifts.length > 0 && <Panel title="ورديات لسه مفتوحة — مبيعاتها مش في الخزينة" sub="الفلوس بتتحرك للخزينة لحظة إغلاق الوردية. الورديات دي فاتحة ولسه مااتقفلتش، فالمبالغ اللي جنبها اتباعت فعلاً ومش محسوبة في رصيد أي خزنة.">
+        <div className="table-scroll srv-table"><table className="pro-table"><thead><tr><th>الكاشير</th><th>الفرع</th><th>مفتوحة من</th><th>فواتير بعد الفتح</th><th>قيمة المبيعات</th><th>الحالة</th></tr></thead><tbody>
+          {openShifts.map((sh) => { const t = shiftTakings[sh.id]; return <tr key={sh.id}><td data-label="الكاشير">{dash(sh.profiles?.full_name)}</td><td data-label="الفرع">{dash(sh.branches?.name)}</td><td data-label="مفتوحة من">{when(sh.opened_at)}</td><td data-label="فواتير بعد الفتح">{t ? fmt(t.count) : '…'}</td><td data-label="قيمة المبيعات"><b>{t ? money(t.total) : '…'}</b></td><td data-label="الحالة"><span className="state amber">مفتوحة — مش في الخزينة</span></td></tr>; })}
+        </tbody></table></div>
+      </Panel>}
       <Panel title="أرصدة الخزائن" sub="الرصيد = الافتتاحي + المبيعات والإيرادات والتحويلات الواردة − المصروفات والمرتجعات والتحويلات الصادرة. الخزينة المغلقة تظهر للعرض فقط ولا تُستخدم في تسجيل مصروف جديد.">
         {error && <div className="inline-error">{error}</div>}
         <div className="table-scroll srv-table"><table className="pro-table"><thead><tr><th>الخزينة</th><th>الفرع</th><th>الرصيد</th><th>الحركات</th><th>آخر حركة</th></tr></thead><tbody>
-          {balances.map((b) => <tr key={b.cashbox_id} className={b.cashbox_active === false ? 'row-closed' : ''}><td data-label="الخزينة"><b>{b.cashbox_name}</b>{b.cashbox_active === false && <span className="state grey closed-tag">مغلق</span>}{b.cashbox_active !== false && b.branch_active === false && <span className="state grey closed-tag">فرع مغلق</span>}</td><td data-label="الفرع">{dash(b.branch_name)}</td><td data-label="الرصيد"><b className={Number(b.balance_minor) < 0 ? 'score-negative' : ''}>{money(b.balance_minor)}</b></td><td data-label="الحركات">{Number(b.movements)}</td><td data-label="آخر حركة">{when(b.last_movement)}</td></tr>)}
-        </tbody></table>{balances.length === 0 && (loading ? <div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div> : <div className="empty-row"><b>لا توجد خزائن</b></div>)}</div>
+          {liveBoxes.map((b) => <tr key={b.cashbox_id}><td data-label="الخزينة"><b>{b.cashbox_name}</b>{b.branch_active === false && <span className="state grey closed-tag">فرع مغلق</span>}</td><td data-label="الفرع">{dash(b.branch_name)}</td><td data-label="الرصيد"><b className={Number(b.balance_minor) < 0 ? 'score-negative' : ''}>{money(b.balance_minor)}</b></td><td data-label="الحركات">{Number(b.movements)}</td><td data-label="آخر حركة">{when(b.last_movement)}</td></tr>)}
+        </tbody></table>{liveBoxes.length === 0 && (loading ? <div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div> : <div className="empty-row"><b>لا توجد خزائن مفتوحة</b></div>)}
+          {archived > 0 && <p className="form-hint">{fmt(archived)} خزنة مقفولة متشالة من القايمة — أرشيف، وحركاتها لسه ظاهرة في السجل تحت.</p>}</div>
       </Panel>
       <Panel title="سجل حركة الخزائن" sub="كل حركة نقدية مرتبطة بالمصروف أو المبيعات أو المرتجعات أو التحويل الذي أنشأها">
         <ServerTable db={db} table="cashbox_movements" select="id,kind,amount_minor,reason,created_at,cashbox_id,cashboxes(name),profiles(full_name)" columns={columns}
@@ -1115,6 +1149,25 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
   const [r, setR] = useState({ branch: '', variant: '', qty: '', reason: '', doc: '', supplier: '', receiptDoc: '', onHand: null as number | null, deliveries: [] as { documentNo: string; remaining: number; supplierName: string | null }[] });
   const [c, setC] = useState({ branch: '', reason: '', lines: [] as { variant: string; counted: string; expected: number | null }[] });
 
+  // U6: the screen opened on an empty tab while twenty documents sat in another one. On the first visit only, if the
+  // tab it was told to open holds nothing, it moves to the first tab that does. Choosing a tab by hand is never
+  // overridden, and a screen with no documents anywhere stays where it is.
+  const [pickedTab, setPickedTab] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const counts: [typeof tab, string][] = [['receipts', 'purchase_receipts'], ['intake', 'stock_intakes'], ['returns', 'supplier_return_documents'], ['counts', 'stock_counts']];
+      const sizes = await Promise.all(counts.map(([, table]) =>
+        db.from(table).select('id', { count: 'exact', head: true }).eq('company_id', companyId).then((r: any) => (r.error ? -1 : Number(r.count || 0)))));
+      if (cancelled || pickedTab) return;
+      const at = counts.findIndex(([key]) => key === initialTab);
+      if (at < 0 || sizes[at] !== 0) return;
+      const firstWithRows = sizes.findIndex((n) => n > 0);
+      if (firstWithRows >= 0) setTab(counts[firstWithRows][0]);
+    })();
+    return () => { cancelled = true; };
+  }, [db, companyId, initialTab, pickedTab]);
+
   useEffect(() => {
     void db.from('locations').select('id,name,branch_id').eq('company_id', companyId).eq('kind', 'branch').eq('active', true).order('name')
       .then((res: any) => setLocs(res.data || []));
@@ -1263,7 +1316,7 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
 
   return <>
     <div className="tab-row row-8-wrap" role="tablist">
-      {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'primary-action' : 'secondary-action'} onClick={() => { setTab(k); reset(); }}>{l}</button>)}
+      {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'primary-action' : 'secondary-action'} onClick={() => { setTab(k); setPickedTab(true); reset(); }}>{l}</button>)}
     </div>
     {err && <div className="notice error" role="alert">{err}</div>}
     {ok && <div className="notice success" role="status">{ok}</div>}

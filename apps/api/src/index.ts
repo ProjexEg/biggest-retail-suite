@@ -1142,6 +1142,12 @@ async function resolveStoreScope(db: ReturnType<typeof dbFor>, companyId: string
   return { policy, locationIds };
 }
 
+// One definition of what the store can sell, so the product page and the checkout cannot disagree: the balance the
+// database keeps (on hand minus live holds) less the company's safety stock, which exists to keep pieces for the shop.
+// A branch account and the till read the same balance without the safety stock, because a piece in the shop is theirs
+// to sell; the two numbers answer two different questions and each screen now says which one it shows.
+const sellableOnline = (available: unknown, safety: unknown) => Math.max(0, Number(available || 0) - Math.max(0, Number(safety || 0)));
+
 app.get('/v1/store/catalog', async c => {
   const company = await resolveStoreCompany(c.env);
   if ('error' in company) return c.json(jsonError(company.error, 503, company.message), 503);
@@ -1199,7 +1205,7 @@ app.get('/v1/store/catalog', async c => {
     // of the catalogue below, which is the same decision applied to the whole product.
     const modelVariants = (model.variants || []).filter((v: any) => v.active && v.price_minor != null).map((v: any) => ({
       id: v.id, sku: v.sku, size: v.size, color: v.color_name, colorCode: v.color_code,
-      available: Math.max(0, (stockByVariant.get(v.id) || 0) - (policy?.safety_stock || 0)),
+      available: sellableOnline(stockByVariant.get(v.id) || 0, policy?.safety_stock),
       // A size with its own price carries it; every other size keeps the product price.
       ...(v.price_minor == null ? {} : { priceMinor: Number(v.price_minor) }),
     })).filter((v: any) => !policy?.hide_unavailable || v.available > 0);
@@ -1288,8 +1294,7 @@ app.get('/v1/store/availability', async c => {
   if (balancesError) return c.json(jsonError('INVENTORY_UNAVAILABLE', 503, 'تعذر التحقق من المخزون.'), 503);
   const stock = new Map<string, number>();
   for (const balance of balances || []) stock.set(balance.variant_id, (stock.get(balance.variant_id) || 0) + Number(balance.available_quantity || 0));
-  const safety = Math.max(0, Number(policy.safety_stock || 0));
-  return c.json({ ok: true, items: unique.map(variantId => ({ variantId, available: Math.max(0, (stock.get(variantId) || 0) - safety) })) });
+  return c.json({ ok: true, items: unique.map(variantId => ({ variantId, available: sellableOnline(stock.get(variantId) || 0, policy.safety_stock) })) });
 });
 
 app.post('/v1/store/orders', async c => {

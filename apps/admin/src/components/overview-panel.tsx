@@ -84,15 +84,20 @@ export default function OverviewPanel({ db, role, onNavigate }: { db: any; role:
       { label: 'المصروفات', value: money(data.expenses_minor), cap: 'مصروفات الفترة', icon: Wallet },
     ] : []),
     ...(branch || !canFinance ? [] : [
-      { label: 'الطلبات الإلكترونية', value: money(online.revenue_minor), cap: `${num(Object.values(online.by_status || {}).reduce((a: number, b: any) => a + Number(b), 0))} طلب · المدفوع المؤكد ${money(online.paid_minor)}`, icon: ShoppingBag },
+      // The online orders are a part of net sales, not a figure beside it: the sales totals read sales_unified, which
+      // already contains them. The card said only "online orders", so the two numbers read as two incomes on one screen.
+      { label: 'الطلبات الإلكترونية (داخل صافي المبيعات)', value: money(online.revenue_minor), cap: `${num(Object.values(online.by_status || {}).reduce((a: number, b: any) => a + Number(b), 0))} طلب · المدفوع المؤكد ${money(online.paid_minor)}`, icon: ShoppingBag },
     ]),
     // The online account has no branch, so its card reads the online location's available stock (0193) and says so:
     // without the scope named, the same card looked like a company total and read a number it cannot sell from.
     role === 'online_manager'
       ? { label: 'قطع متاحة أونلاين', value: num(stock.units), cap: `مخزون موقع المتجر الإلكتروني بعد المحجوز · ${num(stock.out_of_stock_rows)} صنف نافد · ${num(stock.low_stock_rows)} منخفض`, icon: Boxes }
-      : { label: 'قطع في المخزون', value: num(stock.units), cap: `${num(stock.out_of_stock_rows)} صنف نافد · ${num(stock.low_stock_rows)} منخفض`, icon: Boxes },
+      : { label: 'قطع في المخزون (كل المواقع)', value: num(stock.units), cap: `${num(stock.out_of_stock_rows)} صنف نافد · ${num(stock.low_stock_rows)} منخفض · المخازن والفروع والمتجر، لا المتجر وحده`, icon: Boxes },
     { label: 'عملاء جدد', value: num(data.customers_new), cap: 'سجلوا خلال الفترة', icon: Users },
-    { label: 'حضور اليوم', value: num(data.attendance_today.events), cap: `${num(data.attendance_today.red)} حالة حمراء`, icon: CalendarClock },
+    // A Friday with no shift scheduled is not a team that failed to show up: the zero now says which one it is.
+    data.attendance_today.scheduled === 0 && !Number(data.attendance_today.events || 0)
+      ? { label: 'حضور اليوم', value: '—', cap: 'مفيش شيفت مجدول النهاردة', icon: CalendarClock }
+      : { label: 'حضور اليوم', value: num(data.attendance_today.events), cap: `${num(data.attendance_today.red)} حالة حمراء${Number(data.attendance_today.scheduled || 0) > 0 ? ` · ${num(data.attendance_today.scheduled)} مجدول` : ''}`, icon: CalendarClock },
   ] : [];
 
   return (

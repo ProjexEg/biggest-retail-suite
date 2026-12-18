@@ -95,7 +95,11 @@ export default function AttendanceBoard({ db, profile }: { db: any; profile: Pro
           points: Number(r.points || 0), green: Number(r.green_count || 0), blue: Number(r.blue_count || 0), red: Number(r.red_count || 0), absences: Number(r.absence_count || 0),
         };
       });
-      setRows(list);
+      // D4: a company-wide board counts the people who are actually on a schedule today. Four accounts with no branch
+      // and no schedule were reading as four people who had failed to clock in, and they inflated the team total.
+      // A branch's own board keeps everyone in that branch, because the branch manager knows who works there.
+      const shown = scope.admin && !scope.branchId ? list.filter((r) => r.branch_id && r.shift) : list;
+      setRows(shown);
       setLoadedAt(new Date());
     } catch (e: any) {
       console.error('[admin] attendance overview failed',e);setErr('تعذر تحميل بيانات الحضور. اضغط تحديث البيانات للمحاولة مرة أخرى.');setRows([]);
