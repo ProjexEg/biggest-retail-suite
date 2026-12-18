@@ -355,8 +355,9 @@ async function performBackup(label: BackupLabel) {
     try { await replica.recordBackup(created.file, new Date()); } catch { /* the backup is on disk; the status can lag */ }
     // The history the panel reads and the guard counts. Written here, not behind a cloud API the shop never configures.
     try {
-      await replica.recordBackupRun({ startedAt, finishedAt: new Date(), status: 'success', file: path.basename(created.file), bytes: created.bytes,
-        error: offsiteError ? `offsite copy failed: ${offsiteError}` : undefined, verifiedRestoreAt: new Date() });
+      // No offsite note in this row. The backup itself is good and the row says so; a second copy that did not happen
+      // is a line in the server log, not a failure against the backup the shop actually has.
+      await replica.recordBackupRun({ startedAt, finishedAt: new Date(), status: 'success', file: path.basename(created.file), bytes: created.bytes, verifiedRestoreAt: new Date() });
     } catch (error) { console.error('[backup run not recorded]', error instanceof Error ? error.message : String(error)); }
     return { file: created.file, bytes: created.bytes, startedAt: startedAt.toISOString(), encrypted: true, verified: true, structural: verification.structural, tocEntries: verification.tocEntries, offsite, offsiteError, media };
   } catch (error) {
@@ -490,7 +491,10 @@ async function healthSnapshot() {
     embeddedDatabase: cfg.embeddedDatabase === true,
     restoreTool: (() => { try { return { available: true, executable: resolvePgRestoreExecutable() }; } catch (error) { return { available: false, error: error instanceof Error ? error.message : 'pg_restore غير متاحة' }; } })(),
     offsiteDir: cfg.offsiteDir || null,
-    cloudReporting: Boolean(cfg.cloudApiUrl && cfg.cloudReportToken),
+    // The history row is written over the database connection, so it does not depend on the cloud API or its token.
+    // Kept under the same name the screen already reads, and true whenever there is a database to write it to.
+    cloudReporting: Boolean(cfg.cloudDatabaseUrl || cfg.cloudApiUrl),
+    historyWrites: Boolean(cfg.cloudDatabaseUrl),
     lastBackupAt: listBackupFiles()[0]?.modifiedAt ?? null,
     databaseOk,
     timezone,

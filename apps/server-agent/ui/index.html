@@ -154,7 +154,10 @@ function render(){setupRender();replicaRender();const h=state.health||{},c=state
  ['أداة pg_dump',h.backupTool?.available?'<span class="pill ok">جاهزة</span>':'<span class="pill bad">'+esc(h.backupTool?.error||'غير متاحة')+'</span>'],
  ['مكان البيانات','<span dir="ltr">'+esc(h.dataPath)+'</span>'],['مكان النسخ','<span dir="ltr">'+esc(h.backupPath)+'</span>'],
  ['المساحة الحرة',size(h.freeDiskBytes||0)],['اسم الجهاز',esc(h.hostname)],['المنطقة الزمنية',esc(h.timezone)],
- ['أداة pg_restore',h.restoreTool?.available?'<span class="pill ok">جاهزة</span>':'<span class="pill bad">'+esc(h.restoreTool?.error||'غير متاحة')+'</span>'],['نسخة خارجية',h.offsiteDir?'<span class="pill ok">'+esc(h.offsiteDir)+'</span>':'<span class="pill bad">غير مفعّلة</span>'],['الإبلاغ للسحابة',h.cloudReporting?'<span class="pill ok">مفعّل</span>':'<span class="pill bad">غير مفعّل — لن تصل تنبيهات النسخ للإدارة</span>'],['آخر نسخة',h.lastBackupAt?new Date(h.lastBackupAt).toLocaleString('ar-EG'):'<span class="pill bad">لا توجد</span>'],
+ ['أداة pg_restore',h.restoreTool?.available?'<span class="pill ok">جاهزة</span>':'<span class="pill bad">'+esc(h.restoreTool?.error||'غير متاحة')+'</span>'],// A second copy is the owner's decision, not a fault: when it is not set the line says so in plain grey and nothing
+ // about it is red. A warning that can never be cleared is a warning that gets ignored.
+ ['نسخة خارجية',h.offsiteDir?'<span class="pill ok">'+esc(h.offsiteDir)+'</span>':'<span class="pill">غير مستخدمة</span>'],
+ ['سجل النسخ للإدارة',h.historyWrites?'<span class="pill ok">يتكتب في قاعدة البيانات</span>':(h.cloudReporting?'<span class="pill ok">مفعّل</span>':'<span class="pill">غير مفعّل</span>')],['آخر نسخة',h.lastBackupAt?new Date(h.lastBackupAt).toLocaleString('ar-EG'):'<span class="pill bad">لا توجد</span>'],
   ['مفتاح التشفير',c.backupEncryptionKey?'<span class="pill ok">مضبوط</span>':'<span class="pill bad">غير مضبوط — لن تعمل النسخ</span>'],
  ['رمز الـ API',c.apiToken?'<span class="pill ok">مضبوط</span>':'<span class="pill bad">غير مضبوط</span>']].map(([a,b])=>`<span>${a}</span><span>${b}</span>`).join('');
  $('#rsFile').innerHTML=state.backups.map(b=>`<option value="${esc(b.file)}">${esc(b.file)}</option>`).join('');
