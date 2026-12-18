@@ -111,7 +111,7 @@ export default function AttendanceBoard({ db, profile }: { db: any; profile: Pro
           <div className="attendance-me-row">{stateChip(me.state)}<b>{me.state === 'in' ? 'الوقت المنقضي' : 'آخر تسجيل'}</b></div>
           <div className="attendance-timer" dir="ltr">{me.state === 'in' ? elapsed(me.since, now) : clock(me.since)}</div>
           <div className="attendance-meta">
-            <span>الشيفت اليوم: {me.shift ? `${me.shift.name} · ${hhmm(me.shift.start)} – ${hhmm(me.shift.end)}` : 'لا يوجد شيفت مجدول'}</span>
+            <span>الشيفت اليوم: {me.shift ? `${me.shift.name} · ${hhmm(me.shift.start)} – ${hhmm(me.shift.end)}` : <>لا يوجد شيفت مجدول — <a href="#/team_admin" className="link-button">جدول الورديات</a></>}</span>
             <span>نقاط الشهر: <b>{me.points}</b></span>
           </div>
         </> : <p className="form-hint">لا يوجد سجل حضور لك في هذا الشهر.</p>}

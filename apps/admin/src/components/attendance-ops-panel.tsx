@@ -22,6 +22,13 @@ const ERR: [string, string][] = [
   ['ALREADY_DECIDED', 'تم البت في هذا الطلب مسبقًا.'], ['CANNOT_DECIDE_OWN_REQUEST', 'لا يمكنك البت في طلبك الشخصي.'], ['REASON_REQUIRED', 'السبب مطلوب (٥ أحرف على الأقل).'],
   ['POINTS_DELTA_REQUIRED', 'حدد تعديل النقاط عند قبول الاعتراض.'], ['DISPUTE_ALREADY_PENDING', 'يوجد اعتراض معلق على نفس السجل.'], ['DISPUTE_WINDOW_CLOSED', 'انتهت مهلة الاعتراض (٣٠ يومًا).'],
   ['HOLIDAY_ALREADY_EXISTS', 'العطلة مسجلة بالفعل لهذا التاريخ.'], ['INVALID_RANGE', 'المدى غير صالح: يجب أن ينتهي قبل اليوم وألا يزيد عن ٦٢ يومًا.'], ['RANGE_TOO_LARGE', 'المدى أكبر من ٦٢ يومًا.'],
+  ['ALREADY_CLOCKED_IN', 'الشخص ده مسجل حضوره بالفعل النهارده — سجّل انصرافه أو صحّح السجل من الاعتراضات.'],
+  ['NOT_CLOCKED_IN', 'الشخص ده ما سجّلش حضوره النهارده، فمفيش انصراف يتسجل. سجّل الحضور الأول.'],
+  ['FUTURE_TIME_NOT_ALLOWED', 'الوقت اللي اخترته في المستقبل. اختار وقت عدّى.'],
+  ['REASON_REQUIRED_FOR_MANUAL_TIME', 'التسجيل اليدوي محتاج سبب مكتوب.'],
+  ['EMPLOYEE_HAS_NO_BRANCH', 'الموظف مش مربوط بفرع، والحضور بيتسجل على فرع. اربطه بفرع من شاشة الموظفين.'],
+  ['INVALID_EMPLOYEE', 'الموظف المحدد غير موجود أو غير نشط.'],
+  ['INVALID_EVENT', 'نوع الحركة غير معروف.'],
   ['INVALID_SCOPE_TARGET', 'الفرع أو الموظف المحدد غير صالح.'], ['INVALID_EFFECTIVE_RANGE', 'تاريخ نهاية السريان قبل البداية.'], ['MONTH_CLOSED', 'الشهر مغلق.'],
 ];
 const msg = (m: string) => ERR.find(([k]) => m.includes(k))?.[1] || m;
