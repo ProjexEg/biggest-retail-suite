@@ -1505,8 +1505,9 @@ app.post('/v1/store/orders', async c => {
   return c.json({ ok: true, orderId: order.id, orderNo: order.order_no, totalMinor: Number(order.total_minor), status: order.status, whatsappUrl }, 201);
 });
 
-// Guest order tracking: possession of both the order number and the normalized
-// customer phone is required. The endpoint returns no address or other PII.
+// Guest order tracking: possession of both the order number and the normalized customer phone is required, and the
+// answer carries no address or other PII. This is the only implementation: the storefront kept a second copy of the
+// same reads in a Next route, which needed the Supabase secret on a second host and drifted from this one.
 app.post('/v1/store/order-status', async c => {
   const ip = clientIp(c);
   if (!(await hitRateLimit(`order-track:${ip}`, 8, 60_000))) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.'), 429);
@@ -1519,14 +1520,49 @@ app.post('/v1/store/order-status', async c => {
   if (!isEgyptMobile(phone)) return c.json(jsonError('INVALID_PHONE', 400, 'رقم الموبايل غير صحيح.'), 400);
   const db = dbFor(c.env);
   const { data, error } = await db.from('online_orders')
-    .select('id,order_no,status,total_minor,created_at,reserved_until,customers!inner(phone_normalized)')
+    .select('id,order_no,status,payment_status,shipping_status,total_minor,created_at,reserved_until,customers!inner(phone_normalized)')
     .eq('company_id', trackCompany.id)
     .eq('order_no', parsed.data.orderNo.trim().toUpperCase())
     .eq('customers.phone_normalized', phone)
     .maybeSingle();
   if (error) return c.json(jsonError('TRACKING_UNAVAILABLE', 503, 'تعذر الوصول إلى بيانات الطلب الآن.'), 503);
   if (!data) return c.json(jsonError('ORDER_NOT_FOUND', 404, 'لم يتم العثور على طلب يطابق رقم الطلب ورقم الموبايل.'), 404);
-  return c.json({ ok: true, orderNo: data.order_no, status: data.status, totalMinor: Number(data.total_minor), createdAt: data.created_at, reservedUntil: data.reserved_until });
+  // The lines the customer ordered, and whether the shop is still holding them: the pieces go back on sale the moment a
+  // hold lapses, so a customer looking at «قيد الانتظار» with no word about it is the call this answer is here to stop.
+  const [linesResult, holdsResult] = await Promise.all([
+    db.from('online_order_lines').select('quantity,unit_price_minor,variants(size,color_name,sku,models(name,code))').eq('order_id', data.id),
+    db.from('stock_reservations').select('expires_at,quantity').eq('order_id', data.id).eq('status', 'active'),
+  ]);
+  if (linesResult.error) console.error('[tracking] lines unavailable', linesResult.error.message);
+  const items = ((linesResult.data || []) as any[]).map(line => ({
+    name: line.variants?.models?.name || 'قطعة',
+    code: line.variants?.models?.code || line.variants?.sku || '',
+    color: line.variants?.color_name || '',
+    size: line.variants?.size || '',
+    quantity: Number(line.quantity || 0),
+    unitPriceMinor: Number(line.unit_price_minor || 0),
+  }));
+  // A hold stored as 'infinity' parses to an invalid date, which would have read as "no hold" for every order.
+  const liveHolds = ((holdsResult.data || []) as any[]).filter(hold => {
+    const raw = String(hold?.expires_at ?? '');
+    if (raw.startsWith('infinity') || raw.startsWith('9999')) return true;
+    const at = new Date(raw).getTime();
+    return Number.isFinite(at) ? at > Date.now() : true;
+  });
+  const waiting = ['pending', 'confirmed', 'preparing'].includes(String(data.status));
+  return c.json({
+    ok: true,
+    orderNo: data.order_no,
+    status: data.status,
+    paymentStatus: data.payment_status,
+    shippingStatus: data.shipping_status,
+    totalMinor: Number(data.total_minor),
+    createdAt: data.created_at,
+    reservedUntil: data.reserved_until,
+    hold: !waiting ? 'none' : liveHolds.length ? 'live' : 'ended',
+    needsReReserve: waiting && liveHolds.length === 0,
+    items,
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
