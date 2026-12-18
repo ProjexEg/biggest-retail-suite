@@ -526,6 +526,11 @@ function createWindow() {
   win.webContents.on('will-navigate', (event, url) => { if (!url.startsWith('file://')) event.preventDefault(); });
 }
 
+// One program, two jobs. A branch PC runs the till and the till starts the service with it. A machine that should run
+// the service alone - no cashier in front of it - is the same install started with --service-only: the service comes up,
+// the tray appears, and no till window opens. There is no Windows service and nothing to register.
+const serviceOnly = process.argv.includes('--service-only') || process.env.BRANCH_SERVICE_ONLY === '1';
+
 app.whenReady().then(async () => {
   applyPendingDataMove();
   settingsStore.applyToEnv(currentSettings);
@@ -562,17 +567,17 @@ app.whenReady().then(async () => {
   server.on('exit', (code) => { if (!quitting && code !== 0) dialog.showMessageBox({ type: 'error', title: 'توقفت خدمة الفرع', message: `تم إيقاف الخدمة المحلية برمز ${code ?? 'غير معروف'}.` }); });
   try {
     await waitForServer();
-    createWindow();
+    if (!serviceOnly) createWindow();
     const icon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
     tray = new Tray(icon);
-    tray.setToolTip('BIGGEST · برنامج الفرع');
+    tray.setToolTip(serviceOnly ? 'BIGGEST · خدمة الفرع' : 'BIGGEST · برنامج الفرع');
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'فتح البرنامج', click: showWindow },
-      { label: 'إعدادات البرنامج (للمسؤول)', click: openSettings },
+      ...(serviceOnly ? [] : [{ label: 'فتح البرنامج', click: showWindow }]),
+      { label: serviceOnly ? 'حالة الخدمة' : 'إعدادات البرنامج (للمسؤول)', click: openSettings },
       { type: 'separator' },
       { label: 'إغلاق البرنامج', click: () => { quitting = true; app.quit(); } },
     ]));
-    tray.on('double-click', showWindow);
+    if (!serviceOnly) tray.on('double-click', showWindow);
   } catch (error) {
     await dialog.showMessageBox({ type: 'error', title: 'تعذر تشغيل الفرع', message: error.message });
     quitting = true; app.quit();
