@@ -182,27 +182,9 @@ window.OFFICE = (function () {
   // two screens (sell, the print log) are the only ones that exist here alone.
   const warehouseViews = new Set(['overview', 'models', 'labels', 'stock', 'transfers', 'intake', 'purchasing', 'orders', 'attendance', 'prints']);
 
-  // Who does what, from the office's own screens: the same role lists the web console's menu uses, so a person
-  // finds the same work in both places. The matrix still decides inside a role; a role not named here for a screen
-  // never sees it, whatever a grant says.
-  const ROLE_VIEWS = {
-    sell: ['super_admin', 'admin', 'branch', 'cashier'],
-    // The website's own lists for these four, so a role that has the screen there has it here.
-    overview: ['super_admin', 'admin', 'stock_keeper', 'online_manager'],
-    models: ['super_admin', 'admin', 'stock_keeper', 'online_manager'],
-    intake: ['super_admin', 'admin', 'stock_keeper'],
-    purchasing: ['super_admin', 'admin', 'stock_keeper'],
-    stock: ['super_admin', 'admin', 'stock_keeper', 'branch'],
-    transfers: ['super_admin', 'admin', 'stock_keeper', 'branch'],
-    sales: ['super_admin', 'admin', 'branch'],
-    returns: ['super_admin', 'admin', 'branch'],
-    orders: ['super_admin', 'admin', 'online_manager', 'stock_keeper'],
-    attendance: ['super_admin', 'admin', 'branch', 'stock_keeper'],
-    reports: ['super_admin', 'admin'],
-    requests: ['super_admin', 'admin', 'branch'],
-    labels: ['super_admin', 'admin', 'stock_keeper'],
-    prints: ['super_admin', 'admin', 'branch', 'stock_keeper'],
-  };
+  // The company's matrix is the only authority over which screen opens. There used to be a second opinion here - a
+  // static table of role names, copied from the web console - and wherever it disagreed with the matrix a person held
+  // a key they could not use. A screen now hangs on its own permission key and nothing else.
   // A company-wide account has no branch of its own, so there is no branch to narrow it to: the context says so
   // (companyWide) and that is the fact, not the role name. Filtering it by name was the same defect as the empty
   // mirror — it showed one branch and called it everything.
@@ -336,15 +318,13 @@ window.OFFICE = (function () {
   // may ask for a permission, that is what the screen is for.
   // The till's own screens, each on the permission the company's matrix gives it. Purchasing, the online orders and
   // the branch list are not here: they belong to the office's screens, and he asked for a till that is only the till.
-  const VIEW_PERMISSIONS = { sell: 'sales', stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', reports: 'reports', labels: 'catalog', prints: 'sales', models: 'catalog', intake: 'stock', purchasing: 'stock' };
+  const VIEW_PERMISSIONS = { sell: 'sales', stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', reports: 'reports', labels: 'catalog', prints: 'sales', models: 'catalog', intake: 'stock', purchasing: 'stock', orders: 'orders' };
   /** A warehouse account is not a cashier with things hidden: it works in the warehouse. The counter screens
    *  (sell, shifts) are not its job, and its stock screen is already its own location's stock, so it lands on
    *  stock instead of on a selling screen it cannot use. */
   function viewAllowed(name, keys) {
     if (!name) return true;
     if (isWarehouseAccount() && !warehouseViews.has(name)) return false;
-    const roles = ROLE_VIEWS[name];
-    if (roles && !roles.includes(String(session?.staff?.role || ''))) return false;
     // A matrix that was never read is not permission for every screen: the role's own list is the bound, and a screen
     // nobody's role names stays closed until a key says otherwise.
     return allowedWith(keys, VIEW_PERMISSIONS[name]);
