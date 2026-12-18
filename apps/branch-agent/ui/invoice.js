@@ -75,7 +75,7 @@ window.INVOICE = (function () {
   </style></head><body>
   <div class="head"><div>${logo()}${name(companyName)}<div class="sub">فاتورة مبيعات</div></div>
     <div class="no"><span class="sub">رقم الفاتورة</span><b>${esc(inv.invoiceNo)}</b><span class="sub">${esc(date(inv.at))}</span></div></div>
-  <div class="parties"><div class="party"><span>الفرع</span><b>${esc(inv.branch || '—')}</b></div>
+  <div class="parties"><div class="party"><span>الفرع</span><b>${esc(inv.branch || '—')}</b>${inv.cashier ? `<span>الكاشير: ${esc(inv.cashier)}</span>` : ''}</div>
     <div class="party"><span>العميل</span><b>${esc(inv.customer || 'عميل نقدي')}</b>${inv.phoneLast4 ? `<span>هاتف ينتهي بـ ${esc(inv.phoneLast4)}</span>` : ''}</div></div>
   <table><thead><tr><th class="c">#</th><th class="c">الكود</th><th>الصنف</th><th class="c">المقاس</th><th class="c">اللون</th><th class="c">الكمية</th><th class="c">السعر</th><th class="c">الإجمالي</th></tr></thead>
   <tbody>${rows || '<tr><td colspan="8" class="c">لا توجد أصناف</td></tr>'}</tbody></table>
@@ -113,7 +113,7 @@ window.INVOICE = (function () {
   </style></head><body>
   ${logo()}${name(companyName)}<div class="sub">فاتورة بيع</div>
   <div class="no">${esc(inv.invoiceNo)}</div><div class="sub">${esc(date(inv.at))}</div>
-  <div class="sub">${esc(inv.branch || '')}</div>
+  <div class="sub">${esc(inv.branch || '')}</div>${inv.cashier ? `<div class="sub">الكاشير: ${esc(inv.cashier)}</div>` : ''}
   <table>${rows}</table>
   ${oneDiscount > 0 ? `<div class="sub">قبل الخصم: ${money(before)} · الخصم: ${money(oneDiscount)}</div>` : ''}
   <div class="tot"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div>

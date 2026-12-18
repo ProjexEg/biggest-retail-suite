@@ -1041,6 +1041,9 @@ window.OFFICE = (function () {
     const subtotal = lines.reduce((sum, line) => sum + Number(line.unitPriceMinor || 0) * Number(line.quantity || 0), 0);
     return {
       invoiceNo: sale.invoice_no, at: sale.occurred_at, branch: sale.branches?.name || context?.branch?.name,
+      // Who took the money. The cloud fills it from the session behind the sale, and the paper has to say it: a
+      // receipt without a cashier name is a receipt nobody can be asked about.
+      cashier: sale.cashier_name || sale.cashierName || null,
       customer: sale.customers?.name, phoneLast4: sale.customers?.phone_last4,
       subtotalMinor: subtotal, discountMinor: Number(sale.discount_minor || 0), totalMinor: Number(sale.total_minor || 0),
       paidMinor: Number(sale.paid_minor || 0), lines,
