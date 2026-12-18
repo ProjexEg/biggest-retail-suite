@@ -500,20 +500,22 @@ function TransferTimeline({ db, transfer, onClose }: { db: any; transfer: any; o
   </Modal>;
 }
 
-export function ExpensesTable({ db, companyId, refreshKey, branches, role }: { db: any; companyId: string; refreshKey: number; branches: { id: string; name: string }[]; role: string }) {
+export function ExpensesTable({ db, companyId, refreshKey, branches, role, onVoid }: { db: any; companyId: string; refreshKey: number; branches: { id: string; name: string }[]; role: string; onVoid?: (row: any) => void }) {
   const columns: Col[] = [
     { key: 'branch', header: 'الفرع', render: (r) => dash(r.branches?.name), exportValue: (r) => r.branches?.name },
     { key: 'cat', header: 'التصنيف', sort: 'category', render: (r) => r.category, exportValue: (r) => r.category },
     { key: 'amt', header: 'القيمة', sort: 'amount_minor', render: (r) => <b>{money(r.amount_minor)}</b>, exportValue: (r) => Number(r.amount_minor) / 100 },
     { key: 'desc', header: 'البيان', render: (r) => dash(r.description), exportValue: (r) => r.description },
     { key: 'date', header: 'التاريخ', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
+    { key: 'state', header: 'الحالة', render: (r) => r.voided_at ? <span className="state red" title={r.void_reason || ''}>ملغي</span> : <span className="state green">مسجّل</span>, exportValue: (r) => (r.voided_at ? 'ملغي' : 'مسجّل') },
+    { key: 'act', header: 'الإجراءات', render: (r) => r.voided_at ? <small className="muted">{r.void_reason || '—'}</small> : (onVoid ? <button type="button" className="danger-action" onClick={() => onVoid(r)}>إلغاء</button> : null) },
   ];
   const filters: FilterDef[] = [
     { key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches.map((b) => ({ value: b.id, label: b.name })) },
     { key: 'cat', label: 'التصنيف', kind: 'text', column: 'category' },
     { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'created_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'created_at' },
   ];
-  return <ServerTable db={db} table="expenses" select="id,category,amount_minor,description,created_at,branches(name)" base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters}
+  return <ServerTable db={db} table="expenses" select="id,category,amount_minor,description,created_at,voided_at,void_reason,branches(name)" base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters}
     searchColumns={['category', 'description']} searchPlaceholder="تصنيف أو بيان…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="expenses" canExport={ADMIN_ROLES.includes(role)} emptyTitle="لا توجد مصروفات" />;
 }
 

@@ -145,7 +145,7 @@ function invoiceHtmlBase(inv: Invoice, companyName = 'BIGGEST'): string {
     ${inv.taxMinor ? `<div><span>الضريبة</span><span>${money(inv.taxMinor)}</span></div>` : ''}
     <div class="grand"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div>
     <div><span>المدفوع</span><span>${money(inv.paidMinor)}</span></div></div>
-  <div class="foot">الفاتورة مرحّلة ولا تُعدَّل؛ أي تصحيح يتم بمرتجع مرتبط بهذه الفاتورة.${windowLine(inv)}</div>
+  <div class="foot">هذه الفاتورة مرحّلة ولا يمكن تعديلها. وأي تصحيح يتم بمرتجع مرتبط بها.${windowLine(inv)}</div>
   </body></html>`;
 }
 
