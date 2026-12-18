@@ -339,11 +339,17 @@ export default function Dashboard(){
   async function loadProfile(client:any,user:any){
     const userId=String(user?.id||'');
     if(!userId){setProfile(null);setAuthReady(true);return;}
-    const result=await client.from('profiles').select('id,company_id,branch_id,full_name,role').eq('id',userId).eq('active',true).maybeSingle();
+    const result=await client.from('profiles').select('id,company_id,branch_id,full_name,role,active').eq('id',userId).maybeSingle();
     if(result.error){
       console.error('[admin] cannot read staff profile', result.error);
       setLoginError('تعذر تحميل حسابك. سجّل الدخول مرة أخرى، وإذا تكرر الخطأ تواصل مع مدير النظام.');
       setProfile(null);setAuthReady(true);return;
+    }
+    // A suspended account has a profile; it is switched off. Telling that person their account is "not set up" sends them
+    // to ask for the wrong thing, so the two states are answered separately.
+    if(result.data&&result.data.active===false){
+      setLoginError('حسابك موقوف. كلّم مدير النظام لإعادة تشغيله.');
+      setProfile(null);setAuthReady(true);void client.auth.signOut();return;
     }
     if(!result.data){
       setProfileSetupRequired(true);

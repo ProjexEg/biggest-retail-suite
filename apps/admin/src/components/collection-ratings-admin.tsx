@@ -30,7 +30,7 @@ export function CollectionRatingsAdmin({ db }: { db: any }) {
   const toggle = async (rating: Rating) => {
     setBusy(true); setError('');
     const { error: rpcError } = await db.rpc('set_collection_rating_hidden', { p_id: rating.id, p_hidden: !rating.hidden });
-    if (rpcError) setError(rpcError.message); else await load();
+    if (rpcError) setError(rpcError.message.includes('FORBIDDEN') ? 'ليست لديك صلاحية إخفاء التقييمات.' : 'تعذر تحديث التقييم. أعد المحاولة بعد قليل.'); else await load();
     setBusy(false);
   };
 
