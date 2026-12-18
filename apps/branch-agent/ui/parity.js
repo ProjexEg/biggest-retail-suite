@@ -590,9 +590,9 @@ window.PARITY = (function () {
       ...(purchases || []).map((row) => ({ kind: 'توريد', doc: row.document_no || row.doc_no || row.id, supplier: row.supplier || row.supplier_name || '—', pieces: row.pieces ?? row.quantity ?? '', at: row.received_at || row.created_at })),
       ...(returns || []).map((row) => ({ kind: 'مرتجع للمورد', doc: row.document_no || row.doc_no || row.id, supplier: row.supplier_name || row.supplier || '—', pieces: row.pieces ?? row.quantity ?? '', at: row.created_at })),
       ...(counts || []).map((row) => ({ kind: 'جرد', doc: row.document_no || row.id, supplier: row.reason || '—', pieces: row.pieces ?? '', at: row.counted_at || row.created_at })),
-    ].filter((row) => row.doc).sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 40);
-    if (!rows.length) { body.innerHTML = '<tr><td colspan="5"><div class="empty"><b>مفيش مستندات لسه</b>أول مستند تكتبه هنا هيظهر في الجدول ده.</div></td></tr>'; return; }
-    body.innerHTML = rows.map((row) => `<tr><td><b class="code">${esc(String(row.doc).slice(0, 40))}</b></td><td>${esc(row.kind)}</td><td class="clamp">${esc(row.supplier)}</td><td class="num">${esc(String(row.pieces))}</td><td>${esc(String(row.at || '').slice(0, 10))}</td></tr>`).join('');
+    ].filter((row) => row.doc).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    // No silent cap at forty: the list pages like every other table, and the count says how many there are.
+    window.OFFICE.renderPaged('purchasesList', rows, (row) => `<tr><td><b class="code">${esc(String(row.doc).slice(0, 40))}</b></td><td>${esc(row.kind)}</td><td class="clamp">${esc(row.supplier)}</td><td class="num">${esc(String(row.pieces))}</td><td>${esc(String(row.at || '').slice(0, 10))}</td></tr>`, '<tr><td colspan="5"><div class="empty"><b>مفيش مستندات لسه</b>أول مستند تكتبه هنا هيظهر في الجدول ده.</div></td></tr>', () => loadPurchaseDocuments());
   }
 
   function wire() {
