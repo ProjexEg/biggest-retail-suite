@@ -80,7 +80,7 @@ jobs:
           foreach ($dll in $crt) {
             $from = Join-Path $crtSource $dll
             if (Test-Path $from) { Copy-Item $from (Join-Path $dst 'bin') -Force; "runtime: $dll <- $from" | Tee-Object -FilePath ci-pg.log -Append }
-            else { throw "The Visual C++ runtime file $dll is missing from $crtSource: the packaged database would not start on a machine without it." }
+            else { throw "The Visual C++ runtime file $dll is missing from ${crtSource}: the packaged database would not start on a machine without it." }
           }
           # The server needs the programs and their libraries, not the development headers or the documentation.
           foreach ($junk in @('lib\pgxs', 'share\doc', 'share\man', 'bin\pgAdmin*', 'bin\stackbuilder*')) { Get-ChildItem -Recurse -Path (Join-Path $dst $junk) -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
