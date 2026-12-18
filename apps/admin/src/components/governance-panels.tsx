@@ -237,7 +237,7 @@ function Roles({ db, profile, isSuper, notify }: { db: Db; profile: { company_id
       <label className="form-field"><span>اعرض صلاحيات</span><select value={viewRole} onChange={e=>setViewRole(e.target.value)}>{roles.map(role=><option value={role} key={role}>{ROLE_LABEL[role]}</option>)}<option value="">كل الأدوار معًا</option></select></label>
       <label className="form-field"><span>نوع الشغل</span><select value={viewGroup} onChange={e=>setViewGroup(e.target.value)}><option value="">كل الأقسام</option>{PERMISSION_GROUPS.map(group=><option key={group}>{group}</option>)}</select></label>
     </div>
-    <div className="table-scroll"><table className="pro-table"><thead><tr><th>الصلاحية</th>{columns.map((r) => <th key={r}>{ROLE_LABEL[r]}</th>)}</tr></thead>
+    <div className="table-scroll"><table className="pro-table perm-table"><thead><tr><th>الصلاحية</th>{columns.map((r) => <th key={r}>{ROLE_LABEL[r]}</th>)}</tr></thead>
       <tbody>{groups.length ? groups.map(({group,keys}) => <Fragment key={group}><tr className="permission-group"><th scope="rowgroup" colSpan={columns.length + 1}>{group}</th></tr>{keys.map(p => <tr key={p}><td><PermissionMeaning code={p} /></td>{columns.map((role) => {
         const on = allowed(role, p); const state = cell[cellKey(role, p)]; const shown = state ? state.value : on;
         const locked = role === 'super_admin' || (!isSuper && role === 'admin') || busy || (!shown && !canGrant(p));

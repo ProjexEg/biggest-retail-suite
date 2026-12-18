@@ -243,7 +243,7 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
       <div className="permission-filters">
         <label className="form-field"><span>نوع الشغل</span><select value={viewGroup} onChange={e=>setViewGroup(e.target.value)}><option value="">كل الأقسام</option>{PERMISSION_GROUPS.map(group=><option key={group}>{group}</option>)}</select></label>
       </div>
-      {loading ? <div className="loading-line"><span/>جارٍ تحميل الصلاحيات…</div> : <div className="table-scroll"><table className="data-table"><thead><tr><th>مسموح يعمل إيه؟</th><th>الحالة</th><th>جاءت من</th><th></th></tr></thead><tbody>
+      {loading ? <div className="loading-line"><span/>جارٍ تحميل الصلاحيات…</div> : <div className="table-scroll"><table className="data-table perm-table"><thead><tr><th>مسموح يعمل إيه؟</th><th>الحالة</th><th>جاءت من</th><th></th></tr></thead><tbody>
         {groupedPermissions(keys).filter(item=>!viewGroup||item.group===viewGroup).map(({group,keys: permissionKeys})=><Fragment key={group}><tr className="permission-group"><th colSpan={4}>{group}</th></tr>{permissionKeys.map(permission=>{
           const info=permissionInfo(permission);
           const entry = state[permission] || { allowed: false, source: customRole ? 'custom' as const : 'role' as const };

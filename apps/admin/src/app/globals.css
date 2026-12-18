@@ -588,6 +588,15 @@ input[aria-invalid="true"]{border-color:#a33d37}
 .permission-picker legend{padding:0 6px;font-weight:700;color:#254934}
 .permission-choice{display:flex;align-items:flex-start;gap:10px;padding:8px;border-bottom:1px solid #edf2ee;cursor:pointer}
 .permission-choice input{flex:none;margin-block-start:4px}
+.perm-table{table-layout:fixed;width:100%}
+.perm-table th,.perm-table td{padding:12px 14px;vertical-align:top;text-align:start;border-bottom:1px solid #eef1ed}
+.perm-table thead th{background:#f4f8f4;color:#3c5346;font-weight:700;font-size:12px}
+.perm-table tbody tr:nth-child(even){background:#fbfdfb}
+.perm-table .permission-meaning{display:grid;gap:5px;min-inline-size:0;line-height:1.7}
+.perm-table .permission-meaning b{font-size:13px}
+.perm-table .permission-meaning>span{font-size:12px;color:#5c6f63}
+.perm-table .permission-sensitive{color:#774719}
+.perm-table td:nth-child(2),.perm-table td:nth-child(3),.perm-table td:nth-child(4){white-space:nowrap}
 .permission-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:560px;gap:12px;padding:12px}
 .permission-filters .form-field{min-width:0}
 
