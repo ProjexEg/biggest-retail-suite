@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LAN_BOOTSTRAP_ENTITIES, CLOUD_BOOTSTRAP_ENTITIES, entitiesFor } from './bootstrap.js';
+import { syncPathFor } from './sync-url.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
@@ -50,4 +51,12 @@ test('settings are asked for under a name each server actually serves', () => {
   assert.ok(!CLOUD_BOOTSTRAP_ENTITIES.includes('settings'));
   assert.ok(CLOUD_BOOTSTRAP_ENTITIES.includes('settings_versions'));
   assert.ok(CLOUD_BOOTSTRAP_ENTITIES.includes('setting_definitions'));
+});
+
+test('the pull is asked for at a path each server actually serves', () => {
+  // It was not. The pull was built as `${base}/sync/pull`, so against the cloud the till asked for a path that
+  // does not exist, got 404 NOT_FOUND every cycle, and never heard another change after its first install.
+  assert.equal(syncPathFor('https://api.example', 'cloud', '/sync/pull?cursor=1'), 'https://api.example/v1/sync/pull?cursor=1');
+  assert.equal(syncPathFor('http://192.168.1.10:4318', 'lan', '/sync/pull?cursor=1'), 'http://192.168.1.10:4318/v1/lan/sync/pull?cursor=1');
+  assert.equal(syncPathFor('https://api.example', 'auto', '/sync/pull?cursor=1'), 'https://api.example/v1/sync/pull?cursor=1');
 });

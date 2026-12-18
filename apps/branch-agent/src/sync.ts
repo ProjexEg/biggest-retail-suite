@@ -5,6 +5,7 @@ import { onSyncSignal } from './sync-signal.js';
 import { loadDeviceIdentity } from './device.js';
 import { noteServerTime } from './clock.js';
 import { sendHeartbeat } from './heartbeat.js';
+import { syncPathFor } from './sync-url.js';
 
 // The API address ships inside the installer (cloud.config.json), so a fresh install syncs with no setup.
 // Read on every cycle, not once at import: the PC registers itself at first sign-in, after the
@@ -17,7 +18,7 @@ const identity = () => ({
 let running = false;
 
 // The same two calls, addressed at the cloud or at the shop server on the local network.
-const syncPath = (suffix: string) => (syncTarget() === 'lan' ? `${syncBaseUrl()}/v1/lan${suffix}` : `${syncBaseUrl()}${suffix}`);
+const syncPath = (suffix: string) => syncPathFor(syncBaseUrl(), syncTarget(), suffix);
 
 /**
  * Where a push may go, in order. cloud: the internet only, as always. lan: the shop server only.
