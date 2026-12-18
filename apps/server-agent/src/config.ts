@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 
 /**
  * Server Agent settings. Precedence: server-config.json (edited from the built-in UI) > .env / environment > defaults.
@@ -58,6 +59,47 @@ export function configDirectory(): string {
 }
 export const configFile = () => path.join(configDirectory(), 'server-config.json');
 
+/**
+ * The config file holds the backup key, the API token, the cloud report token and the operator's refresh token.
+ * On this disk that is one file every local account could read, which is the same as publishing the backup key:
+ * the encrypted backups sit on the same machine. So the folder is owner-only and the file is owner-only, with
+ * the ACL spelled out on Windows (mode bits are advisory there) using SIDs, which read the same in any language.
+ */
+export function protectSecrets(): void {
+  const directory = configDirectory();
+  const file = configFile();
+  try { fs.chmodSync(directory, 0o700); } catch { /* a folder on a share may refuse; the ACL below is the guard there */ }
+  try { fs.chmodSync(file, 0o600); } catch { /* same */ }
+  if (process.platform === 'win32') {
+    restrictToOwnerWindows(directory);
+    restrictToOwnerWindows(file);
+  }
+}
+
+/** The current account's name for icacls: DOMAIN\user, so a local and a domain account are told apart. */
+function windowsAccount(): string {
+  const user = (process.env.USERNAME || '').trim();
+  if (!user) return '';
+  const domain = (process.env.USERDOMAIN || '').trim();
+  return domain ? `${domain}\\${user}` : user;
+}
+
+/** Owner, SYSTEM and Administrators only; inherited permissions (Users, Everyone) are removed. */
+function restrictToOwnerWindows(target: string): void {
+  const account = windowsAccount();
+  const grants = [account ? `${account}:F` : '', '*S-1-5-18:F', '*S-1-5-32-544:F'].filter(Boolean);
+  if (!grants.length) return;
+  try {
+    spawnSync('icacls', [target, '/inheritance:r', '/grant:r', ...grants], { windowsHide: true, stdio: 'ignore' });
+  } catch { /* icacls missing or the volume refuses ACLs: the mode bits above are what is left */ }
+}
+
+/** The settings file could not be read, or is missing something the program must never invent. */
+export class ConfigError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) { super(message); this.code = code; this.name = 'ConfigError'; }
+}
+
 function defaults(): ServerConfig {
   const dataDir = path.resolve(process.env.SERVER_DATA_DIR || path.join(configDirectory(), 'data'));
   return {
@@ -89,21 +131,60 @@ function defaults(): ServerConfig {
   };
 }
 
+/** The file as it is on disk: absent (a first start), or the stored settings. A file that cannot be read is an error. */
+function readStoredConfig(): { present: boolean; stored: Partial<ServerConfig> } {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(configFile(), 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { present: false, stored: {} };
+    throw new ConfigError('CONFIG_UNREADABLE', `تعذر قراءة ملف إعدادات السيرفر «${configFile()}»: ${(error as Error).message}`);
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
+    return { present: true, stored: parsed as Partial<ServerConfig> };
+  } catch {
+    // Not "no settings": a file that exists and does not parse is a file whose backup key is still in there.
+    // Carrying on with defaults would make this program generate a fresh key and leave every backup on this
+    // machine unreadable, so it stops here and says which file and what to do.
+    throw new ConfigError('CONFIG_CORRUPT',
+      `ملف إعدادات السيرفر «${configFile()}» تالف ولا يمكن قراءته. لا تحذفه: بداخله مفتاح تشفير النسخ، ولو اتولّد مفتاح جديد كل النسخ القديمة مش هتتفتح. ` +
+      'رجّع نسخة من الملف، أو اكتب مفتاح النسخ في متغير البيئة BACKUP_ENCRYPTION_KEY قبل التشغيل.');
+  }
+}
+
 export function loadConfig(): ServerConfig {
   const base = defaults();
-  let merged: ServerConfig;
-  try {
-    const stored = JSON.parse(fs.readFileSync(configFile(), 'utf8')) as Partial<ServerConfig>;
-    merged = { ...base, ...Object.fromEntries(Object.entries(stored).filter(([, v]) => v !== undefined && v !== null)) } as ServerConfig;
-  } catch { merged = { ...base }; }
+  const { present, stored } = readStoredConfig();
+  const merged = { ...base, ...Object.fromEntries(Object.entries(stored).filter(([, v]) => v !== undefined && v !== null)) } as ServerConfig;
   // Two secrets the server can make for itself, and should: a machine that ships with an empty API token and an empty
   // backup key cannot take a backup at all, and asking a shopkeeper to invent 64 random characters is how a first
   // install ends up with no backups for a week. They are written once, kept in the config file (owner-only on the
   // server's own disk), and never regenerated while they exist.
   let generated = false;
   if (!merged.apiToken || merged.apiToken.length < 32) { merged.apiToken = randomSecret(); generated = true; }
-  if (!merged.backupEncryptionKey || merged.backupEncryptionKey.length < 32) { merged.backupEncryptionKey = randomSecret(); generated = true; }
+  const storedKey = typeof stored.backupEncryptionKey === 'string' ? stored.backupEncryptionKey : '';
+  if (!merged.backupEncryptionKey || merged.backupEncryptionKey.length < 32) {
+    // A first start has no file and nothing to protect yet, so the key is made here. A file that exists but lost
+    // its key is a different thing: backups on this disk were written with a key that is now missing, and quietly
+    // replacing it makes every one of them unreadable. That one stops and asks.
+    if (!present) {
+      merged.backupEncryptionKey = randomSecret();
+      generated = true;
+    } else {
+      throw new ConfigError('BACKUP_KEY_MISSING',
+        `ملف الإعدادات «${configFile()}» موجود لكن مفتاح تشفير النسخ مش موجود فيه أو أقصر من 32 حرفًا. ` +
+        'مينفعش يتولّد مفتاح جديد بدلًا منه: النسخ القديمة على الجهاز اتكتبت بالمفتاح القديم ومش هتتفتح بغيره. ' +
+        'رجّع المفتاح في الملف (هو في ملف «BIGGEST-backup-key-*.txt» اللي اتصدّر وقت التثبيت)، أو اكتبه في متغير البيئة BACKUP_ENCRYPTION_KEY.');
+    }
+  } else if (present && storedKey.length < 32) {
+    // The key came from the environment while the file had none: write it into the file, so the next start does
+    // not depend on a variable somebody has to remember.
+    generated = true;
+  }
   if (generated) { try { saveConfig(merged); } catch { /* a read-only config folder is reported on the screen, not here */ } }
+  else if (present) protectSecrets();
   return merged;
 }
 
@@ -112,6 +193,7 @@ export function saveConfig(config: ServerConfig): void {
   const tmp = `${configFile()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(config, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, configFile());
+  protectSecrets();
 }
 
 export function hashPassword(password: string): string {

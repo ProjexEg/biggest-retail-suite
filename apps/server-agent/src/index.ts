@@ -10,11 +10,13 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import cron from 'node-cron';
 import XLSX from 'xlsx';
 import { Pool } from 'pg';
-import { loadConfig, saveConfig } from './config.js';
+import { loadConfig, saveConfig, ConfigError } from './config.js';
 import { apiFetch } from './http.js';
 import { signIn as operatorSignIn, refresh as operatorRefresh, logAction } from './auth.js';
-import { uiRouter } from './ui.js';
+import { isUiSession, uiRouter } from './ui.js';
 import { lanRouter, localPool } from './lan.js';
+import { DeviceStore } from './devices.js';
+import { loopbackOnly } from './net.js';
 import { decryptEnvelope, encryptEnvelope } from './envelope.js';
 import { Replica, ReplicaNotStarted } from './replica.js';
 
@@ -22,7 +24,19 @@ dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
-const cfg = loadConfig();
+let cfg: ReturnType<typeof loadConfig>;
+try {
+  cfg = loadConfig();
+} catch (error) {
+  // A settings file that cannot be read, or one that lost the key its backups were written with, is not something
+  // to paper over: the program stops and says which file and what to do, instead of running with a fresh key that
+  // makes every backup on this machine unreadable.
+  if (error instanceof ConfigError) {
+    console.error(`[config] ${error.code}: ${error.message}`);
+    process.exit(1);
+  }
+  throw error;
+}
 if (cfg.pgDumpPath) process.env.PG_DUMP_PATH = cfg.pgDumpPath;
 const root = path.resolve(cfg.dataDir);
 const backupDir = path.resolve(cfg.backupDir || path.join(root, 'backups'));
@@ -452,12 +466,25 @@ const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '256kb' }));
 
+// The branch tills sit on the shop's network, so the server listens on it; the management screen and the machine's
+// own admin routes are for the person at this PC and are refused to everyone else.
+app.use(loopbackOnly(['/', '/ui', '/admin', '/health']));
+
+/** Administrator on this machine: the machine token the desktop shell holds, or the signed-in admin screen. */
+const requireAdmin: express.RequestHandler = (req, res, next) => {
+  if (safeTokenEqual(req.get('x-server-token'), serverToken)) return next();
+  if (isUiSession(req)) return next();
+  return res.status(401).json({ error: 'ADMIN_REQUIRED', message: 'العملية دي للمسؤول على جهاز السيرفر نفسه.' });
+};
+
 // The shop's own database and the local network sync, both off unless a local database is configured.
 // Nothing about the existing backup/restore work changes when they are off.
-const localDatabaseUrl = (process.env.LOCAL_DATABASE_URL || '').trim();
+// The URL comes from the settings file as well as the environment: the embedded database is configured there.
+const localDatabaseUrl = (cfg.localDatabaseUrl || process.env.LOCAL_DATABASE_URL || '').trim();
+const deviceStore = pool ? new DeviceStore(pool) : null;
 if (localDatabaseUrl && process.env.LAN_SYNC === '1') {
-  const pool = localPool(localDatabaseUrl);
-  app.use(lanRouter({ pool }));
+  const lanPool = pool || localPool(localDatabaseUrl);
+  app.use(lanRouter({ pool: lanPool, requireAdmin }));
   console.log('[lan] local network sync mounted on the shop database');
 }
 // A body that is not JSON used to fall through to Express's HTML error page with a stack in it. The
@@ -576,6 +603,7 @@ app.use(uiRouter({
   config: cfg,
   health: healthSnapshot,
   listBackups: listBackupFiles,
+  devices: deviceStore || undefined,
   runBackup: label => performBackup(label),
   verifyBackup: file => verifyBackup(file),
   restoreBackup: input => restoreBackup(input),
@@ -720,8 +748,16 @@ async function firstBackupIfNone(): Promise<void> {
   } catch (error) { console.error('[setup] first backup failed:', error instanceof Error ? error.message : error); }
 }
 
-const server = app.listen(port, '127.0.0.1', () => {
-  console.log(`Server Agent listening on 127.0.0.1:${port} (${timezone})`);
+// Anything that got this far is a bug, not an answer. Express's own page prints the stack and the file paths,
+// which is a map of the program for whoever asked; the screen gets a JSON error and the log keeps the detail.
+app.use((error: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('[request failed]', error?.stack || error?.message || error);
+  if (res.headersSent) return;
+  res.status(500).json({ error: 'INTERNAL_ERROR', message: 'خطأ غير متوقع في السيرفر. التفاصيل في سجل السيرفر.' });
+});
+
+const server = app.listen(port, '0.0.0.0', () => {
+  console.log(`Server Agent listening on 0.0.0.0:${port} (${timezone}) - the shop screen stays on 127.0.0.1`);
   void detectLocalDatabase().then((url) => { if (url) console.log('[setup] restart to open the connection it just saved'); });
   void firstBackupIfNone();
 });
