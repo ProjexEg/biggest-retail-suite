@@ -110,5 +110,4 @@ begin
     'attendance_today', jsonb_build_object('events', att_events, 'red', att_red),
     'customers_new', customers_new,
     'series', series, 'by_branch', by_branch, 'top_models', top_models);
-end $function$
-
+end $function$;
