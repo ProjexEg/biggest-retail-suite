@@ -12,18 +12,32 @@ function pickDesign(d,names){for(const n of names)if(d[n]!==undefined&&d[n]!==nu
 function applyDesign(t,d){
   if(!d||typeof d!=='object'||Array.isArray(d))return t;
   const out={...t};
-  const top=pickDesign(d,['topLine','lineAboveMark','aboveMark','headerLine','line1']);
-  if(typeof top==='string'&&top.trim())out.header=[top.trim()];
-  const bottom=pickDesign(d,['bottomLine','lineUnderTotal','underTotal','footerLine','line2']);
-  if(typeof bottom==='string'&&bottom.trim())out.footer=[bottom.trim()];
-  const mark=pickDesign(d,['showMark','printMark','showLogo','logo']);
+  // The console's own keys first, then the shapes an older writer may have used. A key that is present and empty means
+  // print nothing; a key that is absent means the built-in layout keeps its own line.
+  const has=(names)=>names.some((n)=>Object.prototype.hasOwnProperty.call(d,n));
+  const pick=(names)=>{for(const n of names)if(d[n]!==undefined&&d[n]!==null)return d[n];return undefined;};
+  if(has(['header','topLine','lineAboveMark','aboveMark','headerLine','line1'])){
+    const v=pick(['header','topLine','lineAboveMark','aboveMark','headerLine','line1']);
+    out.header=String(v==null?'':v).trim()?[String(v).trim()]:[];
+  }
+  if(has(['footer','bottomLine','lineUnderTotal','underTotal','footerLine','line2'])){
+    const v=pick(['footer','bottomLine','lineUnderTotal','underTotal','footerLine','line2']);
+    out.footer=String(v==null?'':v).trim()?[String(v).trim()]:[];
+  }
+  const mark=pick(['logo','showMark','printMark','showLogo']);
   if(typeof mark==='boolean')out.showMark=mark;
-  const cashier=pickDesign(d,['showCashier','printCashier','cashier']);
+  const cashier=pick(['showCashier','printCashier','cashier']);
   if(typeof cashier==='boolean')out.showCashier=cashier;
-  const weight=pickDesign(d,['fontWeight','weight','font']);
-  if(typeof weight==='string'||typeof weight==='number')out.fontWeight=weight;
-  const margin=Number(pickDesign(d,['marginMm','sideMarginMm','marginMillimeters','sideMargin','margin']));
-  if(Number.isFinite(margin)&&margin>=0&&margin<=20)out.marginMm=margin;
+  if(has(['weight','fontWeight','font'])){
+    const w=String(pick(['weight','fontWeight','font'])||'').toLowerCase();
+    out.fontWeight=['normal','medium','bold'].includes(w)?w:'medium';
+  }
+  {
+    const mm=Number(pick(['marginMm','sideMarginMm','marginMillimeters','sideMargin','margin']));
+    // Whole millimetres, 0 to 20. A design that does not say is 6, which is the console's own default - so a company
+    // that never opened the designer still prints at the margin the designer would have set.
+    out.marginMm=Number.isFinite(mm)?Math.min(20,Math.max(0,Math.round(mm))):6;
+  }
   return out;
 }
 /** The side margin in dots: the design's millimetres at 203dpi, else the layout's own. */
@@ -47,7 +61,7 @@ if(t.showAddress&&b.address)a({t:'meta',x:b.address});
 if(t.showPhone&&b.phone)a({t:'meta',x:b.phone});
 a({t:'rule'});
 a({t:'row',k:LB.inv,v:sale.invoice_no,b:1});
-a({t:'row',k:LB.date,v:new Date(sale.occurred_at).toLocaleString('ar-EG')});
+a({t:'row',k:LB.date,v:fmtDateTime(sale.occurred_at)});
 a({t:'rule',d:0});
 for(const x of sale.lines){
   a({t:'item',x:x.name});
@@ -55,7 +69,7 @@ for(const x of sale.lines){
   // once at the bottom. This copy is not called anywhere; it is kept identical so it cannot mislead the next reader.
   if(compareAt(x)>0)a({t:'note',x:LB.beforeOffer+' '+fmt(compareAt(x))});
   const unit=chargedOf(x);
-  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(unit)+' = '+fmt(unit*Number(x.quantity))});
+  a({t:'line',m:itemMeta(x),q:'',p:Number(x.quantity)+' × '+fmt(unit)+' = '+fmt(unit*Number(x.quantity))});
 }
 const sums=totalsOf(sale.lines);
 const oneDiscount=sums.before-sums.charged;
@@ -88,6 +102,31 @@ const footerLine=(x,t)=>{const brand=brandOf(t);let v=String(x||'');if(brand)v=v
 // The run may carry the separators a code or a number uses (0011-02-L, 1,525, 2026-12-18), but never starts or ends
 // with one, so a number stays one island and is not split around its comma.
 const isolate=s=>String(s==null?'':s).replace(/[A-Za-z0-9](?:[A-Za-z0-9._\-\/:,]*[A-Za-z0-9])?/g,r=>'\u2066'+r+'\u2069');
+/** A date on paper: Latin digits, day first, four-digit year, the same shape the console prints.
+ *
+ *  toLocaleString('ar-EG') gave Arabic-Indic digits and a two-digit year, so the receipt and the invoice beside it
+ *  disagreed on the same sale. A missing or unreadable date prints nothing rather than «Invalid Date». */
+function fmtDate(iso){
+  const d=new Date(iso);
+  if(!iso||Number.isNaN(d.getTime()))return '';
+  const p=(n)=>String(n).padStart(2,'0');
+  return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()}`;
+}
+function fmtDateTime(iso){
+  const d=new Date(iso);
+  if(!iso||Number.isNaN(d.getTime()))return '';
+  const p=(n)=>String(n).padStart(2,'0');
+  return `${fmtDate(iso)} · ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+/** The three words under an item, without the word «undefined» for a field the row does not carry. */
+function itemMeta(x){
+  // The row may carry the words itself or, when it came from the mirror, inside `variants`.
+  const v=x&&x.variants?x.variants:{};
+  return [x.sku??v.sku,x.size??v.size,x.color??v.color_name]
+    .map((part)=>String(part==null?'':part).trim())
+    .filter((part)=>part&&part!=='undefined'&&part!=='null')
+    .join(' - ');
+}
 function put(c,s,x,y){const t=isolate(s);c.direction=isAr(s)?'rtl':'ltr';c.fillText(t,x,y);}
 function wrap(c,text,maxWidth){const words=String(text||'').split(/\s+/);const out=[];let line='';for(const w of words){const next=line?line+' '+w:w;if(c.measureText(next).width<=maxWidth||!line){line=next;}else{out.push(line);line=w;}}if(line)out.push(line);return out.length?out:[''];}
 function draw(L,W,M,t){const FT=weights(t);const measure=document.createElement('canvas').getContext('2d');measure.font=FT.heavy+' 18px "Segoe UI",Tahoma,Arial';
@@ -129,7 +168,7 @@ if(reprint)a({t:'meta',x:LB.copy||''});
 if(sale.status==='void'){a({t:'meta',x:'✖ '+LB.void});if(sale.voidReason)a({t:'meta',x:LB.voidWhy+': '+sale.voidReason});}
 a({t:'rule'});
 a({t:'row',k:LB.inv,v:sale.invoice_no,b:1});
-a({t:'row',k:LB.date,v:new Date(sale.occurred_at).toLocaleString('ar-EG')});
+a({t:'row',k:LB.date,v:fmtDateTime(sale.occurred_at)});
 if(t.showCashier&&b.cashier)a({t:'row',k:LB.cashier,v:b.cashier});
 if(t.showCustomer&&sale.customer)a({t:'row',k:LB.customer,v:sale.customer.name});
 a({t:'rule',d:0});
@@ -140,7 +179,7 @@ for(const x of sale.lines){
   // The quantity, the price the piece was charged at and the line amount, so nobody multiplies a line total by the
   // quantity. The discount is not repeated under every item: it is one figure at the bottom, where it belongs.
   const unit=chargedOf(x);
-  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(unit)+' = '+fmt(unit*Number(x.quantity))});
+  a({t:'line',m:itemMeta(x),q:'',p:Number(x.quantity)+' × '+fmt(unit)+' = '+fmt(unit*Number(x.quantity))});
 }
 // One discount on the roll too: what the pieces cost before it, then the single figure the offer and the cashier's own
 // discount make together. A sale with no discount prints no row, exactly as before.
@@ -176,14 +215,14 @@ async function renderReturn(ret,reprint,width){
   if(reprint)a({t:'meta',x:LB.copy||''});
   a({t:'rule'});
   a({t:'row',k:LB.returnNo,v:ret.document_no||'',b:1});
-  a({t:'row',k:LB.date,v:new Date(ret.created_at).toLocaleString('ar-EG')});
+  a({t:'row',k:LB.date,v:fmtDateTime(ret.created_at)});
   if(ret.original)a({t:'row',k:LB.original,v:ret.original.invoiceNo||''});
   if(ret.cashier_name)a({t:'row',k:LB.takenBy,v:ret.cashier_name});
   if(ret.reason)a({t:'row',k:LB.reason,v:ret.reason});
   a({t:'rule',d:0});
   for(const x of ret.lines||[]){
     a({t:'item',x:x.name});
-    a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'x '+x.quantity,p:fmt(Number(x.refund_minor||0))});
+    a({t:'line',m:itemMeta(x),q:'x '+x.quantity,p:fmt(Number(x.refund_minor||0))});
   }
   a({t:'rule'});
   a({t:'total',k:LB.refundTotal,v:fmt(Number(ret.refund?.totalMinor||0))});
@@ -206,8 +245,8 @@ a({t:'meta',x:LB.reportTitle});
 if(b.name)a({t:'branch',x:b.name});
 if(rep.cashier)a({t:'row',k:LB.cashier,v:String(rep.cashier)});
 if(rep.closedBy&&rep.closedBy!==rep.cashier)a({t:'row',k:LB.closedBy,v:String(rep.closedBy)});
-if(rep.openedAt)a({t:'row',k:LB.opened,v:new Date(rep.openedAt).toLocaleString('ar-EG')});
-if(rep.closedAt)a({t:'row',k:LB.closed,v:new Date(rep.closedAt).toLocaleString('ar-EG')});
+if(rep.openedAt)a({t:'row',k:LB.opened,v:fmtDateTime(rep.openedAt)});
+if(rep.closedAt)a({t:'row',k:LB.closed,v:fmtDateTime(rep.closedAt)});
 a({t:'rule'});
 a({t:'row',k:LB.opening,v:fmt(rep.openingCashMinor)});
 a({t:'row',k:LB.cashSales,v:fmt(rep.cashSalesMinor)});
