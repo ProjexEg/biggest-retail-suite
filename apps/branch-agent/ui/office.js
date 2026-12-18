@@ -198,6 +198,9 @@ window.OFFICE = (function () {
       const roleLabel = { super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch_manager: 'فرع', branch: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين', server_operator: 'مسؤول السيرفر المحلي' }[role] || role;
       $('userName').textContent = `${context.staff?.name || session?.staff?.displayName || ''}`;
       $('userBranch').textContent = `${context.branch?.name || '—'} · ${roleLabel}`;
+      // The trial switch, on the screen and not only in the console: a till left open to every account is exactly the
+      // thing nobody remembers to close.
+      $('trialModeBar')?.classList.toggle('hidden', session?.staff?.allowAnyAccount !== true);
       try { const tpl = await api('/v1/receipt/template'); RETURN_WINDOW = tpl && tpl.returnWindowDays != null ? Number(tpl.returnWindowDays) : null; } catch { /* the paper prints without the line rather than with a number of its own */ }
     } catch (error) {
       $('userBranch').textContent = 'تعذر قراءة بيانات الفرع';

@@ -8,7 +8,7 @@ import type { StaffIdentity } from './staff-auth.js';
 const dir = mkdtempSync(join(tmpdir(), 'biggest-staff-auth-'));
 process.env.BRANCH_DATA_DIR = dir;
 const { db } = await import('./db.js');
-const { rememberCredential, verifyCachedCredential, openSession, resolveStaff, closeSession, hashPassword } = await import('./staff-auth.js');
+const { rememberCredential, verifyCachedCredential, openSession, resolveStaff, closeSession, hashPassword, signInAllowed } = await import('./staff-auth.js');
 after(() => {
   db.close();
   rmSync(dir, { recursive: true, force: true });
@@ -47,4 +47,27 @@ test('password hashes are reproducible for one salt and differ across salts', ()
   const a = hashPassword(password, 'salt-a', 16384);
   assert.equal(a, hashPassword(password, 'salt-a', 16384));
   assert.notEqual(a, hashPassword(password, 'salt-b', 16384));
+});
+
+// The till belongs to one branch. A trial turns that rule off for a while; the switch never touches whether a person
+// is still hired, and an unreadable switch counts as closed.
+test('an account from another branch is turned away while the switch is closed', () => {
+  assert.deepEqual(signInAllowed({ active: true, profileBranch: 'branch-b', deviceBranch: 'branch-a', allowAny: false }), { ok: false, error: 'WRONG_BRANCH' });
+});
+
+test('the same account is let in while the company has the switch open', () => {
+  assert.deepEqual(signInAllowed({ active: true, profileBranch: 'branch-b', deviceBranch: 'branch-a', allowAny: true }), { ok: true });
+});
+
+test('the branch rule still passes this branch own account, switch or no switch', () => {
+  assert.deepEqual(signInAllowed({ active: true, profileBranch: 'branch-a', deviceBranch: 'branch-a', allowAny: false }), { ok: true });
+  assert.deepEqual(signInAllowed({ active: true, profileBranch: 'branch-a', deviceBranch: 'branch-a', allowAny: true }), { ok: true });
+});
+
+test('an inactive account is refused even with the switch open', () => {
+  assert.deepEqual(signInAllowed({ active: false, profileBranch: 'branch-b', deviceBranch: 'branch-a', allowAny: true }), { ok: false, error: 'ACCOUNT_INACTIVE' });
+});
+
+test('a company-wide account with no branch is let in, as it always was', () => {
+  assert.deepEqual(signInAllowed({ active: true, profileBranch: null, deviceBranch: 'branch-a', allowAny: false }), { ok: true });
 });

@@ -17,6 +17,8 @@ export type StaffIdentity = {
   userId: string; email: string; displayName: string | null; role: string; branchId: string | null; companyId: string | null;
   /** What this account may actually do, from the company's own role matrix — never a hardcoded role list. */
   permissions?: string[];
+  /** The company's trial switch: this session was let in although the account belongs to another branch. */
+  allowAnyAccount?: boolean;
 };
 
 export type StaffSession = {
@@ -187,6 +189,41 @@ async function loadPermissions(accessToken: string, userId: string, profile: any
   return [...keys];
 }
 
+/**
+ * May this account open the till?
+ *
+ * The device belongs to one branch, and an account from another branch is turned away. A company that is trying the
+ * program turns that rule off for a while ("any active account"), and any active account in its own company may look
+ * around. An inactive account is refused either way - the switch is about which branch, never about who is still hired.
+ */
+export function signInAllowed(input: { active?: boolean | null; profileBranch?: string | null; deviceBranch?: string | null; allowAny?: boolean }): { ok: true } | { ok: false; error: 'ACCOUNT_INACTIVE' | 'WRONG_BRANCH' } {
+  if (input.active === false) return { ok: false, error: 'ACCOUNT_INACTIVE' };
+  if (input.allowAny) return { ok: true };
+  const deviceBranch = String(input.deviceBranch || '');
+  const profileBranch = String(input.profileBranch || '');
+  if (deviceBranch && profileBranch && profileBranch !== deviceBranch) return { ok: false, error: 'WRONG_BRANCH' };
+  return { ok: true };
+}
+
+/**
+ * The company's switch, read with the account's own token the same way the profile is. Anything other than a clear
+ * "true" counts as closed: a switch nobody could read must never be the reason every account walks into the till.
+ */
+async function readAllowAnyAccount(accessToken: string, companyId: string | null | undefined): Promise<boolean> {
+  if (!companyId) return false;
+  try {
+    const response = await fetch(`${supabaseUrl()}/rest/v1/branch_program_settings?select=allow_any_account&company_id=eq.${encodeURIComponent(String(companyId))}`, {
+      headers: { apikey: supabaseAnonKey(), Authorization: `Bearer ${accessToken}`, 'user-agent': userAgent() },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return false;
+    const rows = await response.json().catch(() => []);
+    return Array.isArray(rows) && rows[0]?.allow_any_account === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Check the password with Supabase the way the website does, then read the person's profile. */
 export async function verifyOnline(email: string, password: string): Promise<{ staff?: StaffIdentity; tokens?: Tokens; error?: string; offline?: boolean }> {
   if (!supabaseUrl() || !supabaseAnonKey()) return { offline: true };
@@ -209,16 +246,16 @@ export async function verifyOnline(email: string, password: string): Promise<{ s
     const rows = await profileResponse.json() as any[];
     const profile = rows?.[0];
     if (!profile) return { error: 'NO_PROFILE' };
-    if (profile.active === false) return { error: 'ACCOUNT_INACTIVE' };
-    const deviceBranch = process.env.BRANCH_ID || '';
-    if (deviceBranch && profile.branch_id && profile.branch_id !== deviceBranch) return { error: 'WRONG_BRANCH' };
+    const allowAny = await readAllowAnyAccount(session.access_token, profile.company_id);
+    const verdict = signInAllowed({ active: profile.active, profileBranch: profile.branch_id, deviceBranch: process.env.BRANCH_ID || '', allowAny });
+    if (!verdict.ok) return { error: verdict.error };
     // No hardcoded role names: a company-wide account is allowed, a branch account must match this PC.
     // What it may do is decided by the company's permission matrix, read below.
     const permissions = await loadPermissions(session.access_token, session.user.id, profile);
     return {
       staff: {
         userId: session.user.id, email: email.toLowerCase(), displayName: profile.full_name || null,
-        role: String(profile.role), branchId: profile.branch_id || null, companyId: profile.company_id || null, permissions,
+        role: String(profile.role), branchId: profile.branch_id || null, companyId: profile.company_id || null, permissions, allowAnyAccount: allowAny,
       },
       tokens: {
         accessToken: session.access_token,

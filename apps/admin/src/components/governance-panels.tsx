@@ -554,11 +554,12 @@ function MonthReport({ db, profile, notify }: Props) {
 export function SystemAdminPanel({ db, profile, notify }: Props) {
   const [tab, setTab] = useState('settings');
   return <>
-    <Tabs value={tab} onChange={setTab} tabs={[['settings', 'سجل الإعدادات'], ['inventory', 'سياسة مخزون المتجر'], ['flags', 'مفاتيح التشغيل والطوارئ'], ['devices', 'أجهزة الفروع'], ...(profile.role === 'super_admin' ? [['images', 'حجم الصور'] as [string,string]] : [])]} />
+    <Tabs value={tab} onChange={setTab} tabs={[['settings', 'سجل الإعدادات'], ['inventory', 'سياسة مخزون المتجر'], ['flags', 'مفاتيح التشغيل والطوارئ'], ['branch-program', 'برنامج الفرع'], ['devices', 'أجهزة الفروع'], ...(profile.role === 'super_admin' ? [['images', 'حجم الصور'] as [string,string]] : [])]} />
     {tab === 'images' && profile.role === 'super_admin' && <CatalogUploadLimit db={db}/>}
     {tab === 'settings' && <SettingsRegistry db={db} notify={notify} />}
     {tab === 'inventory' && <InventoryPolicy db={db} profile={profile} notify={notify} />}
     {tab === 'flags' && <Flags db={db} isSuper={profile.role === 'super_admin'} notify={notify} />}
+    {tab === 'branch-program' && <BranchProgramAccess db={db} profile={profile} notify={notify} />}
     {tab === 'devices' && <><Devices db={db} profile={profile} notify={notify} /><DeviceSettingsPanel db={db} /></>}
   </>;
 }
@@ -673,6 +674,34 @@ function InventoryPolicy({ db, profile, notify }: Props) {
       <label className="form-field"><span><input type="checkbox" checked={p.preorder} onChange={(e) => setP({ ...p, preorder: e.target.checked })} /> السماح بالطلب المسبق</span></label>
       <button className="primary-action" disabled={busy} onClick={() => run(() => db.rpc('set_inventory_policy', { p_mode: Number(p.mode), p_included: p.mode === '2' || p.mode === '4' ? p.included : [], p_safety: Number(p.safety), p_hide: p.hide, p_preorder: p.preorder }), 'تم حفظ سياسة المخزون')}>حفظ السياسة</button>
     </div>
+  </Box>;
+}
+
+function BranchProgramAccess({ db, profile, notify }: Props) {
+  // The till turns away an account that belongs to another branch. This is the one switch that relaxes that, for a
+  // trial: it opens the program to any active account in this company, and it is meant to be closed again.
+  const isSuper = profile.role === 'super_admin';
+  const [open, setOpen] = useState<boolean | null>(null);
+  // Until the migration that adds the setting is applied, the table is not there: the switch reads as closed and says
+  // so, instead of spinning on "جارٍ القراءة" and letting a super admin think the screen is broken.
+  const [missing, setMissing] = useState(false);
+  const { err, busy, run } = useAction(notify);
+  const load = useCallback(async () => {
+    const r = await db.from('branch_program_settings').select('allow_any_account').eq('company_id', profile.company_id).maybeSingle();
+    setMissing(Boolean(r.error));
+    setOpen(r.error ? false : r.data?.allow_any_account === true);
+  }, [db, profile.company_id]);
+  useEffect(() => { void load(); }, [load]);
+  return <Box title="السماح بأي حساب على برنامج الفرع" sub="افتحه وقت التجربة عشان تقدر تدخل بأي حساب نشط في الشركة على برنامج الفرع، واقفله بعدها. الافتراضي مقفول.">
+    <ErrorLine text={err} />
+    {open === null ? <p className="muted">جارٍ القراءة…</p> : <>
+      {missing && <div className="notice" role="status">الإعداد ده لسه مش متفعّل على قاعدة البيانات (migration 0220 لسه ما اتطبّقتش). لحد ما تتطبّق، برنامج الفرع بيقبل حسابات الفرع بس.</div>}
+      {open && <div className="notice error" role="alert">الوضع <b>مفتوح</b> الآن: أي حساب نشط في الشركة يقدر يدخل برنامج الفرع. اقفله بعد التجربة.</div>}
+      <div className="form-grid stack-12">
+        <label className="form-field"><span><input type="checkbox" checked={open} disabled={!isSuper || busy || missing} onChange={(e) => run(() => db.rpc('set_branch_program_any_account', { p_allow: e.target.checked }), e.target.checked ? 'تم فتح الوضع: أي حساب نشط في الشركة يقدر يدخل برنامج الفرع' : 'تم القفل: حسابات الفرع بس', load)} /> السماح بأي حساب على برنامج الفرع</span></label>
+        <p className="form-hint">{isSuper ? 'الحسابات الموقوفة مرفوضة دايمًا. الفحص بيحصل وقت الدخول، فالجلسات المفتوحة لازم تخرج وتدخل تاني بعد التغيير.' : 'التعديل للسوبر أدمن فقط.'}</p>
+      </div>
+    </>}
   </Box>;
 }
 
