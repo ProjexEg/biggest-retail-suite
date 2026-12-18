@@ -59,7 +59,18 @@ export function savingMinor(priceMinor: number, compareAtMinor?: number | null):
   return before > now && now > 0 ? before - now : 0;
 }
 
-export const formatDateTime = (value: string | number | Date) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+/**
+ * One date shape for the whole store: 18/12/2026 6:05 م. Day first, Latin digits, written out rather than left to the
+ * browser's locale - the tracking card and the confirmation beside it were showing two different orders of the same
+ * three numbers.
+ */
+export const formatDateTime = (value: string | number | Date) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const hour24 = date.getHours();
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${hour24 % 12 || 12}:${pad(date.getMinutes())} ${hour24 < 12 ? 'ص' : 'م'}`;
+};
 export const slugify = (value: string) => value.trim().toLocaleLowerCase('ar').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
 export function normalizeProducts(data: unknown): Product[] {
