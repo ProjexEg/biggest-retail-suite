@@ -49,7 +49,15 @@ export default function ReceiptDesignPanel({ db, notify }: { db: any; notify: (m
     setBusy(true); setError('');
     try {
       const { error: failure } = await db.rpc('set_setting', { p_key: 'receipt.design', p_value: JSON.stringify(design) });
-      if (failure) { setError(String(failure.message || '').includes('FORBIDDEN') ? 'التصميم بيتحفظ من حساب مدير نظام أو سوبر أدمن.' : 'تعذر حفظ التصميم. أعد المحاولة.'); return; }
+      if (failure) {
+        const text = String(failure.message || '');
+        setError(/RECEIPT_DESIGN_NOT_JSON|RECEIPT_DESIGN_NOT_OBJECT/.test(text)
+          ? 'التصميم لازم يكون بيانات صحيحة. اضغط حفظ تاني، ولو اتكرر أبلغ مدير النظام.'
+          : text.includes('FORBIDDEN')
+            ? 'التصميم بيتحفظ من حساب مدير نظام أو سوبر أدمن.'
+            : 'تعذر حفظ التصميم. أعد المحاولة.');
+        return;
+      }
       notify('تم حفظ تصميم الفاتورة، ويطبّق على كل الفروع من الطبعة الجاية.');
     } catch {
       setError('تعذر الوصول لقاعدة البيانات. أعد المحاولة.');

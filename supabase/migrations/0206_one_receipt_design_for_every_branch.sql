@@ -29,13 +29,44 @@ select b.company_id,
 -- open to any signed-in member of the company. Writing stays with set_setting, which already requires
 -- settings.manage and records a version and an audit entry.
 create or replace function public.receipt_design()
-returns jsonb language sql stable security definer set search_path = public as $$
-  select coalesce(
-    (select (v.value #>> '{}')::jsonb from public.settings_versions v
-      where v.company_id = public.current_company_id() and v.key = 'receipt.design'
-      order by v.version desc limit 1),
-    '{}'::jsonb
-  );
-$$;
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare raw text; parsed jsonb;
+begin
+  select v.value #>> '{}' into raw from public.settings_versions v
+   where v.company_id = public.current_company_id() and v.key = 'receipt.design'
+   order by v.version desc limit 1;
+  if raw is null or btrim(raw) = '' then return '{}'::jsonb; end if;
+  begin
+    parsed := raw::jsonb;
+  exception when others then
+    -- A row written by hand that is not JSON must never stop a sale printing: the caller gets an empty design and
+    -- falls back to its own layout.
+    return '{}'::jsonb;
+  end;
+  if jsonb_typeof(parsed) <> 'object' then return '{}'::jsonb; end if;
+  return parsed;
+end $$;
 revoke all on function public.receipt_design() from public, anon;
 grant execute on function public.receipt_design() to authenticated, service_role;
+
+-- Writing is guarded too: the screen always writes a JSON object, and anything else - a hand-edited row, a script -
+-- is refused at the door rather than stored and discovered later by a till.
+create or replace function public.guard_receipt_design()
+returns trigger language plpgsql as $$
+declare raw text; parsed jsonb;
+begin
+  if new.key <> 'receipt.design' then return new; end if;
+  raw := new.value #>> '{}';
+  if raw is null or btrim(raw) = '' then return new; end if;
+  begin
+    parsed := raw::jsonb;
+  exception when others then
+    raise exception 'RECEIPT_DESIGN_NOT_JSON';
+  end;
+  if jsonb_typeof(parsed) <> 'object' then raise exception 'RECEIPT_DESIGN_NOT_OBJECT'; end if;
+  return new;
+end $$;
+
+drop trigger if exists guard_receipt_design on public.settings_versions;
+create trigger guard_receipt_design before insert on public.settings_versions
+  for each row execute function public.guard_receipt_design();
