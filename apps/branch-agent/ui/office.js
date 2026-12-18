@@ -771,6 +771,8 @@ window.OFFICE = (function () {
     const lines = (sale.sale_lines || []).map((line) => ({
       name: line.variants?.models?.name, sku: line.variants?.sku, size: line.variants?.size, color: line.variants?.color_name,
       quantity: line.quantity, unitPriceMinor: line.unit_price_minor, discountMinor: line.discount_minor,
+      // The catalogue price the shop charged before any offer, so the paper can show what the offer took off.
+      listPriceMinor: line.list_price_minor, offerDiscountMinor: line.offer_discount_minor ?? null,
     }));
     const subtotal = lines.reduce((sum, line) => sum + Number(line.unitPriceMinor || 0) * Number(line.quantity || 0), 0);
     return {
@@ -790,7 +792,9 @@ window.OFFICE = (function () {
           invoice_no: sale.invoice_no, occurred_at: sale.occurred_at, total_minor: sale.total_minor,
           customer: sale.customers ? { name: sale.customers.name } : null,
           branch: { name: invoice.branch || '' },
-          lines: invoice.lines.map((line) => ({ name: line.name, sku: line.sku, size: line.size, color: line.color, quantity: line.quantity, unit_price_minor: line.unitPriceMinor })),
+          lines: invoice.lines.map((line) => ({ name: line.name, sku: line.sku, size: line.size, color: line.color, quantity: line.quantity,
+            unit_price_minor: line.unitPriceMinor, discount_minor: line.discountMinor, list_price_minor: line.listPriceMinor,
+            offer_discount_minor: line.offerDiscountMinor })),
           payments: sale.sale_payments?.length ? sale.sale_payments : [{ method: 'cash', amount_minor: sale.paid_minor }],
         };
         const bitmap = await window.RECEIPT.render(model, true, status.width || 576);
