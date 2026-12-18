@@ -137,7 +137,7 @@ export function ApprovalsPanel({ db, profile, notify }: Props) {
   const [tab, setTab] = useState('inbox');
   const isSuper = profile.role === 'super_admin';
   return <>
-    <Tabs value={tab} onChange={setTab} tabs={[['inbox', 'طلبات الموافقة'], ['roles', 'مين يقدر يعمل إيه؟'], ['levels', 'عمليات تحتاج موافقة']]} />
+    <Tabs value={tab} onChange={setTab} tabs={[['inbox', 'الطلبات المعلّقة'], ['roles', 'مصفوفة الصلاحيات'], ['levels', 'قواعد الموافقة']]} />
     {tab === 'inbox' && <Inbox db={db} profile={profile} notify={notify} />}
     {tab === 'roles' && <Roles db={db} profile={profile} isSuper={isSuper} notify={notify} />}
     {tab === 'levels' && <Levels db={db} isSuper={isSuper} notify={notify} />}
@@ -226,7 +226,9 @@ function Roles({ db, profile, isSuper, notify }: { db: Db; profile: { company_id
   // The super admin column exists only for a super admin: an admin neither sees it nor edits it.
   const roles = isSuper ? [...ROLES] : ROLES.filter((r) => r !== 'super_admin');
   const [viewRole,setViewRole] = useState<string>(isSuper ? 'admin' : 'online_manager');
-  const [viewGroup,setViewGroup] = useState('');
+  // Opens on one department instead of every permission at once: the filter is the way to walk the list, and the
+  // department headings inside the table stay as the second marker of where you are.
+  const [viewGroup,setViewGroup] = useState<string>(PERMISSION_GROUPS[0] || '');
   const columns = viewRole ? roles.filter(role=>role===viewRole) : roles;
   const groups = groupedPermissions(perms).filter(item=>!viewGroup || item.group===viewGroup);
   return <Box title="الصلاحيات حسب الدور" sub={isSuper ? 'علامة الصح معناها إن الدور يقدر يعمل اللي مكتوب في السطر. أي تغيير بيتحفظ فورًا ويتسجل في سجل النشاط.' : 'يمكنك تعديل صلاحيات أي دور عدا «مدير نظام». لا تستطيع منح صلاحية لا تمتلكها أنت.'}>

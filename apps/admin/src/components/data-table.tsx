@@ -367,6 +367,12 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         {activeFilters && <button type="button" className="secondary-action srv-reset" onClick={() => { setValues({}); setSearch(''); }}>إعادة ضبط الفلاتر</button>}
         <span className="srv-spacer" />
         {toolbar}
+      </div>
+
+      {/* Refresh and the exports act on the table, not on the filters, so they sit on the table's own bar. In the
+          filter row they read as two more filters, which is what the sweep flagged on the invoices screen. */}
+      <div className="srv-table-head">
+        <span className="srv-spacer" />
         <button type="button" className="secondary-action" onClick={() => setReload((n) => n + 1)} disabled={loading} aria-label="تحديث"><RefreshCw size={14} /></button>
         {canExport && <><button type="button" className="secondary-action" onClick={exportXlsx} disabled={exporting || total === 0}><Download size={14} /> {exporting ? 'جارٍ التصدير…' : 'تصدير Excel'}</button><button type="button" className="secondary-action" onClick={exportCsv} disabled={exporting || total === 0}><Download size={14} /> تصدير CSV</button></>}
       </div>

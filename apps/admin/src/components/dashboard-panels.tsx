@@ -1,5 +1,5 @@
 'use client';
-import { groupedPermissions, permissionInfo, permissionLabel, PERMISSION_LABELS } from '@/lib/permission-labels';
+import { PERMISSION_GROUPS, groupedPermissions, permissionInfo, permissionLabel, PERMISSION_LABELS } from '@/lib/permission-labels';
 
 import { withoutOnlineBranch } from '@/lib/branches';
 import { Fragment, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
@@ -129,66 +129,6 @@ export function Transfers({ tableFactory, rows, locations, variants, role, myLoc
 
 
 
-// The site can post a return but cannot post a sale - sales come from the tills through the device API. So the
-// replacement side of an exchange is prepared here as a document, labelled as prepared and not posted, with the
-// difference against the refund shown before anything is printed. The till posts the actual sale.
-export function PreparedReplacement({ db, rows }: { db: any; rows: any[] }) {
-  const [invoiceNo, setInvoiceNo] = useState('');
-  const [sale, setSale] = useState<any>(null);
-  const [lines, setLines] = useState<any[]>([]);
-  const [note, setNote] = useState('');
-  const refundMinor = sale ? (rows || []).filter((row: any) => row.original_sale_id === sale.id)
-    .reduce((sum: number, row: any) => sum + (row.return_lines || []).reduce((n: number, line: any) => n + Number(line.refund_minor || 0), 0), 0) : 0;
-  const totalMinor = lines.reduce((sum: number, line: any) => sum + Math.round(Number(line.unit) * Number(line.quantity || 0)), 0);
-  const difference = totalMinor - refundMinor;
-  const lookUp = async () => {
-    setNote(''); setSale(null); setLines([]);
-    const want = invoiceNo.trim();
-    if (!want) { setNote('اكتب رقم الفاتورة أولًا.'); return; }
-    const { data } = await db.from('sales').select('id,invoice_no,total_minor,paid_minor,occurred_at,customers(name),branches(name)').eq('invoice_no', want).maybeSingle();
-    if (!data) { setNote('لا توجد فاتورة بهذا الرقم'); return; }
-    const { data: saleLines } = await db.from('sale_lines').select('id,variant_id,quantity,unit_price_minor,variants(sku,size,color_name,models(name))').eq('sale_id', data.id).order('id');
-    setSale(data);
-    setLines((saleLines || []).map((line: any) => ({ variantId: line.variant_id, name: line.variants?.models?.name || '', sku: line.variants?.sku || '', size: line.variants?.size || '', color: line.variants?.color_name || '', unit: Number(line.unit_price_minor), quantity: '' })));
-    setNote('تم العثور على الفاتورة ' + data.invoice_no);
-  };
-  const print = () => {
-    if (!sale) return;
-    const chosen = lines.filter((line: any) => Number(line.quantity) > 0);
-    if (!chosen.length) { setNote('حدد كمية واحدة على الأقل للفاتورة البديلة.'); return; }
-    const rowsHtml = chosen.map((line: any) => '<tr><td>' + line.name + ' <small>' + line.sku + ' · ' + line.color + ' · ' + line.size + '</small></td><td>' + line.quantity + '</td><td>' + (line.unit / 100).toFixed(2) + '</td><td>' + ((line.unit * Number(line.quantity)) / 100).toFixed(2) + '</td></tr>').join('');
-    const win = window.open('', '_blank', 'width=820,height=900');
-    if (!win) { setNote('المتصفح منع فتح نافذة الطباعة.'); return; }
-    win.document.write('<html dir="rtl"><head><meta charset="utf-8"><title>فاتورة بديلة مُعدّة</title><style>body{font-family:Alexandria,Arial;padding:28px;color:#222}h1{font-size:20px}img.brand-logo{height:14mm;width:auto;max-width:60mm;display:block;margin-bottom:12px}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border-bottom:1px solid #ddd;padding:8px;text-align:right;font-size:13px}.label{background:#fdf3e2;border:1px solid #ecd9b6;color:#8a6a2f;padding:10px 14px;border-radius:8px;margin:12px 0;font-weight:600}</style></head><body>'
-      + '<img class="brand-logo" src="' + window.location.origin + '/brand/logo-black.png" alt="BIGGEST">'
-      + '<h1>فاتورة بديلة مُعدّة — ' + sale.invoice_no + '</h1>'
-      + '<div class="label">مستند مُعدّ وليس فاتورة مرحّلة. لا يوجد بيع مسجل بهذا المستند — يُسجَّل البيع من جهاز الفرع.</div>'
-      + '<div>الفرع: ' + (sale.branches?.name || '—') + ' · العميل: ' + (sale.customers?.name || 'عميل نقدي') + ' · الفاتورة الأصلية: ' + sale.invoice_no + '</div>'
-      + '<table><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>' + rowsHtml + '</tbody></table>'
-      + '<p>إجمالي البديل: ' + (totalMinor / 100).toFixed(2) + ' ج.م · قيمة المرتجع: ' + (refundMinor / 100).toFixed(2) + ' ج.م · الفرق: ' + (Math.abs(difference) / 100).toFixed(2) + ' ج.م ' + (difference === 0 ? '(لا فرق)' : difference > 0 ? '(على العميل)' : '(للعميل)') + '</p>'
-      + '<p style="color:#777;font-size:12px">طُبع في ' + new Date().toLocaleString('ar-EG') + '</p></body></html>');
-    win.document.close();
-    win.print();
-  };
-  return <Panel title="فاتورة بديلة مُعدّة" sub="للاستبدال: المرتجع يُسجل هنا، والبديل يُعدّ كمستند ويُطبع — والبيع نفسه يُسجَّل من جهاز الفرع.">
-    <div className="form-grid">
-      <Field label="ابحث عن فاتورة لتسجيل مرتجع"><input value={invoiceNo} placeholder="WEB-… أو INV-…" onChange={(event) => setInvoiceNo(event.target.value)}/></Field>
-      <Field label="البحث"><button type="button" className="secondary-action" onClick={lookUp}>ابحث عن الفاتورة</button></Field>
-    </div>
-    {note && <p className="form-hint">{note}</p>}
-    {sale && <>
-      <div className="table-scroll"><table className="data-table"><thead><tr><th>الصنف</th><th>الكود</th><th>السعر</th><th>كمية البديل</th></tr></thead><tbody>
-        {lines.map((line: any, index: number) => <tr key={line.variantId}>
-          <td>{line.name}</td><td className="code-text">{line.sku}</td><td>{(line.unit / 100).toFixed(2)}</td>
-          <td><input type="number" min="0" value={line.quantity} onChange={(event) => setLines((current) => current.map((row, i) => i === index ? { ...row, quantity: event.target.value } : row))}/></td>
-        </tr>)}
-      </tbody></table></div>
-      <p className="form-hint">إجمالي البديل {(totalMinor / 100).toFixed(2)} ج.م · قيمة المرتجع {(refundMinor / 100).toFixed(2)} ج.م · الفرق {Math.abs(difference) / 100 ? (Math.abs(difference) / 100).toFixed(2) : '0.00'} ج.م {difference === 0 ? '(لا فرق)' : difference > 0 ? '(على العميل)' : '(للعميل)'}</p>
-      <button type="button" className="secondary-action" onClick={print}>طباعة الفاتورة البديلة (غير مرحّلة)</button>
-    </>}
-  </Panel>;
-}
-
 // A person can carry a permission set of their own. When they do, that set is the whole answer - the role matrix
 // stops applying to them - so this screen shows every key with its state and where it came from, and both ticking
 // and unticking take effect.
@@ -286,6 +226,9 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
   };
 
   const allowedCount = Object.values(state).filter((value) => value.allowed).length;
+  // Same picker as the role matrix: one department at a time, so the list is read in sections instead of as one
+  // long column of forty permissions.
+  const [viewGroup, setViewGroup] = useState<string>(PERMISSION_GROUPS[0] || '');
   return <Panel title="صلاحيات حساب بعينه" sub="اختار الموظف عشان تشوف إيه اللي يقدر يعمله. لو له صلاحيات خاصة، فهي اللي بتتطبق بدل صلاحيات دوره.">
     <div className="form-grid">
       <Field label="الحساب"><SelectOptions options={staff.map((row: any) => ({ id: row.id, label: row.full_name + ' · ' + (ROLE_NAMES[String(row.role)] || row.role) }))} value={who} onChange={setWho} placeholder="اختر الموظف"/></Field>
@@ -297,8 +240,11 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
         {customRole && <button type="button" className="secondary-action" disabled={busy} onClick={dropCustom}>شيل المجموعة ورجّع صلاحيات الدور</button>}
       </div>
       {note && <p className="form-hint">{note}</p>}
+      <div className="permission-filters">
+        <label className="form-field"><span>نوع الشغل</span><select value={viewGroup} onChange={e=>setViewGroup(e.target.value)}><option value="">كل الأقسام</option>{PERMISSION_GROUPS.map(group=><option key={group}>{group}</option>)}</select></label>
+      </div>
       {loading ? <div className="loading-line"><span/>جارٍ تحميل الصلاحيات…</div> : <div className="table-scroll"><table className="data-table"><thead><tr><th>مسموح يعمل إيه؟</th><th>الحالة</th><th>جاءت من</th><th></th></tr></thead><tbody>
-        {groupedPermissions(keys).map(({group,keys: permissionKeys})=><Fragment key={group}><tr className="permission-group"><th colSpan={4}>{group}</th></tr>{permissionKeys.map(permission=>{
+        {groupedPermissions(keys).filter(item=>!viewGroup||item.group===viewGroup).map(({group,keys: permissionKeys})=><Fragment key={group}><tr className="permission-group"><th colSpan={4}>{group}</th></tr>{permissionKeys.map(permission=>{
           const info=permissionInfo(permission);
           const entry = state[permission] || { allowed: false, source: customRole ? 'custom' as const : 'role' as const };
           return <tr key={permission}>
