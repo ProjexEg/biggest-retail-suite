@@ -591,6 +591,9 @@ input[aria-invalid="true"]{border-color:#a33d37}
 .permission-picker legend{padding:0 6px;font-weight:700;color:#254934}
 .permission-choice{display:flex;align-items:flex-start;gap:10px;padding:8px;border-bottom:1px solid #edf2ee;cursor:pointer}
 .permission-choice input{flex:none;margin-block-start:4px}
+.srv-table .pro-table{width:100%;table-layout:auto}
+.srv-table .pro-table th,.srv-table .pro-table td{padding-inline:8px}
+.srv-table .pro-table td .secondary-action{padding:4px 7px;font-size:11px;min-height:28px}
 .perm-actions{justify-content:flex-start;margin:2px 0 12px}
 .perm-table{table-layout:fixed;width:100%}
 .perm-table th,.perm-table td{padding:12px 14px;vertical-align:top;text-align:start;border-bottom:1px solid #eef1ed}
