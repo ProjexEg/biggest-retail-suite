@@ -4,7 +4,7 @@ import { BRAND_LOGO_DATA_URI, BRAND_LOGO_WIDTH, BRAND_LOGO_HEIGHT } from './bran
  * Invoice in the two papers the shops actually use: A4 for the customer file and the 80mm receipt
  * the POS already prints. Same numbers, same order, one source so they can never disagree.
  */
-export type InvoiceLine = { name?: string | null; sku?: string | null; size?: string | null; color?: string | null; quantity?: number | null; unitPriceMinor?: number | null; discountMinor?: number | null };
+export type InvoiceLine = { name?: string | null; sku?: string | null; size?: string | null; color?: string | null; quantity?: number | null; unitPriceMinor?: number | null; discountMinor?: number | null; /** the shop's own offer: the price this line had before the discount, as it was at sale time */ compareAtMinor?: number | null };
 export type Invoice = {
   invoiceNo: string; at?: string | null; branch?: string | null; customer?: string | null; phoneLast4?: string | null;
   /** branch details come from the storefront branch list, which is the only place they are recorded */
@@ -22,9 +22,42 @@ const money = (minor: unknown) => {
   return `<span class="money" dir="rtl">${text} ج.م</span>`;
 };
 const date = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+/** The price a line had before the shop's own offer, or 0 when it was not on offer. */
+const beforePrice = (l: InvoiceLine): number => {
+  const unit = Number(l.unitPriceMinor || 0);
+  const before = Number(l.compareAtMinor || 0);
+  return before > unit ? before : 0;
+};
+/**
+ * The invoice has ONE discount: what the shop took off the whole sale. A product's own offer and a cashier's discount
+ * are two reasons for the same subtraction, so they are added into one figure rather than printed as two rows a customer
+ * has to add up himself. Every number here was written on the sale, so a reprint months later still shows what was true
+ * on the day: the line prices are the ones charged, and the offer is the difference from the prices before it.
+ */
+const discountTotals = (inv: Invoice) => {
+  const listGross = inv.lines.reduce((n, l) => n + (beforePrice(l) || Number(l.unitPriceMinor || 0)) * Number(l.quantity || 0), 0);
+  const charged = inv.lines.reduce((n, l) => n + Number(l.unitPriceMinor || 0) * Number(l.quantity || 0), 0);
+  const offer = Math.max(0, listGross - charged);
+  // The cashier's discount comes off the lines first. A sale rung at a branch arrives with its discount on the lines and
+  // a header that a database which has not had 0188 yet leaves at zero, so reading the header alone would print a sale
+  // with no discount at all. The header is the fallback for a sale whose lines carry none.
+  const onLines = inv.lines.reduce((n, l) => n + Number(l.discountMinor || 0) * Number(l.quantity || 0), 0);
+  const cashier = onLines > 0 ? onLines : Number(inv.discountMinor || 0);
+  return {
+    // What the sale came to before anything came off it, and the single figure that came off.
+    before: Number(inv.subtotalMinor || 0) + offer,
+    discount: offer + cashier,
+  };
+};
+/** The price cell: the old price struck through above the one being charged, on the lines that carried an offer. */
+const priceCell = (l: InvoiceLine): string => {
+  const before = beforePrice(l);
+  return before ? `<span class="was">${money(before)}</span>${money(l.unitPriceMinor)}` : money(l.unitPriceMinor);
+};
 
 export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
-  const rows = inv.lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(l.sku || '—')}</td><td>${esc(l.name || '—')}</td><td class="c">${esc(l.size || '—')}</td><td class="c">${esc(l.color || '—')}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(l.unitPriceMinor)}</td><td class="c b">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
+  const totals = discountTotals(inv);
+  const rows = inv.lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(l.sku || '—')}</td><td>${esc(l.name || '—')}</td><td class="c">${esc(l.size || '—')}</td><td class="c">${esc(l.color || '—')}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c price">${priceCell(l)}</td><td class="c b">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(inv.invoiceNo)}</title><style>
   @page { size: A4 portrait; margin: 16mm 14mm; } * { box-sizing: border-box; }
   body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #111; margin: 0; padding: 2mm 2mm 0; font-size: 12px; line-height: 1.5; }
@@ -43,6 +76,13 @@ export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
   .phone { display: block; font-family: Consolas, monospace; font-size: 11px; }
   .meta { display: flex; gap: 24px; flex-wrap: wrap; margin: 0 0 10px; font-size: 11px; color: #333; }
   .money { white-space: nowrap; unicode-bidi: isolate; } .mono { font-family: Consolas, monospace; direction: ltr; }
+  /* The old price sits above the charged one, so the cell needs room above and below or the struck line reads as
+     clipped by the row rule on a printed page. Both lines are laid out as blocks with their own leading. */
+  .was { display: block; width: max-content; margin: 0 auto 4px; font-size: 10px; line-height: 1.4; color: #5c5c56; position: relative; }
+  /* The line is drawn, not asked for: the font's own strikethrough is a bar thick enough at 10px to look like the top of
+     the digits has been sliced off. A hairline through the middle leaves the old price readable and unmistakably old. */
+  .was::after { content: ""; position: absolute; right: 0; left: 0; top: 55%; height: 1px; background: #7c7c74; }
+  td.price { padding-top: 7px; padding-bottom: 7px; vertical-align: middle; }
   td.c { white-space: nowrap; }
   .totals { margin-top: 14px; margin-right: auto; margin-left: 0; width: 340px; border: 1px solid #ccc; border-radius: 6px; padding: 8px 12px; background: #fcfcfc; } .totals div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; white-space: nowrap; }
   .totals div + div { border-top: 1px dashed #ddd; }
@@ -68,8 +108,8 @@ export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
   <div class="meta"><span>الفرع: <b>${esc(inv.branch || '—')}</b></span><span>طريقة الدفع: <b>${esc(inv.paymentMethod || '—')}</b></span></div>
   <table><thead><tr><th class="c">#</th><th class="c">الكود</th><th>الصنف</th><th class="c">المقاس</th><th class="c">اللون</th><th class="c">الكمية</th><th class="c">السعر</th><th class="c">الإجمالي</th></tr></thead>
   <tbody>${rows || '<tr><td colspan="8" class="c">لا توجد أصناف</td></tr>'}</tbody></table>
-  <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(inv.subtotalMinor)}</span></div>
-    <div><span>الخصم</span><span>${money(inv.discountMinor)}</span></div>
+  <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(totals.before)}</span></div>
+    <div><span>الخصم</span><span>${money(totals.discount)}</span></div>
     ${inv.taxMinor ? `<div><span>الضريبة</span><span>${money(inv.taxMinor)}</span></div>` : ''}
     <div class="grand"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div>
     <div><span>المدفوع</span><span>${money(inv.paidMinor)}</span></div></div>
@@ -78,7 +118,8 @@ export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
 }
 
 export function invoiceReceiptHtml(inv: Invoice, companyName = 'BIGGEST'): string {
-  const rows = inv.lines.map((l) => `<tr><td class="l"><span class="mono">${esc(l.sku || '')}</span><br><span class="sm">${esc(l.name || '')}${l.size ? ` · مقاس <span dir="ltr">${esc(l.size)}</span>` : ''}${l.color ? ' · ' + esc(l.color) : ''}</span></td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
+  const totals = discountTotals(inv);
+  const rows = inv.lines.map((l) => `<tr><td class="l"><span class="mono">${esc(l.sku || '')}</span><br><span class="sm">${esc(l.name || '')}${l.size ? ` · مقاس <span dir="ltr">${esc(l.size)}</span>` : ''}${l.color ? ' · ' + esc(l.color) : ''}</span>${beforePrice(l) ? `<br><span class="sm before">قبل الخصم ${money(beforePrice(l))}</span>` : ''}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(inv.invoiceNo)}</title><style>
   @page { size: 80mm auto; margin: 3mm; } * { box-sizing: border-box; }
   body { width: 74mm; margin: 0; padding: 0 1mm; font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #000; font-size: 11px; font-weight: 500; overflow-wrap: anywhere; }
@@ -88,7 +129,7 @@ export function invoiceReceiptHtml(inv: Invoice, companyName = 'BIGGEST'): strin
   .sub { text-align: center; font-size: 10px; color: #333; }
   .no { text-align: center; font-family: Consolas, monospace; font-weight: 700; font-size: 14px; margin: 4px 0; }
   table { width: 100%; border-collapse: collapse; margin-top: 4px; } th, td { border-bottom: 1px dashed #999; padding: 3px 2px; font-size: 10px; vertical-align: top; } th { border-bottom: 1px solid #000; }
-  .c { text-align: center; white-space: nowrap; } .l { text-align: right; max-width: 42mm; overflow-wrap: anywhere; } .b { font-weight: 700; } .money { white-space: nowrap; unicode-bidi: isolate; } .mono { font-family: Consolas, monospace; direction: ltr; display: inline-block; } .sm { font-size: 9px; color: #333; }
+  .c { text-align: center; white-space: nowrap; } .l { text-align: right; max-width: 42mm; overflow-wrap: anywhere; } .b { font-weight: 700; } .money { white-space: nowrap; unicode-bidi: isolate; } .mono { font-family: Consolas, monospace; direction: ltr; display: inline-block; } .sm { font-size: 9px; color: #333; } /* On the roll the old price is a note, not a second price: struck text at 9px on a dashed rule is unreadable. */ .before { display: block; color: #444; } td.l { padding-bottom: 4px; }
   .totals { margin-top: 6px; font-size: 11px; } .totals div { display: flex; justify-content: space-between; } .grand { font-weight: 700; font-size: 13px; border-top: 1px solid #000; margin-top: 3px; padding-top: 3px; }
   .foot { margin-top: 8px; text-align: center; font-size: 9px; color: #333; }
   /* The roll is 80mm wide on paper; on a phone the preview fills the screen instead of a fixed 420px frame. */
@@ -103,7 +144,7 @@ export function invoiceReceiptHtml(inv: Invoice, companyName = 'BIGGEST'): strin
   <div class="no">${esc(inv.invoiceNo)}</div><div class="sub">${esc(date(inv.at))}</div>
   <div class="sub">الفرع: ${esc(inv.branch || '—')}</div>${inv.paymentMethod ? `<div class="sub">الدفع: ${esc(inv.paymentMethod)}</div>` : ''}
   <table><thead><tr><th class="l">الصنف</th><th class="c">كمية</th><th class="c">قيمة</th></tr></thead><tbody>${rows}</tbody></table>
-  <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(inv.subtotalMinor)}</span></div><div><span>الخصم</span><span>${money(inv.discountMinor)}</span></div>
+  <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(totals.before)}</span></div><div><span>الخصم</span><span>${money(totals.discount)}</span></div>
     <div class="grand"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div><div><span>المدفوع</span><span>${money(inv.paidMinor)}</span></div></div>
   <div class="foot">${inv.customer ? esc(inv.customer) : 'عميل نقدي'} · شكرًا لتعاملكم معنا</div>
   </body></html>`;

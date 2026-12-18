@@ -51,7 +51,7 @@ function ownLocation(): string {
 }
 
 const QUERIES: Record<MirrorTable, string> = {
-  sales: 'sales?select=id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,branches(name),customers(name,phone_last4),sale_lines(quantity,unit_price_minor,discount_minor,variants(sku,size,color_name,models(name))),sale_payments(method,amount_minor)&order=occurred_at.desc&limit=200',
+  sales: 'sales?select=id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,branches(name),customers(name,phone_last4),sale_lines(quantity,unit_price_minor,discount_minor,list_price_minor,compare_at_minor,variants(sku,size,color_name,models(name))),sale_payments(method,amount_minor)&order=occurred_at.desc&limit=200',
   returns: 'returns?select=id,document_no,reason,created_at,original_sale_id,branches(name),sales!returns_original_sale_id_fkey(invoice_no),return_lines(quantity,refund_minor,variants(sku,size,color_name,models(name)))&order=created_at.desc&limit=200',
   attendance: 'attendance_events?select=id,employee_id,event_type,occurred_at,clock_source,points,reason,profiles:profiles!attendance_events_employee_id_fkey(full_name),branches(name)&order=occurred_at.desc&limit=200',
   shifts: 'cash_shifts?select=id,cashier_id,opened_at,closed_at,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor,reviewed_at,review_note,force_closed,profiles!cash_shifts_cashier_id_fkey(full_name),branches(name)&order=opened_at.desc&limit=100',

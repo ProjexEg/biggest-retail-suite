@@ -16,24 +16,30 @@ a({t:'row',k:LB.date,v:new Date(sale.occurred_at).toLocaleString('ar-EG')});
 a({t:'rule',d:0});
 for(const x of sale.lines){
   a({t:'item',x:x.name});
-  // The discount is per unit, so the paper shows the gross for the line and then the discount taken off it:
-  // 840 - 60 = 780 is arithmetic a customer can check. Showing the net and the discount beside it reads
-  // like a discount that was never applied.
-  const perUnit=Number(x.discount_minor||0);
-  const gross=(Number(x.list_price_minor??x.unit_price_minor)*Number(x.quantity));
-  const shown=gross>0?gross:Number(x.quantity)*Number(x.unit_price_minor);
-  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'x '+x.quantity,p:fmt(shown)});
-  if(perUnit>0)a({t:'line',m:LB.discount,q:'',p:'\u200E-'+fmt(perUnit*Number(x.quantity))});
+  // The same shape as the receipt the printer actually draws: quantity, charged price, line amount, and the discount
+  // once at the bottom. This copy is not called anywhere; it is kept identical so it cannot mislead the next reader.
+  if(compareAt(x)>0)a({t:'note',x:LB.beforeOffer+' '+fmt(compareAt(x))});
+  const unit=chargedOf(x);
+  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(unit)+' = '+fmt(unit*Number(x.quantity))});
 }
-const discountTotal=sale.lines.reduce((n,x)=>n+Number(x.discount_minor||0)*Number(x.quantity||0),0);
-if(discountTotal>0)a({t:'row',k:LB.discounts,v:'\u200E-'+fmt(discountTotal)});
+const sums=totalsOf(sale.lines);
+const oneDiscount=sums.before-sums.charged;
+if(oneDiscount>0){a({t:'row',k:LB.beforeDiscount,v:fmt(sums.before)});a({t:'row',k:LB.totalDiscount,v:'\u200E-'+fmt(oneDiscount)});}
 a({t:'rule'});
 if(t.showTotal!==false)a({t:'total',k:LB.total,v:fmt(sale.total_minor)});
 if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]||p.method),v:fmt(p.amount_minor)});
 a({t:'rule',d:0});
 for(const f of (t.footer||[])){const line=footerLine(f,t);if(line)a({t:'foot',x:line});}
 return L;}
-const HH={brand:50,branch:32,meta:24,row:30,item:32,line:28,rule:20,total:50,foot:28};
+// An offer in this system is a price change, not a discount column: the price moved down and the price it used to be is
+// kept beside it as the compare-at price. So the offer per unit is compare-at minus the list price, and the cashier's own
+// discount is separate, already taken off the charged price.
+const compareAt=line=>{const before=Number(line.compare_at_minor??line.compareAtMinor??0),list=Number(line.list_price_minor??line.listPriceMinor??0);return before>list?before:0;};
+const listOf=line=>Number(line.list_price_minor??line.listPriceMinor??line.unit_price_minor??line.unitPriceMinor??0);
+const chargedOf=line=>Number(line.unit_price_minor??line.unitPriceMinor??0);
+const beforeUnit=line=>compareAt(line)||listOf(line);
+const totalsOf=lines=>lines.reduce((sum,line)=>{const q=Number(line.quantity||0);return {before:sum.before+beforeUnit(line)*q,charged:sum.charged+chargedOf(line)*q};},{before:0,charged:0});
+const HH={brand:50,branch:32,meta:24,row:30,item:32,note:24,line:28,rule:20,total:50,foot:28};
 const isAr=s=>/[\u0600-\u06FF]/.test(String(s));
 // The logo carries the wordmark, so a footer line that is nothing but the brand name is dropped: the paper says it once.
 const brandOf=t=>String((t&&t.header&&t.header[0])||'BIGGEST').trim();
@@ -63,6 +69,7 @@ for(const o of L){const h=o.h||HH[o.t];const cy=Math.round(y+h/2);
  else if(o.t==='meta'){c.textAlign='center';c.font='500 15px "Segoe UI",Tahoma,Arial';put(c,o.x,W/2,cy);}
  else if(o.t==='row'){c.textAlign='right';c.font='500 16px "Segoe UI",Tahoma,Arial';put(c,o.k,W-M,cy);c.textAlign='left';c.font=(o.b?'700':'400')+' 16px "Segoe UI",Tahoma,Arial';put(c,o.v,M,cy);}
  else if(o.t==='item'){c.textAlign='right';c.font='600 18px "Segoe UI",Tahoma,Arial';put(c,o.x,W-M,cy);}
+ else if(o.t==='note'){c.textAlign='right';c.font='400 13px "Segoe UI",Tahoma,Arial';put(c,o.x,W-M,cy);}
  else if(o.t==='line'){c.textAlign='right';c.font='500 14px "Segoe UI",Tahoma,Arial';put(c,o.m,W-M,cy);c.textAlign='left';c.font='500 14px "Segoe UI",Tahoma,Arial';put(c,o.q,M+96,cy);c.font='600 15px "Segoe UI",Tahoma,Arial';put(c,o.p,M,cy);}
  else if(o.t==='rule'){c.beginPath();if(o.d){c.setLineDash([4,4]);}else{c.setLineDash([]);}c.moveTo(M,y+6);c.lineTo(W-M,y+6);c.lineWidth=1;c.strokeStyle='#000';c.stroke();c.setLineDash([]);}
  else if(o.t==='total'){c.textAlign='right';c.font='600 20px "Segoe UI",Tahoma,Arial';put(c,o.k,W-M,cy);c.textAlign='left';c.font='600 24px "Segoe UI",Tahoma,Arial';put(c,o.v,M,cy);}
@@ -93,15 +100,18 @@ if(t.showCustomer&&sale.customer)a({t:'row',k:LB.customer,v:sale.customer.name})
 a({t:'rule',d:0});
 for(const x of sale.lines){
   a({t:'item',x:x.name});
-  // The discount is per unit: the paper shows the line's gross, then the discount taken off it, so
-  // 840 - 60 = 780 is arithmetic a customer can check.
-  const perUnit=Number(x.discount_minor||0);
-  const gross=Number(x.list_price_minor??x.unit_price_minor)*Number(x.quantity);
-  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'x '+x.quantity,p:fmt(gross||Number(x.quantity)*Number(x.unit_price_minor))});
-  if(perUnit>0)a({t:'line',m:LB.discount,q:'',p:'\u200E-'+fmt(perUnit*Number(x.quantity))});
+  // An offer is said in plain words under the name: struck-through 9px text is unreadable on thermal paper.
+  if(compareAt(x)>0)a({t:'note',x:LB.beforeOffer+' '+fmt(compareAt(x))});
+  // The quantity, the price the piece was charged at and the line amount, so nobody multiplies a line total by the
+  // quantity. The discount is not repeated under every item: it is one figure at the bottom, where it belongs.
+  const unit=chargedOf(x);
+  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(unit)+' = '+fmt(unit*Number(x.quantity))});
 }
-const discountTotal=sale.lines.reduce((n,x)=>n+Number(x.discount_minor||0)*Number(x.quantity||0),0);
-if(discountTotal>0)a({t:'row',k:LB.discounts,v:'\u200E-'+fmt(discountTotal)});
+// One discount on the roll too: what the pieces cost before it, then the single figure the offer and the cashier's own
+// discount make together. A sale with no discount prints no row, exactly as before.
+const sums=totalsOf(sale.lines);
+const oneDiscount=sums.before-sums.charged;
+if(oneDiscount>0){a({t:'row',k:LB.beforeDiscount,v:fmt(sums.before)});a({t:'row',k:LB.totalDiscount,v:'\u200E-'+fmt(oneDiscount)});}
 a({t:'rule'});
 if(t.showTotal!==false)a({t:'total',k:LB.total,v:fmt(sale.total_minor)});
 if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]||p.method),v:fmt(p.amount_minor)});
@@ -109,6 +119,7 @@ a({t:'rule',d:0});
 for(const f of (t.footer||[])){const line=footerLine(f,t);if(line)a({t:'foot',x:line});}
 const d=draw(L,W,M);return pack(d.cv,W,d.H);}
 LB.opened='فتح الوردية';LB.closed='إغلاق الوردية';LB.opening='رصيد الافتتاح';LB.cashSales='المبيعات النقدية';LB.expected='النقدية المتوقعة';LB.actual='النقدية الفعلية';LB.variance='الفرق';LB.reportTitle='تقرير إغلاق الوردية';LB.cashier='فتحها';LB.closedBy='أغلقها';LB.drop='توريد للخزنة';LB.payout='دفع لمورد';LB.topup='إضافة للدرج';LB.expense='مصروف';LB.customer='العميل';LB.copy='نسخة - إعادة طباعة';
+LB.beforeDiscount='قبل الخصم';LB.totalDiscount='الخصم';LB.beforeOffer='قبل العرض';
 LB.void='فاتورة ملغية';LB.voidWhy='سبب الإلغاء';LB.discount='خصم';LB.discounts='إجمالي الخصم';
 LB.returnTitle='إيصال مرتجع';LB.returnNo='رقم المرتجع';LB.original='الفاتورة الأصلية';LB.reason='السبب';LB.refundTotal='إجمالي المبلغ المرتجع';LB.refundCash='نقدي';LB.refundCard='بطاقة';LB.takenBy='استلمه';
 

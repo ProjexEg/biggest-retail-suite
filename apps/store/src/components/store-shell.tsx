@@ -14,6 +14,7 @@ type NavLink = { label: string; href: string };
 const primaryNav: NavLink[] = [
   { label: 'الرئيسية', href: '/' },
   { label: 'كل المنتجات', href: '/shop' },
+  { label: 'العروض', href: '/offers' },
   { label: 'المجموعات', href: '/collections' },
   { label: 'الفروع', href: '/branches' },
   { label: 'وصل حديثًا', href: '/new-arrivals' },
@@ -46,9 +47,11 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
   const configured = (config.navigation?.links || []).filter(item => item && item.href && item.label && item.href.startsWith('/'));
   // الفروع is never the link that gives way: whatever the configured order is, it holds one of the visible slots.
   const configuredPrimary = configured.length ? configured.slice(0, 5) : primaryNav;
-  const primaryLinks = configuredPrimary.some(item => item.href === '/branches')
-    ? configuredPrimary
-    : [...configuredPrimary.slice(0, 4), { label: 'الفروع', href: '/branches' }];
+  // الفروع and العروض never give way: both are destinations the owner wants in front of the customer. Whatever the
+  // configured list adds fills the remaining slots, so the row keeps its five and nothing is pushed out twice.
+  const guaranteed: NavLink[] = [{ label: 'الفروع', href: '/branches' }, { label: 'العروض', href: '/offers' }];
+  const missing = guaranteed.filter(item => !configuredPrimary.some(link => link.href === item.href));
+  const primaryLinks = missing.length ? [...configuredPrimary.slice(0, Math.max(0, 5 - missing.length)), ...missing] : configuredPrimary;
   const knownHrefs = new Set(primaryLinks.map(item => item.href));
   const moreLinks = [...configured.slice(5), ...secondaryNav, ...primaryNav.filter(base => !knownHrefs.has(base.href) && !configured.some(item => item.href === base.href))]
     .filter(item => item.href && item.label && !knownHrefs.has(item.href))

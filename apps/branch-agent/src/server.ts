@@ -377,7 +377,7 @@ app.get('/v1/sales/reprint/:id', async (req, res) => {
   }
   if (!session.accessToken) return res.status(404).json({ error: 'SALE_NOT_FOUND', message: 'الفاتورة مش في نسخة الجهاز، والنت مش متاح دلوقتي.' });
   try {
-    const select = 'id,invoice_no,branch_id,occurred_at,total_minor,paid_minor,discount_minor,status,customers(name,phone_last4),branches(id,name),sale_lines(quantity,unit_price_minor,discount_minor,variants(sku,size,color_name,models(name))),sale_payments(method,amount_minor)';
+    const select = 'id,invoice_no,branch_id,occurred_at,total_minor,paid_minor,discount_minor,status,customers(name,phone_last4),branches(id,name),sale_lines(quantity,unit_price_minor,discount_minor,list_price_minor,compare_at_minor,variants(sku,size,color_name,models(name))),sale_payments(method,amount_minor)';
     const rows = await selectRows(`sales?select=${select}&id=eq.${q(id)}`, session.accessToken);
     const sale = Array.isArray(rows) ? rows[0] : null;
     if (!sale) return res.status(404).json({ error: 'SALE_NOT_FOUND', message: 'الفاتورة مش موجودة أو مش متاحة للحساب ده.' });
@@ -933,7 +933,7 @@ app.get('/v1/sales/:id/receipt', (req, res) => {
   const customer = sale.customer_id ? db.prepare('select name,phone_last4 from customers where id=?').get(sale.customer_id) : null;
   // The paper must be able to say what the screen says: the discount on each line, and why the invoice
   // is voided if it is.
-  const lines = db.prepare('select sl.quantity,sl.unit_price_minor,sl.discount_minor,sl.list_price_minor,v.id as variant_id,v.sku,v.size,v.color,p.name from sale_lines sl join variants v on v.id=sl.variant_id join products p on p.id=v.product_id where sl.sale_id=?').all(sale.id);
+  const lines = db.prepare('select sl.quantity,sl.unit_price_minor,sl.discount_minor,sl.list_price_minor,sl.compare_at_minor,v.id as variant_id,v.sku,v.size,v.color,p.name from sale_lines sl join variants v on v.id=sl.variant_id join products p on p.id=v.product_id where sl.sale_id=?').all(sale.id);
   const payments = db.prepare('select method,amount_minor,reference from sale_payments where sale_id=?').all(sale.id);
   let info: any = {};
   try { const row = db.prepare("select value from meta where key='branch_info'").get() as any; info = row ? JSON.parse(row.value) : {}; } catch { info = {}; }

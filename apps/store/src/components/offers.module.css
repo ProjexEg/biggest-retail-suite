@@ -1,0 +1,12 @@
+/* A discount is a claim about money, so it is drawn as one: a solid badge on the photograph, the old price struck
+   through beside the price being charged, and the amount saved in words under them. The colours come from the store's
+   own palette so an offer never looks like a banner bolted onto the page. */
+.badge { position: absolute; top: 12px; right: 12px; background: #8c3b31; color: #fff; padding: 7px 10px; font-size: 12px; line-height: 1; letter-spacing: .2px; z-index: 1; }
+.save { margin-top: 6px; font-size: 12px; color: #8c3b31; }
+.detailBadge { display: inline-flex; align-items: center; background: #8c3b31; color: #fff; font-size: 12px; line-height: 1; padding: 6px 9px; }
+.detailSave { margin: 8px 0 0; font-size: 13px; color: #8c3b31; }
+.hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 18px; margin: 0 0 26px; padding: 14px 16px; background: #f1ece2; border-right: 3px solid #8c3b31; }
+.hero b { font-size: 15px; }
+.hero span { font-size: 13px; color: #6b6e66; }
+.note { margin: 0 0 22px; font-size: 13px; color: #6b6e66; }
+@media (max-width: 760px) { .badge { top: 9px; right: 8px; padding: 6px 8px; font-size: 11px; } }

@@ -2,7 +2,7 @@ import type { MetadataRoute } from 'next';
 import { getServerStoreData, getStoreBaseUrl } from '@/lib/store-api';
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = getStoreBaseUrl();
-  const routes = ['', '/shop', '/new-arrivals', '/collections', '/about', '/contact', '/branches', '/shipping-returns', '/size-guide'];
+  const routes = ['', '/shop', '/new-arrivals', '/offers', '/collections', '/about', '/contact', '/branches', '/shipping-returns', '/size-guide'];
   const staticEntries = routes.map(route => ({ url: `${base}${route}`, lastModified: new Date(), changeFrequency: route === '' ? 'daily' as const : 'weekly' as const, priority: route === '' ? 1 : 0.7 }));
   const { products, categories } = await getServerStoreData();
   // Only list collections a visitor can browse; an empty collection in the sitemap sends Google to a dead grid.

@@ -46,9 +46,12 @@ export function readProgress(db: Database.Database): BootstrapProgress {
 function upsertPage(deps: BootstrapDeps, entity: BootstrapEntity, items: any[], session: Session) {
   const { db } = deps;
   if (entity === 'models') {
-    const st = db.prepare(`insert into products(id,model_code,name,price_minor,active,updated_at) values(?,?,?,?,?,?)
-      on conflict(id) do update set model_code=excluded.model_code,name=excluded.name,price_minor=excluded.price_minor,active=excluded.active,updated_at=excluded.updated_at`);
-    for (const p of items) st.run(p.id, p.code, p.name, Number(p.base_price_minor || 0), p.active ? 1 : 0, p.created_at || new Date().toISOString());
+    const st = db.prepare(`insert into products(id,model_code,name,price_minor,compare_at_minor,active,updated_at) values(?,?,?,?,?,?,?)
+      on conflict(id) do update set model_code=excluded.model_code,name=excluded.name,price_minor=excluded.price_minor,compare_at_minor=excluded.compare_at_minor,active=excluded.active,updated_at=excluded.updated_at`);
+    // The compare-at price is the price before the shop's offer. A page that does not carry it leaves the piece
+    // unmarked rather than failing the bootstrap: an older office still syncs.
+    const compareAt = (p: any) => { const raw = p.compare_at_minor ?? p.compareAtMinor; return raw === null || raw === undefined || raw === '' ? null : Number(raw); };
+    for (const p of items) st.run(p.id, p.code, p.name, Number(p.base_price_minor || 0), compareAt(p), p.active ? 1 : 0, p.created_at || new Date().toISOString());
   } else if (entity === 'variants') {
     const st = db.prepare(`insert into variants(id,product_id,sku,size,color,barcode,active,price_minor) values(?,?,?,?,?,?,?,?)
       on conflict(id) do update set product_id=excluded.product_id,sku=excluded.sku,size=excluded.size,color=excluded.color,barcode=excluded.barcode,active=excluded.active,price_minor=excluded.price_minor`);

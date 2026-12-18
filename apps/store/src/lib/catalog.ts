@@ -40,6 +40,25 @@ export const money = (minor: number) => {
   const amount = (Number(minor) || 0) / 100;
   return `${Number.isInteger(amount) ? integerFormat.format(amount) : decimalFormat.format(amount)} ج.م`;
 };
+/**
+ * The discount a product actually carries, as a whole percent. It is derived from the two prices and nothing else,
+ * so a card can never advertise a discount the shop is not giving: no old price, or an old price that is not
+ * higher than today's, means zero.
+ */
+export function discountPercent(priceMinor: number, compareAtMinor?: number | null): number {
+  const before = Number(compareAtMinor || 0);
+  const now = Number(priceMinor || 0);
+  if (!(before > 0) || !(now > 0) || before <= now) return 0;
+  return Math.round((1 - now / before) * 100);
+}
+
+/** The money the customer does not pay: the old price minus the one being charged today. */
+export function savingMinor(priceMinor: number, compareAtMinor?: number | null): number {
+  const before = Number(compareAtMinor || 0);
+  const now = Number(priceMinor || 0);
+  return before > now && now > 0 ? before - now : 0;
+}
+
 export const formatDateTime = (value: string | number | Date) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 export const slugify = (value: string) => value.trim().toLocaleLowerCase('ar').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 

@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Heart, Minus, Plus } from 'lucide-react';
 import { useCatalog } from '@/lib/use-catalog';
-import { money } from '@/lib/catalog';
+import { money, discountPercent, savingMinor, formatNumber } from '@/lib/catalog';
+import styles from '@/components/offers.module.css';
 import { useStore } from '@/components/store-provider';
 import type { Product } from '@/lib/catalog';
 
@@ -72,8 +73,13 @@ export function ProductBuyBox({ product, live: initialLive }: { product: Product
     const result = addToCart(fresh, selected, quantity);
     setNotice(result.ok ? 'تمت إضافة القطعة إلى الحقيبة.' : result.message || 'تعذر إضافة القطعة.');
   }
+  // The price on screen is the chosen size's price, so the discount is read against that same number: a size with
+  // its own price shows the discount it actually carries, not the model's.
+  const shownPrice = selected?.priceMinor ?? fresh.priceMinor;
+  const detailOff = discountPercent(shownPrice, fresh.compareAtMinor);
   return <>
-    <div className="detail-price"><b>{money(selected?.priceMinor ?? fresh.priceMinor)}</b>{fresh.compareAtMinor && <del>{money(fresh.compareAtMinor)}</del>}</div>
+    <div className="detail-price"><b>{money(shownPrice)}</b>{detailOff > 0 && <del>{money(Number(fresh.compareAtMinor))}</del>}{detailOff > 0 && <span className={styles.detailBadge}>خصم {formatNumber(detailOff)}%</span>}</div>
+    {detailOff > 0 && <p className={styles.detailSave}>وفّر {money(savingMinor(shownPrice, fresh.compareAtMinor))} عن السعر قبل الخصم</p>}
     <p className="detail-description">{fresh.description || 'قطعة مختارة بعناية لتكون جزءًا من إطلالتك اليومية.'}</p>
     <div className="detail-option-head"><b>اللون</b><span>{currentColor}</span></div>
     <div className="detail-colors">{availableColors.map(color => <button key={color} onClick={() => chooseColor(color)} className={currentColor === color ? 'active' : ''}>{color}</button>)}</div>

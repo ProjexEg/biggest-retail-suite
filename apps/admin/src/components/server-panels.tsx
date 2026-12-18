@@ -84,7 +84,7 @@ export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: an
   return (
     <>
       <Panel title="فواتير المبيعات" sub="الفواتير المرحّلة من نقاط البيع (دون فواتير التدريب). الفاتورة المرحّلة لا تُعدَّل؛ التصحيح يتم عبر المرتجعات.">
-        <ServerTable db={db} table="sales" select="id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,device_id,branches(name,code),customers(name,phone_last4),sale_payments(method,amount_minor),sale_lines(quantity,unit_price_minor,discount_minor,product_name,color_name,size_label,variants(sku,size,color_name,models(name)))"
+        <ServerTable db={db} table="sales" select="id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,device_id,branches(name,code),customers(name,phone_last4),sale_payments(method,amount_minor),sale_lines(quantity,unit_price_minor,discount_minor,compare_at_minor,product_name,color_name,size_label,variants(sku,size,color_name,models(name)))"
           base={scoped ? [['company_id', 'eq', companyId], ['branch_id', 'eq', String(branchId)]] : [['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['invoice_no']} searchPlaceholder="رقم الفاتورة…"
           defaultSort={{ column: 'occurred_at', asc: false }} onRowClick={setOpen} exportName="sales" canExport={ADMIN_ROLES.includes(role) || role === 'branch'} emptyTitle="لا توجد فواتير" emptyHint="ستظهر الفواتير هنا بعد مزامنة نقاط البيع." />
       </Panel>
@@ -126,7 +126,7 @@ export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: an
 /** Map a sales row (with its lines) to the invoice document. */
 const PAYMENT_LABEL: Record<string, string> = { cash: 'نقدي', card: 'بطاقة', instapay: 'InstaPay', wallet: 'محفظة', other: 'أخرى' };
 function invoiceFrom(row: any, branchInfo: Record<string, { address?: string; phone?: string }> = {}): Invoice {
-  const lines: any[] = (row.sale_lines || []).map((l: any) => ({ name: l.product_name ?? l.variants?.models?.name, sku: l.variants?.sku, size: l.size_label ?? l.variants?.size, color: l.color_name ?? l.variants?.color_name, quantity: l.quantity, unitPriceMinor: l.unit_price_minor, discountMinor: l.discount_minor }));
+  const lines: any[] = (row.sale_lines || []).map((l: any) => ({ name: l.product_name ?? l.variants?.models?.name, sku: l.variants?.sku, size: l.size_label ?? l.variants?.size, color: l.color_name ?? l.variants?.color_name, quantity: l.quantity, unitPriceMinor: l.unit_price_minor, discountMinor: l.discount_minor, compareAtMinor: l.compare_at_minor == null ? null : Number(l.compare_at_minor) }));
   const subtotal = lines.reduce((n: number, l: any) => n + Number(l.unitPriceMinor || 0) * Number(l.quantity || 0), 0);
   const info = branchInfo[String(row.branches?.code || '').toUpperCase()] || {};
   const methods = [...new Set((row.sale_payments || []).map((p: any) => PAYMENT_LABEL[p.method] || p.method).filter(Boolean))] as string[];

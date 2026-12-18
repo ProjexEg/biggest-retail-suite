@@ -724,7 +724,7 @@ window.OFFICE = (function () {
       <td class="row-actions"><button class="btn small" data-sale="${index}">عرض وطباعة</button>${!isWarehouseAccount() && localByInvoice.get(row.invoice_no)?.status === 'posted' ? `<button class="btn small" data-void="${index}">إلغاء</button>` : ''}</td>
     </tr>`;
     }, '<tr><td colspan="9"><div class="empty"><b>لا توجد فواتير</b>ستظهر الفواتير هنا بعد مزامنة نقاط البيع.</div></td></tr>', () => loadSales(false).catch(() => {}));
-    $('salesList').querySelectorAll('[data-sale]').forEach((button) => { button.onclick = () => showSale(slice[Number(button.dataset.sale)].id); });
+    $('salesList').querySelectorAll('[data-sale]').forEach((button) => { button.onclick = () => { const row = slice[Number(button.dataset.sale)]; return showSale(row.id, row.invoice_no); }; });
     // Cancelling is a correction with a name on it: the dialog says which invoice and how much, and nothing
     // moves until the person types why.
     $('salesList').querySelectorAll('[data-void]').forEach((button) => {
@@ -738,9 +738,50 @@ window.OFFICE = (function () {
     bindFilters('sales', () => loadSales(false).catch(() => {}));
   }
 
-  async function showSale(id) {
+  /**
+   * The till's own copy of one invoice, in the shape the sales screen draws. Offline the mirror read fails, but the
+   * sale is on this machine: the screen must show it rather than tell the cashier its own invoice does not exist.
+   */
+  async function localSale(invoiceNo) {
+    if (!invoiceNo) return null;
+    try {
+      const rows = await request('/v1/sales?limit=100');
+      const row = (rows || []).find((item) => item.invoice_no === invoiceNo);
+      if (!row) return null;
+      const receipt = await request(`/v1/sales/${row.id}/receipt`);
+      const lines = (receipt.lines || []).map((line) => ({
+        quantity: line.quantity, unit_price_minor: line.unit_price_minor, discount_minor: line.discount_minor,
+        variants: { sku: line.sku, size: line.size, color_name: line.color, models: { name: line.name } },
+      }));
+      return {
+        id: receipt.id, invoice_no: receipt.invoice_no, occurred_at: receipt.occurred_at, status: receipt.status,
+        total_minor: receipt.total_minor, paid_minor: receipt.paid_minor, discount_minor: receipt.discount_minor || 0,
+        customers: receipt.customer ? { name: receipt.customer.name, phone_last4: receipt.customer.phone_last4 } : null,
+        branches: { name: receipt.branch?.name || context?.branch?.name }, sale_lines: lines,
+        sale_payments: receipt.payments || [],
+      };
+    } catch { return null; }
+  }
+
+  /** The sale a reprint needs: the mirror or the cloud, and the till's own row when neither can be read offline. */
+  async function saleForReprint(saleId, invoiceNo) {
+    try { return await api(`/v1/sales/reprint/${saleId}`); }
+    catch (error) {
+      const local = await localSale(invoiceNo);
+      if (!local) throw error;
+      return local;
+    }
+  }
+
+  async function showSale(id, invoiceNo) {
     let sale;
-    try { sale = await api(`/v1/cloud/sales/${id}`); } catch (error) { P.message(error.message, 'error'); return; }
+    try { sale = await api(`/v1/cloud/sales/${id}`); }
+    catch (error) {
+      // Only a sale neither side has is missing: try the till's own row before saying so.
+      const fallback = await localSale(invoiceNo);
+      if (!fallback) { P.message(error.message, 'error'); return; }
+      sale = fallback;
+    }
     const lines = (sale.sale_lines || []).map((line) => `<tr><td>${esc(line.variants?.models?.name || '—')}</td><td><span class="code">${esc(line.variants?.sku || '')}</span></td><td>${esc(line.variants?.size || '')}</td><td>${esc(line.variants?.color_name || '')}</td><td>${Number(line.quantity || 0)}</td><td>${money(line.unit_price_minor)}</td><td>${money(Number(line.quantity || 0) * Number(line.unit_price_minor || 0))}</td></tr>`).join('');
     $('saleTitle').textContent = `الفاتورة ${sale.invoice_no}`;
     $('saleBody').innerHTML = `
@@ -771,6 +812,9 @@ window.OFFICE = (function () {
     const lines = (sale.sale_lines || []).map((line) => ({
       name: line.variants?.models?.name, sku: line.variants?.sku, size: line.variants?.size, color: line.variants?.color_name,
       quantity: line.quantity, unitPriceMinor: line.unit_price_minor, discountMinor: line.discount_minor,
+      // The price the piece is sold at, and the price it was before the offer as it stood that day (null = not on
+      // offer), so the paper can show both without deriving either.
+      listPriceMinor: line.list_price_minor, compareAtMinor: line.compare_at_minor,
     }));
     const subtotal = lines.reduce((sum, line) => sum + Number(line.unitPriceMinor || 0) * Number(line.quantity || 0), 0);
     return {
@@ -790,7 +834,9 @@ window.OFFICE = (function () {
           invoice_no: sale.invoice_no, occurred_at: sale.occurred_at, total_minor: sale.total_minor,
           customer: sale.customers ? { name: sale.customers.name } : null,
           branch: { name: invoice.branch || '' },
-          lines: invoice.lines.map((line) => ({ name: line.name, sku: line.sku, size: line.size, color: line.color, quantity: line.quantity, unit_price_minor: line.unitPriceMinor })),
+          lines: invoice.lines.map((line) => ({ name: line.name, sku: line.sku, size: line.size, color: line.color, quantity: line.quantity,
+            unit_price_minor: line.unitPriceMinor, discount_minor: line.discountMinor, list_price_minor: line.listPriceMinor,
+            compare_at_minor: line.compareAtMinor })),
           payments: sale.sale_payments?.length ? sale.sale_payments : [{ method: 'cash', amount_minor: sale.paid_minor }],
         };
         const bitmap = await window.RECEIPT.render(model, true, status.width || 576);
@@ -1436,13 +1482,13 @@ window.OFFICE = (function () {
     const params = entry.params || {};
     try {
       if (entry.kind === 'invoice') {
-        const sale = await api(`/v1/sales/reprint/${params.saleId}`);
+        const sale = await saleForReprint(params.saleId, entry.ref);
         const result = await window.branchConfig.printDocument(window.INVOICE.html(toInvoice(sale), context?.company?.name), 'a4');
         if (!result?.ok) throw new Error('تعذر إرسال الفاتورة للطابعة.');
         await recordPrint('invoice', sale.invoice_no, 'فاتورة', { saleId: sale.id }, 'a4', true);
         P.message(`أُعيدت طباعة الفاتورة ${sale.invoice_no}.`);
       } else if (entry.kind === 'receipt') {
-        const sale = await api(`/v1/sales/reprint/${params.saleId}`);
+        const sale = await saleForReprint(params.saleId, entry.ref);
         if (await printReceipt(sale, toInvoice(sale))) P.message(`أُعيد طباعة إيصال ${sale.invoice_no}.`);
       } else if (entry.kind === 'permit') {
         const rows = (await fetchMirror('transfers')).rows || [];

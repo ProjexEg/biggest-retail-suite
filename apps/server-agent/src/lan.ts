@@ -176,8 +176,17 @@ export function lanRouter(options: { pool: Pool }) {
       if (!device) return res.status(403).json({ error: 'DEVICE_NOT_AUTHORIZED' });
       let rows: any[] = [];
       if (entity === 'models') {
-        rows = (await pool.query(`select id, code, name, base_price_minor, active, created_at from public.models
-          where company_id = $1 and ($2 = '' or id > $2::uuid) order by id limit $3`, [device.company_id, after, limit + 1])).rows;
+        // The compare-at price is the price a piece carried before the shop's offer, and a till that has just installed
+        // needs it in the same page or its first invoice prints the offer as nothing. A database that has not had the
+        // column added yet still bootstraps: the page falls back to the columns it always had.
+        const page = (withCompareAt: boolean) => pool.query(`select id, code, name, base_price_minor, ${withCompareAt ? 'compare_at_minor, ' : ''}active, created_at from public.models
+          where company_id = $1 and ($2 = '' or id > $2::uuid) order by id limit $3`, [device.company_id, after, limit + 1]);
+        try {
+          rows = (await page(true)).rows;
+        } catch (error: any) {
+          if (error?.code !== '42703') throw error;
+          rows = (await page(false)).rows;
+        }
       } else if (entity === 'variants') {
         rows = (await pool.query(`select v.id, v.model_id, v.sku, v.size, v.color_name, v.barcode, v.active, v.price_minor
           from public.variants v join public.models m on m.id = v.model_id

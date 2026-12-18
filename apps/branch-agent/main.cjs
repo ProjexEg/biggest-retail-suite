@@ -78,6 +78,10 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/cloud\/(?:orders|purchases|supplier-returns|stock-counts|permission-actions|permission-requests)(?:\?[^#]*)?$/,
     // Labels: the design row, and the catalogue the till prints from.
     /^\/v1\/labels\/(?:template|products|sizes)(?:\?[^#]*)?$/,
+    // The shelf the stock dialog searches, and the suppliers its return tab offers. Both are reads, and both
+    // were refused by this list too: the dialog could not find an item to receive, return or count.
+    /^\/v1\/stock\/(?:shelf|suppliers)(?:\?.*)?$/,
+    /^\/v1\/returns\/[0-9a-f-]{36}\/receipt$/i,
     /^\/v1\/labels\/last$/,
     /^\/v1\/prints\/recent(?:\?[^#]*)?$/,
   ].some((rule) => rule.test(pathname));
@@ -99,6 +103,13 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/labels\/printer$/,
     /^\/v1\/labels\/printed$/,
     /^\/v1\/prints\/record$/,
+    // The counter's own corrections and the shelf's own documents. The local service has served these
+    // routes all along; without them in this list the window was refused with LOCAL_ROUTE_NOT_ALLOWED and
+    // the buttons behind them did nothing: a cashier could not drop cash, cancel an invoice, or take in,
+    // send back or count stock.
+    /^\/v1\/cash\/movement$/,
+    /^\/v1\/sales\/[0-9a-f-]{36}\/void$/i,
+    /^\/v1\/stock\/(?:receipt|supplier-return|count)$/,
   ].some((rule) => rule.test(pathname));
   return false;
 }
