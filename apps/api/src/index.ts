@@ -177,7 +177,13 @@ app.use('*', async (c, next) => {
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
   // The API only ever returns JSON: nothing may be loaded from it, framed, or used as a base.
   c.header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-  c.header('Cache-Control', c.req.method === 'GET' && ['/v1/store/catalog', '/v1/storefront/public'].includes(c.req.path) ? 'public, max-age=15, s-maxage=15, stale-while-revalidate=15' : 'no-store');
+  // The public catalogue is the same answer for everyone, so it is cached at the edge and served stale while it is
+  // refreshed behind the request. Fifteen seconds meant the shop paid the full build several times a minute - the
+  // catalogue is the slowest thing the store asks for and the one the customer waits on. A minute at the edge with five
+  // minutes of stale-while-revalidate keeps the first paint fast, and the office's own save still purges it.
+  const publicRead = c.req.method === 'GET' && ['/v1/store/catalog', '/v1/storefront/public'].includes(c.req.path);
+  c.header('Cache-Control', publicRead ? 'public, max-age=30, s-maxage=60, stale-while-revalidate=300' : 'no-store');
+  if (publicRead) c.header('CDN-Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
   if (isImageUpload(c.req.method, c.req.path, c.req.header('content-type'))) {
     return bodyLimit({ maxSize: bodyCapForRequest(c.req.method, c.req.path, c.req.header('content-type')),
       onError: () => c.json(jsonError('IMAGE_SIZE_INVALID', 413, 'حجم الملف أكبر من الحد الأقصى للرفع (10 ميجابايت). صغّر الصورة أو اختر صورة أصغر.'), 413),
@@ -659,6 +665,21 @@ app.post('/v1/admin/media/validate', async c => {
   if (typeof limit !== 'number') return limit;
   const rejected = validateImageSize(c, parsed.data.size, limit);
   return rejected || c.json({ ok: true });
+});
+
+// The public catalogue is cached at the edge, so an office edit has to say "that answer is old now" or the shop keeps
+// the previous layout until the cache expires. The console calls this after a successful save.
+app.post('/v1/admin/storefront/purge', async c => {
+  const auth = await authorizedCompanyAdmin(c);
+  if ('error' in auth) return authFailure(c, auth.error);
+  const origin = new URL(c.req.url).origin;
+  const targets = ['/v1/store/catalog', '/v1/storefront/public'].map((path) => new Request(origin + path, { method: 'GET' }));
+  let purged = 0;
+  try {
+    const cache = (caches as any).default;
+    for (const request of targets) { if (await cache.delete(request)) purged += 1; }
+  } catch { /* a runtime without the cache API still serves the fresh answer once the short max-age passes */ }
+  return c.json({ ok: true, purged }, 200);
 });
 
 app.post('/v1/admin/storefront/media', async c => {

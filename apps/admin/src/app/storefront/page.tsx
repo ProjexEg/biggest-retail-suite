@@ -173,6 +173,9 @@ export default function StorefrontSettingsPage() {
       if (saveError) throw saveError;
       // Clear the storefront cache now instead of waiting for its window: the publish is the moment the
       // shop is supposed to change, and the store proves the caller may publish before it clears anything.
+      // The API worker also caches the public catalogue at its edge, and a longer edge window only stays honest if the
+      // publish tells it the answer is old. Best effort: a failure here costs freshness, not the save.
+      void catalogRequest(db, '/v1/admin/storefront/purge', { method: 'POST' }, 'تعذر تحديث نسخة المتجر.').catch(() => null);
       const storeBase = (process.env.NEXT_PUBLIC_STORE_URL || 'https://biggest-store.vercel.app').replace(/\/$/, '');
       let live = false;
       try {
