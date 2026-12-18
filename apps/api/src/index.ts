@@ -811,6 +811,42 @@ app.post('/v1/admin/staff/create', async c => {
   return c.json({ ok: true, userId, email: parsed.data.email.toLowerCase(), role: parsed.data.role, emailSent: false }, 201);
 });
 
+// Removing an account: the login goes first, so nobody can sign in with it from the moment it answers, and the
+// profile row follows. A profile whose login is gone cannot be used at all, which is why that order is safe even if
+// the second step fails - the route then says so plainly instead of leaving the caller to guess.
+app.delete('/v1/admin/staff/:id', async c => {
+  const auth = await authorizedCompanyAdmin(c);
+  if ('error' in auth) return authFailure(c, auth.error);
+  const userId = c.req.param('id');
+  if (!/^[0-9a-f-]{36}$/i.test(userId || '')) return c.json(jsonError('INVALID_USER', 400, 'معرّف الحساب غير صحيح.'), 400);
+  if (userId === auth.profile.id) return c.json(jsonError('CANNOT_DELETE_SELF', 403, 'لا يمكنك حذف حسابك أنت. اطلب من مدير آخر حذفه.'), 403);
+  const { data: target, error: targetError } = await auth.db.from('profiles')
+    .select('id,role,company_id,full_name').eq('id', userId).eq('company_id', auth.profile.company_id).maybeSingle();
+  if (targetError || !target) return c.json(jsonError('USER_NOT_FOUND', 404, 'الحساب غير موجود داخل شركتك.'), 404);
+  if (['super_admin','admin'].includes(target.role) && auth.profile.role !== 'super_admin') {
+    return c.json(jsonError('SUPER_ADMIN_REQUIRED', 403, 'حذف حساب مدير نظام أو سوبر أدمن متاح للسوبر أدمن فقط.'), 403);
+  }
+  const { error: loginError } = await auth.db.auth.admin.deleteUser(userId);
+  // A login that was already gone is not a failure: the outcome the caller asked for is that it cannot sign in.
+  const loginGone = !loginError || /not found|does not exist/i.test(loginError.message || '');
+  if (!loginGone) return c.json(jsonError('LOGIN_DELETE_FAILED', 422, 'تعذر حذف بيانات الدخول: ' + loginError.message), 422);
+  const { error: profileError } = await auth.db.from('profiles').delete().eq('id', userId);
+  if (profileError) {
+    return c.json(jsonError('PROFILE_DELETE_FAILED', 409,
+      'اتشال الدخول ومابقاش الحساب يقدر يسجّل، لكن سجل الموظف نفسه مااتحذفش: ' + profileError.message + ' — أوقف الحساب من شاشة الموظفين.'), 409);
+  }
+  await auth.db.from('audit_logs').insert({
+    company_id: auth.profile.company_id,
+    actor_id: auth.profile.id,
+    branch_id: null,
+    action: 'staff.deleted',
+    entity: 'profile',
+    entity_id: userId,
+    after_data: { fullName: target.full_name, role: target.role },
+  });
+  return c.json({ ok: true, userId, removed: true }, 200);
+});
+
 // Staff accounts: the email lives only in Supabase Auth, so the console needs this route to show it and
 // to change it. Never returns a password, never logs one.
 app.get('/v1/admin/staff/accounts', async c => {

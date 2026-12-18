@@ -28,6 +28,9 @@ const ERRORS: Record<string, string> = {
   AUTH_REQUIRED: 'انتهت جلسة الدخول. سجّل الدخول من جديد.',
   INVALID_SESSION: 'انتهت جلسة الدخول. سجّل الدخول من جديد.',
   NOTHING_TO_CHANGE: 'لم يتم إدخال بريد أو كلمة مرور جديدة.',
+  CANNOT_DELETE_SELF: 'لا يمكنك حذف حسابك أنت. اطلب من مدير آخر حذفه.',
+  LOGIN_DELETE_FAILED: 'تعذر حذف بيانات الدخول، فالحساب ما زال يقدر يسجّل. أعد المحاولة.',
+  PROFILE_DELETE_FAILED: 'اتشال الدخول، لكن سجل الموظف مااتحذفش. أوقف الحساب من شاشة الموظفين.',
 };
 const explain = (code: string | undefined, fallback: string) => (code && ERRORS[code]) || fallback;
 const when = (v: string | null) => (v ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(v)) : '—');
@@ -111,6 +114,25 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
     } finally { setBusy(false); }
   }
 
+  // Removing an account is the only way back from a mistake, so it says what it removes before it removes it, and it
+  // never offers itself for your own account.
+  async function removeAccount() {
+    if (!selected) return;
+    const ok = window.confirm(`حذف حساب «${selected.fullName}» نهائيًا؟\n\nهيتشال الدخول والصلاحيات، ومابقاش يقدر يسجّل دخول. الفواتير والحركات اللي عملها بتفضل في السجلات. العملية مالهاش رجوع.`);
+    if (!ok) return;
+    setBusy(true); setErr('');
+    try {
+      const response = await workerFetch(db, `${API}/v1/admin/staff/${selected.id}`, { method: 'DELETE', signal: AbortSignal.timeout(20_000) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) { setErr(explain(String(body.error || ''), body.message || 'تعذر حذف الحساب.')); return; }
+      notify('تم حذف الحساب.');
+      setSelected(null);
+      await load();
+    } catch {
+      setErr('تعذر الوصول إلى خدمة الحسابات. تحقق من الاتصال ثم أعد المحاولة.');
+    } finally { setBusy(false); }
+  }
+
   const isSelf = selected?.id === profile.id;
 
   return <>
@@ -157,6 +179,10 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
         </label>
         <div><button type="button" className="secondary-action" disabled={busy || isSelf} onClick={() => void saveCustomRole()}>حفظ الدور المخصص</button>
           {isSelf && <small className="form-hint" style={{ marginInlineStart: 8 }}>لا يمكنك تعديل دورك المخصص بنفسك.</small>}</div>
+        <div className="danger-zone">
+          <div><b>حذف الحساب</b><small>يشيل الدخول والصلاحيات نهائيًا. الحركات والفواتير اللي عملها بتفضل زي ما هي.</small></div>
+          <button type="button" className="danger-action" disabled={busy || isSelf} onClick={() => void removeAccount()}>حذف الحساب</button>
+        </div>
       </form>
     </section>}
   </>;
