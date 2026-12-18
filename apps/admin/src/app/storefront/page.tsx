@@ -418,9 +418,14 @@ function StoreStockPolicy({ db, companyId, notify }: { db: any; companyId: strin
     ['1', 'مخزون المخزن الرئيسي', 'المتجر يبيع من المخزن الرئيسي فقط. مخزون الفروع لا يظهر في المتجر ولا يُخصم منه.'],
     ['4', 'مخزون مخصص للمتجر الإلكتروني', 'المتجر يبيع من مخزون المتجر الإلكتروني وحده، ولا يمس مخزون الفروع ولا المخزن.'],
   ];
+  // The tag used to carry a short name while the descriptions below belonged to whichever mode sat next to it, so the
+  // current mode read as the one described underneath. It now names the saved mode in full and says what that mode does.
+  const currentMode = String(policy?.mode ?? 4);
+  const currentOption = options.find(([value]) => value === currentMode);
   return <section className="data-panel">
-    <div className="panel-heading"><div><b>مصدر مخزون المتجر الإلكتروني</b><small>يحدد من أين يقرأ المتجر الرصيد الظاهر، ومن أين يخصم الطلب. التغيير يُسجل في سجل النشاط ويمكن الرجوع عنه بتغيير الخيار.</small></div>
-      <span className="soft-tag">الوضع الحالي: {({ '1': 'المخزن الرئيسي', '2': 'مواقع محددة', '3': 'كل المواقع', '4': 'مخصص للمتجر', '5': 'كل الفروع' } as Record<string,string>)[String(policy?.mode ?? 4)]}</span></div>
+    <div className="panel-heading"><div><b>مصدر مخزون المتجر الإلكتروني</b><small>يحدد من أين يقرأ المتجر الرصيد الظاهر، ومن أين يخصم الطلب. التغيير يُسجل في سجل النشاط ويمكن الرجوع عنه بتغيير الخيار.</small>
+      <small className="form-hint" style={{ display: 'block', marginTop: 4 }}>{currentOption ? currentOption[2] : ''}</small></div>
+      <span className="soft-tag">الوضع الحالي: {currentOption ? currentOption[1] : currentMode}</span></div>
     {error && <div className="notice error" role="alert">{error}</div>}
     <div className="storefront-editor-body">
       {options.map(([value, label, note]) => <label key={value} style={{ display: 'block', marginBottom: 10 }}>

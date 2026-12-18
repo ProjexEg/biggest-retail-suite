@@ -25,11 +25,20 @@ import { fmt as fmtNumber, fmtMoney } from '@/lib/format';
 // first field could be typed; now they ship what they draw.
 function newClientKey(){ return (typeof crypto!=='undefined' && 'randomUUID' in crypto) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`; }
 function ScreenLoading(){return <div className="loading-line"><span/>جارٍ تحميل الشاشة…</div>}
-/** The discount two prices represent, as a whole percent. Zero when there is no old price, or it is not higher. */
+/**
+ * The discount two prices represent, to two decimals. Zero when there is no old price, or it is not higher.
+ *
+ * This used to round to a whole percent, and the field it fills then applied that rounded number: on a 480 price taken
+ * from 560 the real discount is 14.29%, the field prefilled 14, and pressing the button the screen itself offered raised
+ * the price to 481.60. The percentage shown and the percentage applied are now the same number, and applying it lands
+ * back on the price it was read from.
+ */
 function discountPercentOf(priceMinor:number,compareAtMinor:number|null):number{
   const before=Number(compareAtMinor||0),now=Number(priceMinor||0);
   if(!(before>0)||!(now>0)||before<=now)return 0;
-  return Math.round((1-now/before)*100);
+  // Four decimals, because two were not enough to land back on the price the offer was read from: 14.29% of 560 is
+  // 479.98, a price nobody set. At four, applying the number the field shows returns the same price.
+  return Math.round((1-now/before)*1000000)/10000;
 }
 /** The price a list price and a percentage produce, in piasters, never below one. */
 function priceAfterDiscount(listMinor:number,percent:number):number{
@@ -873,7 +882,7 @@ function Models({rows,categories,busy,actionIssue,showCreate,form,setForm,onSave
         <b style={{fontSize:'13px'}}>خصم على المنتج بالنسبة المئوية</b>
         <small style={{color:'#6b6e66'}}>بيتطبق على المنتج المحفوظ: بينزّل سعر البيع وكل مقاساته بنفس النسبة، ويسجّل السعر القديم كسعر قبل الخصم. لو عدّلت السعر فوق، احفظ الأول.</small>
         <div style={{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap'}}>
-          <input type="number" min="1" max="99" step="1" dir="ltr" style={{width:'84px'}} value={discountPct} onChange={e=>setDiscountPct(e.target.value)} placeholder="15" disabled={!canEdit}/>
+          <input type="number" min="0.01" max="99.99" step="0.01" dir="ltr" style={{width:'84px'}} value={discountPct} onChange={e=>setDiscountPct(e.target.value)} placeholder="15" disabled={!canEdit}/>
           <span>%</span>
           <button type="button" className="secondary-action" onClick={()=>void applyDiscount(Number(discountPct))} disabled={!canEdit||discountBusy}>{discountBusy?'جارٍ التطبيق…':'تطبيق الخصم'}</button>
           {savedCompare!==null&&<button type="button" className="secondary-action" onClick={()=>void applyDiscount(0)} disabled={!canEdit||discountBusy}>شيل الخصم</button>}
