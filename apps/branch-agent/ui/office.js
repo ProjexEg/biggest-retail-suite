@@ -771,8 +771,9 @@ window.OFFICE = (function () {
     const lines = (sale.sale_lines || []).map((line) => ({
       name: line.variants?.models?.name, sku: line.variants?.sku, size: line.variants?.size, color: line.variants?.color_name,
       quantity: line.quantity, unitPriceMinor: line.unit_price_minor, discountMinor: line.discount_minor,
-      // The catalogue price the shop charged before any offer, so the paper can show what the offer took off.
-      listPriceMinor: line.list_price_minor, offerDiscountMinor: line.offer_discount_minor ?? null,
+      // The price the piece is sold at, and the price it was before the offer as it stood that day (null = not on
+      // offer), so the paper can show both without deriving either.
+      listPriceMinor: line.list_price_minor, compareAtMinor: line.compare_at_minor,
     }));
     const subtotal = lines.reduce((sum, line) => sum + Number(line.unitPriceMinor || 0) * Number(line.quantity || 0), 0);
     return {
@@ -794,7 +795,7 @@ window.OFFICE = (function () {
           branch: { name: invoice.branch || '' },
           lines: invoice.lines.map((line) => ({ name: line.name, sku: line.sku, size: line.size, color: line.color, quantity: line.quantity,
             unit_price_minor: line.unitPriceMinor, discount_minor: line.discountMinor, list_price_minor: line.listPriceMinor,
-            offer_discount_minor: line.offerDiscountMinor })),
+            compare_at_minor: line.compareAtMinor })),
           payments: sale.sale_payments?.length ? sale.sale_payments : [{ method: 'cash', amount_minor: sale.paid_minor }],
         };
         const bitmap = await window.RECEIPT.render(model, true, status.width || 576);

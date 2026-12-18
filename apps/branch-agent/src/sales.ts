@@ -44,12 +44,13 @@ export const createSale = db.transaction((input: SaleInput) => {
   let overQuota = false;
   let overQuotaUnits = 0;
   const listPrices = new Map<string, number | null>();
+  const comparePrices = new Map<string, number | null>();
   const perVariant = new Map<string, number>();
   for (const line of lines) perVariant.set(line.variantId, (perVariant.get(line.variantId) || 0) + line.quantity);
   for (const line of lines) {
     const wanted = perVariant.get(line.variantId) || line.quantity;
     const stock = db.prepare(`select b.on_hand,b.reserved,b.offline_quota,v.active,
-        coalesce(v.price_minor,p.price_minor) as list_price
+        coalesce(v.price_minor,p.price_minor) as list_price,p.compare_at_minor as compare_at
         from stock_balances b
         join variants v on v.id=b.variant_id
         left join products p on p.id=v.product_id
@@ -85,6 +86,10 @@ export const createSale = db.transaction((input: SaleInput) => {
       throw new Error('الصنف مالوش سعر في قائمة الفرع، فمفيش خصم عليه');
     }
     listPrices.set(line.variantId, listPrice);
+    // The price the piece carried before the shop's offer, as it stands on the till's own catalogue today. Null when the
+    // piece is not on offer, so a plain sale keeps sending nothing and prints exactly as it did.
+    const compareAt = stock.compare_at === null || stock.compare_at === undefined ? null : Number(stock.compare_at);
+    comparePrices.set(line.variantId, compareAt !== null && listPrice !== null && compareAt > listPrice ? compareAt : null);
     if (stock.on_hand - stock.reserved < wanted) throw new Error('الكمية غير كافية في مخزون الفرع');
     const quotaLeft = Math.max(0, Number(stock.offline_quota || 0));
     if (line.quantity > quotaLeft) { overQuota = true; overQuotaUnits += line.quantity - quotaLeft; }
@@ -106,14 +111,14 @@ export const createSale = db.transaction((input: SaleInput) => {
   const cashierId = input.cashier?.id || (shiftRow && shiftRow.cashier_id) || process.env.BRANCH_CASHIER_ID || null;
   db.prepare('insert into sales(id,invoice_no,customer_id,total_minor,paid_minor,status,training,occurred_at,cashier_name,cashier_id,over_quota,shift_id) values(?,?,?,?,?,?,?,?,?,?,?,?)')
     .run(saleId, input.invoiceNo, input.customerId || null, total, input.paidMinor, 'posted', 0, now, cashierName, cashierId, overQuota ? 1 : 0, shiftId);
-  const insertLine = db.prepare('insert into sale_lines(id,sale_id,variant_id,quantity,unit_price_minor,list_price_minor,discount_minor) values(?,?,?,?,?,?,?)');
+  const insertLine = db.prepare('insert into sale_lines(id,sale_id,variant_id,quantity,unit_price_minor,list_price_minor,discount_minor,compare_at_minor) values(?,?,?,?,?,?,?,?)');
   const insertPayment = db.prepare('insert into sale_payments(id,sale_id,method,amount_minor,reference) values(?,?,?,?,?)');
   const move = db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)');
   // The quota can only fall to zero; selling past it must not push it negative and confuse the next pull.
   const update = db.prepare('update stock_balances set on_hand=on_hand-?,offline_quota=max(0,offline_quota-?) where variant_id=? and location_id=?');
   for (const line of lines) {
     insertLine.run(crypto.randomUUID(), saleId, line.variantId, line.quantity, line.unitPriceMinor,
-      listPrices.get(line.variantId) ?? null, line.discountMinor || 0);
+      listPrices.get(line.variantId) ?? null, line.discountMinor || 0, comparePrices.get(line.variantId) ?? null);
     move.run(crypto.randomUUID(), line.variantId, getBranchLocationId(), -line.quantity, 'sale', saleId, now);
     update.run(line.quantity, line.quantity, line.variantId, getBranchLocationId());
   }
@@ -128,7 +133,7 @@ export const createSale = db.transaction((input: SaleInput) => {
   if (process.env.BRANCH_TEST_CRASH_POINT === 'sale.during_write') process.kill(process.pid, 'SIGKILL');
   addOutbox('sale.posted', {
     saleId, invoiceNo: input.invoiceNo, totalMinor: total, paidMinor: input.paidMinor, customerId: input.customerId || null,
-    lines: lines.map((line) => ({ ...line, listPriceMinor: listPrices.get(line.variantId) ?? null })),
+    lines: lines.map((line) => ({ ...line, listPriceMinor: listPrices.get(line.variantId) ?? null, compareAtMinor: comparePrices.get(line.variantId) ?? null })),
     payments, occurredAt: now, cashierName, cashierId, overQuota, overQuotaUnits,
   });
   noteSaleForBackup();

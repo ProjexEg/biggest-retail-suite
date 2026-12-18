@@ -33,12 +33,14 @@ if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]
 a({t:'rule',d:0});
 for(const f of (t.footer||[])){const line=footerLine(f,t);if(line)a({t:'foot',x:line});}
 return L;}
-// What a line carries above its charged price once the shop's offer is taken off, per unit. A sale with no offer has
-// list = charged + the cashier's own discount, so this is zero and the roll prints exactly what it printed before.
-const offerOf=line=>{const stored=Number(line.offer_discount_minor??line.offerDiscountMinor??0);if(stored>0)return stored;
-  const list=Number(line.list_price_minor??line.listPriceMinor??0),unit=Number(line.unit_price_minor??line.unitPriceMinor??0),disc=Number(line.discount_minor??line.discountMinor??0);
-  if(!(list>0))return 0;const above=list-unit-disc;return above>0?above:0;};
-const offerTotals=lines=>lines.reduce((sum,line)=>{const q=Number(line.quantity||0);return {before:sum.before+Number(line.list_price_minor??line.listPriceMinor??0)*q,offer:sum.offer+offerOf(line)*q};},{before:0,offer:0});
+// An offer in this system is a price change, not a discount column: the price moved down and the price it used to be is
+// kept beside it as the compare-at price. So the offer per unit is compare-at minus the list price, and the cashier's own
+// discount is separate, already taken off the charged price.
+const compareAt=line=>{const before=Number(line.compare_at_minor??line.compareAtMinor??0),list=Number(line.list_price_minor??line.listPriceMinor??0);return before>list?before:0;};
+const listOf=line=>Number(line.list_price_minor??line.listPriceMinor??line.unit_price_minor??line.unitPriceMinor??0);
+const chargedOf=line=>Number(line.unit_price_minor??line.unitPriceMinor??0);
+const beforeUnit=line=>compareAt(line)||listOf(line);
+const totalsOf=lines=>lines.reduce((sum,line)=>{const q=Number(line.quantity||0);return {before:sum.before+beforeUnit(line)*q,charged:sum.charged+chargedOf(line)*q};},{before:0,charged:0});
 const HH={brand:50,branch:32,meta:24,row:30,item:32,note:24,line:28,rule:20,total:50,foot:28};
 const isAr=s=>/[\u0600-\u06FF]/.test(String(s));
 // The logo carries the wordmark, so a footer line that is nothing but the brand name is dropped: the paper says it once.
@@ -103,19 +105,17 @@ for(const x of sale.lines){
   // An offer is said in plain words under the name: struck-through 9px text is unreadable on thermal paper. The line
   // amount is what the customer pays after the offer, and the cashier's own discount is taken off below it, so
   // 840 - 60 = 780 stays arithmetic a customer can check.
-  const offer=offerOf(x);
-  if(offer>0)a({t:'note',x:LB.beforeOffer+' '+fmt(Number(x.list_price_minor??x.listPriceMinor??0))});
+  if(compareAt(x)>0)a({t:'note',x:LB.beforeOffer+' '+fmt(compareAt(x))});
   const perUnit=Number(x.discount_minor||0);
-  const charged=Number(x.quantity)*Number(x.unit_price_minor||0);
-  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'x '+x.quantity,p:fmt(charged+perUnit*Number(x.quantity))});
+  // The quantity, the unit price it was sold at and the line amount, so nobody multiplies a line total by the quantity.
+  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(listOf(x))+' = '+fmt(listOf(x)*Number(x.quantity))});
   if(perUnit>0)a({t:'line',m:LB.discount,q:'',p:'\u200E-'+fmt(perUnit*Number(x.quantity))});
 }
 // One discount on the roll too: what the pieces cost before it, then the single figure the offer and the cashier's own
 // discount make together. A sale with no discount prints no row, exactly as before.
-const offers=offerTotals(sale.lines);
-const discountTotal=sale.lines.reduce((n,x)=>n+Number(x.discount_minor||0)*Number(x.quantity||0),0);
-const oneDiscount=offers.offer+discountTotal;
-if(oneDiscount>0){a({t:'row',k:LB.beforeDiscount,v:fmt(offers.before)});a({t:'row',k:LB.totalDiscount,v:'\u200E-'+fmt(oneDiscount)});}
+const sums=totalsOf(sale.lines);
+const oneDiscount=sums.before-sums.charged;
+if(oneDiscount>0){a({t:'row',k:LB.beforeDiscount,v:fmt(sums.before)});a({t:'row',k:LB.totalDiscount,v:'\u200E-'+fmt(oneDiscount)});}
 a({t:'rule'});
 if(t.showTotal!==false)a({t:'total',k:LB.total,v:fmt(sale.total_minor)});
 if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]||p.method),v:fmt(p.amount_minor)});

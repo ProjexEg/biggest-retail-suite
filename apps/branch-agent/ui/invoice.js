@@ -20,38 +20,38 @@ window.INVOICE = (function () {
   };
 
   /**
-   * What a line carries above its charged price once the shop's offer is taken off, per unit. A sale with no offer has
-   * list = charged + the cashier's own discount, so this is zero and the paper prints exactly what it printed before.
+   * An offer in this system is a price change, not a discount column: the product's price moved down and the price it
+   * used to be is kept beside it as the compare-at price. So the offer per unit is compare-at minus the list price the
+   * line was sold at, and the cashier's own discount is separate, already taken off the charged price.
    */
-  const offerOf = (line) => {
-    const stored = Number(line.offerDiscountMinor ?? line.offer_discount_minor ?? 0);
-    if (stored > 0) return stored;
+  const compareAt = (line) => {
+    const before = Number(line.compareAtMinor ?? line.compare_at_minor ?? 0);
     const list = Number(line.listPriceMinor ?? line.list_price_minor ?? 0);
-    const unit = Number(line.unitPriceMinor ?? line.unit_price_minor ?? 0);
-    const discount = Number(line.discountMinor ?? line.discount_minor ?? 0);
-    if (!(list > 0)) return 0;
-    const above = list - unit - discount;
-    return above > 0 ? above : 0;
+    return before > list ? before : 0;
   };
-  const offerTotals = (lines) => lines.reduce((sum, line) => {
+  const listOf = (line) => Number(line.listPriceMinor ?? line.list_price_minor ?? line.unitPriceMinor ?? line.unit_price_minor ?? 0);
+  const chargedOf = (line) => Number(line.unitPriceMinor ?? line.unit_price_minor ?? 0);
+  /** What the pieces cost before any discount at all: the compare-at price where the line carries one, else the list. */
+  const beforeUnit = (line) => compareAt(line) || listOf(line);
+  const totalsOf = (lines) => lines.reduce((sum, line) => {
     const quantity = Number(line.quantity || 0);
     return {
-      before: sum.before + Number(line.listPriceMinor ?? line.list_price_minor ?? 0) * quantity,
-      offer: sum.offer + offerOf(line) * quantity,
+      before: sum.before + beforeUnit(line) * quantity,
+      charged: sum.charged + chargedOf(line) * quantity,
     };
-  }, { before: 0, offer: 0 });
+  }, { before: 0, charged: 0 });
 
   function html(inv, companyName) {
-    // A line on offer shows the price before the offer struck through, above the price actually charged.
-    const priceCell = (l) => (offerOf(l) > 0
-      ? `<td class="c"><s class="was">${money(Number((l.listPriceMinor ?? l.list_price_minor) || 0))}</s><br><b>${money(l.unitPriceMinor)}</b></td>`
+    // A line on offer shows the price before the offer struck through, above the price it was sold at.
+    const priceCell = (l) => (compareAt(l) > 0
+      ? `<td class="c"><s class="was">${money(compareAt(l))}</s><br><b>${money(l.unitPriceMinor)}</b></td>`
       : `<td class="c">${money(l.unitPriceMinor)}</td>`);
-    const rows = inv.lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(l.sku || '—')}</td><td>${esc(l.name || '—')}</td><td class="c">${esc(l.size || '—')}</td><td class="c">${esc(l.color || '—')}</td><td class="c">${Number(l.quantity || 0)}</td>${priceCell(l)}<td class="c b">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
+    const rows = inv.lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(l.sku || '—')}</td><td>${esc(l.name || '—')}</td><td class="c">${esc(l.size || '—')}</td><td class="c">${esc(l.color || '—')}</td><td class="c">${Number(l.quantity || 0)}</td>${priceCell(l)}<td class="c b">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0))}</td></tr>`).join('');
     // One discount on the paper, as the shop keeps one: what the pieces cost before it, the discount itself - the
     // offer and the cashier's own both inside it - and then the total.
-    const before = offerTotals(inv.lines).before;
-    const charged = inv.lines.reduce((sum, l) => sum + Number(l.unitPriceMinor || 0) * Number(l.quantity || 0), 0);
-    const oneDiscount = before - charged;
+    const sums = totalsOf(inv.lines);
+    const before = sums.before;
+    const oneDiscount = sums.before - sums.charged;
     return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(inv.invoiceNo)}</title><style>
   @page { size: A4 portrait; margin: 16mm 14mm; } * { box-sizing: border-box; }
   body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #111; margin: 0; padding: 2mm 2mm 0; font-size: 12px; line-height: 1.5; }
@@ -87,10 +87,10 @@ window.INVOICE = (function () {
 
   function receiptHtml(inv, companyName) {
     // On the roll an offer is a plain line under the name, not struck text: 9px struck type is unreadable on thermal.
-    const rows = inv.lines.map((l) => `<tr><td class="l"><span class="mono">${esc(l.sku || '')}</span><br><span class="sm">${esc(l.name || '')}${l.size ? ` · مقاس <span dir="ltr">${esc(l.size)}</span>` : ''}${l.color ? ' · ' + esc(l.color) : ''}</span>${offerOf(l) > 0 ? `<br><span class="sm">قبل العرض ${money(Number((l.listPriceMinor ?? l.list_price_minor) || 0))}</span>` : ''}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
-    const before = offerTotals(inv.lines).before;
-    const charged = inv.lines.reduce((sum, l) => sum + Number(l.unitPriceMinor || 0) * Number(l.quantity || 0), 0);
-    const oneDiscount = before - charged;
+    const rows = inv.lines.map((l) => `<tr><td class="l"><span class="mono">${esc(l.sku || '')}</span><br><span class="sm">${esc(l.name || '')}${l.size ? ` · مقاس <span dir="ltr">${esc(l.size)}</span>` : ''}${l.color ? ' · ' + esc(l.color) : ''}</span>${compareAt(l) > 0 ? `<br><span class="sm">قبل العرض ${money(compareAt(l))}</span>` : ''}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
+    const sums = totalsOf(inv.lines);
+    const before = sums.before;
+    const oneDiscount = sums.before - sums.charged;
     return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(inv.invoiceNo)}</title><style>
   @page { size: 80mm auto; margin: 3mm; } * { box-sizing: border-box; }
   body { width: 74mm; margin: 0; font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #000; font-size: 11px; }

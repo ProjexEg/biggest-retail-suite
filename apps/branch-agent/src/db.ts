@@ -54,6 +54,9 @@ try { db.exec('alter table shifts add column cashier_name text'); } catch {}
 try { db.exec('alter table sales add column cashier_id text'); } catch {}
 try { db.exec('alter table sale_lines add column list_price_minor integer'); } catch {}
 try { db.exec('alter table sale_lines add column discount_minor integer not null default 0'); } catch {}
+// An offer is a price change, so the price it used to be is kept on the line: null means the piece was not on offer.
+try { db.exec('alter table sale_lines add column compare_at_minor integer'); } catch {}
+try { db.exec('alter table products add column compare_at_minor integer'); } catch {}
 try { db.exec('alter table return_lines add column sale_line_id text'); } catch {}
 // One return per document number: the identity a retry is recognised by.
 try { db.exec('create unique index if not exists returns_document_no on returns(document_no)'); } catch {}
