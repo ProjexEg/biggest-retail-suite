@@ -294,7 +294,7 @@ window.PARITY = (function () {
         <label class="field"><span>امسح الباركود أو ابحث بالاسم لإضافة صنف</span><input id="inSearch" placeholder="باركود / كود / اسم"/></label>
         <div id="inResults"></div>
         <div id="inLines"></div>
-        <div class="total-line"><span>إجمالي التكلفة</span><b id="inTotal">0.00 ج.م</b></div>
+        ${window.__warehouseAccount ? '' : '<div class="total-line"><span>إجمالي التكلفة</span><b id="inTotal">0.00 ج.م</b></div>'}
       </div>`;
     $('inSearch').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); searchIntake($('inSearch').value.trim()); } });
     drawIntakeLines();
@@ -328,22 +328,26 @@ window.PARITY = (function () {
     if (!box) return;
     if (!intake.lines.length) {
       box.innerHTML = '<div class="notice">لسه مفيش أصناف. امسح صنف أو ابحث عنه.</div>';
-      $('inTotal').textContent = money(0);
+      if ($('inTotal')) $('inTotal').textContent = money(0);
       return;
     }
-    box.innerHTML = `<div class="table-wrap"><table class="grid"><thead><tr><th>الصنف</th><th>الكمية</th><th>تكلفة الوحدة</th><th>الإجمالي</th><th></th></tr></thead><tbody>${
+    // The warehouse types what it paid, one plain field per line, and sees nothing computed from it: no line total,
+    // no document total. The cost is recorded because the office's average cost depends on it, not because it is
+    // this account's business to look at.
+    const showsMoney = window.__warehouseAccount !== true;
+    box.innerHTML = `<div class="table-wrap"><table class="grid"><thead><tr><th>الصنف</th><th>الكمية</th><th>تكلفة الوحدة</th>${showsMoney ? '<th>الإجمالي</th>' : ''}<th></th></tr></thead><tbody>${
       intake.lines.map((line, index) => `<tr>
         <td class="clamp" title="${esc(line.name)}">${esc(line.name)}<br><small dir="ltr">${esc(line.sku)}</small></td>
         <td><input class="num" style="width:80px" inputmode="numeric" value="${line.quantity}" data-in-q="${index}"/></td>
         <td><input class="num" style="width:100px" inputmode="decimal" value="${(line.unitCostMinor / 100).toFixed(2)}" data-in-c="${index}"/></td>
-        <td class="num">${money(line.quantity * line.unitCostMinor)}</td>
+        ${showsMoney ? `<td class="num">${money(line.quantity * line.unitCostMinor)}</td>` : ''}
         <td><button class="btn small danger" data-in-x="${index}">حذف</button></td>
       </tr>`).join('')
     }</tbody></table></div>`;
     box.querySelectorAll('[data-in-q]').forEach((input) => { input.oninput = () => { intake.lines[Number(input.dataset.inQ)].quantity = Math.max(1, Math.round(num(input.value) || 1)); drawIntakeLines(); }; });
     box.querySelectorAll('[data-in-c]').forEach((input) => { input.oninput = () => { intake.lines[Number(input.dataset.inC)].unitCostMinor = Math.round((Number(String(input.value).replace(',', '.')) || 0) * 100); }; });
     box.querySelectorAll('[data-in-x]').forEach((button) => { button.onclick = () => { intake.lines.splice(Number(button.dataset.inX), 1); drawIntakeLines(); }; });
-    $('inTotal').textContent = money(intake.lines.reduce((sum, line) => sum + line.quantity * line.unitCostMinor, 0));
+    if ($('inTotal')) $('inTotal').textContent = money(intake.lines.reduce((sum, line) => sum + line.quantity * line.unitCostMinor, 0));
   }
 
   async function saveIntake() {
