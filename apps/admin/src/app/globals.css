@@ -576,3 +576,53 @@ input[aria-invalid="true"]{border-color:#a33d37}
 .admin-nav-tab{border:0;background:transparent;color:#a9bcb0;text-align:right;padding:7px 10px;border-radius:8px;font-size:12px}
 .admin-nav-tab:hover{background:#ffffff0d;color:#fff}
 .admin-nav-tab.act{background:#ffffff14;color:#fff;font-weight:600}
+
+/* Custom roles screen: a plain form under a plain table, so an admin sees what a role holds and who holds it. */
+.custom-roles-panel{display:grid;gap:18px}
+.custom-roles-panel .panel-heading.sub{margin-top:6px}
+.custom-roles-panel .row-actions{display:flex;gap:6px;flex-wrap:wrap}
+.custom-roles-panel .custom-role-form{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));padding:14px;border:1px solid #edf0ec;border-radius:12px;background:#fbfcfb}
+.custom-roles-panel .permissions-picker{grid-column:1/-1}
+.custom-roles-panel .permission-list{display:flex;flex-wrap:wrap;gap:8px 14px;max-height:220px;overflow:auto;padding:8px;border:1px solid #edf0ec;border-radius:10px;background:#fff}
+.custom-roles-panel .permission-item{display:flex;align-items:center;gap:6px;font-size:12px;min-width:210px}
+.custom-roles-panel .form-actions{grid-column:1/-1;display:flex;gap:8px}
+.custom-roles-panel .notice.error{display:flex;align-items:center;gap:10px}
+@media(max-width:760px){
+  .custom-roles-panel .custom-role-form{grid-template-columns:1fr;padding:10px}
+  .custom-roles-panel .permission-item{min-width:0;width:100%}
+  .custom-roles-panel .row-actions{justify-content:flex-start}
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Spacing and text utilities.
+   The console used to set the same few things - a top margin here, a muted colour there, a two-item
+   row - as inline styles on each screen, which is why the same block sat differently page to page.
+   They live here once so one change moves every screen, and a screen file reads as structure.
+   Only spacing, alignment and colour: nothing here changes behaviour.
+------------------------------------------------------------------------------------------------ */
+.mt-8{margin-top:8px}
+.mt-10{margin-top:10px}
+.mt-12{margin-top:12px}
+.mt-14{margin-top:14px}
+.mt-16{margin-top:16px}
+.mb-12{margin-bottom:12px}
+.mb-16{margin-bottom:16px}
+.m0{margin:0}
+.block{display:block}
+.block-spaced{display:block;margin-top:8px}
+.block-indent{display:block;margin-inline-start:26px}
+.row-8{display:flex;align-items:center;gap:8px}
+.row-8-wrap{margin-bottom:16px;display:flex;flex-wrap:wrap;gap:8px}
+.stack-12{display:grid;gap:12px}
+.w-full{width:100%}
+.muted-ink{color:#8a938b}
+.mt-12-stack{display:grid;gap:10px;margin-top:12px}
+.form-row-3{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px;align-items:flex-end}
+.row-10-wrap{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row-10-wrap.mt-12{margin-top:12px}
+.pad-20{padding:20px}
+.pad-16{padding:16px}
+.pad-13{border:1px solid #dce4dc;border-radius:10px;padding:13px}
+.w-90{width:90px}
+.auto-grid-160{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+@media(max-width:760px){.form-row-3{grid-template-columns:1fr}}
