@@ -20,11 +20,19 @@
   ; the website yet. Uninstall used to keep it silently, so a reinstall landed back on the old branch and nobody could
   ; start clean. Now it asks, and "No" is the default - an upgrade or a repair must never cost a day's trading.
   ; A silent uninstall (the one an upgrade runs) keeps the data and shows no box, which is the same default.
+  ; The NSIS that electron-builder ships has no $PROGRAMDATA constant. Written that way the path stayed a literal
+  ; string - the uninstaller looked for a folder literally named with the constant - and makensis reported
+  ; the unknown constant, which this build treats as an error. Read the variable the system actually sets instead.
+  ReadEnvStr $R9 PROGRAMDATA
+  StrCmp $R9 "" 0 pdHave
+    StrCpy $R9 "$WINDIR\..\ProgramData"
+  pdHave:
+
   IfSilent dataKept
 
   StrCpy $0 "0"
-  IfFileExists "$PROGRAMDATA\RetailSuite\Branch\pending-count.txt" 0 countDone
-    FileOpen $1 "$PROGRAMDATA\RetailSuite\Branch\pending-count.txt" r
+  IfFileExists "$R9\RetailSuite\Branch\pending-count.txt" 0 countDone
+    FileOpen $1 "$R9\RetailSuite\Branch\pending-count.txt" r
     FileRead $1 $0
     FileClose $1
   countDone:
@@ -39,9 +47,9 @@
 
   ; Both folders: the data, and the settings that carry the branch id, the device token and the PIN. Leaving the
   ; second one behind put a "fresh" install straight back on the old branch identity.
-  RMDir /r "$PROGRAMDATA\RetailSuite\Branch"
-  RMDir "$PROGRAMDATA\RetailSuite"
-  RMDir /r "$PROGRAMDATA\BIGGEST\Branch"
-  RMDir "$PROGRAMDATA\BIGGEST"
+  RMDir /r "$R9\RetailSuite\Branch"
+  RMDir "$R9\RetailSuite"
+  RMDir /r "$R9\BIGGEST\Branch"
+  RMDir "$R9\BIGGEST"
   dataKept:
 !macroend
