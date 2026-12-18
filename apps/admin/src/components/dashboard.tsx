@@ -129,7 +129,7 @@ const nav: NavItem2[] = [
       { key: 'store_insights', label: 'زيارات المتجر', roles: ['super_admin', 'admin'] },
       { key: 'provider_usage', label: 'استهلاك الخدمات', roles: ['super_admin'] },
     ] },
-  { key: 'permissions', label: 'الصلاحيات والموافقات', icon: ShieldCheck, group: 'الإدارة', roles: ['super_admin', 'admin', 'branch'],
+  { key: 'permissions', label: 'الصلاحيات والموافقات', icon: ShieldCheck, group: 'الإدارة', roles: ALL_ROLES,
     children: [{ key: 'approvals', label: 'الموافقات', roles: ['super_admin', 'admin'] }] },
   { key: 'account_permissions', label: 'صلاحيات الحسابات', icon: Users, group: 'الإدارة', roles: ['super_admin', 'admin'] },
   { key: 'settings', label: 'الإعدادات', icon: Settings, group: 'الإدارة', roles: ['super_admin', 'admin'],
@@ -510,11 +510,13 @@ export default function Dashboard(){
       {currentModule==='store_insights'&&<StoreInsightsPanel db={db}/>}
       {currentModule==='provider_usage'&&sessionRole==='super_admin'&&<ProviderUsagePanel db={db}/>}
       {currentModule==='reports'&&<ReportsPanel db={db} role={profile.role} branchId={profile.branch_id}/>}
-      {currentModule==='permissions'&&profile.role==='branch'&&<PermissionRequest db={db} profile={profile}/>}
-      {currentModule==='permissions'&&profile.role!=='branch'&&<Permissions table={<div className="perm-admin-table"><PermissionGrantsTable db={db} companyId={profile.company_id} refreshKey={version} canDecide={profile.role==='super_admin'} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} onRevoke={(id)=>runMutation(()=>db.rpc('revoke_permission_grant',{p_grant:id}),'تم إلغاء الصلاحية فورًا، وسُجّل من ألغاها ووقتها.')} /></div>} rows={filtered} profile={profile} form={permissionForm} setForm={setPermissionForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onRequest={()=>runMutation(()=>db.rpc('request_permission',{p_permission:permissionForm.permission,p_scope:permissionForm.scope,p_reason:permissionForm.reason}),'تم إرسال طلب التصريح للسوبر أدمن.')} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} actions={grantableActions} />}
-      {currentModule==='account_permissions'&&<AccountPermissions db={db} companyId={profile.company_id} employees={employees}/>}
+      {/* Asking is every account's; granting is a manager's. Any role that is not a manager gets the request surface and
+          its own requests, and never the panel that decides them. */}
+      {currentModule==='permissions'&&!['super_admin','admin'].includes(profile.role)&&<PermissionRequest db={db} profile={profile}/>}
+      {currentModule==='permissions'&&['super_admin','admin'].includes(profile.role)&&<Permissions table={<div className="perm-admin-table"><PermissionGrantsTable db={db} companyId={profile.company_id} refreshKey={version} canDecide={profile.role==='super_admin'} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} onRevoke={(id)=>runMutation(()=>db.rpc('revoke_permission_grant',{p_grant:id}),'تم إلغاء الصلاحية فورًا، وسُجّل من ألغاها ووقتها.')} /></div>} rows={filtered} profile={profile} form={permissionForm} setForm={setPermissionForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onRequest={()=>runMutation(()=>db.rpc('request_permission',{p_permission:permissionForm.permission,p_scope:permissionForm.scope,p_reason:permissionForm.reason}),'تم إرسال طلب التصريح للسوبر أدمن.')} onDecision={(id,approve)=>runMutation(()=>db.rpc('decide_permission',{p_grant:id,p_approve:approve,p_minutes:30,p_uses:1}),approve?'تمت الموافقة على التصريح لمرة واحدة.':'تم رفض الطلب.')} actions={grantableActions} />}
+      {currentModule==='account_permissions'&&['super_admin','admin'].includes(profile.role)&&<AccountPermissions db={db} companyId={profile.company_id} employees={employees}/>}
       {currentModule==='audit'&&<AuditPanel db={db} companyId={profile.company_id} role={profile.role}/>}
-      {currentModule==='approvals'&&<ApprovalsPanel db={db} profile={profile} notify={notify}/>}
+      {currentModule==='approvals'&&['super_admin','admin'].includes(profile.role)&&<ApprovalsPanel db={db} profile={profile} notify={notify}/>}
       {currentModule==='team_admin'&&<TeamAdminPanel db={db} profile={profile} notify={notify}/>}
       {currentModule==='attendance_ops'&&<AttendanceOpsPanel db={db} profile={profile}/>}
       {currentModule==='notifications'&&<NotificationSettings db={db}/>}
