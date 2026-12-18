@@ -20,7 +20,7 @@ import { fmtTime, fmtTwoDigits } from '@/lib/format';
 type Profile = { id: string; company_id: string; branch_id: string | null; role: string; full_name?: string };
 type Row = {
   id: string; full_name: string; branch_id: string | null;
-  state: 'in' | 'out' | 'none';
+  state: 'in' | 'out' | 'correction' | 'none';
   since: string | null;
   shift: { name: string; start: string; end: string } | null;
   points: number;
@@ -89,7 +89,7 @@ export default function AttendanceBoard({ db, profile }: { db: any; profile: Pro
         const shift = shifts.get(p.id) || null;
         return {
           id: p.id, full_name: p.full_name, branch_id: p.branch_id,
-          state: ev ? (ev.event_type === 'clock_in' ? 'in' : 'out') : 'none',
+          state: ev ? (ev.event_type === 'clock_in' ? 'in' : ev.event_type === 'clock_out' ? 'out' : 'correction') : 'none',
           since: ev ? ev.occurred_at : null,
           shift: shift ? { name: shift.name, start: shift.start_time, end: shift.end_time } : null,
           points: Number(r.points || 0), green: Number(r.green_count || 0), blue: Number(r.blue_count || 0), red: Number(r.red_count || 0), absences: Number(r.absence_count || 0),
@@ -116,7 +116,7 @@ export default function AttendanceBoard({ db, profile }: { db: any; profile: Pro
 
   const stateChip = (s: Row['state']) => s === 'in'
     ? <span className="state green">داخل الوردية</span>
-    : s === 'out' ? <span className="state grey">انصرف</span> : <span className="state amber">لم يسجّل</span>;
+    : s === 'out' ? <span className="state grey">انصرف</span> : s === 'correction' ? <span className="state amber">تسوية يدوية</span> : <span className="state amber">لم يسجّل</span>;
 
   return <div className="attendance-board">
     {err && <div className="notice error" role="alert">{err}</div>}

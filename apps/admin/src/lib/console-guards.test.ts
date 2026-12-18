@@ -59,6 +59,10 @@ test('there is one page window, and the page resets when the rows are replaced',
   assert.match(file, /\[signature, size\]/);
 });
 
+test('the sales list reads the cashier the receipt prints', () => {
+  assert.match(source('server-panels.tsx'), /table="sales" select="[^"]*cashier_name/);
+});
+
 test('the invoice keeps the tax out of the discount', () => {
   assert.match(lib('invoice-document.ts'), /const net = Math\.max\(0, Number\(inv\.totalMinor \|\| 0\) - tax\)/);
 });

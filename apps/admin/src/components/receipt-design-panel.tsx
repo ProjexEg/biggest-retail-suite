@@ -11,7 +11,7 @@ import { invoiceHtml, invoiceReceiptHtml, type Invoice, type ReceiptDesign } fro
 
 const SAMPLE: Invoice = {
   invoiceNo: 'INV-000123', at: new Date().toISOString(), branch: 'فرع القاهرة', branchAddress: 'شارع الجلاء، القاهرة', branchPhone: '0100 000 0000',
-  customer: 'عميل نقدي', paymentMethod: 'نقدي', subtotalMinor: 240000, discountMinor: 20000, totalMinor: 220000, paidMinor: 220000, returnWindowDays: 14,
+  customer: 'عميل نقدي', paymentMethod: 'نقدي', cashier: 'محمد سامي', subtotalMinor: 240000, discountMinor: 20000, totalMinor: 220000, paidMinor: 220000, returnWindowDays: 14,
   lines: [
     { name: 'قميص كلاسيك ساتان', sku: '0011-02-7XL', size: '7XL', color: 'أسود', quantity: 2, unitPriceMinor: 120000 },
     { name: 'تيشيرت رقبة V', sku: '0003-03-7XL', size: '7XL', color: 'رمادي', quantity: 1, unitPriceMinor: 100000 },
@@ -19,7 +19,7 @@ const SAMPLE: Invoice = {
 };
 
 export default function ReceiptDesignPanel({ db, notify }: { db: any; notify: (m: string) => void }) {
-  const [design, setDesign] = useState<ReceiptDesign>({ header: '', footer: '', logo: true, weight: 'medium', marginMm: 6 });
+  const [design, setDesign] = useState<ReceiptDesign>({ header: '', footer: '', logo: true, weight: 'medium', marginMm: 6, showCashier: true });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -36,7 +36,7 @@ export default function ReceiptDesignPanel({ db, notify }: { db: any; notify: (m
       // receipt_design() returns a parsed object; the string branch stays for a database that still hands back the raw
       // text row, so the screen works either way.
       const saved = typeof data === 'string' ? JSON.parse(data || '{}') : (data || {});
-      setDesign({ header: '', footer: '', logo: true, weight: 'medium', marginMm: 6, ...saved });
+      setDesign({ header: '', footer: '', logo: true, weight: 'medium', marginMm: 6, showCashier: true, ...saved });
       setLoading(false);
     });
     return () => { alive = false; };
@@ -78,6 +78,9 @@ export default function ReceiptDesignPanel({ db, notify }: { db: any; notify: (m
         <label className="form-field"><span>الهامش الجانبي (مم)</span><input type="number" min={0} max={20} value={Number(design.marginMm ?? 6)} onChange={(e) => setDesign({ ...design, marginMm: Number(e.target.value) })} /></label>
         <label className="form-field"><span>الشعار</span><select value={design.logo === false ? 'off' : 'on'} onChange={(e) => setDesign({ ...design, logo: e.target.value === 'on' })}>
           <option value="on">يتطبع</option><option value="off">بدون شعار</option>
+        </select></label>
+        <label className="form-field"><span>اسم الكاشير</span><select value={design.showCashier === false ? 'off' : 'on'} onChange={(e) => setDesign({ ...design, showCashier: e.target.value === 'on' })}>
+          <option value="on">يتطبع</option><option value="off">بدون اسم</option>
         </select></label>
       </div>
       <div className="receipt-preview-grid">

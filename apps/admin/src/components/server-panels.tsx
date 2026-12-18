@@ -93,7 +93,7 @@ export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: an
   return (
     <>
       <Panel title="فواتير المبيعات" sub="الفواتير المرحّلة من نقاط البيع (دون فواتير التدريب). الفاتورة المرحّلة لا تُعدَّل؛ التصحيح يتم عبر المرتجعات.">
-        <ServerTable db={db} table="sales" select="id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,device_id,branches(name,code),customers(name,phone_last4),sale_payments(method,amount_minor),sale_lines(quantity,unit_price_minor,discount_minor,compare_at_minor,product_name,color_name,size_label,variants(sku,size,color_name,models(name)))"
+        <ServerTable db={db} table="sales" select="id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,device_id,cashier_id,cashier_name,branches(name,code),customers(name,phone_last4),sale_payments(method,amount_minor),sale_lines(quantity,unit_price_minor,discount_minor,compare_at_minor,product_name,color_name,size_label,variants(sku,size,color_name,models(name)))"
           base={scoped ? [['company_id', 'eq', companyId], ['branch_id', 'eq', String(branchId)]] : [['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['invoice_no']} searchPlaceholder="رقم الفاتورة…"
           defaultSort={{ column: 'occurred_at', asc: false }} onRowClick={setOpen} exportName="sales" canExport={ADMIN_ROLES.includes(role) || role === 'branch'} emptyTitle="لا توجد فواتير" emptyHint="ستظهر الفواتير هنا بعد مزامنة نقاط البيع." />
       </Panel>
@@ -140,7 +140,7 @@ function invoiceFrom(row: any, branchInfo: Record<string, { address?: string; ph
   const info = branchInfo[String(row.branches?.code || '').toUpperCase()] || {};
   const methods = [...new Set((row.sale_payments || []).map((p: any) => PAYMENT_LABEL[p.method] || p.method).filter(Boolean))] as string[];
   return { invoiceNo: row.invoice_no, at: row.occurred_at, branch: row.branches?.name || row.branches?.code || null, customer: row.customers?.name, phoneLast4: row.customers?.phone_last4,
-    branchAddress: info.address || null, branchPhone: info.phone || null, paymentMethod: methods.length ? methods.join(' + ') : null,
+    branchAddress: info.address || null, branchPhone: info.phone || null, paymentMethod: methods.length ? methods.join(' + ') : null, cashier: row.cashier_name || null,
     subtotalMinor: subtotal, discountMinor: Number(row.discount_minor || 0), totalMinor: Number(row.total_minor || 0), paidMinor: Number(row.paid_minor || 0), lines };
 }
 

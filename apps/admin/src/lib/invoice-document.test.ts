@@ -101,3 +101,15 @@ test('a sale with no tax prints no tax row at all', () => {
   assert.doesNotMatch(invoiceHtml(make()), /الضريبة/);
   assert.doesNotMatch(invoiceReceiptHtml(make()), /الضريبة/);
 });
+
+test('the paper names the cashier who rang the sale, and the office can turn that line off', () => {
+  const invoice = make({ cashier: 'محمد سامي' });
+  for (const html of [invoiceHtml(invoice), invoiceReceiptHtml(invoice)]) assert.match(html, /الكاشير: <b>محمد سامي<\/b>/);
+  assert.doesNotMatch(invoiceHtml(invoice, 'BIGGEST', { showCashier: false }), /الكاشير/);
+  assert.doesNotMatch(invoiceReceiptHtml(invoice, 'BIGGEST', { showCashier: false }), /الكاشير/);
+});
+
+test('a sale recorded before the cashier was stored prints no empty label', () => {
+  assert.doesNotMatch(invoiceHtml(make()), /الكاشير/);
+  assert.doesNotMatch(invoiceReceiptHtml(make()), /الكاشير/);
+});

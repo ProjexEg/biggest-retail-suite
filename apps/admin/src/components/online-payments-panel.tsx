@@ -30,7 +30,19 @@ export function OnlinePaymentsPanel({ db, profile }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const canEdit = Boolean(profile && ['super_admin', 'admin'].includes(profile.role));
+  // set_online_payment_destination asks for finance.manage, so the screen asks the same question instead of deciding by
+  // role: a custom role that holds the permission could not edit, and an admin without it was offered a form the
+  // database would refuse.
+  const [canEdit, setCanEdit] = useState(false);
+  useEffect(() => {
+    if (!db || !profile) return;
+    if (profile.role === 'super_admin') { setCanEdit(true); return; }
+    let alive = true;
+    db.rpc('caller_permissions').then(({ data }: any) => {
+      if (alive) setCanEdit(Array.isArray(data) && data.map(String).includes('finance.manage'));
+    }).catch(() => { if (alive) setCanEdit(false); });
+    return () => { alive = false; };
+  }, [db, profile]);
 
   const load = useCallback(async () => {
     if (!db || !profile) return;
@@ -79,7 +91,7 @@ export function OnlinePaymentsPanel({ db, profile }: Props) {
         <label className="category-wide">ملاحظة داخلية<input value={note} maxLength={200} disabled={busy || !canEdit} onChange={event => setNote(event.target.value)} placeholder="مثال: تحصيل أونلاين — مراجعة أسبوعية"/></label>
       </div>
       <p className="form-hint">{cashboxes.length ? 'الطلبات المؤكدة الدفع بتتسجل حركة دخل في الخزينة دي، والاسترداد بيتسجل حركة خروج. كل طلب بيتسجل مرة واحدة.' : 'مفيش خزائن مفعّلة على الشركة. أنشئ خزينة من وحدة الخزائن الأول.'}</p>
-      {!canEdit && <p className="form-hint">تعديل الخزينة متاح للسوبر أدمن ومدير النظام بس.</p>}
+      {!canEdit && <p className="form-hint">تعديل الخزينة محتاج صلاحية «إدارة الخزائن والمصروفات». اطلبها من مدير النظام.</p>}
       {error && <div className="inline-error">{error}</div>}
       {message && <div className="notice success">{message}</div>}
       <button type="button" className="primary-action" disabled={busy || !canEdit || (enabled && !cashbox)} onClick={() => void save()}><Save size={15}/>{busy ? 'جارٍ الحفظ…' : 'حفظ إعداد التحصيل'}<Wallet size={15}/></button>
