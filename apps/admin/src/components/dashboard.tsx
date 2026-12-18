@@ -17,6 +17,7 @@ import { revalidateStore } from '@/lib/revalidate-store';
 import NotificationBell from './notification-bell';
 import PanelBoundary from './panel-boundary';
 import { workerFetch, SESSION_EXPIRED_EVENT } from '@/lib/authed-fetch';
+import { useDismissable } from '@/lib/dismissable';
 import VariantPicker, { DbContext, BusyContext } from './variant-picker';
 import { fetchAllPages } from '../lib/table-utils';
 import { fmt as fmtNumber, fmtMoney } from '@/lib/format';
@@ -577,8 +578,10 @@ function Table({headers,rows,details,empty='لا توجد بيانات مسجل�
 function SearchBar({value,onChange,placeholder='ابحث في السجلات…'}:{value:string;onChange:(v:string)=>void;placeholder?:string}){return <label className="table-search"><Search size={16}/><input value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder}/></label>}
 function FormField({label,children}:{label:string;children:any}){return <label className="form-field"><span>{label}</span>{children}</label>}
 function Modal({children,onClose,title}:{children:any;onClose:()=>void;title:string}){
-  useEffect(()=>{const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.stopPropagation();onClose();}};document.addEventListener('keydown',onKey);const previous=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.removeEventListener('keydown',onKey);document.body.style.overflow=previous;};},[onClose]);
-  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><div className="form-modal" role="dialog" aria-modal="true" aria-label={title}><button className="modal-close" onClick={onClose} aria-label="إغلاق"><X size={18}/></button><h2>{title}</h2>{children}</div></div>;
+  // Escape and a click outside the dialog come from the shared behaviour, the same one every menu uses.
+  const backdrop=useDismissable<HTMLDivElement>({open:true,onClose});
+  useEffect(()=>{const previous=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.body.style.overflow=previous;};},[]);
+  return <div className="modal-backdrop" ref={backdrop} onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><div className="form-modal" role="dialog" aria-modal="true" aria-label={title}><button className="modal-close" onClick={onClose} aria-label="إغلاق"><X size={18}/></button><h2>{title}</h2>{children}</div></div>;
 }
 function Labels(_props:{variants?:any[]}) {
   const ctx=useContext(DbContext);

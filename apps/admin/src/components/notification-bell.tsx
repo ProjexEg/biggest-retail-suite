@@ -1,5 +1,6 @@
 'use client';
 
+import { useDismissable } from '@/lib/dismissable';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Archive, Bell, Check, CheckCheck, RotateCcw } from 'lucide-react';
 import { fmt } from '@/lib/format';
@@ -23,7 +24,9 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
   const [shown, setShown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const box = useRef<HTMLDivElement>(null);
+  // The bell used its own outside-click and Escape handlers. It uses the shared one now, so every click-open surface in
+  // the console behaves the same way and the next menu cannot be written without it.
+  const box = useDismissable<HTMLDivElement>({ open, onClose: () => setOpen(false) });
 
   const refreshCount = useCallback(async () => {
     if (!db) return;
@@ -74,14 +77,6 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
   }, [db, open, refreshCount, refreshList]);
 
   useEffect(() => { if (open) void refreshList(0); }, [open, tab, refreshList]);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', close); document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
-  }, [open]);
-
   async function markRead(ids: string[] | null) {
     const { error: e } = await db.rpc('mark_notifications_read', { p_ids: ids });
     if (e) setError(e.message);
