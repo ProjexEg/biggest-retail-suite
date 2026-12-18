@@ -5,12 +5,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Plus, Trash2, X } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
+import { fmtDateTime, fmtDay, fmtTime } from '@/lib/format';
 
 type Profile = { id: string; company_id: string; branch_id: string | null; full_name: string; role: string };
 type Tab = 'leaves' | 'disputes' | 'holidays' | 'absences' | 'rules';
 
-const dayFmt = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium' }).format(new Date(`${String(v).slice(0, 10)}T12:00:00`)) : '—';
-const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+const dayFmt = (v: unknown) => fmtDay(v);
+const when = (v: unknown) => fmtDateTime(v);
 const dash = (v: unknown) => v == null || v === '' ? '—' : String(v);
 const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
 const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -55,7 +56,7 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
     }));
     setBusy(false);
   };
-  const time = (iso?: string) => iso ? new Date(iso).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '—';
+  const time = (iso?: string) => fmtTime(iso);
   // The day itself. A branch has one shift with a start and an end the admin sets, and a return cannot be rung until
   // that day is open — so the control lives here, beside the punch, now that the shifts page is the office's alone.
   const [day, setDay] = useState<{ id: string; opened_at: string } | null>(null);
@@ -76,7 +77,7 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
     await call('تم إغلاق يوم الفرع.', () => db.rpc('close_cash_shift', { p_actual_cash_minor: 0, p_device_id: 'admin-web' }));
     setBusy(false);
   };
-  return <section className="data-panel" style={{ marginBottom: 16 }}>
+  return <section className="data-panel mb-16">
     <div className="panel-heading"><div><b>حضورك اليوم</b><small>تسجيل حضورك وانصرافك أنت فقط. تسجيل حضور بقية الموظفين من المكتب.</small></div></div>
     <div style={{ padding: 16, display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
       <span>حضور: <b>{time(mine.in)}</b></span>
@@ -115,7 +116,11 @@ export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: 
         db.from('profiles').select('id,full_name,branch_id').eq('company_id', profile.company_id).eq('active', true).order('full_name'),
         db.from('branches').select('id,name,code,kind').eq('company_id', profile.company_id).eq('active', true).order('name'),
       ]);
-      setEmployees(e.data || []); setBranches(b.data || []);
+      // Same rule as the attendance board: a branch account is limited to its branch, any other staff account to
+      // itself. Admins keep the whole company, which is what the leave, dispute and holiday screens act on.
+      const isAdminRole = ['super_admin', 'admin'].includes(profile.role);
+      const scoped = (e.data || []).filter((p: any) => isAdminRole || (profile.role === 'branch' ? p.branch_id === profile.branch_id : p.id === profile.id));
+      setEmployees(scoped); setBranches(b.data || []);
     })();
   }, [db, profile.company_id]);
 

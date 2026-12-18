@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { cairoStartOfDay } from '@/lib/table-utils';
+import { fmtTime, fmtTwoDigits } from '@/lib/format';
 
 /**
  * Attendance board: who is in the branch right now, a live timer for every open shift,
@@ -20,8 +21,8 @@ type Row = {
   green: number; blue: number; red: number; absences: number;
 };
 
-const AR = new Intl.NumberFormat('ar-EG', { minimumIntegerDigits: 2, useGrouping: false });
-const clock = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { hour: '2-digit', minute: '2-digit' }).format(new Date(String(v))) : '—';
+const AR = { format: (value: number) => fmtTwoDigits(value) };
+const clock = (v: unknown) => fmtTime(v);
 const hhmm = (v?: string | null) => v ? String(v).slice(0, 5) : '—';
 const cairoDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const cairoWeekday = () => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date()) === 'Sun' ? 0 : new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date()) === 'Mon' ? 1 : new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date()) === 'Tue' ? 2 : new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date()) === 'Wed' ? 3 : new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date()) === 'Thu' ? 4 : new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', weekday: 'short' }).format(new Date()) === 'Fri' ? 5 : 6);
@@ -35,6 +36,9 @@ function elapsed(from: string | null, nowMs: number) {
 }
 
 export default function AttendanceBoard({ db, profile }: { db: any; profile: Profile }) {
+  // One scoping rule for the whole attendance screen: admins see the company, a branch account sees its own
+  // branch, and every other staff account (stock keeper, online manager) sees only itself. No selector, no «الكل».
+  const isAdmin = ['super_admin', 'admin'].includes(profile.role);
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
@@ -63,7 +67,8 @@ export default function AttendanceBoard({ db, profile }: { db: any; profile: Pro
       for (const e of events.data || []) last.set(e.employee_id, e);
       const shifts = new Map<string, any>();
       for (const s of schedule.data || []) if (!s.off_day && s.attendance_schedules) shifts.set(s.employee_id, s.attendance_schedules);
-      const list: Row[] = (people.data || []).map((p: any) => {
+      const visiblePeople = (people.data || []).filter((p: any) => isAdmin || (profile.role === 'branch' ? p.branch_id === profile.branch_id : p.id === profile.id));
+      const list: Row[] = visiblePeople.map((p: any) => {
         const ev = last.get(p.id);
         const r = pts.get(p.id) || {};
         const shift = shifts.get(p.id) || null;
