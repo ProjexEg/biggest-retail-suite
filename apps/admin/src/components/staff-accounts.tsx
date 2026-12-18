@@ -2,6 +2,7 @@
 
 import { workerFetch } from '@/lib/authed-fetch';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { TablePager, usePager } from './table-pager';
 import { fmtDateTime } from '@/lib/format';
 
 /**
@@ -135,6 +136,8 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
   }
 
   const isSelf = selected?.id === profile.id;
+  // The accounts table pages like every other list in the console.
+  const pager = usePager(filtered);
 
   return <>
     <section className="data-panel">
@@ -145,7 +148,7 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
       </label>
       <div className="table-scroll"><table className="pro-table">
         <thead><tr><th>الاسم</th><th>البريد</th><th>الدور</th><th>الفرع</th><th>دور مخصص</th><th>الحالة</th><th>آخر دخول</th><th /></tr></thead>
-        <tbody>{filtered.length ? filtered.map((r) => <tr key={r.id}>
+        <tbody>{filtered.length ? pager.slice.map((r) => <tr key={r.id}>
           <td>{r.fullName}</td>
           <td><span dir="ltr">{r.email || '—'}</span></td>
           <td>{ROLE_LABEL[r.role] || r.role}</td>
@@ -156,6 +159,7 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
           <td><button className="secondary-action" onClick={() => { setSelected(r); setErr(''); }}>إدارة الدخول</button></td>
         </tr>) : <tr><td colSpan={8}>لا توجد حسابات.</td></tr>}</tbody>
       </table></div>
+      {filtered.length > 0 && <TablePager pager={pager} label="حساب"/>}
     </section>
 
     {selected && <section className="data-panel">
