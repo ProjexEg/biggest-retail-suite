@@ -76,6 +76,8 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/timeline$/i,
     // The website's newer screens, read with the same token: online orders, purchasing, permission requests.
     /^\/v1\/cloud\/(?:orders|purchases|supplier-returns|stock-counts|permission-actions|permission-requests)(?:\?[^#]*)?$/,
+    // Goods in and purchasing: the shelf the person picks from, and the suppliers they have bought from.
+    /^\/v1\/stock\/(?:shelf|suppliers)(?:\?[^#]*)?$/,
     // Labels: the design row, and the catalogue the till prints from.
     /^\/v1\/labels\/(?:template|products|sizes)(?:\?[^#]*)?$/,
     /^\/v1\/labels\/last$/,
@@ -96,6 +98,8 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/cloud\/shifts\/[0-9a-f-]{36}\/(?:review|force-close)$/i,
     /^\/v1\/cloud\/orders\/[0-9a-f-]{36}\/status$/i,
     /^\/v1\/cloud\/permission-requests$/,
+    // A delivery in, part of it back to the supplier, and a count: the three stock documents a warehouse writes.
+    /^\/v1\/stock\/(?:receipt|supplier-return|count)$/,
     /^\/v1\/labels\/printer$/,
     /^\/v1\/labels\/printed$/,
     /^\/v1\/prints\/record$/,

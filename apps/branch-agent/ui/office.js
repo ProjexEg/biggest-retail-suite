@@ -8,6 +8,10 @@ window.OFFICE = (function () {
 
   const MODULES = {
     sell: { eyebrow: 'BRANCH POS', title: 'مساء الخير، نبدأ البيع؟', hint: 'امسح باركود القطعة أو ابحث بالاسم أو كود الموديل أو SKU.' },
+    overview: { eyebrow: 'OVERVIEW', title: 'نظرة عامة', hint: 'اللي مستني شغل على الجهاز ده: التحويلات والطلبات والمزامنة.' },
+    models: { eyebrow: 'CATALOGUE', title: 'المنتجات والصور', hint: 'كتالوج الفرع: المنتج ومقاساته وسعره ورصيده.' },
+    intake: { eyebrow: 'GOODS IN', title: 'إدخال البضائع', hint: 'استلام من مورد بمستند وتكلفة وحدة — نفس المستند اللي بيتسجل على الموقع.' },
+    purchasing: { eyebrow: 'PURCHASING', title: 'المشتريات والتوريدات', hint: 'مرتجع للمورد وجرد، والمستندات اللي اتسجلت.' },
     stock: { eyebrow: 'INVENTORY', title: 'المخزون', hint: 'الأرصدة المحسوبة من دفتر حركات المخزون، وليست أرقامًا قابلة للتعديل مباشرة.' },
     transfers: { eyebrow: 'TRANSFERS', title: 'التحويلات', hint: 'ابحث عن صنف لتطلبه من فرع تاني، وتابع الطلبات الصادرة والواردة لفرعك.' },
     sales: { eyebrow: 'SALES', title: 'الفواتير', hint: 'فواتير الفرع من نفس قاعدة بيانات الموقع، وطباعة أي فاتورة.' },
@@ -133,7 +137,7 @@ window.OFFICE = (function () {
     $('userAvatar').textContent = String(staff.displayName || staff.email || '؟').trim().charAt(0);
     $('userBranch').textContent = 'جارٍ قراءة الفرع…';
     await loadContext();
-    if (isWarehouseAccount()) setView('stock');
+    if (isWarehouseAccount()) setView('overview');
     await applyPermissions();
     hideAuth();
     await refreshSummaryQuiet();
@@ -164,13 +168,21 @@ window.OFFICE = (function () {
   // fulfilling the store's orders and moving stock, and the counter is not his. His place decides the rest.
   const isWarehouseAccount = () => ['main_warehouse', 'warehouse'].includes(ownLocation()?.kind) || String(session?.staff?.role || '') === 'stock_keeper';
   // What the warehouse actually does. No till, no invoices, no returns: it does not sell retail.
-  const warehouseViews = new Set(['stock', 'transfers', 'orders', 'attendance', 'labels', 'prints']);
+  // Every screen the website gives the warehouse account, in the website's order: overview, the catalogue (with the
+  // label printer under it), stock, transfers, goods in, purchasing, the online orders, and attendance. The counter's
+  // two screens (sell, the print log) are the only ones that exist here alone.
+  const warehouseViews = new Set(['overview', 'models', 'labels', 'stock', 'transfers', 'intake', 'purchasing', 'orders', 'attendance', 'prints']);
 
   // Who does what, from the office's own screens: the same role lists the web console's menu uses, so a person
   // finds the same work in both places. The matrix still decides inside a role; a role not named here for a screen
   // never sees it, whatever a grant says.
   const ROLE_VIEWS = {
     sell: ['super_admin', 'admin', 'branch', 'cashier'],
+    // The website's own lists for these four, so a role that has the screen there has it here.
+    overview: ['super_admin', 'admin', 'stock_keeper', 'online_manager'],
+    models: ['super_admin', 'admin', 'stock_keeper', 'online_manager'],
+    intake: ['super_admin', 'admin', 'stock_keeper'],
+    purchasing: ['super_admin', 'admin', 'stock_keeper'],
     stock: ['super_admin', 'admin', 'stock_keeper', 'branch'],
     transfers: ['super_admin', 'admin', 'stock_keeper', 'branch'],
     sales: ['super_admin', 'admin', 'branch'],
@@ -313,7 +325,7 @@ window.OFFICE = (function () {
   // may ask for a permission, that is what the screen is for.
   // The till's own screens, each on the permission the company's matrix gives it. Purchasing, the online orders and
   // the branch list are not here: they belong to the office's screens, and he asked for a till that is only the till.
-  const VIEW_PERMISSIONS = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', reports: 'reports', labels: 'catalog', prints: 'sales' };
+  const VIEW_PERMISSIONS = { stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', reports: 'reports', labels: 'catalog', prints: 'sales', models: 'catalog', intake: 'stock', purchasing: 'stock' };
   /** A warehouse account is not a cashier with things hidden: it works in the warehouse. The counter screens
    *  (sell, shifts) are not its job, and its stock screen is already its own location's stock, so it lands on
    *  stock instead of on a selling screen it cannot use. */
@@ -348,11 +360,11 @@ window.OFFICE = (function () {
   function setView(next) {
     // The shifts screen is part of the attendance screen now; anything still asking for it lands there.
     if (next === 'shifts') next = 'attendance';
-    if (isWarehouseAccount() && !warehouseViews.has(next)) next = 'stock';
+    if (isWarehouseAccount() && !warehouseViews.has(next)) next = 'overview';
     view = next;
     void applyPermissions();
     document.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === next));
-    const sections = ['sellView', 'stockView', 'transfersView', 'salesView', 'returnsView', 'attendanceView', 'ordersView', 'reportsView', 'requestsView', 'labelsView', 'printsView'];
+    const sections = ['sellView', 'overviewView', 'modelsView', 'stockView', 'transfersView', 'intakeView', 'purchasingView', 'salesView', 'returnsView', 'attendanceView', 'ordersView', 'reportsView', 'requestsView', 'labelsView', 'printsView'];
     sections.forEach((id) => $(id).classList.toggle('hidden', id !== `${next}View`));
     $('cartAside').classList.toggle('hidden', next !== 'sell');
     $('workspace').classList.toggle('wide', next !== 'sell');
@@ -365,9 +377,10 @@ window.OFFICE = (function () {
 
   async function loadView(name) {
     if (!session) return;
-    if (isWarehouseAccount() && !warehouseViews.has(name)) { if (view !== 'stock') setView('stock'); return; }
+    if (isWarehouseAccount() && !warehouseViews.has(name)) { if (view !== 'overview') setView('overview'); return; }
     try {
-      if (name === 'stock') await loadStock();
+      if (name === 'overview' || name === 'models' || name === 'intake' || name === 'purchasing') await window.PARITY.load(name);
+      else if (name === 'stock') await loadStock();
       else if (name === 'transfers') await loadTransfers();
       else if (name === 'sales') await loadSales();
       else if (name === 'returns') await loadReturns();

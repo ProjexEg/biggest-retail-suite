@@ -1,0 +1,383 @@
+/* The screens the warehouse and the branch do their work on, named and ordered exactly as the website names them.
+ *
+ * He asked for one thing in both places: what the website gives an account, the program gives the same account, with
+ * the same name, the same icon and in the same order. This file is the program's side of that: نظرة عامة, المنتجات
+ * والصور, إدخال البضائع and المشتريات والتوريدات. Nothing here invents a second way of writing a delivery: إدخال
+ * البضائع posts the same /v1/stock/receipt the counter's stock dialog posts, and المشتريات والتوريدات posts the same
+ * supplier return and the same count. The difference is where a person finds them.
+ */
+window.PARITY = (function () {
+  const $ = (id) => document.getElementById(id);
+  const P = window.POS || {};
+  const esc = P.esc || ((value) => String(value ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])));
+  const money = (minor) => (P.fmt ? P.fmt(Number(minor || 0)) : (Number(minor || 0) / 100).toFixed(2) + ' ج.م');
+  const num = (value) => Number(value || 0);
+  const go = (view) => { const button = document.querySelector(`[data-view="${view}"]`); if (button) button.click(); };
+
+  function hint(node, text, bad) {
+    if (!node) return;
+    node.style.display = text ? 'block' : 'none';
+    node.className = 'notice' + (bad ? ' error' : '');
+    node.textContent = text || '';
+  }
+
+  // ---- نظرة عامة ------------------------------------------------------------------------------
+  // What is waiting for this account, in one screen: the same first screen the website opens on. Every number comes
+  // from the device and its own mirror of the office's data, so it is right when the internet is down too.
+  async function loadOverview() {
+    const box = $('overviewMetrics');
+    const work = $('overviewWork');
+    const meta = $('overviewMeta');
+    if (!box) return;
+    box.innerHTML = '<div class="metric"><span>جارٍ التحميل…</span><b>—</b></div>';
+    let summary = {};
+    try { summary = await request('/v1/summary'); } catch { summary = {}; }
+    const mirror = async (path) => { try { const rows = await request(path); return Array.isArray(rows) ? rows : (rows.rows || []); } catch { return null; } };
+    const [transfers, orders, purchases] = await Promise.all([
+      mirror('/v1/cloud/transfers'), mirror('/v1/cloud/orders'), mirror('/v1/cloud/purchases'),
+    ]);
+    // Which location this device is. The context call is the one the rest of the screens read it from.
+    if (!window.__ownLocationId) {
+      try { const context = await request('/v1/cloud/context'); window.__ownLocationId = context?.location?.id || null; } catch { window.__ownLocationId = null; }
+    }
+    const own = window.__ownLocationId || null;
+    const mine = (row) => !own || !row.to?.id || row.to.id === own;
+    const incoming = (transfers || []).filter((row) => ['in_transit', 'partially_received'].includes(row.status) && mine(row)).length;
+    const openOrders = (orders || []).filter((row) => !['delivered', 'cancelled', 'returned'].includes(String(row.status || ''))).length;
+    const metric = (label, value, view) => `<div class="metric"${view ? ` role="button" tabindex="0" data-jump="${view}" style="cursor:pointer"` : ''}><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
+    box.innerHTML = [
+      metric('أصناف محمّلة على الجهاز', summary.products ?? '—'),
+      metric('تحويلات واردة للاستلام', transfers === null ? 'محتاج إنترنت' : incoming, 'transfers'),
+      metric('طلبات إلكترونية مفتوحة', orders === null ? 'محتاج إنترنت' : openOrders, 'orders'),
+      metric('مستندات مشتريات مسجلة', purchases === null ? 'محتاج إنترنت' : (purchases || []).length, 'purchasing'),
+      metric('في انتظار المزامنة', summary.pending ?? 0),
+    ].join('');
+    box.querySelectorAll('[data-jump]').forEach((node) => {
+      node.onclick = () => go(node.dataset.jump);
+      node.onkeydown = (event) => { if (event.key === 'Enter' || event.key === ' ') go(node.dataset.jump); };
+    });
+    const rows = [];
+    if (incoming) rows.push(`<div class="notice"><b>${incoming}</b> تحويل داخل الطريق لفرعك — افتح التحويلات واستلمه.</div>`);
+    if (openOrders) rows.push(`<div class="notice"><b>${openOrders}</b> طلب إلكتروني لسه مفتوح — افتح الطلبات وجهّزه.</div>`);
+    if (summary.syncIssues && summary.syncIssues.length) rows.push(`<div class="notice error"><b>${summary.syncIssues.length}</b> حركة واقفة في المزامنة — سببها مكتوب في الشريط فوق.</div>`);
+    if (summary.quotaWarning) rows.push(`<div class="notice error">${esc(summary.quotaWarning)}</div>`);
+    if (!rows.length) rows.push('<div class="notice">مفيش حاجة مستنية منك دلوقتي.</div>');
+    if (work) work.innerHTML = rows.join('');
+    if (meta) meta.textContent = 'من بيانات الجهاز ونسخة الموقع المحفوظة عليه';
+  }
+
+  // ---- المنتجات والصور -------------------------------------------------------------------------
+  // The catalogue as the device has it: what the product is, its sizes, its prices and what is on the shelf. The
+  // pictures themselves live in the office's storage and are shown on the website; the device does not download
+  // copies of them, so this screen says that in one line instead of showing empty boxes.
+  async function loadModels() {
+    const grid = $('modelsGrid');
+    const meta = $('modelsMeta');
+    if (!grid) return;
+    grid.innerHTML = '<div class="empty"><b>جارٍ تحميل الكتالوج…</b></div>';
+    const text = ($('modelsSearch')?.value || '').trim();
+    let rows = [];
+    try { rows = await request('/v1/stock/shelf' + (text ? '?q=' + encodeURIComponent(text) : '')); }
+    catch (error) { grid.innerHTML = `<div class="empty"><b>تعذر تحميل الكتالوج</b>${esc(error.message || '')}</div>`; return; }
+    const byModel = new Map();
+    for (const row of rows || []) {
+      const key = row.model_code || row.name;
+      if (!byModel.has(key)) byModel.set(key, { code: row.model_code, name: row.name, sizes: [], prices: new Set(), stock: 0 });
+      const entry = byModel.get(key);
+      entry.sizes.push(row.size);
+      entry.prices.add(num(row.price_minor));
+      entry.stock += num(row.on_hand);
+    }
+    if (!byModel.size) {
+      grid.innerHTML = `<div class="empty"><b>مفيش منتجات${text ? ' بالبحث ده' : ''}</b>الكتالوج بيتنزّل من الموقع مع أول مزامنة.</div>`;
+      return;
+    }
+    grid.innerHTML = [...byModel.values()].map((entry) => {
+      const prices = [...entry.prices].sort((a, b) => a - b);
+      const price = prices.length === 1 ? money(prices[0]) : `${money(prices[0])} — ${money(prices[prices.length - 1])}`;
+      return `<div class="card" style="margin:0">
+        <div class="card-head"><h2 class="clamp" title="${esc(entry.name)}">${esc(entry.name)}</h2><small dir="ltr">${esc(entry.code || '')}</small></div>
+        <div class="card-body"><div class="kv">
+          <span>السعر</span><span>${esc(price)}</span>
+          <span>المقاسات</span><span dir="ltr">${esc(entry.sizes.join(' · '))}</span>
+          <span>الرصيد في فرعك</span><span>${entry.stock}</span>
+        </div></div>
+      </div>`;
+    }).join('');
+    if (meta) meta.textContent = `${byModel.size} موديل من كتالوج الجهاز — الصور نفسها بتتعرض على الموقع، والجهاز مش بينزّل نسخة منها.`;
+  }
+
+  // ---- إدخال البضائع ---------------------------------------------------------------------------
+  // A delivery against a supplier document, with the unit cost of each line. Same document, same endpoint and same
+  // rules as the counter's stock dialog: a document number, at least one line, and the cost decides the average cost.
+  const intake = { lines: [] };
+
+  function drawIntake() {
+    const host = $('intakeHost');
+    if (!host) return;
+    host.innerHTML = `
+      <div class="form">
+        <label class="field"><span>المورد</span><input id="inSupplier" placeholder="اسم المورد" autocomplete="off"/></label>
+        <label class="field"><span>رقم مستند الاستلام (مطلوب)</span><input id="inDoc" dir="ltr" placeholder="SUP-1001"/></label>
+        <label class="field"><span>امسح الباركود أو ابحث بالاسم لإضافة صنف</span><input id="inSearch" placeholder="باركود / كود / اسم"/></label>
+        <div id="inResults"></div>
+        <div id="inLines"></div>
+        <div class="total-line"><span>إجمالي التكلفة</span><b id="inTotal">0.00 ج.م</b></div>
+      </div>`;
+    $('inSearch').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); searchIntake($('inSearch').value.trim()); } });
+    drawIntakeLines();
+  }
+
+  async function searchIntake(text) {
+    const box = $('inResults');
+    if (!text) return;
+    try {
+      const rows = await request('/v1/stock/shelf?q=' + encodeURIComponent(text));
+      if (!rows.length) { box.innerHTML = '<div class="notice error">مفيش صنف بالكود أو الاسم ده في كتالوج الفرع.</div>'; return; }
+      box.innerHTML = `<div class="table-wrap"><table class="grid"><thead><tr><th>الصنف</th><th>SKU</th><th>الرصيد</th><th></th></tr></thead><tbody>${
+        rows.slice(0, 8).map((row, index) => `<tr><td class="clamp">${esc(row.name)}</td><td dir="ltr">${esc(row.sku)}</td><td class="num">${num(row.on_hand)}</td><td><button class="btn small" data-in-add="${index}">إضافة</button></td></tr>`).join('')
+      }</tbody></table></div>`;
+      box.querySelectorAll('[data-in-add]').forEach((button) => {
+        button.onclick = () => {
+          const row = rows[Number(button.dataset.inAdd)];
+          if (!intake.lines.some((line) => line.variantId === row.variant_id)) {
+            intake.lines.push({ variantId: row.variant_id, sku: row.sku, name: row.name, quantity: 1, unitCostMinor: num(row.avg_cost_minor) });
+          }
+          box.innerHTML = '';
+          $('inSearch').value = '';
+          drawIntakeLines();
+        };
+      });
+    } catch (error) { box.innerHTML = `<div class="notice error">${esc(error.message || 'تعذر البحث.')}</div>`; }
+  }
+
+  function drawIntakeLines() {
+    const box = $('inLines');
+    if (!box) return;
+    if (!intake.lines.length) {
+      box.innerHTML = '<div class="notice">لسه مفيش أصناف. امسح صنف أو ابحث عنه.</div>';
+      $('inTotal').textContent = money(0);
+      return;
+    }
+    box.innerHTML = `<div class="table-wrap"><table class="grid"><thead><tr><th>الصنف</th><th>الكمية</th><th>تكلفة الوحدة</th><th>الإجمالي</th><th></th></tr></thead><tbody>${
+      intake.lines.map((line, index) => `<tr>
+        <td class="clamp" title="${esc(line.name)}">${esc(line.name)}<br><small dir="ltr">${esc(line.sku)}</small></td>
+        <td><input class="num" style="width:80px" inputmode="numeric" value="${line.quantity}" data-in-q="${index}"/></td>
+        <td><input class="num" style="width:100px" inputmode="decimal" value="${(line.unitCostMinor / 100).toFixed(2)}" data-in-c="${index}"/></td>
+        <td class="num">${money(line.quantity * line.unitCostMinor)}</td>
+        <td><button class="btn small danger" data-in-x="${index}">حذف</button></td>
+      </tr>`).join('')
+    }</tbody></table></div>`;
+    box.querySelectorAll('[data-in-q]').forEach((input) => { input.oninput = () => { intake.lines[Number(input.dataset.inQ)].quantity = Math.max(1, Math.round(num(input.value) || 1)); drawIntakeLines(); }; });
+    box.querySelectorAll('[data-in-c]').forEach((input) => { input.oninput = () => { intake.lines[Number(input.dataset.inC)].unitCostMinor = Math.round((Number(String(input.value).replace(',', '.')) || 0) * 100); }; });
+    box.querySelectorAll('[data-in-x]').forEach((button) => { button.onclick = () => { intake.lines.splice(Number(button.dataset.inX), 1); drawIntakeLines(); }; });
+    $('inTotal').textContent = money(intake.lines.reduce((sum, line) => sum + line.quantity * line.unitCostMinor, 0));
+  }
+
+  async function saveIntake() {
+    const button = $('intakeSave');
+    const box = $('intakeHint');
+    const doc = ($('inDoc')?.value || '').trim();
+    const supplier = ($('inSupplier')?.value || '').trim();
+    if (doc.length < 3) return hint(box, 'رقم مستند الاستلام مطلوب (3 حروف على الأقل).', true);
+    if (!intake.lines.length) return hint(box, 'ضيف صنف واحد على الأقل.', true);
+    if (button) button.disabled = true;
+    try {
+      const result = await request('/v1/stock/receipt', {
+        method: 'POST',
+        body: JSON.stringify({ documentNo: doc, supplier: supplier || undefined, lines: intake.lines.map((line) => ({ variantId: line.variantId, quantity: line.quantity, unitCostMinor: line.unitCostMinor })) }),
+      });
+      hint(box, `تم تسجيل الاستلام ${result.documentNo} — ${result.lines.length} صنف.`);
+      intake.lines = [];
+      drawIntake();
+      message('تم تسجيل الاستلام ' + result.documentNo + '.');
+    } catch (error) { hint(box, error.message || 'تعذر حفظ الاستلام.', true); }
+    finally { if (button) button.disabled = false; }
+  }
+
+  // ---- المشتريات والتوريدات --------------------------------------------------------------------
+  // The three documents the office's purchasing screen shows: what came back to a supplier, and a count that compares
+  // the shelf with the system. Both post the same endpoints the stock dialog posts.
+  const purchasing = { tab: 'return', lines: [], pick: null };
+
+  function drawPurchasing() {
+    const host = $('purchasingHost');
+    if (!host) return;
+    document.querySelectorAll('[data-purch-tab]').forEach((button) => button.classList.toggle('primary', button.dataset.purchTab === purchasing.tab));
+    if (purchasing.tab === 'return') {
+      host.innerHTML = `
+        <label class="field"><span>رقم مستند الإرجاع (مطلوب)</span><input id="puDoc" dir="ltr" placeholder="RET-1001"/></label>
+        <label class="field"><span>السبب (مطلوب)</span><input id="puReason" placeholder="مثال: عيوب تصنيع"/></label>
+        <label class="field"><span>المورد اللي رجعت له البضاعة</span><input id="puSupplier" list="puSupplierList" placeholder="اكتب اسم المورد أو اختاره"/><datalist id="puSupplierList"></datalist></label>
+        <label class="field"><span>امسح الباركود أو ابحث عن الصنف لإضافته للمستند</span><input id="puSearch" placeholder="باركود / كود / اسم"/></label>
+        <div id="puResults"></div>
+        <div id="puLines"></div>
+        <div class="total-line"><span>إجمالي القطع المرتجعة</span><b id="puTotal">0</b></div>`;
+      $('puSearch').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); searchPurchasing($('puSearch').value.trim()); } });
+      request('/v1/stock/suppliers').then((result) => {
+        const list = $('puSupplierList');
+        if (list) list.innerHTML = (result.suppliers || []).map((supplier) => `<option value="${esc(supplier.name)}"></option>`).join('');
+      }).catch(() => {});
+      drawPurchasingLines();
+    } else {
+      host.innerHTML = `
+        <label class="field"><span>سبب الجرد (مطلوب)</span><input id="puCountReason" placeholder="مثال: جرد أسبوعي"/></label>
+        <label class="field"><span>ابحث عن صنف لتسجيله في الجرد</span><input id="puSearch" placeholder="باركود / كود / اسم"/></label>
+        <div id="puResults"></div>
+        <div id="puLines"></div>`;
+      $('puSearch').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); searchPurchasing($('puSearch').value.trim()); } });
+      drawPurchasingLines();
+    }
+    void loadPurchaseDocuments();
+  }
+
+  async function searchPurchasing(text) {
+    const box = $('puResults');
+    if (!text) return;
+    try {
+      const rows = await request('/v1/stock/shelf?q=' + encodeURIComponent(text));
+      if (!rows.length) { box.innerHTML = '<div class="notice error">مفيش صنف بالكود أو الاسم ده في كتالوج الفرع.</div>'; return; }
+      box.innerHTML = `<div class="table-wrap"><table class="grid"><thead><tr><th>الصنف</th><th>SKU</th><th>الرصيد</th><th></th></tr></thead><tbody>${
+        rows.slice(0, 8).map((row, index) => `<tr><td class="clamp">${esc(row.name)}</td><td dir="ltr">${esc(row.sku)}</td><td class="num">${num(row.on_hand)}</td><td><button class="btn small" data-pu-add="${index}">إضافة</button></td></tr>`).join('')
+      }</tbody></table></div>`;
+      box.querySelectorAll('[data-pu-add]').forEach((button) => {
+        button.onclick = () => {
+          const row = rows[Number(button.dataset.puAdd)];
+          if (!purchasing.lines.some((line) => line.variantId === row.variant_id)) {
+            purchasing.lines.push(purchasing.tab === 'return'
+              ? { variantId: row.variant_id, sku: row.sku, name: row.name, quantity: 1, onHand: num(row.on_hand) }
+              : { variantId: row.variant_id, sku: row.sku, name: row.name, expected: num(row.on_hand), counted: num(row.on_hand) });
+          }
+          box.innerHTML = '';
+          $('puSearch').value = '';
+          drawPurchasingLines();
+        };
+      });
+    } catch (error) { box.innerHTML = `<div class="notice error">${esc(error.message || 'تعذر البحث.')}</div>`; }
+  }
+
+  function drawPurchasingLines() {
+    const box = $('puLines');
+    if (!box) return;
+    if (!purchasing.lines.length) { box.innerHTML = '<div class="notice">لسه مفيش أصناف في المستند.</div>'; const total = $('puTotal'); if (total) total.textContent = '0'; return; }
+    if (purchasing.tab === 'return') {
+      box.innerHTML = `<div class="table-wrap"><table class="grid"><thead><tr><th>الصنف</th><th>المتاح</th><th>الكمية</th><th></th></tr></thead><tbody>${
+        purchasing.lines.map((line, index) => `<tr>
+          <td class="clamp" title="${esc(line.name)}">${esc(line.name)}<br><small dir="ltr">${esc(line.sku)}</small></td>
+          <td class="num">${line.onHand}</td>
+          <td><input class="num" style="width:80px" inputmode="numeric" value="${line.quantity}" data-pu-q="${index}"/></td>
+          <td><button class="btn small danger" data-pu-x="${index}">حذف</button></td>
+        </tr>`).join('')
+      }</tbody></table></div>`;
+      box.querySelectorAll('[data-pu-q]').forEach((input) => { input.oninput = () => { purchasing.lines[Number(input.dataset.puQ)].quantity = Math.max(1, Math.round(num(input.value) || 1)); drawPurchasingLines(); }; });
+      const total = $('puTotal');
+      if (total) total.textContent = String(purchasing.lines.reduce((sum, line) => sum + line.quantity, 0));
+    } else {
+      box.innerHTML = `<div class="table-wrap"><table class="grid"><thead><tr><th>الصنف</th><th>رصيد النظام</th><th>اللي عدّيته</th><th>الفرق</th><th></th></tr></thead><tbody>${
+        purchasing.lines.map((line, index) => `<tr>
+          <td class="clamp" title="${esc(line.name)}">${esc(line.name)}<br><small dir="ltr">${esc(line.sku)}</small></td>
+          <td class="num">${line.expected}</td>
+          <td><input class="num" style="width:80px" inputmode="numeric" value="${line.counted}" data-pu-c="${index}"/></td>
+          <td class="num">${line.counted - line.expected}</td>
+          <td><button class="btn small danger" data-pu-x="${index}">حذف</button></td>
+        </tr>`).join('')
+      }</tbody></table></div>`;
+      box.querySelectorAll('[data-pu-c]').forEach((input) => { input.oninput = () => { purchasing.lines[Number(input.dataset.puC)].counted = Math.max(0, Math.round(num(input.value) || 0)); drawPurchasingLines(); }; });
+    }
+    box.querySelectorAll('[data-pu-x]').forEach((button) => { button.onclick = () => { purchasing.lines.splice(Number(button.dataset.puX), 1); drawPurchasingLines(); }; });
+  }
+
+  async function savePurchasing() {
+    const button = $('purchasingSave');
+    const box = $('purchasingHint');
+    if (!purchasing.lines.length) return hint(box, 'ضيف صنف واحد على الأقل.', true);
+    if (button) button.disabled = true;
+    try {
+      if (purchasing.tab === 'return') {
+        const doc = ($('puDoc')?.value || '').trim();
+        const reason = ($('puReason')?.value || '').trim();
+        const supplierName = ($('puSupplier')?.value || '').trim();
+        if (doc.length < 3) return hint(box, 'رقم مستند الإرجاع مطلوب (3 حروف على الأقل).', true);
+        if (reason.length < 2) return hint(box, 'السبب مطلوب.', true);
+        const over = purchasing.lines.find((line) => line.quantity > line.onHand);
+        if (over) return hint(box, `الكمية أكبر من المتاح في ${over.name} — المتاح ${over.onHand}.`, true);
+        const result = await request('/v1/stock/supplier-return', {
+          method: 'POST',
+          body: JSON.stringify({ documentNo: doc, reason, supplierName: supplierName || undefined, lines: purchasing.lines.map((line) => ({ variantId: line.variantId, quantity: line.quantity })) }),
+        });
+        hint(box, `تم تسجيل الإرجاع ${result.documentNo} — ${result.lines.length} صنف.`);
+        message('تم تسجيل الإرجاع ' + result.documentNo + '.');
+      } else {
+        const reason = ($('puCountReason')?.value || '').trim();
+        if (reason.length < 2) return hint(box, 'سبب الجرد مطلوب.', true);
+        const result = await request('/v1/stock/count', {
+          method: 'POST',
+          body: JSON.stringify({ reason, lines: purchasing.lines.map((line) => ({ variantId: line.variantId, countedQuantity: line.counted })) }),
+        });
+        const differences = result.lines.filter((line) => line.delta !== 0).length;
+        hint(box, `تم تسجيل الجرد — ${differences} صنف بفرق.`);
+        message('تم تسجيل الجرد — ' + differences + ' صنف بفرق.');
+      }
+      purchasing.lines = [];
+      drawPurchasing();
+    } catch (error) { hint(box, error.message || 'تعذر حفظ المستند.', true); }
+    finally { if (button) button.disabled = false; }
+  }
+
+  // The documents the office already holds, so the person who wrote one can see it landed. Read from the website's
+  // own tables through the same token the rest of the screen uses; offline the table says so instead of pretending.
+  async function loadPurchaseDocuments() {
+    const body = $('purchasesList');
+    if (!body) return;
+    body.innerHTML = '<tr><td colspan="5">جارٍ التحميل…</td></tr>';
+    const read = async (path) => { try { const rows = await request(path); return Array.isArray(rows) ? rows : (rows.rows || []); } catch { return null; } };
+    const [purchases, returns, counts] = await Promise.all([
+      read('/v1/cloud/purchases'), read('/v1/cloud/supplier-returns'), read('/v1/cloud/stock-counts'),
+    ]);
+    if (purchases === null && returns === null && counts === null) {
+      body.innerHTML = '<tr><td colspan="5"><div class="empty"><b>الشاشة دي تحتاج إنترنت</b>المستندات المسجلة بتتقري من الموقع.</div></td></tr>';
+      return;
+    }
+    const rows = [
+      ...(purchases || []).map((row) => ({ kind: 'توريد', doc: row.document_no || row.doc_no || row.id, supplier: row.supplier || row.supplier_name || '—', pieces: row.pieces ?? row.quantity ?? '', at: row.received_at || row.created_at })),
+      ...(returns || []).map((row) => ({ kind: 'مرتجع للمورد', doc: row.document_no || row.doc_no || row.id, supplier: row.supplier_name || row.supplier || '—', pieces: row.pieces ?? row.quantity ?? '', at: row.created_at })),
+      ...(counts || []).map((row) => ({ kind: 'جرد', doc: row.document_no || row.id, supplier: row.reason || '—', pieces: row.pieces ?? '', at: row.counted_at || row.created_at })),
+    ].filter((row) => row.doc).sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 40);
+    if (!rows.length) { body.innerHTML = '<tr><td colspan="5"><div class="empty"><b>مفيش مستندات لسه</b>أول مستند تكتبه هنا هيظهر في الجدول ده.</div></td></tr>'; return; }
+    body.innerHTML = rows.map((row) => `<tr><td><b class="code">${esc(String(row.doc).slice(0, 40))}</b></td><td>${esc(row.kind)}</td><td class="clamp">${esc(row.supplier)}</td><td class="num">${esc(String(row.pieces))}</td><td>${esc(String(row.at || '').slice(0, 10))}</td></tr>`).join('');
+  }
+
+  function wire() {
+    const saveIntakeButton = $('intakeSave');
+    if (saveIntakeButton && !saveIntakeButton.dataset.wired) { saveIntakeButton.dataset.wired = '1'; saveIntakeButton.onclick = () => void saveIntake(); }
+    const savePurchasingButton = $('purchasingSave');
+    if (savePurchasingButton && !savePurchasingButton.dataset.wired) { savePurchasingButton.dataset.wired = '1'; savePurchasingButton.onclick = () => void savePurchasing(); }
+    document.querySelectorAll('[data-purch-tab]').forEach((button) => {
+      if (button.dataset.wired) return;
+      button.dataset.wired = '1';
+      button.onclick = () => { purchasing.tab = button.dataset.purchTab; purchasing.lines = []; drawPurchasing(); };
+    });
+    const reloadPurchases = $('purchasesReload');
+    if (reloadPurchases && !reloadPurchases.dataset.wired) { reloadPurchases.dataset.wired = '1'; reloadPurchases.onclick = () => void loadPurchaseDocuments(); }
+    const overviewReload = $('overviewReload');
+    if (overviewReload && !overviewReload.dataset.wired) { overviewReload.dataset.wired = '1'; overviewReload.onclick = () => void loadOverview(); }
+    const modelsReload = $('modelsReload');
+    if (modelsReload && !modelsReload.dataset.wired) { modelsReload.dataset.wired = '1'; modelsReload.onclick = () => void loadModels(); }
+    const modelsSearch = $('modelsSearch');
+    if (modelsSearch && !modelsSearch.dataset.wired) {
+      modelsSearch.dataset.wired = '1';
+      modelsSearch.onkeydown = (event) => { if (event.key === 'Enter') { event.preventDefault(); void loadModels(); } };
+    }
+  }
+
+  return {
+    load(name) {
+      wire();
+      if (name === 'overview') return loadOverview();
+      if (name === 'models') return loadModels();
+      if (name === 'intake') { drawIntake(); return Promise.resolve(); }
+      if (name === 'purchasing') { drawPurchasing(); return Promise.resolve(); }
+      return Promise.resolve();
+    },
+  };
+})();

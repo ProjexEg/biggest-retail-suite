@@ -41,6 +41,10 @@ button{cursor:pointer}
 .mod:hover{background:#f4f7f3;color:#2f4a3a}
 .mod.active{background:#eaf2eb;border-color:#cddccf;color:#1b563b;box-shadow:inset -2px 0 var(--sand)}
 .mod i{width:5px;height:5px;border-radius:50%;background:#c6d3c8;display:inline-block}
+/* The menu drawings are the website's own (Lucide), inline SVG so they take the button's colour. */
+.mod .ico-slot{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;opacity:.72;vertical-align:-3px}
+.mod.active .ico-slot,.mod:hover .ico-slot{opacity:1}
+.models-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
 .mod.active i{background:var(--sand)}
 .workspace{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:18px;padding:18px 22px 30px;max-width:1900px;width:100%;margin:0 auto}
 .workspace.wide{grid-template-columns:minmax(0,1fr)}
@@ -259,17 +263,24 @@ table.grid tr:last-child td{border-bottom:0}
   </div>
 </header>
 <nav class="mods" id="mods">
-  <button class="mod active" data-view="sell"><i></i> نقطة البيع</button>
-  <button class="mod" data-view="stock"><i></i> المخزون</button>
-  <button class="mod" data-view="transfers"><i></i> التحويلات</button>
-  <button class="mod" data-view="sales"><i></i> الفواتير</button>
-  <button class="mod" data-view="returns"><i></i> المرتجعات والاستبدال</button>
-  <button class="mod" data-view="attendance"><i></i> الحضور والورديات</button>
-  <button class="mod" data-view="orders"><i></i> الطلبات الإلكترونية</button>
-  <button class="mod" data-view="reports"><i></i> التقارير</button>
-  <button class="mod" data-view="requests"><i></i> الصلاحيات والموافقات</button>
-  <button class="mod" data-view="labels"><i></i> الملصقات</button>
-  <button class="mod" data-view="prints"><i></i> سجل الطباعة</button>
+  <!-- One order for both surfaces: the same names, the same drawings and the same sequence as the website's sidebar,
+       so an account that signs in here finds the work where the office put it. The counter's own screens (نقطة البيع,
+       سجل الطباعة) sit at the two ends, because they exist only on this machine. -->
+  <button class="mod active" data-view="sell"><span class="ico-slot" data-icon="scan-barcode"></span> نقطة البيع</button>
+  <button class="mod" data-view="overview"><span class="ico-slot" data-icon="layout-dashboard"></span> نظرة عامة</button>
+  <button class="mod" data-view="models"><span class="ico-slot" data-icon="package"></span> المنتجات والصور</button>
+  <button class="mod" data-view="labels"><span class="ico-slot" data-icon="qr-code"></span> طباعة QR والباركود</button>
+  <button class="mod" data-view="stock"><span class="ico-slot" data-icon="boxes"></span> المخزون</button>
+  <button class="mod" data-view="transfers"><span class="ico-slot" data-icon="truck"></span> التحويلات</button>
+  <button class="mod" data-view="intake"><span class="ico-slot" data-icon="arrow-down-to-line"></span> إدخال البضائع</button>
+  <button class="mod" data-view="purchasing"><span class="ico-slot" data-icon="clipboard"></span> المشتريات والتوريدات</button>
+  <button class="mod" data-view="sales"><span class="ico-slot" data-icon="shopping-cart"></span> الفواتير</button>
+  <button class="mod" data-view="returns"><span class="ico-slot" data-icon="refresh-cw"></span> المرتجعات والاستبدال</button>
+  <button class="mod" data-view="orders"><span class="ico-slot" data-icon="shopping-bag"></span> الطلبات الإلكترونية</button>
+  <button class="mod" data-view="attendance"><span class="ico-slot" data-icon="calendar-clock"></span> الحضور والوردية</button>
+  <button class="mod" data-view="requests"><span class="ico-slot" data-icon="shield-check"></span> الصلاحيات والموافقات</button>
+  <button class="mod" data-view="reports"><span class="ico-slot" data-icon="file-bar-chart"></span> التقارير</button>
+  <button class="mod" data-view="prints"><span class="ico-slot" data-icon="printer"></span> سجل الطباعة</button>
 </nav>
 <div class="workspace" id="workspace">
   <main class="main">
@@ -286,6 +297,36 @@ table.grid tr:last-child td{border-bottom:0}
       <div class="card search-panel"><div class="search-row"><label class="search-box"><span>⌕</span><input id="search" autocomplete="off" autofocus placeholder="امسح الباركود أو اكتب اسم المنتج / SKU..."/><kbd style="font-size:9.5px;color:#7b897f">ENTER</kbd></label><button class="btn primary" id="searchBtn">بحث</button></div><div class="search-hint">قارئ الباركود الذي يعمل كلوحة مفاتيح مدعوم مباشرة · اضغط Enter بعد المسح · F2 للبحث · F8 للحفظ</div></div>
       <div class="card-head" style="border:0;padding:6px 2px 10px"><h2>المنتجات المتاحة</h2><small id="resultCount">ابحث لعرض المنتجات</small></div>
       <div class="products" id="products"><div class="empty"><b>جاهز للبحث عن منتج</b>ابدأ بمسح الباركود أو كتابة اسم الموديل أو كود الصنف.</div></div>
+    </section>
+
+    <section id="overviewView" class="hidden">
+      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>نظرة عامة</h2><small id="overviewMeta">من بيانات الجهاز ونسخة الموقع المحفوظة عليه</small><button class="btn small" id="overviewReload">تحديث</button></div>
+        <div class="card-body"><div class="summary" id="overviewMetrics"><div class="metric"><span>جارٍ التحميل…</span><b>—</b></div></div></div></div>
+      <div class="card"><div class="card-head"><h2>اللي مستني شغل</h2><small>تحويلات واردة، طلبات، وحركات واقفة في المزامنة</small></div>
+        <div class="card-body"><div id="overviewWork"></div></div></div>
+    </section>
+
+    <section id="modelsView" class="hidden">
+      <div class="card"><div class="card-head"><h2>المنتجات والصور</h2><small id="modelsMeta">كتالوج الجهاز</small><button class="btn small" id="modelsReload">تحديث</button></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row"><label class="search-box"><span>⌕</span><input id="modelsSearch" placeholder="ابحث بكود الموديل أو الاسم…"/></label></div></div>
+        <div class="card-body"><div class="models-grid" id="modelsGrid"></div></div></div>
+    </section>
+
+    <section id="intakeView" class="hidden">
+      <div class="card"><div class="card-head"><h2>إدخال البضائع</h2><small>استلام من مورد بمستند وتكلفة وحدة — نفس مستند الموقع</small></div>
+        <div class="card-body"><div id="intakeHost"></div>
+          <div class="row-actions" style="margin-top:10px"><button class="btn primary" id="intakeSave">حفظ الاستلام</button></div>
+          <div id="intakeHint" class="notice" style="display:none"></div></div></div>
+    </section>
+
+    <section id="purchasingView" class="hidden">
+      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>المشتريات والتوريدات</h2><small>مرتجع للمورد، وجرد بمقارنة رف الفرع برف النظام</small>
+        <div class="row-actions"><button class="btn small" data-purch-tab="return">مرتجع للمورد</button><button class="btn small" data-purch-tab="count">جرد</button></div></div>
+        <div class="card-body"><div id="purchasingHost"></div>
+          <div class="row-actions" style="margin-top:10px"><button class="btn primary" id="purchasingSave">حفظ المستند</button></div>
+          <div id="purchasingHint" class="notice" style="display:none"></div></div></div>
+      <div class="card"><div class="card-head"><h2>المستندات المسجلة</h2><small>التوريدات ومرتجعات المورد والجرد، من بيانات الموقع</small><button class="btn small" id="purchasesReload">تحديث</button></div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>المستند</th><th>النوع</th><th>المورد / السبب</th><th>القطع</th><th>التاريخ</th></tr></thead><tbody id="purchasesList"></tbody></table></div></div>
     </section>
 
     <section id="stockView" class="hidden">
@@ -907,6 +948,9 @@ $('settingsBtn').onclick=()=>window.branchConfig.openSettings();
 <script src="vendor/jsbarcode.all.min.js"></script>
 <script src="prints.js"></script>
 <script src="labels.js"></script>
+<script src="icons.js"></script>
 <script src="office.js"></script>
+<script src="parity.js"></script>
+<script>window.suitePaintIcons&&window.suitePaintIcons();</script>
 </body>
 </html>
