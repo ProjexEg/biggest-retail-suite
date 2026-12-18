@@ -42,24 +42,23 @@ const beforePrice = (l: InvoiceLine): number => {
  * on the day: the line prices are the ones charged, and the offer is the difference from the prices before it.
  */
 const discountTotals = (inv: Invoice) => {
+  // The block has to add up on its own, whatever the till sent. The price before anything came off is the list total:
+  // each line at the price it had before the shop's own offer, or the charged price when it had none. The discount is
+  // then what is left between that and what the customer paid, so before - discount = total by construction. The old
+  // version added the offer to the stored subtotal, which already carried the cashier's discount, and the paper
+  // contradicted itself by exactly that discount.
   const listGross = inv.lines.reduce((n, l) => n + (beforePrice(l) || Number(l.unitPriceMinor || 0)) * Number(l.quantity || 0), 0);
-  const charged = inv.lines.reduce((n, l) => n + Number(l.unitPriceMinor || 0) * Number(l.quantity || 0), 0);
-  const offer = Math.max(0, listGross - charged);
-  // The cashier's discount comes off the lines first. A sale rung at a branch arrives with its discount on the lines and
-  // a header that a database which has not had 0188 yet leaves at zero, so reading the header alone would print a sale
-  // with no discount at all. The header is the fallback for a sale whose lines carry none.
-  const onLines = inv.lines.reduce((n, l) => n + Number(l.discountMinor || 0) * Number(l.quantity || 0), 0);
-  const cashier = onLines > 0 ? onLines : Number(inv.discountMinor || 0);
-  return {
-    // What the sale came to before anything came off it, and the single figure that came off.
-    before: Number(inv.subtotalMinor || 0) + offer,
-    discount: offer + cashier,
-  };
+  const before = Math.max(listGross, Number(inv.totalMinor || 0));
+  return { before, discount: Math.max(0, before - Number(inv.totalMinor || 0)) };
 };
 /** The price cell: the old price struck through above the one being charged, on the lines that carried an offer. */
 const priceCell = (l: InvoiceLine): string => {
   const before = beforePrice(l);
-  return before ? `<span class="was">${money(before)}</span>${money(l.unitPriceMinor)}` : money(l.unitPriceMinor);
+  const off = Number(l.discountMinor || 0);
+  const price = before ? `<span class="was">${money(before)}</span>${money(l.unitPriceMinor)}` : money(l.unitPriceMinor);
+  // A cashier's discount comes off this line, so the row says so: the price column and the line total otherwise disagree
+  // by an amount the customer cannot see anywhere on the paper.
+  return off > 0 ? `${price}<span class="line-off">خصم ${money(off)}</span>` : price;
 };
 
 export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
@@ -89,6 +88,7 @@ export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
   /* The line is drawn, not asked for: the font's own strikethrough is a bar thick enough at 10px to look like the top of
      the digits has been sliced off. A hairline through the middle leaves the old price readable and unmistakably old. */
   .was::after { content: ""; position: absolute; right: 0; left: 0; top: 55%; height: 1px; background: #7c7c74; }
+  .line-off { display: block; margin-top: 2px; font-size: 9.5px; color: #5c5c56; }
   td.price { padding-top: 7px; padding-bottom: 7px; vertical-align: middle; }
   td.c { white-space: nowrap; }
   .totals { margin-top: 14px; margin-right: auto; margin-left: 0; width: 340px; border: 1px solid #ccc; border-radius: 6px; padding: 8px 12px; background: #fcfcfc; } .totals div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; white-space: nowrap; }
