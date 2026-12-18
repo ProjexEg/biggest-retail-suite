@@ -74,19 +74,19 @@ window.LABELS = (function () {
 <style>
   @page { size: ${width}mm ${height}mm; margin: 0 }
   * { box-sizing: border-box }
-  html, body { margin: 0; padding: 0; background: #fff; color: #14251d; font-family: Arial, Helvetica, sans-serif }
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #fff; color: #14251d; font-family: Arial, Helvetica, sans-serif }
   .label { width: ${width}mm; height: ${height}mm; padding: 2.2mm; display: grid; grid-template-columns: minmax(0,1fr) 14mm; gap: 1.2mm; align-items: center; overflow: hidden; break-after: page; page-break-after: always }
   .label:last-child { break-after: auto; page-break-after: auto }
-  .copy { min-width: 0; display: grid; gap: 0.6mm; align-content: center }
+  .copy { min-width: 0; max-width: 100%; display: grid; gap: 0.6mm; align-content: center; overflow: hidden }
   .logo { max-height: 6mm; max-width: 100%; object-fit: contain; display: block }
   .brand { font-size: 1.1em; letter-spacing: 0.5mm; font-weight: 800 }
   .name { font-size: 1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
   .detail { font-size: 0.85em; color: #4a5a50 }
   .price { font-size: 0.95em; font-weight: 700 }
-  .barcode { width: 100%; height: 6mm; object-fit: fill; display: block }
+  .barcode { width: 100%; max-width: 100%; min-width: 0; height: 6mm; object-fit: fill; display: block }
   .sku { font-family: "Courier New", monospace; font-weight: 700; font-size: 0.8em; direction: ltr; text-align: left; white-space: nowrap; overflow: hidden }
   .qr { display: grid; place-items: center }
-  .qr img { width: 13mm; height: 13mm; image-rendering: pixelated }
+  .qr img { width: 13mm; max-width: 100%; height: 13mm; image-rendering: pixelated }
 </style></head><body>${body}</body></html>`;
   }
 
