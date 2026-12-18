@@ -113,7 +113,7 @@ export function readMirrorOne<T = any>(table: MirrorTable, id: string): T | null
   try { return JSON.parse(found.payload) as T; } catch { return null; }
 }
 
-function store(table: MirrorTable, rows: any[]) {
+export function store(table: MirrorTable, rows: any[]) {
   const insert = db.prepare('insert into cloud_rows(table_name,id,payload) values(?,?,?) on conflict(table_name,id) do update set payload=excluded.payload');
   const clear = db.prepare('delete from cloud_rows where table_name=?');
   // An empty answer is not the same as "this branch has nothing": a scoped account, a filter or a permissions
