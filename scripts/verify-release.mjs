@@ -128,17 +128,21 @@ for (const duplicates of seenContent.values()) {
 }
 
 // Focused Windows/runtime regression checks for the repaired application paths.
+// A layout owns route metadata either as a constant or as a settings-driven generateMetadata() - both are the server
+// component, and the office writes the account page's copy, so generateMetadata is the right shape there. The client
+// page must own neither.
+const ownsMetadata = source => /export\s+const\s+metadata/.test(source) || /export\s+(?:async\s+)?function\s+generateMetadata/.test(source);
 const wishlistPage = await readFile(path.join(root, 'apps/store/src/app/wishlist/page.tsx'), 'utf8').catch(() => '');
 const wishlistLayout = await readFile(path.join(root, 'apps/store/src/app/wishlist/layout.tsx'), 'utf8').catch(() => '');
 if (!wishlistPage.startsWith("'use client';")) failures.push("Wishlist Client Component must begin with 'use client';");
-if (/export\s+const\s+metadata/.test(wishlistPage)) failures.push('Wishlist Client Component must not export metadata.');
-if (!/export\s+const\s+metadata/.test(wishlistLayout)) failures.push('Wishlist Server Layout must own route metadata.');
+if (ownsMetadata(wishlistPage)) failures.push('Wishlist Client Component must not export metadata.');
+if (!ownsMetadata(wishlistLayout)) failures.push('Wishlist Server Layout must own route metadata.');
 
 const accountPage = await readFile(path.join(root, 'apps/store/src/app/account/page.tsx'), 'utf8').catch(() => '');
 const accountLayout = await readFile(path.join(root, 'apps/store/src/app/account/layout.tsx'), 'utf8').catch(() => '');
 if (!accountPage.startsWith("'use client';")) failures.push("apps/store/src/app/account/page.tsx must begin with 'use client';");
-if (/export\s+const\s+metadata/.test(accountPage)) failures.push('Account Client Component must not export metadata.');
-if (!/export\s+const\s+metadata/.test(accountLayout)) failures.push('Account Server Layout must own route metadata.');
+if (ownsMetadata(accountPage)) failures.push('Account Client Component must not export metadata.');
+if (!ownsMetadata(accountLayout)) failures.push('Account Server Layout must own route metadata.');
 
 const dashboardSource = await readFile(path.join(root, 'apps/admin/src/components/dashboard.tsx'), 'utf8').catch(() => '');
 const panelsSource = await readFile(path.join(root, 'apps/admin/src/components/dashboard-panels.tsx'), 'utf8').catch(() => '');
