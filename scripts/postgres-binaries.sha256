@@ -1,8 +1,15 @@
 # The PostgreSQL Windows binaries the local server carries, pinned.
 #
-# Fill this with the SHA-256 of postgresql-17.5-1-windows-x64-binaries.zip as downloaded from
-# https://get.enterprisedb.com/postgresql/ . Get it from a machine you trust:
-#   sha256sum postgresql-17.5-1-windows-x64-binaries.zip
-#   certutil -hashfile postgresql-17.5-1-windows-x64-binaries.zip SHA256
+# postgresql-17.5-1-windows-x64-binaries.zip, from the PostgreSQL project's own host:
+#   https://get.enterprisedb.com/postgresql/postgresql-17.5-1-windows-x64-binaries.zip
+#
+# Pinned 2026-12-18 from that URL, on a machine that downloaded it directly:
+#   sha256  795196df1b2855fd0c7fb52629c6cc16acaa85819912e732bd4c46863e77eb30
+#   size    321800244 bytes
+#   md5     df8651bdf00560092fc4687a683f18fd  (matches the md5 the host itself publishes for the object)
+# The archive's own integrity was checked entry by entry before the hash was taken.
+#
 # The build refuses to package until this line is a real hash: an unverified binary is worse than no binary.
-UNPINNED  postgresql-17.5-1-windows-x64-binaries.zip
+# To re-pin after a version bump, run the workflow with print_pg_hash=true: it prints the hash of what it
+# downloaded and then fails on purpose, so a build carrying unverified binaries can never be published.
+795196df1b2855fd0c7fb52629c6cc16acaa85819912e732bd4c46863e77eb30  postgresql-17.5-1-windows-x64-binaries.zip
