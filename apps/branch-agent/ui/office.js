@@ -955,9 +955,11 @@ window.OFFICE = (function () {
     const list = [...people.values()].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     const counts = { in: 0, out: 0, none: 0 };
     for (const person of list) counts[stateOf(person)] += 1;
-    $('attIn').textContent = counts.in;
-    $('attOut').textContent = counts.out;
-    $('attMissing').textContent = counts.none;
+    // One numeral system across the three tiles: one of them was being formatted with Arabic-Indic digits, so a ٢
+    // sat between two 0s. Same rule as the summary at the top - plain digits everywhere.
+    $('attIn').textContent = String(Number(counts.in || 0));
+    $('attOut').textContent = String(Number(counts.out || 0));
+    $('attMissing').textContent = String(Number(counts.none || 0));
     const me = people.get(session?.staff?.userId);
     const myState = me ? stateOf(me) : 'none';
     const myPoints = mine.filter((row) => String(row.occurred_at || '').slice(0, 10) === today).reduce((sum, row) => sum + Number(row.points || 0), 0);
