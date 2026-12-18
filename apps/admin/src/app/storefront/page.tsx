@@ -49,6 +49,8 @@ export default function StorefrontSettingsPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(true);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = window.setTimeout(() => setSlow(true), 12000); return () => window.clearTimeout(t); }, []);
   const [canEdit, setCanEdit] = useState<Record<string, boolean>>({});
 
   const selectedGroup = useMemo(() => groups.find(group => group.key === selected)!, [selected]);
@@ -83,11 +85,20 @@ export default function StorefrontSettingsPage() {
       setBranchEdits(Object.fromEntries((branchRows || []).map((branch: BranchRow) => [branch.id, { name: branch.name, active: branch.active }])));
       const activeGrantRows = (grantRows || []).filter((grant: any) => grant.profile_id === userId && !grant.revoked_at && new Date(grant.expires_at).getTime() > Date.now());
       const permissions: Record<string, boolean> = {};
-      const rpcResults = await Promise.all(groups.map(async group => {
-        const { data: allowed } = await db.rpc('can_edit_storefront_setting', { p_company: me.company_id, p_key: group.key });
-        return [group.key, allowed === true] as const;
-      }));
-      for (const [key, allowed] of rpcResults) permissions[key] = allowed || activeGrantRows.some((grant: any) => grant.setting_key === key);
+      // One call instead of eleven. This screen asked the database once per group - eleven round trips on a phone,
+      // which is why it sat on «جارٍ تحميل إعدادات المتجر والصلاحيات…» long enough to look stuck. The permission list
+      // comes back in one answer; the per-key check stays as the fallback for a database without that function.
+      const { data: mine } = await db.rpc('caller_permissions');
+      if (Array.isArray(mine) && mine.length) {
+        for (const group of groups) permissions[group.key] = mine.includes('storefront.' + group.key);
+      } else {
+        const rpcResults = await Promise.all(groups.map(async group => {
+          const { data: allowed } = await db.rpc('can_edit_storefront_setting', { p_company: me.company_id, p_key: group.key });
+          return [group.key, allowed === true] as const;
+        }));
+        for (const [key, allowed] of rpcResults) permissions[key] = allowed;
+      }
+      for (const group of groups) if (activeGrantRows.some((grant: any) => grant.setting_key === group.key)) permissions[group.key] = true;
       setCanEdit(permissions);
     } catch (reason) {
       console.error('[storefront] settings read failed',reason);
@@ -289,7 +300,9 @@ export default function StorefrontSettingsPage() {
   ];
   const canManageGrants = profile?.role === 'super_admin' || (profile?.role === 'admin' && canEdit[grantKey]);
   const visibleEmployees = employees.filter(employee => employee.id !== profile?.id);
-  if (loading) return <main className="admin-content"><div className="content-loading">جارٍ تحميل إعدادات المتجر والصلاحيات…</div></main>;
+  // The wait has a floor: after twelve seconds the screen opens with whatever arrived and says so, instead of sitting
+  // on a spinner that a person on a phone reads as a broken page.
+  if (loading && !slow) return <main className="admin-content"><div className="content-loading">جارٍ تحميل إعدادات المتجر والصلاحيات…</div></main>;
 
   return <main className="admin-content storefront-admin-page">
     <div className="page-intro"><div><span className="eyebrow">BIGGEST STOREFRONT CONTROL</span><h1>بيانات المتجر والبراند</h1><p>إدارة هوية BIGGEST ومحتوى المتجر والفروع وروابط التواصل وبيانات SEO وصلاحيات التحرير.</p></div><div className="intro-actions"><Link href="/#/overview" className="secondary-action"><ArrowRight size={15}/> لوحة الإدارة</Link><button className="secondary-action" onClick={() => void load()}><RefreshCw size={15}/> تحديث البيانات</button></div></div>
@@ -297,6 +310,7 @@ export default function StorefrontSettingsPage() {
     {profile && <section className="data-panel storefront-branch-directory"><div className="panel-heading"><div><b>إدارة الفروع الأساسية</b><small>تعديل الاسم وحالة الفرع يتطلب صلاحية مجموعة الفروع. كود الفرع ثابت حتى لا تتأثر الأكواد والحركات المرتبطة به.</small></div><div className="branch-head-actions"><span className="soft-tag">{branchRecords.length} فروع مسجلة</span><button className="primary-action compact" disabled={busy || !canEdit.branches || !Object.keys(branchEdits).length} onClick={()=>void saveAllBranches()}><Save size={14}/> حفظ تعديلات الفروع</button></div></div>{branchRecords.length ? <div className="storefront-branch-list">{branchRecords.map(branch => <article key={branch.id}><span className="branch-code" dir="ltr">{branch.code}</span><label>اسم الفرع<input value={branchEdits[branch.id]?.name ?? branch.name} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...(current[branch.id]||{active:branch.active}),name:event.target.value}}))}/></label><label className="branch-active-toggle"><input type="checkbox" checked={branchEdits[branch.id]?.active ?? branch.active} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...(current[branch.id]||{name:branch.name}),active:event.target.checked}}))}/> فرع نشط</label></article>)}</div> : <p className="form-hint">لا توجد فروع مسجلة. أنشئ الفروع من وحدة إدارة الفروع أولًا.</p>}</section>}
     {!profile && <div className="data-panel"><div className="panel-heading"><b>يلزم تسجيل الدخول</b></div><div style={{padding:20}}><Link href="/" className="primary-action">العودة إلى تسجيل الدخول</Link></div></div>}
     {profile && <StoreStockPolicy db={db} companyId={profile.company_id} notify={setSuccess} />}
+    {slow && loading && <div className="notice" role="status">التحميل بياخد وقت أطول من المعتاد. الصفحة بتعرض اللي وصل، وتقدر تضغط «تحديث البيانات» بعد شوية.</div>}
     {profile && <section className="data-panel readiness-panel"><div className="panel-heading"><div><b>جاهزية المتجر للنشر</b><small>فحص فعلي من البيانات المحفوظة</small></div><span className="soft-tag">{readiness.filter(item=>item.ok).length} / {readiness.length}</span></div>
       <ul className="readiness-list">{readiness.map(item=><li key={item.label} className={item.ok?'ok':'todo'}><span>{item.ok?'✓':'○'}</span><b>{item.label}</b>{!item.ok&&<button className="link-button" onClick={()=>selectGroup(item.group)}>أكمل الآن</button>}</li>)}</ul></section>}
     {profile && <>
