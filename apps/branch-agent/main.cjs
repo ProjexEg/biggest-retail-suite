@@ -29,27 +29,41 @@ function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
  * service opens the database, so nothing is read or written while it is being copied. If the target
  * already holds a database the move is skipped rather than overwriting a branch's records.
  */
+function copyTree(from, to) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const source = path.join(from, entry.name);
+    const target = path.join(to, entry.name);
+    if (entry.isDirectory()) copyTree(source, target);
+    else if (entry.isFile()) fs.copyFileSync(source, target);
+  }
+}
+
 function applyPendingDataMove() {
   const pending = currentSettings.pendingDataMove;
   if (!pending || !pending.from || !pending.to || pending.from === pending.to) return;
-  const names = ['branch.sqlite', 'branch.sqlite-wal', 'branch.sqlite-shm', 'printer-config.json'];
-  try {
-    fs.mkdirSync(pending.to, { recursive: true });
-    if (fs.existsSync(path.join(pending.to, 'branch.sqlite'))) {
-      dialog.showMessageBox({ type: 'warning', title: 'لم يتم نقل البيانات', message: 'المجلد الجديد فيه قاعدة بيانات بالفعل، فتم الاحتفاظ بالمجلد القديم.' });
-    } else {
-      for (const name of names) {
-        const from = path.join(pending.from, name);
-        if (fs.existsSync(from)) fs.copyFileSync(from, path.join(pending.to, name));
-      }
-    }
-  } catch (error) {
-    dialog.showMessageBox({ type: 'error', title: 'تعذر نقل البيانات', message: String(error?.message || error) });
-  } finally {
+  const clearPending = () => {
     const next = { ...currentSettings };
     delete next.pendingDataMove;
     settingsStore.save(app, next);
     currentSettings = next;
+  };
+  try {
+    if (!fs.existsSync(pending.from)) { clearPending(); return; }
+    if (fs.existsSync(path.join(pending.to, 'branch.sqlite'))) {
+      dialog.showMessageBox({ type: 'warning', title: 'لم يتم نقل البيانات', message: 'المجلد الجديد فيه قاعدة بيانات بالفعل، فتم الاحتفاظ بالمجلد القديم.' });
+      clearPending();
+      return;
+    }
+    // The whole folder, not a fixed list of file names: the service log, the media and any snapshot saved beside the
+    // database belong to this branch too. The move used to copy four names and leave the rest behind, then forget the
+    // request in a finally block - so a copy that failed still pointed the program at a folder missing its data. Now the
+    // request is cleared only once the new folder actually holds everything; otherwise it stays pending and is retried
+    // on the next start, with the old folder untouched.
+    copyTree(pending.from, pending.to);
+    clearPending();
+  } catch (error) {
+    dialog.showMessageBox({ type: 'error', title: 'تعذر نقل البيانات', message: String(error?.message || error) });
   }
 }
 
@@ -172,7 +186,6 @@ ipcMain.handle('print:document', async (event, payload) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'biggest-doc-'));
   const file = path.join(dir, 'document.html');
   fs.writeFileSync(file, html, 'utf8');
-  const printer = BrowserWindow.getAllWindows().length;
   const printWindow = new BrowserWindow({
     show: false, width: 900, height: 1000, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
@@ -182,7 +195,7 @@ ipcMain.handle('print:document', async (event, payload) => {
     const done = await new Promise((resolve) => {
       printWindow.webContents.print({ silent: false, printBackground: true, pageSize }, (success, reason) => resolve({ success, reason }));
     });
-    return { ok: done.success !== false, reason: done.reason || null, printer };
+    return { ok: done.success !== false, reason: done.reason || null };
   } catch (error) {
     return { ok: false, error: error?.message || 'PRINT_FAILED' };
   } finally {
@@ -306,6 +319,12 @@ ipcMain.handle('backup:apply', async (event, filePath) => {
     if (server && !server.killed) { server.kill(); await sleep(1200); }
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     for (const name of BACKUP_FILES) {
+      const live = path.join(dir, name);
+      if (fs.existsSync(live)) fs.renameSync(live, `${live}.before-import-${stamp}`);
+    }
+    // SQLite's write-ahead log and shared-memory file belong to the database that is being replaced. Renaming only the
+    // database left them in place, and SQLite then replayed the old branch's latest writes over the imported file.
+    for (const name of ['branch.sqlite-wal', 'branch.sqlite-shm']) {
       const live = path.join(dir, name);
       if (fs.existsSync(live)) fs.renameSync(live, `${live}.before-import-${stamp}`);
     }

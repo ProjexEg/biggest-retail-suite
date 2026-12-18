@@ -10,9 +10,16 @@ const BACKUP_FILES = ['branch.sqlite', 'printer-config.json'];
 
 const versionParts = (value) => String(value || '0.0.0').split('.').map((n) => Number(n) || 0);
 const isNewer = (version, appVersion) => {
-  const [a1, a2] = versionParts(version);
-  const [b1, b2] = versionParts(appVersion);
-  return a1 > b1 || (a1 === b1 && a2 > b2);
+  const a = versionParts(version);
+  const b = versionParts(appVersion);
+  // Every part counts, patch included. Comparing major.minor alone let a 2.9.8 backup load into a 2.9.7 install, which
+  // is the direction that loses data: the newer database carries columns the older program does not know about.
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const left = a[i] || 0;
+    const right = b[i] || 0;
+    if (left !== right) return left > right;
+  }
+  return false;
 };
 
 const SETTING_KEYS = ['cloudApiUrl', 'supabaseUrl', 'supabaseAnonKey', 'branchId', 'locationId', 'deviceId', 'deviceToken', 'backupKey',
