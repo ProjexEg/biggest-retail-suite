@@ -1,7 +1,7 @@
 'use client';
 import { useDismissable } from '@/lib/dismissable';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronDown, Facebook, Heart, Instagram, Menu, Music2, Search, ShoppingBag, X, UserRound, Youtube } from 'lucide-react';
 import { useStore } from './store-provider';
 import { formatPhoneDisplay } from '@/lib/catalog';
@@ -109,7 +109,11 @@ export function StoreFooter({ initial }: { initial?: { config: import('@/lib/sto
     { key: 'tiktok', label: 'تيك توك', href: safeHttps(contact.tiktokUrl), Icon: Music2 },
     { key: 'youtube', label: 'يوتيوب', href: safeHttps(contact.youtubeUrl), Icon: Youtube },
   ].filter(item => item.href);
-  const todayKey = DAY_KEYS[new Date().getDay()];
+  // The footer travels inside a cached page, so a day read at render time can be the day the page was built. The
+  // browser's own day is read once it is mounted, and "فروعنا اليوم" follows that.
+  const [todayKey, setTodayKey] = useState<string | null>(null);
+  useEffect(() => { setTodayKey(DAY_KEYS[new Date().getDay()]); }, []);
+  const dayKey = todayKey ?? DAY_KEYS[new Date().getDay()];
   const configuredFooter = (config.navigation?.footerLinks || []).filter(item => item && item.href && item.href.startsWith('/') && item.label);
   const footerLinks = configuredFooter.length ? configuredFooter : defaultNav.map(item => ({ ...item, group: 'shop' as const }));
   const groups = [
@@ -142,7 +146,7 @@ export function StoreFooter({ initial }: { initial?: { config: import('@/lib/sto
     {branches.length > 0 && <div className="store-footer-branches">
       <b>فروعنا اليوم</b>
       {branches.slice(0, 4).map(branch => {
-        const today = branchHoursRows(branch.opening_hours).find(([label]) => label === DAY_LABEL[todayKey]);
+        const today = branchHoursRows(branch.opening_hours).find(([label]) => label === DAY_LABEL[dayKey]);
         return <Link key={branch.id} href="/branches" className="store-footer-branch"><span>{branch.name}</span><small dir="ltr">{today ? today[1] : '—'}</small></Link>;
       })}
       <Link href="/branches" className="store-footer-branch-all">كل الفروع وساعات العمل</Link>
