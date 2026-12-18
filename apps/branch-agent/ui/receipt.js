@@ -16,17 +16,15 @@ a({t:'row',k:LB.date,v:new Date(sale.occurred_at).toLocaleString('ar-EG')});
 a({t:'rule',d:0});
 for(const x of sale.lines){
   a({t:'item',x:x.name});
-  // The discount is per unit, so the paper shows the gross for the line and then the discount taken off it:
-  // 840 - 60 = 780 is arithmetic a customer can check. Showing the net and the discount beside it reads
-  // like a discount that was never applied.
-  const perUnit=Number(x.discount_minor||0);
-  const gross=(Number(x.list_price_minor??x.unit_price_minor)*Number(x.quantity));
-  const shown=gross>0?gross:Number(x.quantity)*Number(x.unit_price_minor);
-  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'x '+x.quantity,p:fmt(shown)});
-  if(perUnit>0)a({t:'line',m:LB.discount,q:'',p:'\u200E-'+fmt(perUnit*Number(x.quantity))});
+  // The same shape as the receipt the printer actually draws: quantity, charged price, line amount, and the discount
+  // once at the bottom. This copy is not called anywhere; it is kept identical so it cannot mislead the next reader.
+  if(compareAt(x)>0)a({t:'note',x:LB.beforeOffer+' '+fmt(compareAt(x))});
+  const unit=chargedOf(x);
+  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(unit)+' = '+fmt(unit*Number(x.quantity))});
 }
-const discountTotal=sale.lines.reduce((n,x)=>n+Number(x.discount_minor||0)*Number(x.quantity||0),0);
-if(discountTotal>0)a({t:'row',k:LB.discounts,v:'\u200E-'+fmt(discountTotal)});
+const sums=totalsOf(sale.lines);
+const oneDiscount=sums.before-sums.charged;
+if(oneDiscount>0){a({t:'row',k:LB.beforeDiscount,v:fmt(sums.before)});a({t:'row',k:LB.totalDiscount,v:'\u200E-'+fmt(oneDiscount)});}
 a({t:'rule'});
 if(t.showTotal!==false)a({t:'total',k:LB.total,v:fmt(sale.total_minor)});
 if(t.showPayment!==false)for(const p of sale.payments)a({t:'row',k:(PM[p.method]||p.method),v:fmt(p.amount_minor)});
@@ -102,14 +100,12 @@ if(t.showCustomer&&sale.customer)a({t:'row',k:LB.customer,v:sale.customer.name})
 a({t:'rule',d:0});
 for(const x of sale.lines){
   a({t:'item',x:x.name});
-  // An offer is said in plain words under the name: struck-through 9px text is unreadable on thermal paper. The line
-  // amount is what the customer pays after the offer, and the cashier's own discount is taken off below it, so
-  // 840 - 60 = 780 stays arithmetic a customer can check.
+  // An offer is said in plain words under the name: struck-through 9px text is unreadable on thermal paper.
   if(compareAt(x)>0)a({t:'note',x:LB.beforeOffer+' '+fmt(compareAt(x))});
-  const perUnit=Number(x.discount_minor||0);
-  // The quantity, the unit price it was sold at and the line amount, so nobody multiplies a line total by the quantity.
-  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(listOf(x))+' = '+fmt(listOf(x)*Number(x.quantity))});
-  if(perUnit>0)a({t:'line',m:LB.discount,q:'',p:'\u200E-'+fmt(perUnit*Number(x.quantity))});
+  // The quantity, the price the piece was charged at and the line amount, so nobody multiplies a line total by the
+  // quantity. The discount is not repeated under every item: it is one figure at the bottom, where it belongs.
+  const unit=chargedOf(x);
+  a({t:'line',m:x.sku+' - '+x.size+' - '+x.color,q:'',p:Number(x.quantity)+' × '+fmt(unit)+' = '+fmt(unit*Number(x.quantity))});
 }
 // One discount on the roll too: what the pieces cost before it, then the single figure the offer and the cashier's own
 // discount make together. A sale with no discount prints no row, exactly as before.

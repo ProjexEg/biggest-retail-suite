@@ -87,7 +87,7 @@ window.INVOICE = (function () {
 
   function receiptHtml(inv, companyName) {
     // On the roll an offer is a plain line under the name, not struck text: 9px struck type is unreadable on thermal.
-    const rows = inv.lines.map((l) => `<tr><td class="l"><span class="mono">${esc(l.sku || '')}</span><br><span class="sm">${esc(l.name || '')}${l.size ? ` · مقاس <span dir="ltr">${esc(l.size)}</span>` : ''}${l.color ? ' · ' + esc(l.color) : ''}</span>${compareAt(l) > 0 ? `<br><span class="sm">قبل العرض ${money(compareAt(l))}</span>` : ''}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
+    const rows = inv.lines.map((l) => `<tr><td class="l"><span class="mono">${esc(l.sku || '')}</span><br><span class="sm">${esc(l.name || '')}${l.size ? ` · مقاس <span dir="ltr">${esc(l.size)}</span>` : ''}${l.color ? ' · ' + esc(l.color) : ''}</span>${compareAt(l) > 0 ? `<br><span class="sm">قبل العرض ${money(compareAt(l))}</span>` : ''}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0))}</td></tr>`).join('');
     const sums = totalsOf(inv.lines);
     const before = sums.before;
     const oneDiscount = sums.before - sums.charged;
