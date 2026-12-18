@@ -51,9 +51,34 @@ window.OFFICE = (function () {
   /** Every mirrored screen answers with the same envelope: rows, when they were pulled, offline or not. */
   async function fetchMirror(name, options = {}) {
     const suffix = options.refresh ? '?refresh=1' : '';
-    const data = await api(`/v1/cloud/${name}${suffix}`);
-    if (Array.isArray(data)) return { rows: data, fetchedAt: null, ageMs: null, offline: false };
-    return data;
+    const savedKey = `mirrorCache:${name}`;
+    const readSaved = () => {
+      try { const raw = localStorage.getItem(savedKey); const value = raw ? JSON.parse(raw) : null; return value && Array.isArray(value.rows) ? value : null; } catch { return null; }
+    };
+    let data;
+    try {
+      data = await api(`/v1/cloud/${name}${suffix}`);
+    } catch (error) {
+      // A device that has never synced has no copy in the mirror. The last list this screen drew is still the
+      // truth as far as the branch knows, so draw it and say how old it is instead of an empty screen.
+      const unsaved = error && (error.code === 'MIRROR_EMPTY' || error.status === 503 || error.code === 'CLOUD_UNREACHABLE' || error.code === 'CLOUD_OFFLINE');
+      const saved = unsaved ? readSaved() : null;
+      if (!saved) throw error;
+      return { rows: saved.rows, fetchedAt: saved.fetchedAt || null, ageMs: Date.now() - Number(saved.savedAt || 0), stale: true, offline: true, fromDevice: true, lastError: error.message || null };
+    }
+    const meta = Array.isArray(data) ? { rows: data, fetchedAt: null, ageMs: null, offline: false } : data;
+    if (meta && Array.isArray(meta.rows)) {
+      try { localStorage.setItem(savedKey, JSON.stringify({ rows: meta.rows, fetchedAt: meta.fetchedAt || new Date().toISOString(), savedAt: Date.now() })); } catch { /* a full quota must not break the screen */ }
+    }
+    return meta;
+  }
+  /** The same sentence on every mirrored list: this is the copy on the device, and how old it is. */
+  function syncNote(target, meta) {
+    const el = $(target);
+    if (!el || !meta) return;
+    el.textContent = `${meta.offline ? 'الجهاز مش متصل دلوقتي — القايمة دي نسخة محفوظة' : 'القايمة دي نسخة محفوظة على الجهاز'} · آخر مزامنة ${ago(meta.ageMs)}${meta.stale ? ' · ممكن تكون قديمة، اضغط تحديث' : ''}`;
+    el.style.display = '';
+    el.classList.toggle('warn', !!meta.stale);
   }
   function freshnessLine(meta, target) {
     if (!$(target)) return;
@@ -555,6 +580,7 @@ window.OFFICE = (function () {
     const rows = ownId ? (meta.rows || []).filter((row) => !row.location_id || row.location_id === ownId) : (meta.rows || []);
     cache.stock = rows;
     freshnessLine(meta, 'stockMeta');
+    syncNote('stockSyncNote', meta);
     const text = ($('stockSearch').value || '').trim().toLowerCase();
     const size = ($('stockSize')?.value || '').trim().toLowerCase();
     const filtered = rows.filter((row) => {
@@ -1040,6 +1066,7 @@ window.OFFICE = (function () {
     const meta = await fetchMirror('returns', { refresh: force });
     const rows = meta.rows || [];
     freshnessLine(meta, 'returnsMeta');
+    syncNote('returnsSyncNote', meta);
     const text = ($('returnsSearch').value || '').trim().toLowerCase();
     const range = rangeOf('returns');
     const filtered = rows.filter((row) => within(row.created_at, range) && matches(text, row.document_no, row.reason));

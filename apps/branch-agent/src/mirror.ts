@@ -116,6 +116,10 @@ export function readMirrorOne<T = any>(table: MirrorTable, id: string): T | null
 function store(table: MirrorTable, rows: any[]) {
   const insert = db.prepare('insert into cloud_rows(table_name,id,payload) values(?,?,?) on conflict(table_name,id) do update set payload=excluded.payload');
   const clear = db.prepare('delete from cloud_rows where table_name=?');
+  // An empty answer is not the same as "this branch has nothing": a scoped account, a filter or a permissions
+  // change can answer with no rows while the device already holds a perfectly good copy. Wiping it here is what
+  // left a synced till saying "مفيش نسخة محفوظة" the moment the network dropped.
+  if (!rows.length && (db.prepare('select count(*) n from cloud_rows where table_name=?').get(table) as any)?.n) return;
   db.transaction(() => {
     clear.run(table);
     rows.forEach((row, index) => {

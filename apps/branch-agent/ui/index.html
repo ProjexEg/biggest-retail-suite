@@ -337,6 +337,7 @@ table.grid tr:last-child td{border-bottom:0}
       </div>
       <div id="stockBalancesPanel">
       <div class="card"><div class="card-head"><h2>المخازن والأرصدة</h2><small id="stockMeta">أرصدة مخزن الفرع من نفس قاعدة بيانات الموقع</small></div>
+        <div class="sync-note" id="stockSyncNote" style="display:none"></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row"><label class="search-box"><span>⌕</span><input id="stockSearch" placeholder="ابحث بكود الصنف أو الباركود…"/></label><label class="date-box">المقاس <input id="stockSize" style="width:90px" placeholder="مثال M"/></label><button class="btn icon" id="stockReload" title="تحديث" aria-label="تحديث">↻</button></div></div>
         <div class="table-wrap"><table class="grid" id="stockTable"><thead><tr><th>الموقع</th><th>SKU</th><th>الموديل</th><th>المقاس / اللون</th><th>الرصيد الفعلي</th><th>المحجوز</th><th>المتاح</th></tr></thead><tbody id="stockList"></tbody></table></div>
       </div>
@@ -421,6 +422,7 @@ table.grid tr:last-child td{border-bottom:0}
         <div class="card-body"><div class="form"><label class="field"><span>رقم الفاتورة</span><input id="returnInvoiceNo" placeholder="اكتب رقم الفاتورة للبحث عنها" inputmode="text"/></label><div class="row-actions"><button class="btn small" id="returnLookup">ابحث عن الفاتورة</button></div><div id="returnLookupMsg" class="notice" style="display:none"></div><label class="field"><span>اختيار الفاتورة</span><select id="returnSale"></select></label><div id="returnLines" class="form"></div><div class="row-actions"><button class="btn small" id="returnAll">الكل</button></div><label class="field"><span>سبب المرتجع</span><input id="returnReason" value="استرجاع بناءً على طلب العميل"/></label><div id="returnShiftGate" class="notice" style="display:none"><b>الوردية غير مفتوحة لهذا اليوم.</b> لا يمكن تسجيل مرتجع قبل فتح وردية الفرع.<div class="row-actions"><button class="btn small primary" id="returnOpenShift">تحب تفتح الوردية؟</button></div></div><button class="btn primary" id="returnSave">تسجيل المرتجع وإعادة القطعة للمخزون</button><div id="returnExchange" class="notice" style="display:none"><span id="exchangeNote"></span><div class="row-actions"><button class="btn small primary" id="startExchange">فاتورة بديلة</button></div></div></div></div>
       </div>
       <div class="card"><div class="card-head"><h2>المرتجعات المسجلة</h2><small>كل مرتجعات الفرع</small><button class="btn small" id="returnsReload">تحديث</button></div>
+        <div class="sync-note" id="returnsSyncNote" style="display:none"></div>
         <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
           <label class="search-box"><span>⌕</span><input id="returnsSearch" placeholder="رقم المستند أو السبب…"/></label>
           <label class="date-box">من <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="returnsFrom"/></label>
