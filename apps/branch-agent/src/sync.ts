@@ -1,5 +1,5 @@
 import { db } from './db.js';
-import { runBootstrap, readProgress } from './bootstrap.js';
+import { entitiesFor, runBootstrap, readProgress } from './bootstrap.js';
 import { apiUrl, lanUrl, syncBaseUrl, syncTarget, userAgent } from './config.js';
 import { onSyncSignal } from './sync-signal.js';
 import { loadDeviceIdentity } from './device.js';
@@ -97,6 +97,9 @@ async function bootstrap() {
 async function runBootstrapOnce(base: string, deviceId: string, branchId: string) {
   await runBootstrap({
     db, deviceId, branchId,
+    // Which entity names this server serves: the LAN server says `settings`, the cloud says `setting_definitions`
+    // plus `settings_versions`. Asking the wrong one is answered 400 and the till quietly comes up with no settings.
+    entities: entitiesFor(base),
     // The shop server serves the same bootstrap under /v1/lan/sync/bootstrap; the cloud serves it under
     // /v1/sync/bootstrap. The base says which one this is, so the path is adjusted rather than duplicated.
     request: (path, init) => {
@@ -258,8 +261,8 @@ function unsyncedNetSales(): Map<string, number> {
 }
 
 export function applyChanges(changes: any[], locationId: string) {
-  const product = db.prepare(`insert into products(id,model_code,name,price_minor,active,updated_at) values(?,?,?,?,?,?)
-    on conflict(id) do update set model_code=excluded.model_code,name=excluded.name,price_minor=excluded.price_minor,active=excluded.active,updated_at=excluded.updated_at`);
+  const product = db.prepare(`insert into products(id,model_code,name,price_minor,compare_at_minor,active,updated_at) values(?,?,?,?,?,?,?)
+    on conflict(id) do update set model_code=excluded.model_code,name=excluded.name,price_minor=excluded.price_minor,compare_at_minor=excluded.compare_at_minor,active=excluded.active,updated_at=excluded.updated_at`);
   // A size may carry its own price; when it does not, the product price is used at ring-up.
   const variant = db.prepare(`insert into variants(id,product_id,sku,size,color,barcode,active,price_minor) values(?,?,?,?,?,?,?,?)
     on conflict(id) do update set product_id=excluded.product_id,sku=excluded.sku,size=excluded.size,color=excluded.color,barcode=excluded.barcode,active=excluded.active,price_minor=excluded.price_minor`);
@@ -280,7 +283,9 @@ export function applyChanges(changes: any[], locationId: string) {
     const p = change.payload || {};
     if (change.entity === 'models') {
       if (change.operation === 'DELETE') db.prepare('update products set active=0,updated_at=? where id=?').run(new Date().toISOString(),change.entity_id);
-      else product.run(p.id,p.code,p.name,Number(p.base_price_minor||0),p.active?1:0,p.created_at||new Date().toISOString());
+      else product.run(p.id,p.code,p.name,Number(p.base_price_minor||0),
+        (p.compare_at_minor ?? p.compareAtMinor) === null || (p.compare_at_minor ?? p.compareAtMinor) === undefined ? null : Number(p.compare_at_minor ?? p.compareAtMinor),
+        p.active?1:0,p.created_at||new Date().toISOString());
     } else if (change.entity === 'settings_versions') {
       const key = String(p.key || '');
       if (change.operation === 'DELETE') {
