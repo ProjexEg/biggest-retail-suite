@@ -82,6 +82,9 @@ type Props<T> = {
   onRowClick?: (row: T) => void;
   refreshKey?: number;
   emptyTitle?: string;
+  /** False while the filters this table depends on are still loading. The table then shows «جارٍ التحميل…» and asks
+   * nothing, instead of running a query whose scope is not known yet and rendering its empty answer as «لا توجد أرصدة». */
+  ready?: boolean;
   emptyHint?: string;
   exportName?: string;
   canExport?: boolean;
@@ -113,7 +116,7 @@ const inFlight = queryStore.inFlight;
 export default function ServerTable<T extends Record<string, any>>(props: Props<T>) {
   const {
     db, table, select, columns, base = [], filters = [], searchColumns = [], searchRelation, resolveSearchIds, searchIdColumn, searchPlaceholder = 'بحث…', defaultSort,
-    pageSizes = [10, 25, 50, 100], rowKey, onRowClick, refreshKey = 0, emptyTitle = 'لا توجد سجلات مطابقة',
+    pageSizes = [10, 25, 50, 100], rowKey, onRowClick, refreshKey = 0, emptyTitle = 'لا توجد سجلات مطابقة', ready = true,
     emptyHint = 'غيّر البحث أو الفلاتر، أو أضف أول سجل.', exportName = 'export', canExport = false, bulkActions = [], toolbar, rowClassName, tieBreakers = ['id'], detail,
   } = props;
 
@@ -205,6 +208,9 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
   const lastQuery = useRef('');
   useEffect(() => {
     if (!db) { setLoading(false); return; }
+    // The scope of the query is not known yet: wait, and keep saying so. Running it here is what made a stock keeper's
+    // screen announce «لا توجد أرصدة» for six seconds and then fill in.
+    if (!ready) { setLoading(true); return; }
     const queryKey = [table, select, baseKey, JSON.stringify(values), debounced, JSON.stringify(sort), page, pageSize, reload, refreshKey].join('|');
     if (lastQuery.current === queryKey) return;
     lastQuery.current = queryKey;
@@ -242,7 +248,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         if (id === requestId.current) setLoading(false);
       }
     })();
-  }, [db, build, page, pageSize, refreshKey, reload]);
+  }, [db, build, page, pageSize, refreshKey, reload, ready]);
 
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const keyOf = useCallback((row: T) => (rowKey ? rowKey(row) : String(row.id)), [rowKey]);

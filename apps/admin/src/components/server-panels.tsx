@@ -286,7 +286,7 @@ export function AuditPanel({ db, companyId, role }: { db: any; companyId: string
 /* ------------------------------------------------- Stock / transfers / money */
 const TRANSFER_STATUS: Record<string, string> = { draft: 'مسودة', approved: 'معتمد', preparing: 'قيد التجهيز', in_transit: 'قيد التوصيل', partially_received: 'استلام جزئي', completed: 'مستلم', cancelled: 'مرفوض' };
 
-export function StockTable({ db, companyId, locations, locationIds, hideLocationFilter, refreshKey, role }: { db: any; companyId: string; locations: { id: string; name: string }[]; locationIds?: string[]; hideLocationFilter?: boolean; refreshKey: number; role: string }) {
+export function StockTable({ db, companyId, locations, locationIds, hideLocationFilter, refreshKey, role, ready }: { db: any; companyId: string; locations: { id: string; name: string }[]; locationIds?: string[]; hideLocationFilter?: boolean; refreshKey: number; role: string; ready?: boolean }) {
   const columns: Col[] = [
     { key: 'loc', header: 'الموقع', render: (r) => dash(r.locations?.name), exportValue: (r) => r.locations?.name },
     { key: 'sku', header: 'SKU', render: (r) => <b className="code-text">{dash(r.variants?.sku)}</b>, exportValue: (r) => r.variants?.sku },
@@ -332,7 +332,7 @@ export function StockTable({ db, companyId, locations, locationIds, hideLocation
       for (const v of byModel) ids.add(v.id);
       return [...ids];
     }} searchIdColumn="variant_id" searchPlaceholder="ابحث بكود الصنف أو الباركود أو اسم الموديل…" defaultSort={{ column: 'on_hand', asc: false }} tieBreakers={['location_id', 'variant_id']} rowKey={(r) => `${r.location_id}:${r.variant_id}`} refreshKey={refreshKey} exportName="stock-balances" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper' || role === 'branch'}
-    emptyTitle="لا توجد أرصدة" emptyHint="تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون." rowClassName={(r) => Number(r.on_hand) <= 0 ? 'row-alert' : undefined} />;
+    emptyTitle="لا توجد أرصدة" emptyHint="تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون." rowClassName={(r) => Number(r.on_hand) <= 0 ? 'row-alert' : undefined}  ready={ready}/>;
 }
 
 export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, onDispatch, onReceive, onRefuse, myBranchId, companyWide, companyName: companyNameProp }: { db: any; companyId: string; refreshKey: number; canAct: boolean; onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse?: (id: string, reason: string) => void; myBranchId?: string | null; companyWide?: boolean; companyName?: string }) {
