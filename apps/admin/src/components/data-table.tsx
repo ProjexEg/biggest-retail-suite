@@ -25,7 +25,7 @@ function DateFilterInput({ label, value, onChange }: { label: string; value: str
     setBad(false); onChange(iso);
   };
   return <>
-    <input type="text" inputMode="numeric" dir="ltr" placeholder="dd/mm/yyyy" aria-label={label}
+    <input type="text" inputMode="numeric" dir="ltr" placeholder="يوم/شهر/سنة" aria-label={label}
       value={text} aria-invalid={bad || undefined}
       onChange={(e) => { setText(e.target.value); if (bad) setBad(false); }}
       onBlur={() => commit(text)}

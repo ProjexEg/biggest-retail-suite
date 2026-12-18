@@ -24,3 +24,27 @@ export const parseDay = (raw: string): string | null => {
   if (probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== d) return null; // 31/02 and friends
   return `${y}-${pad2(mo)}-${pad2(d)}`;
 };
+
+/**
+ * A date and time the way the console writes them: 18/12/2026 5:17 م. Day first, Latin digits, the same shape in
+ * every table, card and receipt, so a screen never shows two date styles side by side.
+ */
+export function dateTimeText(value: unknown): string {
+  if (!value) return '—';
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) return '—';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const hour24 = date.getHours();
+  const hour = hour24 % 12 || 12;
+  const suffix = hour24 < 12 ? 'ص' : 'م';
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${hour}:${pad(date.getMinutes())} ${suffix}`;
+}
+
+/** The same date without the time: 18/12/2026. */
+export function dateText(value: unknown): string {
+  if (!value) return '—';
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) return '—';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+}

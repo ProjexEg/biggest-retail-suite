@@ -1,4 +1,5 @@
 'use client';
+import { dateTimeText } from '@/lib/dates';
 import { PERMISSION_GROUPS, groupedPermissions, permissionInfo, permissionLabel, PERMISSION_LABELS } from '@/lib/permission-labels';
 
 import { withoutOnlineBranch } from '@/lib/branches';
@@ -17,7 +18,7 @@ import { fmtMoney } from '@/lib/format';
  type VariantOption = { id: string; sku: string; size?: string; color_name?: string; models?: { name?: string; code?: string } | null };
 
 const money = (minor: unknown) => fmtMoney(minor);
-const date = (value: unknown) => value ? new Date(String(value)).toLocaleString('ar-EG-u-nu-latn') : '—';
+const date = (value: unknown) => dateTimeText(value);
 const text = (value: unknown, fallback = '—') => value == null || value === '' ? fallback : String(value);
 
 export function Panel({ title, sub, tools, children }: { title: string; sub?: string; tools?: ReactNode; children: ReactNode }) {

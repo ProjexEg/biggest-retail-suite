@@ -4,6 +4,7 @@ import { cairoNextDay, cairoStartOfDay, fetchAllPages, safeSearch } from '../lib
 import ServerTable, { type Col, type FilterDef } from './data-table';
 import { Table } from './dashboard-panels';
 import { PermissionGrantsTable, AttendanceEventsTable } from './server-panels';
+import { dateTimeText } from '@/lib/dates';
 import StaffAccountsPanel from './staff-accounts';
 import DeviceSettingsPanel from './device-settings-panel';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -130,7 +131,7 @@ function Tabs({ tabs, value, onChange }: { tabs: [string, string][]; value: stri
     {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={value === k} className={value === k ? "primary-action" : "secondary-action"} onClick={() => onChange(k)}>{l}</button>)}
   </div>;
 }
-const fdate = (v: unknown) => v ? new Date(String(v)).toLocaleString('ar-EG-u-nu-latn') : '—';
+const fdate = (v: unknown) => dateTimeText(v);
 
 /* ============================== Approvals + roles + sensitive levels ============================== */
 export function ApprovalsPanel({ db, profile, notify }: Props) {

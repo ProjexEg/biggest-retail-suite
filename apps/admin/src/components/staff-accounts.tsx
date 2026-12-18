@@ -1,5 +1,6 @@
 'use client';
 
+import { dateTimeText } from '@/lib/dates';
 import { workerFetch } from '@/lib/authed-fetch';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -33,7 +34,7 @@ const ERRORS: Record<string, string> = {
   PROFILE_DELETE_FAILED: 'اتشال الدخول، لكن سجل الموظف مااتحذفش. أوقف الحساب من شاشة الموظفين.',
 };
 const explain = (code: string | undefined, fallback: string) => (code && ERRORS[code]) || fallback;
-const when = (v: string | null) => (v ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(v)) : '—');
+const when = (v: string | null) => dateTimeText(v);
 
 type Props = { db: any; profile: { id: string; company_id: string; role: string }; notify: (m: string) => void };
 
