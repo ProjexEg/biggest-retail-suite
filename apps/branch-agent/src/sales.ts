@@ -86,10 +86,10 @@ export const createSale = db.transaction((input: SaleInput) => {
       throw new Error('الصنف مالوش سعر في قائمة الفرع، فمفيش خصم عليه');
     }
     listPrices.set(line.variantId, listPrice);
-    // The price the piece carried before the shop's offer, as it stands on the till's own catalogue today. Null when the
-    // piece is not on offer, so a plain sale keeps sending nothing and prints exactly as it did.
-    const compareAt = stock.compare_at === null || stock.compare_at === undefined ? null : Number(stock.compare_at);
-    comparePrices.set(line.variantId, compareAt !== null && listPrice !== null && compareAt > listPrice ? compareAt : null);
+    // The price the piece carried before the shop's offer, recorded exactly as the till's own catalogue had it at ring-up.
+    // Nothing is conditioned here: whether it is worth printing is the renderer's decision, and a record quietly trimmed
+    // at write time is one nobody can audit afterwards.
+    comparePrices.set(line.variantId, stock.compare_at === null || stock.compare_at === undefined ? null : Number(stock.compare_at));
     if (stock.on_hand - stock.reserved < wanted) throw new Error('الكمية غير كافية في مخزون الفرع');
     const quotaLeft = Math.max(0, Number(stock.offline_quota || 0));
     if (line.quantity > quotaLeft) { overQuota = true; overQuotaUnits += line.quantity - quotaLeft; }
