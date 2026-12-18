@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { db, addOutbox, getBranchLocationId, setting } from './db.js';
+import { db, addOutbox, getBranchLocationId, setting, writePendingCountFile } from './db.js';
 import { createSale, createReturn } from './sales.js';
 import { startSync } from './sync.js';
 import { startLocalBackup } from './backup.js';
@@ -2002,6 +2002,8 @@ app.post('/v1/print/test', async (_req, res) => {
 const port = Number(process.env.BRANCH_PORT || 4317);
 // Whatever the branch accepted offline goes out on the first chance, not on the ten-minute mirror tick.
 setInterval(() => {
+  // The number the uninstaller reads before it offers to delete this branch's data: keep it fresh, not just at start-up.
+  writePendingCountFile();
   const session = lastActiveSession;
   if (!session?.accessToken || pendingReplayCount() === 0) return;
   void replayNow(session).catch(() => null);
@@ -2010,6 +2012,7 @@ setInterval(() => {
 app.listen(port, '127.0.0.1', () => {
   console.log(`Branch Agent listening on 127.0.0.1:${port}`);
   loadDeviceIdentity();
+  writePendingCountFile();
   startSync();
   startLocalBackup();
 });

@@ -174,6 +174,18 @@ ensureColumn('sales', 'over_quota', 'integer not null default 0');
 // record of who cancelled it and why. The audit then shows the mistake and the correction side by side.
 db.exec(`create table if not exists sale_voids(id text primary key, sale_id text not null unique, reason text not null, created_at text not null, cashier_id text, cashier_name text)`);
 
+/**
+ * How many movements are still waiting for the website, written beside the database so the uninstaller can read it
+ * without opening SQLite. The uninstaller offers to delete this folder; it has to be able to say what would be lost.
+ */
+export const pendingCountPath = path.join(root, 'pending-count.txt');
+export function writePendingCountFile(): void {
+  try {
+    const row = db.prepare("select count(*) n from cloud_outbox where status='pending'").get() as any;
+    fs.writeFileSync(pendingCountPath, String(Number(row?.n) || 0));
+  } catch { /* no number is better than a wrong one */ }
+}
+
 export function addOutbox(eventType: string, payload: unknown) {
   const id = crypto.randomUUID();
   db.prepare('insert into outbox(id,device_id,event_type,payload,created_at) values(?,?,?,?,?)')
