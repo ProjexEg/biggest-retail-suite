@@ -27,20 +27,11 @@
     FileOpen $1 "$PROGRAMDATA\RetailSuite\Branch\pending-count.txt" r
     FileRead $1 $0
     FileClose $1
-    ; FileRead keeps whatever ends the file. Trim it, or every comparison against "0" below fails.
-    loopTrim:
-    StrCpy $2 $0 1 -1
-    StrCmp $2 "$\r" stripChar
-    StrCmp $2 "$\n" stripChar
-    StrCmp $2 " " stripChar
-    Goto countDone
-    stripChar:
-    StrCpy $0 $0 -1
-    StrCmp $0 "" countDone
-    Goto loopTrim
   countDone:
-  StrCmp $0 "" 0 +2
-    StrCpy $0 "0"
+  ; FileRead keeps the newline the file ends with, and "0" followed by a newline is not "0", so the comparison below
+  ; used to fall through to the scary box on a clean machine. IntOp turns whatever came back into a plain number, which
+  ; makes the comparison exact and keeps the count clean when it is shown.
+  IntOp $0 $0 + 0
   StrCmp $0 "0" askPlain
     MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "فيه $0 حركة لسه ما اترفعتش للسحابة. هل تحب تمسح بيانات البرنامج على الجهاز كمان؟$\r$\nلو مسحت، الحركات دي بتضيع ومش هتوصل للموقع." IDNO dataKept
   askPlain:
