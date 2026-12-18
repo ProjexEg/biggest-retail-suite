@@ -305,7 +305,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
       {order && (
         <section className="order-print-sheet" aria-hidden="true">
           <header className="ops-head">
-            <div className="ops-brand"><b>BIGGEST</b><small>ملابس رجالي — مقاسات كبيرة</small><small>ورقة تجهيز وشحن الطلب</small></div>
+            <div className="ops-brand"><img src="/brand/logo-black.png" alt="BIGGEST" style={{ height: '12mm', width: 'auto', maxWidth: '52mm', display: 'block', marginBottom: '2mm' }} /><small>ملابس رجالي — مقاسات كبيرة</small><small>ورقة تجهيز وشحن الطلب</small></div>
             <div className="ops-meta">
               <b>طلب {order.order_no}</b>
               <small>تاريخ الطلب: {when(order.created_at)}</small>
@@ -329,7 +329,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
                 <tr key={i}>
                   <td className="ops-tick"><span className="ops-box" /></td>
                   <td>{l.variants?.models?.name || '—'}</td>
-                  <td className="code-text">{l.variants?.sku || '—'}</td>
+                  <td className="code-text" dir="ltr">{l.variants?.sku || '—'}</td>
                   <td>{[l.variants?.size, l.variants?.color_name].filter(Boolean).join(' · ') || '—'}</td>
                   <td>{l.quantity}</td>
                   <td>{money(l.unit_price_minor)}</td>
