@@ -437,12 +437,21 @@ window.PARITY = (function () {
   // ---- المشتريات والتوريدات --------------------------------------------------------------------
   // The three documents the office's purchasing screen shows: what came back to a supplier, and a count that compares
   // the shelf with the system. Both post the same endpoints the stock dialog posts.
-  const purchasing = { tab: 'return', lines: [], pick: null };
+  const purchasing = { tab: 'intake', lines: [], pick: null };
 
   function drawPurchasing() {
     const host = $('purchasingHost');
     if (!host) return;
     document.querySelectorAll('[data-purch-tab]').forEach((button) => button.classList.toggle('primary', button.dataset.purchTab === purchasing.tab));
+    // The delivery form is the first tab of this screen: it used to be a nav entry of its own, and the habit lives
+    // here now. The documents list below stays visible whichever tab is open.
+    const intakePanel = $('purchIntakePanel'), purchasingPanel = $('purchasingPanel');
+    if (intakePanel) intakePanel.classList.toggle('hidden', purchasing.tab !== 'intake');
+    if (purchasingPanel) purchasingPanel.classList.toggle('hidden', purchasing.tab === 'intake');
+    // The card's own title follows the tab, so the screen never says «مرتجع» over a count form.
+    const title = $('purchasingTitle');
+    if (title) title.textContent = purchasing.tab === 'count' ? 'جرد المخزون' : 'مرتجع للمورد';
+    if (purchasing.tab === 'intake') { drawIntake(); void loadPurchaseDocuments(); return; }
     if (purchasing.tab === 'return') {
       host.innerHTML = `
         <label class="field"><span>رقم مستند الإرجاع (مطلوب)</span><input id="puDoc" dir="ltr" placeholder="RET-1001"/></label>

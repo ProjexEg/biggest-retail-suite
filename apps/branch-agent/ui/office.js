@@ -8,17 +8,14 @@ window.OFFICE = (function () {
 
   const MODULES = {
     sell: { eyebrow: 'BRANCH POS', title: greeting(), hint: 'امسح باركود القطعة أو ابحث بالاسم أو كود الموديل أو SKU.' },
-    overview: { eyebrow: 'OVERVIEW', title: 'نظرة عامة', hint: 'اللي مستني شغل على الجهاز ده: التحويلات والطلبات والمزامنة.' },
     models: { eyebrow: 'CATALOGUE', title: 'المنتجات والصور', hint: 'كتالوج الفرع: المنتج ومقاساته وسعره ورصيده.' },
     intake: { eyebrow: 'GOODS IN', title: 'إدخال البضائع', hint: 'استلام من مورد بمستند وتكلفة وحدة — نفس المستند اللي بيتسجل على الموقع.' },
-    purchasing: { eyebrow: 'PURCHASING', title: 'المشتريات والتوريدات', hint: 'مرتجع للمورد وجرد، والمستندات اللي اتسجلت.' },
+    purchasing: { eyebrow: 'RECEIVING', title: 'الاستلام والتوريد', hint: 'استلام من مورد، مرتجع للمورد، وجرد — والمستندات اللي اتسجلت.' },
     stock: { eyebrow: 'INVENTORY', title: 'المخزون', hint: 'الأرصدة المحسوبة من دفتر حركات المخزون، وليست أرقامًا قابلة للتعديل مباشرة.' },
     transfers: { eyebrow: 'TRANSFERS', title: 'التحويلات', hint: 'ابحث عن صنف لتطلبه من فرع تاني، وتابع الطلبات الصادرة والواردة لفرعك.' },
     sales: { eyebrow: 'SALES', title: 'الفواتير', hint: 'فواتير الفرع من نفس قاعدة بيانات الموقع، وطباعة أي فاتورة.' },
     returns: { eyebrow: 'RETURNS', title: 'المرتجعات والاستبدال', hint: 'سجّل مرتجع من فاتورة، وشوف كل مرتجعات الفرع.' },
     attendance: { eyebrow: 'ATTENDANCE', title: 'الحضور والوردية', hint: 'حضور الفريق ونقاطه، وورديات الكاشير ونقدية كل وردية — في شاشة واحدة.' },
-    orders: { eyebrow: 'ONLINE ORDERS', title: 'الطلبات الإلكترونية', hint: 'طلبات المتجر وحالة كل طلب — التأكيد والتجهيز والشحن والتسليم من هنا، وورقة الطلب تُطبع على A4.' },
-    reports: { eyebrow: 'REPORTING', title: 'التقارير', hint: 'تقارير الفرع: المبيعات والأرباح، الحضور والنقاط، والمصروفات.' },
     requests: { eyebrow: 'PERMISSIONS', title: 'الصلاحيات والموافقات', hint: 'اطلب الصلاحية اللي محتاجها بسببها، وتابع رد الإدارة.' },
     labels: { eyebrow: 'LABELS', title: 'ملصقات المنتجات', hint: 'اطبع ملصقات المنتج بالمقاسات اللي تختارها على طابعة الملصقات، بتصميم الإدارة.' },
     prints: { eyebrow: 'PRINT LOG', title: 'سجل الطباعة', hint: 'كل مستند اتطبع من الجهاز — وزر واحد يعيد طباعة أي واحد بنفس الرقم والمحتوى.' },
@@ -192,7 +189,7 @@ window.OFFICE = (function () {
   // Every screen the website gives the warehouse account, in the website's order: overview, the catalogue (with the
   // label printer under it), stock, transfers, goods in, purchasing, the online orders, and attendance. The counter's
   // two screens (sell, the print log) are the only ones that exist here alone.
-  const warehouseViews = new Set(['overview', 'models', 'labels', 'stock', 'transfers', 'intake', 'purchasing', 'orders', 'attendance', 'prints']);
+  const warehouseViews = new Set(['stock', 'transfers', 'purchasing', 'attendance']);
 
   // The company's matrix is the only authority over which screen opens. There used to be a second opinion here - a
   // static table of role names, copied from the web console - and wherever it disagreed with the matrix a person held
@@ -274,9 +271,27 @@ window.OFFICE = (function () {
   }
 
   // Filters shared by the list screens: a date range, a text box and an optional status.
+  /** The date boxes take dd/mm/yyyy the way the office writes a date. Anything else is not a date and is ignored
+   *  rather than silently filtering the list down to nothing. */
+  function dayOf(text) {
+    const value = String(text || '').trim();
+    if (!value) return null;
+    let day, month, year;
+    let m = value.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+    if (m) { day = +m[1]; month = +m[2]; year = +m[3]; }
+    else {
+      m = value.match(/^(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})$/);
+      if (!m) return null;
+      year = +m[1]; month = +m[2]; day = +m[3];
+    }
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const at = new Date(year, month - 1, day);
+    if (at.getFullYear() !== year || at.getMonth() !== month - 1 || at.getDate() !== day) return null;
+    return at;
+  }
   function rangeOf(prefix) {
-    const from = $(`${prefix}From`)?.value, to = $(`${prefix}To`)?.value;
-    return { from: from ? new Date(`${from}T00:00:00`).getTime() : null, to: to ? new Date(`${to}T23:59:59`).getTime() : null };
+    const fromAt = dayOf($(`${prefix}From`)?.value), toAt = dayOf($(`${prefix}To`)?.value);
+    return { from: fromAt ? fromAt.getTime() : null, to: toAt ? toAt.getTime() + 86399000 : null };
   }
   function within(iso, range) {
     if (!range.from && !range.to) return true;
@@ -330,7 +345,7 @@ window.OFFICE = (function () {
   // may ask for a permission, that is what the screen is for.
   // The till's own screens, each on the permission the company's matrix gives it. Purchasing, the online orders and
   // the branch list are not here: they belong to the office's screens, and he asked for a till that is only the till.
-  const VIEW_PERMISSIONS = { sell: 'sales', stock: 'stock', transfers: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance', reports: 'reports', labels: 'catalog', prints: 'sales', models: 'catalog', intake: 'stock', purchasing: 'stock', orders: 'orders' };
+  const VIEW_PERMISSIONS = { sell: 'sales', stock: 'stock', transfers: 'stock', purchasing: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance' };
   /** A warehouse account is not a cashier with things hidden: it works in the warehouse. The counter screens
    *  (sell, shifts) are not its job, and its stock screen is already its own location's stock, so it lands on
    *  stock instead of on a selling screen it cannot use. */
@@ -369,19 +384,70 @@ window.OFFICE = (function () {
   function setView(next) {
     // The shifts screen is part of the attendance screen now; anything still asking for it lands there.
     if (next === 'shifts') next = 'attendance';
-    if (isWarehouseAccount() && !warehouseViews.has(next)) next = 'overview';
+    if (isWarehouseAccount() && !warehouseViews.has(next)) next = 'stock';
     view = next;
     void applyPermissions();
     document.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === next));
-    const sections = ['sellView', 'overviewView', 'modelsView', 'stockView', 'transfersView', 'intakeView', 'purchasingView', 'salesView', 'returnsView', 'attendanceView', 'ordersView', 'reportsView', 'requestsView', 'labelsView', 'printsView'];
+    const sections = ['sellView', 'stockView', 'transfersView', 'purchasingView', 'salesView', 'returnsView', 'attendanceView', 'requestsView'];
     sections.forEach((id) => $(id).classList.toggle('hidden', id !== `${next}View`));
     $('cartAside').classList.toggle('hidden', next !== 'sell');
+    // The day's numbers belong to the till. On the office screens they are a second header that says nothing about
+    // the screen under it, and on a phone they cost two rows before the list starts.
+    $('summary')?.classList.toggle('hidden', next !== 'sell');
     $('workspace').classList.toggle('wide', next !== 'sell');
     const meta = MODULES[next] || MODULES.sell;
     $('pageEyebrow').textContent = meta.eyebrow;
     $('pageTitle').textContent = next === 'sell' ? greeting() : meta.title;
     $('pageHint').textContent = meta.hint;
     void loadView(next);
+  }
+
+  // --- tabs -----------------------------------------------------------------------------
+  // Three screens that used to be nav entries are tabs now: the catalogue and the label printer inside المخزون, the
+  // print log inside الفواتير. Each tab answers to the same permission its screen used to answer to.
+  let stockTab = 'balances', salesTab = 'invoices', catalogueLoaded = false;
+  const STOCK_TABS = { balances: ['stockBalancesPanel', 'stock'], catalogue: ['stockCataloguePanel', 'catalog'], labels: ['stockLabelsPanel', 'catalog'] };
+  const SALES_TABS = { invoices: ['salesListPanel', 'sales'], prints: ['salesPrintsPanel', 'sales'] };
+
+  async function openStockTab(name) {
+    const keys = await permissionKeys();
+    if (!STOCK_TABS[name] || !allowedWith(keys, STOCK_TABS[name][1])) name = 'balances';
+    stockTab = name;
+    Object.entries(STOCK_TABS).forEach(([key, [id]]) => $(id)?.classList.toggle('hidden', key !== name));
+    document.querySelectorAll('[data-stock-tab]').forEach((button) => {
+      const tab = STOCK_TABS[button.dataset.stockTab];
+      button.classList.toggle('hidden', Boolean(tab) && !allowedWith(keys, tab[1]));
+      button.classList.toggle('primary', button.dataset.stockTab === name);
+    });
+    if (name === 'catalogue') { await window.PARITY.load('models'); catalogueLoaded = true; }
+    else if (name === 'labels') await loadLabels();
+  }
+  async function openSalesTab(name) {
+    const keys = await permissionKeys();
+    if (!SALES_TABS[name] || !allowedWith(keys, SALES_TABS[name][1])) name = 'invoices';
+    salesTab = name;
+    Object.entries(SALES_TABS).forEach(([key, [id]]) => $(id)?.classList.toggle('hidden', key !== name));
+    document.querySelectorAll('[data-sales-tab]').forEach((button) => button.classList.toggle('primary', button.dataset.salesTab === name));
+    if (name === 'prints') await loadPrints();
+  }
+  document.querySelectorAll('[data-stock-tab]').forEach((button) => button.addEventListener('click', () => { void openStockTab(button.dataset.stockTab); }));
+  document.querySelectorAll('[data-sales-tab]').forEach((button) => button.addEventListener('click', () => { void openSalesTab(button.dataset.salesTab); }));
+
+  /** How many returns came back today, next to the day's sales the local summary already shows. It is the one number
+   *  the summary did not have, and a cashier reads it off the same row. */
+  async function loadToday() {
+    const tile = $('todayReturns');
+    if (!tile) return;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const branchId = context?.branch?.id || null;
+    try {
+      const meta = await fetchMirror('returns');
+      const count = (meta.rows || []).filter((row) => {
+        const at = new Date(row.created_at);
+        return !Number.isNaN(at.getTime()) && at >= today && (!branchId || !row.branch_id || row.branch_id === branchId);
+      }).length;
+      tile.textContent = count.toLocaleString('ar-EG');
+    } catch { tile.textContent = '—'; }
   }
 
   async function loadView(name) {
@@ -392,7 +458,7 @@ window.OFFICE = (function () {
     if (!viewAllowed(name, await permissionKeys())) {
       // The screen furniture too: the invoice panel, the day's totals and the sync banner belong to a till this
       // account may not work, and leaving them on the glass is a till that looks open.
-      ['sellView', 'overviewView', 'modelsView', 'stockView', 'transfersView', 'intakeView', 'purchasingView', 'salesView', 'returnsView', 'attendanceView', 'ordersView', 'reportsView', 'requestsView', 'labelsView', 'printsView', 'cartAside', 'summary', 'syncIssues', 'lastSaleBar', 'lastReturnBar']
+      ['sellView', 'stockView', 'transfersView', 'purchasingView', 'salesView', 'returnsView', 'attendanceView', 'requestsView', 'cartAside', 'summary', 'syncIssues', 'lastSaleBar', 'lastReturnBar']
         .forEach((id) => $(id) && $(id).classList.add('hidden'));
       // And the greeting, which invites a sale this account cannot make. Two different states, two different
       // sentences: a machine that never saw this person online cannot work offline at all, and that is not the same
@@ -407,22 +473,15 @@ window.OFFICE = (function () {
       return;
     }
     try {
-      if (name === 'overview' || name === 'models' || name === 'intake' || name === 'purchasing') await window.PARITY.load(name);
-      else if (name === 'stock') await loadStock();
+      if (name === 'sell') await loadToday();
+      else if (name === 'purchasing') await window.PARITY.load('purchasing');
+      else if (name === 'stock') { await loadStock(); await openStockTab(stockTab); }
       else if (name === 'transfers') await loadTransfers();
-      else if (name === 'sales') await loadSales();
+      else if (name === 'sales') { await loadSales(); await openSalesTab(salesTab); }
       else if (name === 'returns') await loadReturns();
       // One screen for the people and their drawer: the attendance events, then the shifts they opened and closed.
       else if (name === 'attendance') { await loadAttendance(); await loadShifts(); }
-      else if (name === 'reports') {
-        // The same rule the buttons use: the account's own permission set, not a role name.
-        if (!viewAllowed(name, await permissionKeys())) { P.message('الحساب مش مسموح له بالشاشة دي — كلّم الإدارة.', 'error'); setView('sell'); return; }
-        await loadReports();
-      }
-      else if (name === 'orders') await loadOrders();
       else if (name === 'requests') await loadRequests();
-      else if (name === 'labels') await loadLabels();
-      else if (name === 'prints') await loadPrints();
     } catch (error) {
       renderError(name, error);
     }
@@ -779,6 +838,14 @@ window.OFFICE = (function () {
     } catch { /* the mirror is still usable without the flags */ }
     cache.sales = rows;
     $('salesMeta').textContent = `${rows.length} فاتورة · آخر تحديث ${ago(meta.ageMs)}${meta.offline ? ' · بدون إنترنت' : ''}`;
+    // The list is a copy the device keeps, not a live query: say so once, in place, and say when it was last synced.
+    const syncNote = $('salesSyncNote');
+    if (syncNote) {
+      const stale = Boolean(meta.offline) || Number(meta.ageMs || 0) > 10 * 60 * 1000;
+      syncNote.textContent = `${meta.offline ? 'الجهاز مش متصل دلوقتي — القايمة دي نسخة محفوظة' : 'القايمة دي نسخة محفوظة على الجهاز'} · آخر مزامنة ${ago(meta.ageMs)}${stale ? ' · ممكن تكون قديمة، اضغط تحديث' : ''}`;
+      syncNote.style.display = '';
+      syncNote.classList.toggle('warn', stale);
+    }
     const text = ($('salesSearch').value || '').trim().toLowerCase();
     const status = $('salesStatus').value;
     const branchPick = branchAccount ? '' : branchSelector.value;
@@ -1377,16 +1444,6 @@ window.OFFICE = (function () {
     downloadCsv(`biggest-report-${tab}`, REPORT_TABLE[tab].head, body);
   }
 
-  $('reportsTabs').addEventListener('click', (event) => {
-    const button = event.target.closest('[data-report]');
-    if (!button) return;
-    reportTab = button.dataset.report;
-    loadReports(true).catch(() => {});
-  });
-  $('reportsReload').onclick = () => loadReports(true).catch(() => {});
-  $('reportsCsv').onclick = reportCsv;
-  bindFilters('reports', () => loadReports().catch(() => {}));
-
   // --- online orders ---------------------------------------------------------------------
   // The list is the company's orders; the transitions are the API's own function, and it answers with the reason
   // when this account may not make one. The buttons are offered to whoever holds the orders key — the office decides
@@ -1721,18 +1778,10 @@ window.OFFICE = (function () {
     } catch (error) { P.message(error.message || 'تعذر حفظ الطابعة.', 'error'); }
   }
 
-  $('ordersReload').onclick = () => loadOrders().catch(() => {});
-  $('ordersList').addEventListener('click', (event) => {
-    const sheet = event.target.closest('[data-order-print]');
-    if (sheet) { void printOrderSheet((cache.orders || []).find((row) => row.id === sheet.dataset.orderPrint)); return; }
-    const button = event.target.closest('[data-order]');
-    if (button) changeOrderStatus(button.dataset.order, button.dataset.status);
-  });
-  $('ordersSearch').addEventListener('input', () => { if (cache.orders) loadOrders().catch(() => {}); });
-  $('ordersStatus').addEventListener('change', () => { if (cache.orders) loadOrders().catch(() => {}); });
+  // The online orders and the reports screens left this program, so their wiring left with them: every handler below
+  // belongs to a screen that is still on the nav.
   $('requestsReload').onclick = () => loadRequests().catch(() => {});
   $('printsReload').onclick = () => loadPrints(true).catch(() => {});
-  $('reportsPrint').onclick = () => { printReport().catch((error) => P.message(error.message || 'تعذر طباعة التقرير.', 'error')); };
   $('labelsReload').onclick = () => loadLabels(true).catch(() => {});
   $('labelsSearch').addEventListener('input', () => { clearTimeout(labelSearchTimer); labelSearchTimer = setTimeout(() => { searchLabels().catch(() => {}); }, 250); });
   $('labelsCount').addEventListener('input', renderLabelCount);
