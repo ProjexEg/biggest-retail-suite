@@ -901,10 +901,10 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
 .tpager-size{display:flex;align-items:center;gap:6px;white-space:nowrap}
 .tpager-size select{border:1px solid var(--line);border-radius:7px;padding:4px 6px;font-size:12px;background:#fff;color:var(--ink)}
 /* A table keeps its own scroll box so a long list does not stretch the page; the pager stays in view under it. */
-.table-scroll{max-height:min(56vh,560px)}
+.table-scroll{max-height:min(52vh,520px)}
 @media(max-width:700px){.tpager{padding:8px 10px}.tpager-info{font-size:11px}.table-scroll{max-height:60vh}}
 /* The server-driven tables (ServerTable) keep their pager in view the same way. */
-.srv-table-wrap{max-height:min(56vh,560px);overflow:auto}
+.srv-table-wrap{max-height:min(52vh,520px);overflow:auto}
 /* Compacting the console's big blocks: the header, the stat cards, the panel heads and the empty states.
    Appended overrides only. */
 .admin-content{padding-top:24px}
@@ -917,3 +917,8 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
 .empty-row{min-height:120px}
 .pro-table th{padding:10px 14px}
 .pro-table td{padding:10px 14px}
+/* The collapsed form/panel header button. Appended only. */
+.collapse-toggle{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:8px 12px;font-size:12px;font-weight:600;transition:.15s}
+.collapse-toggle:hover{border-color:#b8cabc;background:#fafcf9}
+.collapse-toggle .chev{transition:transform .18s}
+.collapse-toggle .chev.open{transform:rotate(180deg)}
