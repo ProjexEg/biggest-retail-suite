@@ -207,7 +207,9 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
   // table, filters, sort and page), which showed up as every list in the console costing two round trips instead of one.
   const lastQuery = useRef('');
   useEffect(() => {
-    if (!db) { setLoading(false); return; }
+    // No client yet is not "no rows": the console builds its client a moment after mount, and saying «لا توجد أرصدة»
+    // in that gap is the same lie as asking a question whose scope is not known. Keep saying it is loading.
+    if (!db) { setLoading(true); return; }
     // The scope of the query is not known yet: wait, and keep saying so. Running it here is what made a stock keeper's
     // screen announce «لا توجد أرصدة» for six seconds and then fill in.
     if (!ready) { setLoading(true); return; }
