@@ -13,3 +13,9 @@ export function reportLoadMessage(error: unknown) {
   console.error('[admin] report load failed', error);
   return 'تعذر تحميل التقرير. اضغط تحديث لإعادة المحاولة.';
 }
+
+export function isProductSalesResult(value: any): boolean {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+    && !!value.totals && typeof value.totals === 'object'
+    && Array.isArray(value.columns) && Array.isArray(value.rows);
+}

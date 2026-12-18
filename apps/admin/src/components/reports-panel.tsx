@@ -5,6 +5,7 @@ import { Download, RefreshCw } from 'lucide-react';
 import { Panel } from './dashboard-panels';
 import { isOverviewResult, reportLoadMessage } from '@/lib/report-loading';
 import { fmt, fmtMoney } from '@/lib/format';
+import ProductSalesPanel from './product-sales-panel';
 
 const money = (minor: unknown) => fmtMoney(minor);
 const num = (n: unknown) => fmt(Number(n || 0));
@@ -17,7 +18,7 @@ function download(name: string, header: string[], rows: unknown[][]) {
   const a = document.createElement('a'); a.href = url; a.download = `${name}-${cairoToday()}.csv`; a.click(); URL.revokeObjectURL(url);
 }
 
-type Tab = 'sales' | 'attendance' | 'expenses';
+type Tab = 'sales' | 'products' | 'attendance' | 'expenses';
 
 export default function ReportsPanel({ db, role, branchId }: { db: any; role: string; branchId?: string | null }) {
   const today = useMemo(cairoToday, []);
@@ -35,10 +36,12 @@ export default function ReportsPanel({ db, role, branchId }: { db: any; role: st
   const [exp, setExp] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [tick, setTick] = useState(0);
 
   useEffect(() => { if (db && canPickBranch) db.from('branches').select('id,name').eq('active', true).order('name').then((r: any) => setBranches((r.data || []).filter((b: any) => !onlyBranch || b.id === onlyBranch))); }, [db, canPickBranch, onlyBranch]);
 
   const load = useCallback(async () => {
+    if (tab === 'products') return;
     setLoading(true); setError('');
     const args = { p_from: from, p_to: to, p_branch: branch || null };
     try {
@@ -56,7 +59,7 @@ export default function ReportsPanel({ db, role, branchId }: { db: any; role: st
   }, [db, tab, from, to, branch]);
   useEffect(() => { void load(); }, [load]);
 
-  const tabs: [Tab, string][] = [['sales', 'المبيعات والأرباح'], ['attendance', 'الحضور والنقاط'], ['expenses', 'المصروفات']];
+  const tabs: [Tab, string][] = [['sales', 'المبيعات والأرباح'], ['products', 'مبيعات الأصناف'], ['attendance', 'الحضور والنقاط'], ['expenses', 'المصروفات']];
   const expTotal = exp.reduce((n, r) => n + Number(r.total_minor || 0), 0);
 
   return (
@@ -66,7 +69,7 @@ export default function ReportsPanel({ db, role, branchId }: { db: any; role: st
         <label className="srv-filter"><span>من</span><input type="date" lang="ar-EG" dir="rtl" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="srv-filter"><span>إلى</span><input type="date" lang="ar-EG" dir="rtl" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></label>
         {canPickBranch && <label className="srv-filter"><span>الفرع</span><select value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">كل الفروع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
-        <button type="button" className="secondary-action" onClick={load} disabled={loading}><RefreshCw size={14} /> تحديث</button>
+        <button type="button" className="secondary-action" onClick={() => (tab === 'products' ? setTick((value) => value + 1) : load())} disabled={loading}><RefreshCw size={14} /> تحديث</button>
       </div>
       {error && <div className="inline-error" role="alert">{error}</div>}
       {loading && <div className="loading-line"><span />جارٍ حساب التقرير…</div>}
@@ -90,6 +93,8 @@ export default function ReportsPanel({ db, role, branchId }: { db: any; role: st
           </Panel>
         </>
       )}
+
+      {tab === 'products' && <ProductSalesPanel key={tick} db={db} from={from} to={to} branch={branch} canExport={canExport} />}
 
       {tab === 'attendance' && (
         <Panel title="تقرير الحضور والنقاط" sub="أيام الحضور والتأخير والانصراف المبكر والغياب وصافي النقاط (يشمل التصحيحات والتسويات)" tools={canExport && <button type="button" className="secondary-action" onClick={() => download('attendance-report', ['الموظف', 'الفرع', 'أيام الحضور', 'تأخير', 'انصراف مبكر', 'إضافي', 'غياب بدون عذر', 'غياب بعذر/عطلة', 'النقاط'], att.map((r) => [r.full_name, r.branch_name, r.days_present, r.late_count, r.early_leave_count, r.overtime_count, r.unexcused_absences, r.excused_absences, Number(r.points)]))}><Download size={14} /> CSV</button>}>

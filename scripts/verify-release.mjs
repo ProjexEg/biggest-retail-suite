@@ -93,6 +93,8 @@ const numbers = migrationFiles.map(name => Number(name.slice(0, 4)));
 // 0180 and 0181 do not exist: the print-log work was written as 0180/0181, but the live database had already applied it
 // as 0183, so commit 5e45e35 renumbered those files to 0183/0184/0185 - names only, no SQL changed.
 // 0209 and 0210 belong to the database agent's batch and are not in this clone yet.
+// On the release branch the held numbers are back: 0214, 0215, 0216 and 0217 all exist there, so nothing between 0212
+// and 0217 is a gap and the list stays as it was. Naming them held here would hide a real gap later.
 const DELIBERATE_GAPS = new Set([180, 181]);
 const HELD_ELSEWHERE = new Set([209, 210]);
 // The release range starts here. Everything below it is history: those files were applied long ago and some numbers were
