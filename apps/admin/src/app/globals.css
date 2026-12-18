@@ -598,7 +598,7 @@ input[aria-invalid="true"]{border-color:#a33d37}
 .receipt-preview-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px;margin-top:14px}
 @media (max-width:900px){.receipt-preview-grid{grid-template-columns:1fr}}
 .receipt-preview{width:100%;border:1px solid #dfe6e0;border-radius:10px;background:#fff}
-.receipt-preview.a4{height:520px}
+.receipt-preview.a4{height:760px}
 .receipt-preview.roll{height:520px;max-width:340px;margin-inline:auto;display:block}
 .danger-zone{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #e6cdc7;background:#fdf5f3;border-radius:10px;padding:10px 12px;margin-top:4px}
 .danger-zone b{display:block;color:#8a3a2e}

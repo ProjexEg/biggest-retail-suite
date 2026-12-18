@@ -60,8 +60,8 @@ export default function ReceiptDesignPanel({ db, notify }: { db: any; notify: (m
     {error && <div className="notice error" role="alert">{error}</div>}
     {loading ? <div className="loading-line"><span />جارٍ تحميل التصميم…</div> : <>
       <div className="form-grid">
-        <label className="form-field"><span>السطر اللي فوق الشعار (اختياري)</span><input value={design.header || ''} maxLength={80} placeholder="مثال: BIGGEST — ملابس رجالي بمقاسات كبيرة" onChange={(e) => setDesign({ ...design, header: e.target.value })} /></label>
-        <label className="form-field"><span>السطر اللي تحت الإجمالي (اختياري)</span><input value={design.footer || ''} maxLength={120} placeholder="مثال: شكرًا لزيارتك — الاستبدال خلال ١٤ يومًا بالفاتورة" onChange={(e) => setDesign({ ...design, footer: e.target.value })} /></label>
+        <label className="form-field"><span>السطر اللي فوق الشعار (اختياري)</span><input value={design.header || ''} maxLength={80} placeholder="BIGGEST - ملابس رجالي بمقاسات كبيرة" onChange={(e) => setDesign({ ...design, header: e.target.value })} /></label>
+        <label className="form-field"><span>السطر اللي تحت الإجمالي (اختياري)</span><input value={design.footer || ''} maxLength={120} placeholder="مثال: شكرًا لزيارتك — الاستبدال خلال 14 يومًا بالفاتورة" onChange={(e) => setDesign({ ...design, footer: e.target.value })} /></label>
         <label className="form-field"><span>وزن الخط</span><select value={design.weight || 'medium'} onChange={(e) => setDesign({ ...design, weight: e.target.value as ReceiptDesign['weight'] })}>
           <option value="normal">عادي</option><option value="medium">متوسط</option><option value="bold">عريض</option>
         </select></label>
