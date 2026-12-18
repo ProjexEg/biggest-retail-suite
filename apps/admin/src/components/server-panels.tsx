@@ -697,7 +697,12 @@ export function SyncConflictsPanel({ db, role }: { db: any; role: string }) {
  * status ok / failed / restore_tested. Anything else in this table came from the demo seed
  * and must never be read as backup history.
  */
-const isDemoBackup = (r: any) => !String(r?.backup_path || '').toLowerCase().endsWith('.enc');
+// A row is a real backup when the server agent reported it: a path, a status the agent writes, and either the encrypted
+// envelope it produces (.enc) or a restore that was actually verified. The test used to be "the path ends in .enc", so
+// tonight's real manual dump - written by hand, restored and verified - was labelled demo data, which is worse than an
+// empty panel: it told the reader a true backup was a fake one. Rows the old seed wrote have neither marker.
+const isDemoBackup = (r: any) => !(Boolean(r?.backup_path) && ['ok', 'failed', 'restore_tested'].includes(String(r?.status || ''))
+  && (Boolean(r?.verified_restore_at) || String(r.backup_path).toLowerCase().endsWith('.enc')));
 
 export function BackupRunsPanel({ db, role }: { db: any; role: string }) {
   if (!['super_admin', 'admin'].includes(role)) return null;
@@ -710,7 +715,7 @@ export function BackupRunsPanel({ db, role }: { db: any; role: string }) {
   ];
   return (
     <Panel title="النسخ الاحتياطي للسيرفر المحلي" sub="كل نسخة يبلّغ عنها السيرفر المحلي (بعد فك تشفيرها وفحص بنيتها). غياب نسخة ناجحة 36 ساعة يرسل تنبيهًا حرجًا. الصفوف المعلّمة «بيانات تجريبية» ليست نسخًا حقيقية.">
-      <ServerTable db={db} table="backup_runs" select="id,started_at,finished_at,status,backup_path,bytes,error" columns={columns}
+      <ServerTable db={db} table="backup_runs" select="id,started_at,finished_at,status,backup_path,bytes,error,verified_restore_at" columns={columns}
         filters={[{ key: 'status', label: 'النتيجة', kind: 'select', column: 'status', options: [{ value: 'ok', label: 'نجحت' }, { value: 'failed', label: 'فشلت' }, { value: 'restore_tested', label: 'استعادة تجريبية' }] }, { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'started_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'started_at' }]}
         defaultSort={{ column: 'started_at', asc: false }} emptyTitle="لم يصل أي إبلاغ نسخ بعد" emptyHint="فعّل «الإبلاغ للسحابة» في إعدادات السيرفر المحلي ووضع BACKUP_REPORT_TOKEN في الـ API." />
     </Panel>
