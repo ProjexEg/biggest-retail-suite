@@ -41,7 +41,7 @@ export function CollectionRatingsAdmin({ db }: { db: any }) {
       {summary.map((row) => <tr key={row.category_id}><td>{row.name}</td><td>{Number(row.rating_count)}</td><td>{row.rating_avg == null ? '—' : Number(row.rating_avg).toFixed(1)}</td><td>{Number(row.hidden_count)}</td></tr>)}
     </tbody></table></div>}
     {!error && !summary.length && <p className="form-hint">لا توجد تجميعات بعد.</p>}
-    {ratings.length > 0 && <div style={{ marginTop: 12 }}>
+    {ratings.length > 0 && <div className="mt-12">
       <b style={{ fontSize: 13 }}>آخر التقييمات</b>
       <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0 0', display: 'grid', gap: 8 }}>
         {ratings.map((row) => <li key={row.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', borderTop: '1px solid #eee', paddingTop: 8 }}>

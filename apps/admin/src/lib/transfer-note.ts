@@ -4,6 +4,7 @@
  * to match the paper against the screen when the goods arrive.
  */
 import { printHtml } from './invoice-document';
+import { fmt, fmtLongDateTime } from '@/lib/format';
 export type TransferNoteLine = { sku?: string | null; name?: string | null; size?: string | null; color?: string | null; sent?: number | null; received?: number | null };
 export type TransferNote = {
   documentNo: string;
@@ -22,8 +23,8 @@ export const TRANSFER_STATUS_AR: Record<string, string> = {
 const statusAr = (v?: string | null) => TRANSFER_STATUS_AR[String(v || '')] || String(v || '—');
 
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
-const num = (v: unknown) => new Intl.NumberFormat('ar-EG').format(Number(v || 0));
-const date = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+const num = (v: unknown) => fmt(v);
+const date = (v: unknown) => fmtLongDateTime(v);
 
 export function transferNoteHtml(note: TransferNote, companyName = 'إذن تحويل مخزني'): string {
   const totalSent = note.lines.reduce((sum, line) => sum + Number(line.sent || 0), 0);

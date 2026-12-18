@@ -1,3 +1,4 @@
+import { fmtLongDateTime } from '@/lib/format';
 /**
  * Invoice in the two papers the shops actually use: A4 for the customer file and the 80mm receipt
  * the POS already prints. Same numbers, same order, one source so they can never disagree.
@@ -19,7 +20,7 @@ const money = (minor: unknown) => {
   // Western digits with the currency kept on the same line: what the store shows customers, and no bidi surprises.
   return `<span class="money" dir="rtl">${text} ج.م</span>`;
 };
-const date = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+const date = (v: unknown) => fmtLongDateTime(v);
 
 export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
   const rows = inv.lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(l.sku || '—')}</td><td>${esc(l.name || '—')}</td><td class="c">${esc(l.size || '—')}</td><td class="c">${esc(l.color || '—')}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(l.unitPriceMinor)}</td><td class="c b">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');

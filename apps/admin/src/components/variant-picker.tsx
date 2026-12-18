@@ -98,8 +98,8 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
               {!loading && !error && !debounced.trim() && <div className="empty-row"><small>اكتب كود الصنف أو اسم الموديل لعرض النتائج</small></div>}
               {!loading && !error && !!debounced.trim() && rows.length === 0 && <div className="empty-row"><small>لا توجد أصناف مطابقة</small></div>}
               {loading && <div className="loading-line"><span />جارٍ البحث…</div>}
-              {more && !loading && <button type="button" className="table-action" style={{ width: '100%' }} onClick={() => void loadMore()}>تحميل المزيد</button>}
-              <button type="button" className="table-action" style={{ width: '100%' }} onClick={() => setOpen(false)}>إغلاق</button>
+              {more && !loading && <button type="button" className="table-action w-full" onClick={() => void loadMore()}>تحميل المزيد</button>}
+              <button type="button" className="table-action w-full" onClick={() => setOpen(false)}>إغلاق</button>
             </div>
           )}
         </>
