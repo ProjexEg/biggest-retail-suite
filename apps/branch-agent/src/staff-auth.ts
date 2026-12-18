@@ -54,11 +54,14 @@ export function rememberCredential(staff: StaffIdentity, password: string) {
   const salt = crypto.randomBytes(16).toString('hex');
   const iterations = 16384;
   const hash = hashPassword(password, salt, iterations);
-  db.prepare(`insert into staff_credentials(user_id,email,display_name,role,branch_id,password_hash,salt,iterations,verified_at)
-    values(?,?,?,?,?,?,?,?,?)
+  // The matrix travels with the credential: an offline sign-in has no other way to know what this person may do,
+  // and a session with no keys is a session that can do nothing.
+  db.prepare(`insert into staff_credentials(user_id,email,display_name,role,branch_id,password_hash,salt,iterations,verified_at,permissions)
+    values(?,?,?,?,?,?,?,?,?,?)
     on conflict(user_id) do update set email=excluded.email,display_name=excluded.display_name,role=excluded.role,
-      branch_id=excluded.branch_id,password_hash=excluded.password_hash,salt=excluded.salt,iterations=excluded.iterations,verified_at=excluded.verified_at`)
-    .run(staff.userId, staff.email.toLowerCase(), staff.displayName, staff.role, staff.branchId, hash, salt, iterations, new Date().toISOString());
+      branch_id=excluded.branch_id,password_hash=excluded.password_hash,salt=excluded.salt,iterations=excluded.iterations,
+      verified_at=excluded.verified_at,permissions=excluded.permissions`)
+    .run(staff.userId, staff.email.toLowerCase(), staff.displayName, staff.role, staff.branchId, hash, salt, iterations, new Date().toISOString(), JSON.stringify(staff.permissions || []));
 }
 
 export type CachedCredential = StaffIdentity & { credentialAgeDays?: number; credentialExpired?: boolean };
@@ -74,7 +77,9 @@ export function verifyCachedCredential(email: string, password: string): CachedC
   const candidate = Buffer.from(hashPassword(password, row.salt, Number(row.iterations)), 'hex');
   const expected = Buffer.from(row.password_hash, 'hex');
   if (candidate.length !== expected.length || !crypto.timingSafeEqual(candidate, expected)) return null;
-  const identity: StaffIdentity = { userId: row.user_id, email: row.email, displayName: row.display_name, role: row.role, branchId: row.branch_id, companyId: null };
+  let permissions: string[] = [];
+  try { permissions = JSON.parse(row.permissions || '[]'); } catch { permissions = []; }
+  const identity: StaffIdentity = { userId: row.user_id, email: row.email, displayName: row.display_name, role: row.role, branchId: row.branch_id, companyId: null, permissions };
   const verifiedAt = Date.parse(row.verified_at || '');
   const ageDays = Number.isFinite(verifiedAt) ? (Date.now() - verifiedAt) / 86_400_000 : null;
   if (ageDays !== null && ageDays > offlineDays()) {

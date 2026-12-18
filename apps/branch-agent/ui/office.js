@@ -142,7 +142,12 @@ window.OFFICE = (function () {
     // Land on a screen this account may open. The till used to open on the selling screen for everybody, so a stock
     // keeper or an accountant could ring a sale the matrix never gave them.
     const open = [...document.querySelectorAll('[data-view]')].filter((button) => !button.classList.contains('hidden')).map((button) => button.dataset.view);
-    if (open.length && !open.includes(view)) setView(open.includes('overview') ? 'overview' : open[0]);
+    if (!open.length) {
+      // A matrix with nothing in it opens nothing. Saying so beats leaving the selling screen on the glass for an
+      // account the office never gave a key.
+      $('sellView').classList.add('hidden');
+      P.message('الحساب ده مالوش صلاحيات على الجهاز ده — الإدارة تمنحه الصلاحية.', 'error');
+    } else if (!open.includes(view)) setView(open.includes('overview') ? 'overview' : open[0]);
     hideAuth();
     await refreshSummaryQuiet();
     await loadView(view);
@@ -317,7 +322,9 @@ window.OFFICE = (function () {
     return permissionCache;
   }
   function allowedWith(keys, prefix) {
-    if (!keys.size) return true; // no matrix read (offline start): keep what the person had
+    // An empty matrix is not permission for everything: it is an account with no keys, or a session that never
+    // read them. The offline credential carries the matrix now, so a real account always arrives with its keys.
+    if (!keys.size) return false;
     if (!prefix) return true;
     for (const key of keys) if (key === prefix || key.startsWith(`${prefix}.`)) return true;
     return false;
@@ -340,7 +347,6 @@ window.OFFICE = (function () {
     if (roles && !roles.includes(String(session?.staff?.role || ''))) return false;
     // A matrix that was never read is not permission for every screen: the role's own list is the bound, and a screen
     // nobody's role names stays closed until a key says otherwise.
-    if (!keys.size) return roles ? roles.includes(String(session?.staff?.role || '')) : true;
     return allowedWith(keys, VIEW_PERMISSIONS[name]);
   }
   let permissionRun = 0;

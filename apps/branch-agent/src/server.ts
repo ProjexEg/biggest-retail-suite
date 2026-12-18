@@ -153,7 +153,9 @@ const staffOf = (req: express.Request) => (req as any).staff as StaffSession | u
  */
 function mayTakeReturn(staff: { permissions?: string[] }): boolean {
   const held = staff.permissions;
-  if (!Array.isArray(held) || held.length === 0) return true;
+  // No matrix is not permission: it is an account the office gave no keys to, or a session that never read them.
+  // The credential carries the matrix now, so an offline sign-in arrives with its real keys.
+  if (!Array.isArray(held) || held.length === 0) return false;
   return held.includes('sales.return');
 }
 
