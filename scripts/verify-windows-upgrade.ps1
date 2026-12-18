@@ -15,6 +15,10 @@ if ($App -eq 'branch') {
 # hand: a hardcoded tag breaks the check the moment that release is deleted, and the failure then looks like a broken
 # installer rather than a missing download.
 $previousTag = $null
+# The tag this build will publish as, derived from the installer it was given: "previous" must be a different version,
+# or the check installs the new build over itself and proves a reinstall instead of an upgrade.
+$builtVersion = ([regex]::Match((Split-Path $Installer -Leaf), 'Setup\.(\d+\.\d+\.\d+)\.exe')).Groups[1].Value
+$currentTag = if ($builtVersion) { "$tagPrefix$builtVersion" } else { '' }
 $dir = Join-Path $env:ProgramFiles $name
 $installerPath = (Resolve-Path $Installer).Path
 function Invoke-Setup([string]$File) {
@@ -28,6 +32,7 @@ try {
   New-Item -ItemType Directory -Force -Path $prevDir | Out-Null
   $candidates = @(gh release list --limit 60 --json tagName --jq '.[].tagName' | Where-Object { $_ -like "$tagPrefix*" })
   foreach ($candidate in $candidates) {
+    if ($currentTag -and $candidate -like "$currentTag*") { continue }
     gh release download $candidate --pattern '*Setup*.exe' --dir $prevDir --clobber 2>$null
     if ($LASTEXITCODE -eq 0) { $previousTag = $candidate; break }
   }
