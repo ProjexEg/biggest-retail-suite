@@ -26,6 +26,9 @@ export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: an
   const [branches, setBranches] = useState<{ value: string; label: string; online?: boolean }[]>([]);
   // The return window the office set, printed on both papers from that one setting instead of a number in the code.
   const [returnWindowDays, setReturnWindowDays] = useState<number | null>(null);
+  // One design for every branch: the office edits it once and every till and every invoice follows it.
+  const [receiptDesign, setReceiptDesign] = useState<any>(null);
+  useEffect(() => { db.rpc('receipt_design').then((r: any) => { const raw = r?.data; try { setReceiptDesign(raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null); } catch { setReceiptDesign(null); } }).catch(() => setReceiptDesign(null)); }, [db]);
   useEffect(() => { db.rpc('get_setting', { p_key: 'returns.window_days' }).then((r: any) => { const n = Number(r?.data); setReturnWindowDays(Number.isFinite(n) && n >= 0 ? n : 14); }).catch(() => setReturnWindowDays(null)); }, [db]);
 
   const [open, setOpen] = useState<any>(null);
@@ -41,7 +44,7 @@ export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: an
       setPrintNote(`الفاتورة دي اتطبعت ${res.data.printed} مرة، والحد المسموح ${res.data.limit}. لو محتاج نسخة تانية كلّم مدير النظام.`);
       return;
     }
-    printInvoice({ ...invoiceFrom(row, branchInfo), returnWindowDays }, undefined, kind);
+    printInvoice({ ...invoiceFrom(row, branchInfo), returnWindowDays }, undefined, kind, receiptDesign);
   }
   // A printed invoice is recorded like every other document: the log says who printed it, when, and whether this copy is
   // the first or a repeat, so a reprint can be told apart from the original.

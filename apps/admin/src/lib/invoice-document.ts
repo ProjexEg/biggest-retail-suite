@@ -1,3 +1,4 @@
+import { dateTimeText } from './dates';
 import { BRAND_LOGO_DATA_URI, BRAND_LOGO_WIDTH, BRAND_LOGO_HEIGHT } from './brand-logo';
 
 /**
@@ -23,7 +24,7 @@ const money = (minor: unknown) => {
   // Western digits with the currency kept on the same line: what the store shows customers, and no bidi surprises.
   return `<span class="money" dir="rtl">${text} ج.م</span>`;
 };
-const date = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+const date = (v: unknown) => dateTimeText(v);
 /** The return window the office set, on the last line of the footer of both papers. Absent when the setting is not known. */
 const windowLine = (inv: Invoice): string => {
   const days = Number(inv.returnWindowDays);
@@ -61,7 +62,31 @@ const priceCell = (l: InvoiceLine): string => {
   return off > 0 ? `${price}<span class="line-off">خصم ${money(off)}</span>` : price;
 };
 
-export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
+
+/** The office's receipt design. One document for every branch; the branch details still come from the sale. */
+export type ReceiptDesign = { header?: string; footer?: string; logo?: boolean; weight?: 'normal' | 'medium' | 'bold'; marginMm?: number; showCashier?: boolean };
+
+/**
+ * The design is applied to the finished document rather than threaded through both templates: a header line after
+ * <body>, a footer line before </body>, the weight and the side margin on the body, and the logo dropped when the
+ * office turns it off. That keeps one place that knows what a design does, for A4 and for the 80mm roll alike.
+ */
+function applyDesign(html: string, design?: ReceiptDesign): string {
+  if (!design) return html;
+  const weight = design.weight === 'bold' ? 600 : design.weight === 'normal' ? 400 : 500;
+  const margin = Number.isFinite(Number(design.marginMm)) ? Math.max(0, Math.min(20, Number(design.marginMm))) : 6;
+  const css = `body{font-weight:${weight};padding-inline:${margin}mm}.receipt-head{font-weight:600;text-align:center;margin:0 0 6px}.receipt-foot{text-align:center;font-size:10px;color:#444;margin-top:10px}${design.logo === false ? '.brand-logo{display:none}' : ''}`;
+  let out = html.replace('</style>', css + '</style>');
+  if (design.header && design.header.trim()) out = out.replace('<body>', `<body><div class="receipt-head">${esc(design.header.trim())}</div>`);
+  if (design.footer && design.footer.trim()) out = out.replace('</body>', `<div class="receipt-foot">${esc(design.footer.trim())}</div></body>`);
+  return out;
+}
+
+export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST', design?: ReceiptDesign): string {
+  return applyDesign(invoiceHtmlBase(inv, companyName), design);
+}
+
+function invoiceHtmlBase(inv: Invoice, companyName = 'BIGGEST'): string {
   const totals = discountTotals(inv);
   const rows = inv.lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(l.sku || '—')}</td><td>${esc(l.name || '—')}</td><td class="c">${esc(l.size || '—')}</td><td class="c">${esc(l.color || '—')}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c price">${priceCell(l)}</td><td class="c b">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(inv.invoiceNo)}</title><style>
@@ -124,7 +149,11 @@ export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST'): string {
   </body></html>`;
 }
 
-export function invoiceReceiptHtml(inv: Invoice, companyName = 'BIGGEST'): string {
+export function invoiceReceiptHtml(inv: Invoice, companyName = 'BIGGEST', design?: ReceiptDesign): string {
+  return applyDesign(invoiceReceiptBase(inv, companyName), design);
+}
+
+function invoiceReceiptBase(inv: Invoice, companyName = 'BIGGEST'): string {
   const totals = discountTotals(inv);
   const rows = inv.lines.map((l) => `<tr><td class="l"><span class="mono">${esc(l.sku || '')}</span><br><span class="sm">${esc(l.name || '')}${l.size ? ` · مقاس <span dir="ltr">${esc(l.size)}</span>` : ''}${l.color ? ' · ' + esc(l.color) : ''}</span>${beforePrice(l) ? `<br><span class="sm before">قبل الخصم ${money(beforePrice(l))}</span>` : ''}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(inv.invoiceNo)}</title><style>
@@ -181,6 +210,6 @@ export function printHtml(html: string, format: DocumentFormat = 'a4') {
   return true;
 }
 
-export function printInvoice(inv: Invoice, companyName?: string, format: DocumentFormat = 'a4') {
-  return printHtml(format === 'receipt' ? invoiceReceiptHtml(inv, companyName) : invoiceHtml(inv, companyName), format);
+export function printInvoice(inv: Invoice, companyName?: string, format: DocumentFormat = 'a4', design?: ReceiptDesign) {
+  return printHtml(format === 'receipt' ? invoiceReceiptHtml(inv, companyName, design) : invoiceHtml(inv, companyName, design), format);
 }
