@@ -171,7 +171,11 @@ app.get('/v1/auth/session', async (req, res) => {
     const device = await ensureDeviceRegistered(session);
     if (device.registered) void refreshMirror(session, { force: true }).catch(() => null);
   }
-  res.json({ staff: session.staff, expiresAt: session.expiresAt, offline: session.offline, cloud: supabaseReady(), device: deviceStatus() });
+  // Whether this PC can sign this person in with no internet. A machine that never saw them online cannot, and the
+  // screen has to say that rather than show an empty menu that looks like a broken program.
+  let credentialCached = false;
+  try { credentialCached = hasCachedCredential(session.staff.email); } catch { credentialCached = false; }
+  res.json({ staff: session.staff, expiresAt: session.expiresAt, offline: session.offline, credentialCached, cloud: supabaseReady(), device: deviceStatus() });
 });
 
 // --- The website's own data, read with the signed-in person's token ---------------------

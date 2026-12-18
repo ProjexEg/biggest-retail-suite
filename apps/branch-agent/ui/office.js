@@ -7,7 +7,7 @@ window.OFFICE = (function () {
   const SESSION_KEY = 'biggest.branch.session';
 
   const MODULES = {
-    sell: { eyebrow: 'BRANCH POS', title: 'مساء الخير، نبدأ البيع؟', hint: 'امسح باركود القطعة أو ابحث بالاسم أو كود الموديل أو SKU.' },
+    sell: { eyebrow: 'BRANCH POS', title: greeting(), hint: 'امسح باركود القطعة أو ابحث بالاسم أو كود الموديل أو SKU.' },
     overview: { eyebrow: 'OVERVIEW', title: 'نظرة عامة', hint: 'اللي مستني شغل على الجهاز ده: التحويلات والطلبات والمزامنة.' },
     models: { eyebrow: 'CATALOGUE', title: 'المنتجات والصور', hint: 'كتالوج الفرع: المنتج ومقاساته وسعره ورصيده.' },
     intake: { eyebrow: 'GOODS IN', title: 'إدخال البضائع', hint: 'استلام من مورد بمستند وتكلفة وحدة — نفس المستند اللي بيتسجل على الموقع.' },
@@ -68,6 +68,12 @@ window.OFFICE = (function () {
   let context = null;
   let view = 'sell';
   const cache = {};
+  // The greeting follows the clock on this machine, in the shop's own time: a shop at five in the morning is not
+  // having an evening. Split at noon, which is how the language does it.
+  function greeting() {
+    const hour = new Date().getHours();
+    return hour >= 4 && hour < 12 ? 'صباح الخير، نبدأ البيع؟' : 'مساء الخير، نبدأ البيع؟';
+  }
 
   const api = (path, options) => P.request(path, options);
 
@@ -382,7 +388,16 @@ window.OFFICE = (function () {
       // account may not work, and leaving them on the glass is a till that looks open.
       ['sellView', 'overviewView', 'modelsView', 'stockView', 'transfersView', 'intakeView', 'purchasingView', 'salesView', 'returnsView', 'attendanceView', 'ordersView', 'reportsView', 'requestsView', 'labelsView', 'printsView', 'cartAside', 'summary', 'syncIssues', 'lastSaleBar', 'lastReturnBar']
         .forEach((id) => $(id) && $(id).classList.add('hidden'));
-      P.message('الحساب ده مالوش صلاحيات على الجهاز ده — الإدارة تمنحه الصلاحية.', 'error');
+      // And the greeting, which invites a sale this account cannot make. Two different states, two different
+      // sentences: a machine that never saw this person online cannot work offline at all, and that is not the same
+      // as an account the office gave no keys.
+      let cached = true;
+      try { const info = await api('/v1/auth/session'); cached = info.credentialCached !== false; } catch { cached = true; }
+      const title = cached ? 'الحساب ده مالوش صلاحيات على الجهاز ده' : 'الجهاز ده محتاج دخول واحد والإنترنت شغال';
+      const hint = cached ? 'الإدارة تمنح الصلاحية من لوحة الإدارة، وبعدها الشاشات تفتح.' : 'بعد أول دخول والنت متصل، البرنامج يشتغل من غير نت. كلّم الإدارة لو محتاج صلاحية.';
+      if ($('pageTitle')) $('pageTitle').textContent = title;
+      if ($('pageHint')) $('pageHint').textContent = hint;
+      P.message(`${title} — ${hint}`, 'error');
       return;
     }
     try {
@@ -414,7 +429,10 @@ window.OFFICE = (function () {
     // unreachable cloud looked like "nothing here" on one screen and "needs internet" on the next.
     if (!target) { P.message(offlineSentence(error), 'error'); return; }
     const offline = error.status === 503 || error.code === 'CLOUD_OFFLINE' || error.code === 'CLOUD_UNREACHABLE';
-    $(target).innerHTML = `<tr><td colspan="9"><div class="empty"><b>${offline ? 'الشاشة دي تحتاج إنترنت' : 'تعذر تحميل البيانات'}</b>${esc(error.message || '')}<br><button class="btn small" style="margin-top:9px" onclick="window.OFFICE.reload('${name}')">إعادة المحاولة</button></div></td></tr>`;
+    // The reason leads when there is one: "this screen needs internet" alone tells a cashier nothing about whether
+    // the device holds the rows or not. The server's own sentence says which of the two it is.
+    const headline = offline ? (error.message || 'الشاشة دي تحتاج إنترنت') : 'تعذر تحميل البيانات';
+    $(target).innerHTML = `<tr><td colspan="9"><div class="empty"><b>${esc(headline)}</b><br><button class="btn small" style="margin-top:9px" onclick="window.OFFICE.reload('${name}')">إعادة المحاولة</button></div></td></tr>`;
   }
 
   // --- stock -----------------------------------------------------------------------------
