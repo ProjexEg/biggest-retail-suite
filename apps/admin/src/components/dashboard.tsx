@@ -9,7 +9,7 @@ import { withoutOnlineBranch } from '@/lib/branches';
 import {
   Activity, Clipboard, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUpFromLine, BarChart3, Bell, Boxes, CalendarClock,
   Check, ChevronDown, CircleHelp, ClipboardCheck, Clock3, Command, FileBarChart, FileText, Filter, Gauge,
-  LayoutDashboard, LogOut, Menu, Package, Plus, RefreshCw, Search, Settings, ShieldCheck, ShoppingBag,
+  LayoutDashboard, LogOut, Menu, Package, Plus, Printer, RefreshCw, Search, Settings, ShieldCheck, ShoppingBag,
   ShoppingCart, Star, Store, Trash2, Truck, Users, Wallet, Wifi, WifiOff, X
 } from 'lucide-react';
 import { getSupabase, getSupabaseConfigStatus } from '@/lib/supabase';
@@ -105,7 +105,7 @@ const ProviderUsagePanel=screen(()=>import('./provider-usage-panel').then(m=>m.d
 const ReportsPanel=screen(()=>import('./reports-panel').then(m=>m.default));
 
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
-type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'account_permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications'|'store_insights'|'provider_usage';
+type ModuleKey = 'overview'|'models'|'labels'|'prints'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'account_permissions'|'audit'|'settings'|'approvals'|'team_admin'|'system_admin'|'attendance_ops'|'notifications'|'store_insights'|'provider_usage';
 // The storefront module shows the real editor, not a door to it.
 const StorefrontSettingsPage = dynamic(() => import('@/app/storefront/page'), { ssr: false, loading: () => <div className="loading-line"><span/>جارٍ تحميل إدارة المتجر…</div> });
 
@@ -137,7 +137,8 @@ const nav: NavItem2[] = [
       { key: 'team_admin', label: 'الموظفون والحضور (إدارة)', roles: ['super_admin', 'admin'] },
       { key: 'quotas', label: 'حصص البيع دون اتصال', roles: ['super_admin', 'admin'] },
     ] },
-  { key: 'attendance', label: 'الحضور والوردية', icon: CalendarClock, group: 'الفريق', roles: ['super_admin', 'admin', 'branch', 'stock_keeper'],
+  { key: 'prints', label: 'سجل الطباعة', icon: Printer, group: 'البيع', roles: ['super_admin','admin','branch','stock_keeper'] },
+  { key: 'attendance', label: 'الحضور والورديات', icon: CalendarClock, group: 'الفريق', roles: ['super_admin', 'admin', 'branch', 'stock_keeper'],
     children: [
       { key: 'shifts', label: 'ورديات الكاشير', roles: ['super_admin', 'admin'] },
       { key: 'attendance_ops', label: 'الحضور والإجازات', roles: ['super_admin', 'admin', 'branch'] },
@@ -214,6 +215,7 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
  customers:{title:'ملفات العملاء',description:'ملف موحد يعتمد رقم الهاتف بعد تطبيعه لتقليل التكرار.',code:'CUSTOMER RELATIONSHIP'},
  branches:{title:'الفروع والموظفون',description:'الفروع والأجهزة والمستخدمون وأدوار الوصول.',code:'BRANCHES & TEAM'},
  quotas:{title:'تجهيز مخزون الفروع دون اتصال',description:'تحديد كمية آمنة لكل جهاز فرع ومدة صلاحية البيع دون إنترنت.',code:'OFFLINE PROVISIONING'},
+ prints:{title:'سجل الطباعة',description:'كل مستند طُبع من أجهزة الفروع: الفاتورة والجهاز ووقت الطباعة وحالتها.',code:'PRINT LOG'},
  attendance:{title:'الحضور والانصراف',description:'أحداث الحضور واحتساب النقاط وفق قواعد الجدول.',code:'ATTENDANCE'},
  shifts:{title:'ورديات الكاشير',description:'رصيد افتتاحي ومبيعات نقدية وإغلاق ومراجعة الفروقات.',code:'CASHIER SHIFTS'},
  finance:{title:'الخزائن والمصروفات',description:'متابعة الخزائن والحركات المالية والمصروفات المسجلة.',code:'CASH & EXPENSES'},
@@ -350,7 +352,7 @@ export default function Dashboard(){
         account_permissions:async()=>({data:[],error:null}),
         permissions:()=>db.from('permission_grants').select('id,permission,scope,status,reason,remaining_uses,expires_at,created_at,requester:profiles!permission_grants_requested_by_fkey(full_name),approver:profiles!permission_grants_approved_by_fkey(full_name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(250),
         audit:()=>db.from('audit_logs').select('id,action,entity,entity_id,created_at,profiles(full_name),before_data,after_data').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(300),
-        approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:async()=>({data:[]}),system_admin:async()=>({data:[]}),
+        prints:async()=>({data:[]}),approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:async()=>({data:[]}),system_admin:async()=>({data:[]}),
         settings:()=>db.from('settings_versions').select('id,key,value,version,change_level,created_at,profiles(full_name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(300),
       };
       const serverDriven=['quotas','attendance','permissions','settings','overview','sales','orders','customers','audit','notifications','attendance_ops','stock','transfers','finance','shifts','returns','reports','intake','store_insights','provider_usage'];const result=serverDriven.includes(active)?{data:[],error:null}:await jobs[active]();if(result.error)throw new Error(result.error.message);setRows(result.data||[]);if(active==='models')setModelCount(result.count??0);

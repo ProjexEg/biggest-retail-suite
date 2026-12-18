@@ -510,6 +510,29 @@ export function ExpensesTable({ db, companyId, refreshKey, branches, role }: { d
     searchColumns={['category', 'description']} searchPlaceholder="تصنيف أو بيان…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="expenses" canExport={ADMIN_ROLES.includes(role)} emptyTitle="لا توجد مصروفات" />;
 }
 
+export function PrintLogTable({ db, refreshKey }: { db: any; refreshKey: number }) {
+  // The table carries no company column of its own: its row policy follows the sale, and the sale's own policy already
+  // narrows a branch account to its branch, so the scope comes from the database rather than a filter here.
+  // The till keeps a log of every document it printed, and the office could not see it from the website at all. Same
+  // rows, same columns, so the two surfaces show the same thing.
+  const columns: Col[] = [
+    { key: 'when', header: 'الوقت', sort: 'printed_at', render: (r) => when(r.printed_at), exportValue: (r) => r.printed_at },
+    { key: 'invoice', header: 'الفاتورة', render: (r) => <b className="code-text">{dash(r.sales?.invoice_no)}</b>, exportValue: (r) => r.sales?.invoice_no },
+    { key: 'branch', header: 'الفرع', render: (r) => dash(r.sales?.branches?.name), exportValue: (r) => r.sales?.branches?.name },
+    { key: 'device', header: 'الجهاز', render: (r) => dash(r.device_id), exportValue: (r) => r.device_id },
+    { key: 'copy', header: 'نسخة', sort: 'copy_number', render: (r) => Number(r.copy_number || 1), exportValue: (r) => r.copy_number },
+    { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <span className={`state ${r.status === 'printed' ? 'green' : r.status === 'failed' ? 'red' : 'amber'}`}>{r.status === 'printed' ? 'تمت الطباعة' : r.status === 'failed' ? 'فشلت' : 'في الانتظار'}</span>, exportValue: (r) => r.status },
+  ];
+  const filters: FilterDef[] = [
+    { key: 'status', label: 'الحالة', kind: 'select', column: 'status', options: [{ value: 'queued', label: 'في الانتظار' }, { value: 'printed', label: 'تمت الطباعة' }, { value: 'failed', label: 'فشلت' }] },
+    { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'printed_at' },
+    { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'printed_at' },
+  ];
+  return <ServerTable db={db} table="invoice_print_logs" select="id,sale_id,device_id,copy_number,printed_at,status,sales(invoice_no,branch_id,branches(name))"
+    base={[]} columns={columns} filters={filters} searchColumns={['device_id']} searchPlaceholder="الجهاز…"
+    defaultSort={{ column: 'printed_at', asc: false }} refreshKey={refreshKey} exportName="print-log" canExport emptyTitle="لا توجد عمليات طباعة" />;
+}
+
 export function ReturnsTable({ db, refreshKey, role }: { db: any; refreshKey: number; role: string }) {
   // Returns from every branch used to arrive in one list with nothing but the الفرع column to tell them apart, while
   // the invoices screen already let the office narrow to one branch. Same picker, same shape.
