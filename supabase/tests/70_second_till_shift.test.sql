@@ -9,6 +9,16 @@ select t.logout();
 select t.ok(exists (select 1 from pg_trigger where tgname = 'cash_shift_one_a_day_guard' and not tgisinternal),
   'the guard trigger exists on the shifts table');
 
+-- 0256: the guard runs as its owner with a pinned search path, so the row it looks for is seen whoever fires it.
+-- (No logged-in caller can reach this table directly - `authenticated` holds SELECT only - so the refusal has to be
+-- guaranteed by the function's own rights, not by the caller's.)
+select t.ok((select prosecdef from pg_proc where proname = 'cash_shift_one_a_day_guard'),
+  'the guard runs as its owner, not as the caller');
+
+select t.ok((select coalesce(array_to_string(proconfig, ','), '') from pg_proc where proname = 'cash_shift_one_a_day_guard')
+            like '%search_path=public, pg_temp%',
+  'the guard pins its search path');
+
 -- The branch opens its shift for the day, from the office's own machine.
 insert into public.cash_shifts(id, branch_id, device_id, cashier_id, opened_at, opening_cash_minor)
 select '00000000-0000-4000-8000-00000000a001'::uuid, b.id, 'office', p.id, timestamptz '2026-12-19 09:00:00+02', 10000
