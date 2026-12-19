@@ -219,16 +219,18 @@ export function CustomersPanel({ db, companyId, role }: { db: any; companyId: st
     setCreate(false); setForm({ name: '', phone: '', governorate: '' }); setRefresh((n) => n + 1);
   }
 
+  // The stored value is an English key; the column reads Arabic. An unknown key still shows itself rather than vanishing.
+  const customerSource = (value: unknown) => { const key = String(value || '').trim().toLowerCase(); const labels: Record<string, string> = { admin: 'لوحة الإدارة', store: 'المتجر', pos: 'نقطة البيع', online: 'الأونلاين', branch: 'الفرع', website: 'الموقع', import: 'استيراد', whatsapp: 'واتساب' }; return labels[key] || (key ? String(value) : ''); };
   const columns: Col[] = [
     { key: 'name', header: 'الاسم', sort: 'name', render: (r) => <b className="clamp-cell" title={r.name}>{r.name}</b>, exportValue: (r) => r.name },
     { key: 'phone', header: 'الهاتف', render: (r) => <span dir="ltr" className="code-text">{r.phone_normalized}</span>, exportValue: (r) => r.phone_normalized },
     { key: 'gov', header: 'المحافظة', sort: 'governorate', render: (r) => dash(r.governorate), exportValue: (r) => r.governorate },
-    { key: 'src', header: 'المصدر', sort: 'source', render: (r) => dash(r.source), exportValue: (r) => r.source },
+    { key: 'src', header: 'المصدر', sort: 'source', render: (r) => dash(customerSource(r.source)), exportValue: (r) => customerSource(r.source) },
     { key: 'created', header: 'تاريخ التسجيل', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
   ];
   const filters: FilterDef[] = [
     { key: 'gov', label: 'المحافظة', kind: 'text', column: 'governorate' },
-    { key: 'src', label: 'المصدر', kind: 'select', column: 'source', options: [{ value: 'admin', label: 'لوحة الإدارة' }, { value: 'store', label: 'المتجر' }, { value: 'pos', label: 'نقطة البيع' }] },
+    { key: 'src', label: 'المصدر', kind: 'select', column: 'source', options: [{ value: 'admin', label: 'لوحة الإدارة' }, { value: 'store', label: 'المتجر' }, { value: 'pos', label: 'نقطة البيع' }, { value: 'online', label: 'الأونلاين' }, { value: 'branch', label: 'الفرع' }, { value: 'website', label: 'الموقع' }, { value: 'import', label: 'استيراد' }] },
     { key: 'from', label: 'سُجّل من', kind: 'date_from', column: 'created_at' },
     { key: 'to', label: 'سُجّل حتى', kind: 'date_to', column: 'created_at' },
   ];
