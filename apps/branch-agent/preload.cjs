@@ -5,7 +5,7 @@ contextBridge.exposeInMainWorld('branchConfig', Object.freeze({
   apiBase: (() => { const arg = process.argv.find((value) => value.startsWith('--branch-api=')); return arg ? arg.slice('--branch-api='.length) : ''; })(),
   request: (path, options = {}) => ipcRenderer.invoke('branch:request', {
     path,
-    method: options.method === 'POST' ? 'POST' : 'GET',
+    method: String(options.method || 'GET').toUpperCase(),
     body: options.body ?? null,
   }),
   setSession: (token) => ipcRenderer.invoke('branch:session', token),

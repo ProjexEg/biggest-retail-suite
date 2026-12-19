@@ -134,7 +134,10 @@ ipcMain.handle('branch:request', async (event, input) => {
       return { ok: false, status: 403, data: { error: 'UNTRUSTED_RENDERER' } };
     }
     const pathValue = typeof input?.path === 'string' ? input.path : '';
-    const method = input?.method === 'POST' ? 'POST' : 'GET';
+    // The preload used to turn every method that was not POST into GET, so a DELETE arrived at the service as a read.
+    // Whatever the page asks for now has to be one of the two the allowlist below is written for.
+    const method = String(input?.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'POST') return { ok: false, status: 405, data: { error: 'METHOD_NOT_ALLOWED', message: 'الطريقة دي مش مسموحة على الخدمة المحلية.' } };
     if (!pathValue.startsWith('/v1/') || pathValue.length > 500 || !isAllowedLocalPath(pathValue, method)) {
       return { ok: false, status: 400, data: { error: 'LOCAL_ROUTE_NOT_ALLOWED', message: 'المسار المطلوب غير مسموح.' } };
     }
@@ -411,6 +414,33 @@ ipcMain.handle('settings:pick-folder', async (event) => {
   const result = await dialog.showOpenDialog(settingsWin, { properties: ['openDirectory', 'createDirectory'] });
   return result.canceled ? null : result.filePaths[0];
 });
+/** Ask the local service something on the settings screen's behalf. The page has no token and no route to the
+ *  service, so these two calls went to handlers that did not exist: the printer card stayed empty and the test-print
+ *  button disabled itself, printed nothing and re-enabled without a word. */
+async function callLocalService(pathname, method = 'GET') {
+  const response = await fetch(new URL(pathname, api), {
+    method,
+    headers: { 'content-type': 'application/json', 'x-branch-token': process.env.BRANCH_LOCAL_TOKEN },
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = await response.json().catch(() => ({}));
+  return { ok: response.ok, status: response.status, data };
+}
+ipcMain.handle('settings:print-status', async (event) => {
+  if (!settingsSenderOk(event)) return { ok: false, error: 'UNTRUSTED_RENDERER' };
+  try {
+    const result = await callLocalService('/v1/print/status');
+    if (!result.ok) return { ok: false, error: 'تعذر قراءة حالة الطابعة من الخدمة المحلية.' };
+    return { ok: true, status: result.data };
+  } catch { return { ok: false, error: 'الخدمة المحلية مش شغالة.' }; }
+});
+ipcMain.handle('settings:test-print', async (event) => {
+  if (!settingsSenderOk(event)) return { ok: false, error: 'UNTRUSTED_RENDERER' };
+  try {
+    const result = await callLocalService('/v1/print/test', 'POST');
+    return result.ok ? { ok: true, result: result.data } : { ok: false, error: result.data?.message || 'فشلت الطباعة التجريبية.' };
+  } catch { return { ok: false, error: 'الخدمة المحلية مش شغالة.' }; }
+});
 ipcMain.handle('settings:relaunch', (event) => { if (!settingsSenderOk(event)) return; app.relaunch(); quitting = true; app.exit(0); });
 // The admin screen had no way in: nothing called openSettings(). A gear in the till's header and a
 // menu accelerator (Ctrl+Shift+S) open it; the screen itself still asks for the admin PIN.
@@ -443,6 +473,13 @@ function createWindow() {
   win.webContents.on('will-navigate', (event, url) => { if (!url.startsWith('file://')) event.preventDefault(); });
 }
 
+// Two copies of the program - the installed one and a standalone build, or a double click on the icon - both open the
+// same database and both bind port 4317, and the second one loses that race after it has already started writing.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => { showWindow(); });
+}
 app.whenReady().then(async () => {
   applyPendingDataMove();
   settingsStore.applyToEnv(currentSettings);

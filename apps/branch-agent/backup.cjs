@@ -53,7 +53,12 @@ function buildEnvelope({ snapshotPath, settings, counts, appVersion, now = new D
 
 /** Read and validate a backup file. Throws an Arabic message for anything it will not accept. */
 function readBackup(filePath, { appVersion, currentBranchId } = {}) {
-  const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  let text;
+  try { text = fs.readFileSync(filePath, 'utf8'); }
+  catch { throw new Error('مش قادر أفتح الملف — تأكد إنه موجود ومش مفتوح في برنامج تاني.'); }
+  let parsed;
+  try { parsed = JSON.parse(text); }
+  catch { throw new Error('الملف ده مش نسخة احتياطية صالحة — محتواه مش مقروء.'); }
   if (parsed?.format !== BACKUP_FORMAT) throw new Error('الملف ده مش نسخة احتياطية من برنامج الفرع.');
   if (!parsed.files?.['branch.sqlite']) throw new Error('الملف مفيهوش قاعدة بيانات.');
   if (checksumOf(metaOf(parsed), parsed.files) !== parsed.checksum) throw new Error('الملف تالف أو متعدَّل — رفضت تحميله.');
