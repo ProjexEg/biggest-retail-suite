@@ -202,7 +202,14 @@ function Inbox({ db, profile, notify }: Props) {
           <button className="secondary-action" disabled={busy} onClick={() => decide(r.id, false)}>رفض</button></span>])} />
     </Box>}
     <Box title="طلب تصريح جديد" sub="للعمليات التي يحددها السوبر أدمن كـ «تتطلب تصريحًا».">
-      <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void run(() => db.rpc('request_permission', { p_permission: form.permission.trim(), p_scope: form.scope.trim(), p_reason: form.reason.trim() }), 'تم إرسال الطلب', async () => { setForm({ permission: '', scope: '', reason: '' }); await load(); }); }}>
+      <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void run(() => db.rpc('request_permission', { p_permission: form.permission.trim(), p_scope: form.scope.trim(), p_reason: form.reason.trim() }), 'تم إرسال الطلب، وهو في قائمة اللي مستني قرار', async () => { setForm({ permission: '', scope: '', reason: '' }); await load(); }, async (id) => {
+        // The request has to be in the list the super admin reads, in the state «مستني».
+        const { row, error } = await readBack(db, 'permission_grants', { id: String(id ?? '') }, 'id,status,permission');
+        if (error) return UNCONFIRMED;
+        if (!row) return 'الطلب مش موجود بعد الإرسال. ' + MISSING_ROW;
+        if (row.status !== 'pending') return `الطلب اتحفظ بحالة «${row.status}» مش «مستني». حدّث الصفحة وتحقق.`;
+        return null;
+      }); }}>
         <label className="form-field"><span>العملية المطلوب تصريحها</span><select required value={form.permission} onChange={(e) => setForm({ ...form, permission: e.target.value })}><option value="">اختر العملية</option>{groupedPermissions(requestable).map(({group,keys}) => <optgroup key={group} label={group}>{keys.map(key => <option key={key} value={key}>{permissionLabel(key)}</option>)}</optgroup>)}</select></label>
         <label className="form-field"><span>النطاق</span><input required value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })} /></label>
         <label className="form-field"><span>السبب</span><input required minLength={5} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></label>

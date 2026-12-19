@@ -60,9 +60,17 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
   }, [db, profile.id, refresh]);
   const punch = async (eventType: 'clock_in' | 'clock_out') => {
     setBusy(true);
+    // A punch that left no event row is a day the office does not see: read the row the function returned.
     await call(eventType === 'clock_in' ? 'تم تسجيل حضورك.' : 'تم تسجيل انصرافك.', () => db.rpc('record_attendance', {
       p_employee: profile.id, p_event_type: eventType, p_occurred_at: new Date().toISOString(), p_clock_source: 'admin-web',
-    }));
+    }), undefined, async (id) => {
+      if (!id) return MISSING_ROW;
+      const { row, error } = await readBack(db, 'attendance_events', { id: String(id) }, 'id,event_type,employee_id');
+      if (error) return UNCONFIRMED;
+      if (!row) return 'حدث الحضور مش موجود بعد التسجيل. ' + MISSING_ROW;
+      if (row.event_type !== eventType) return 'الحدث اتحفظ بنوع مختلف. حدّث الصفحة وتحقق من سجل اليوم.';
+      return null;
+    });
     setBusy(false);
   };
   const time = (iso?: string) => fmtTime(iso);
@@ -78,12 +86,28 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
   }, [db, profile.branch_id, refresh]);
   const openDay = async () => {
     setBusy(true);
-    await call('تم فتح يوم الفرع.', () => db.rpc('console_open_cash_shift', { p_branch: profile.branch_id, p_opening_cash_minor: 0, p_cashier: null, p_device_id: 'admin-web' }));
+    await call('تم فتح يوم الفرع.', () => db.rpc('console_open_cash_shift', { p_branch: profile.branch_id, p_opening_cash_minor: 0, p_cashier: null, p_device_id: 'admin-web' }), undefined, async (id) => {
+      // The day is a cash shift row that has to be open on this branch: without it the till refuses a return.
+      if (!id) return MISSING_ROW;
+      const { row, error } = await readBack(db, 'cash_shifts', { id: String(id) }, 'id,branch_id,closed_at');
+      if (error) return UNCONFIRMED;
+      if (!row) return 'يوم الفرع مش مفتوح: مفيش وردية. ' + MISSING_ROW;
+      if (row.closed_at) return 'الوردية اتقفلت بعد الفتح مباشرة. حدّث الصفحة وتحقق.';
+      if (row.branch_id !== profile.branch_id) return 'الوردية اتفتحت على فرع تاني. حدّث الصفحة وتحقق.';
+      return null;
+    });
     setBusy(false);
   };
   const closeDay = async () => {
     setBusy(true);
-    await call('تم إغلاق يوم الفرع.', () => db.rpc('close_cash_shift', { p_actual_cash_minor: 0, p_device_id: 'admin-web' }));
+    await call('تم إغلاق يوم الفرع.', () => db.rpc('close_cash_shift', { p_actual_cash_minor: 0, p_device_id: 'admin-web' }), undefined, async () => {
+      // A closed day is a shift row with a closing time: read it, because a return rung after this needs it closed.
+      const { row, error } = await readBack(db, 'cash_shifts', { branch_id: profile.branch_id ?? '' }, 'id,closed_at', { column: 'opened_at', ascending: false });
+      if (error) return UNCONFIRMED;
+      if (!row) return 'مفيش وردية على الفرع بعد الإغلاق. حدّث الصفحة وتحقق.';
+      if (!row.closed_at) return 'الوردية لسه مفتوحة بعد طلب الإغلاق. حدّث الصفحة وتحقق.';
+      return null;
+    });
     setBusy(false);
   };
   return <div className="att-ops-top">

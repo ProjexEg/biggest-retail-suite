@@ -12,7 +12,7 @@ import {
   Truck, Users, Wallet, X,
 } from 'lucide-react';
 import { fmtMoney, fmtDateTime } from '@/lib/format';
-import { readBack, UNCONFIRMED } from '@/lib/read-back';
+import { readBack, MISSING_ROW, UNCONFIRMED } from '@/lib/read-back';
 
  type Setter<T> = Dispatch<SetStateAction<T>>;
  type LocationOption = { id: string; name: string; kind?: string };
@@ -587,10 +587,14 @@ export function PermissionRequest({ db, profile }: { db: any; profile: any }) {
     if (!permission) { setError('اختر الصلاحية المطلوبة أولًا.'); return; }
     if (reason.trim().length < 8) { setError('اكتب سببًا واضحًا (8 أحرف على الأقل) حتى يفهم المدير لماذا تحتاجها.'); return; }
     setBusy(true);
-    const { error: err } = await db.rpc('request_permission', { p_permission: permission, p_scope: scope, p_reason: reason.trim() });
+    const { data: grantId, error: err } = await db.rpc('request_permission', { p_permission: permission, p_scope: scope, p_reason: reason.trim() });
+    if (err) { setBusy(false); setError(err.message || 'تعذر إرسال الطلب.'); return; }
+    const { row: request, error: readError } = await readBack(db, 'permission_grants', { id: String(grantId ?? '') }, 'id,permission,status');
     setBusy(false);
-    if (err) { setError(err.message || 'تعذر إرسال الطلب.'); return; }
-    setNote('تم إرسال الطلب. سيظهر للمدير في شاشة الصلاحيات والموافقات.');
+    if (readError) { setError(UNCONFIRMED); return; }
+    if (!request) { setError('الطلب مش موجود بعد الإرسال. ' + MISSING_ROW); return; }
+    if (request.status !== 'pending') { setError(`الطلب اتحفظ بحالة «${request.status}» مش «مستني». حدّث الصفحة وتحقق.`); return; }
+    setNote(`تم إرسال الطلب، وهو مستني موافقة المدير. سيظهر في شاشة الصلاحيات والموافقات.`);
     setPermission(''); setReason('');
     load();
   };

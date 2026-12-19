@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { ArrowRight, Check, Clock3, Eye, RefreshCw, Save, ShieldCheck, Store, UserPlus, X } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
 import { changedFields, fieldList, sameText } from '@/lib/row-verify';
+import { readBack, UNCONFIRMED } from '@/lib/read-back';
 import { fmtDateTime } from '@/lib/format';
 import { ProductImportPanel } from '@/components/product-import-panel';
 import { MarketingEditor, NavigationEditor, SeoEditor, SizeGuideEditor, ThemeEditor } from '@/components/storefront-editors';
@@ -502,7 +503,13 @@ function StoreStockPolicy({ db, companyId, notify }: { db: any; companyId: strin
       const minutes = holdUnit === 'days' ? Number(holdValue) * 1440 : holdUnit === 'hours' ? Number(holdValue) * 60 : Number(holdValue);
       const { error: holdError } = await db.rpc('set_order_hold_policy', { p_mode: holdMode, p_minutes: holdMode === 'timed' ? Math.round(minutes || 0) : null });
       if (holdError) { setError(holdError.message.includes('GRANT_REQUIRED') ? 'تغيير سياسة الحجز عملية حساسة وتحتاج تصريحًا من السوبر أدمن.' : holdError.message); return; }
-      notify('تم حفظ إعداد مخزون المتجر وسياسة حجز الطلبات');
+      // Two settings were written in a row, so both rows are read: the mode decides which stock the shop sells from,
+      // and a save that landed half way leaves the shop selling from a source nobody chose.
+      const { row: policyRow, error: policyRead } = await readBack(db, 'inventory_policy', { company_id: companyId }, 'mode,included_locations,allow_preorder,hide_unavailable');
+      if (policyRead) { setError(UNCONFIRMED); return; }
+      if (!policyRow) { setError('إعداد مخزون المتجر مش محفوظ: مفيش صف للشركة. أعد المحاولة.'); return; }
+      if (Number(policyRow.mode) !== Number(mode)) { setError(`مصدر المخزون اتحفظ ${policyRow.mode} مش ${mode}. حدّث الصفحة وتحقق.`); return; }
+      notify(`تم حفظ إعداد مخزون المتجر (الوضع ${policyRow.mode}) وسياسة حجز الطلبات`);
     } finally { setBusy(false); }
   }
   const onlineLocations = locs.filter((l) => l.kind === 'online');

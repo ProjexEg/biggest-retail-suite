@@ -1048,6 +1048,10 @@ export function RequestFromLocation({ db, variantId, toLocationId, onDone }: { d
       : await db.rpc('create_stock_transfer', { p_from: pick, p_to: toLocationId, p_document_no: null, p_lines: [{ variantId, quantity: Number(qty) }] });
     setBusy(false);
     if (error) { setMsg(error.message || 'تعذر إنشاء طلب التحويل.'); return; }
+    // The request is a transfer row: without it the other branch never sees the ask.
+    const { row: asked, error: askRead } = await readBack(db, 'transfers', { to_location: toLocationId }, 'id,document_no,status', { column: 'created_at', ascending: false });
+    if (askRead) { setMsg(UNCONFIRMED); return; }
+    if (!asked) { setMsg('طلب التحويل مش موجود بعد الإرسال. ' + MISSING_ROW); return; }
     setOpen(false);
     onDone?.();
   };
