@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 671 سطر في السجل / 670 ملف في الشجرة — اتراجع كامل: 31 ملف · جزئي: 3 ملفات · خارج المراجعة سطر بسطر: 2 (مكتبة QR وملف SQLite ثنائي) · فاضل: 635 ملف.**
+**الإجمالي: 671 سطر في السجل / 670 ملف في الشجرة — اتراجع كامل: 36 ملف · جزئي: 3 ملفات · خارج المراجعة سطر بسطر: 2 (مكتبة QR وملف SQLite ثنائي) · فاضل: 630 ملف.**
 
 > تصحيح (19 ديسمبر، 12:10): الرقم اللي كان مكتوب هنا قبل كده («100 ملف اتراجع كامل / 567 فاضل») مكانش مطابق لسطور الجدول — العدّ الصح من السجل نفسه هو 30 كامل. الرقم القديم كان متوارث في الهيدر من غير ما يتحسب من الصفوف.
 
@@ -42,10 +42,10 @@
 | `apps/branch-agent/src/backup.ts` | 122 | ✅ اتراجع كامل — سليم (نسخة + تصدير الـoutbox، تشفير اختياري، تقليم بالعمر مع الاحتفاظ بآخر ٣) |
 | `apps/branch-agent/src/heartbeat.ts` | 111 | ✅ اتراجع كامل — سليم (بيقول الإعدادات اللي بيتطبقها ومصدرها، والتوكن المرفوض بيتسقط عشان يتسجل من جديد) |
 | `apps/branch-agent/src/provision.ts` | 107 | ✅ اتراجع كامل — سليم (الحزمة مش بتاخد هوية الجهاز المُصدِّر، والمخزون بيتحفظ لو الجهاز باع قبل كده) |
-| `apps/branch-agent/ui/labels.js` | 104 | ⬜ لسه |
+| `apps/branch-agent/ui/labels.js` | 104 | ✅ اتراجع كامل — سليم. كل نص مهرّب · مقاس الصفحة من القالب بيتحوّل بـ`Number` فمفيش حقن CSS · QR/باركود بيتولّدوا كصور data-URL محليًا (نافذة الطباعة مالهاش سكربت) · أي فشل في التوليد بيرجع `null` والملصق بيتطبع من غير الصورة بدل ما يفشل · سعر صفر مش بيطبع سطر سعر |
 | `apps/branch-agent/src/oplog.ts` | 89 | ✅ اتراجع كامل — سليم (بيتكتب وبيتflush قبل العملية، ودوران الملف) |
 | `apps/branch-agent/src/staff-auth.test.ts` | 88 | ⬜ لسه |
-| `apps/branch-agent/standalone/main.cjs` | 80 | ⬜ لسه |
+| `apps/branch-agent/standalone/main.cjs` | 87 | ✅ اتراجع كامل — **عيب اتصلح**: «إعادة تشغيل الخدمة» من التراي كان بيقتل العملية القديمة ويبدأ جديدة في نفس الضغطة، وهاندلر الخروج بتاع القديمة كان بيفتح رسالة خطأ «توقفت خدمة الفرع» فوق خدمة شغالة. بقى بيتأكد إن العملية اللي خرجت هي الحالية (`child !== proc`) قبل ما يبلّغ. مفيش تيست: ده main process بتاع Electron والـharness مابيشغّلوش — اتأكدت بـ`node --check` وبالقراءة |
 | `apps/branch-agent/backup.cjs` | 79 | ⬜ لسه |
 | `apps/branch-agent/src/sync-contract.test.ts` | 79 | ⬜ لسه |
 | `apps/branch-agent/package.json` | 77 | ⬜ لسه |
@@ -53,7 +53,7 @@
 | `apps/branch-agent/src/mirror-queries.test.ts` | 77 | ⬜ لسه |
 | `apps/branch-agent/src/config.ts` | 68 | ✅ اتراجع كامل — سليم |
 | `apps/branch-agent/src/quota-branch.test.ts` | 66 | ⬜ لسه |
-| `apps/branch-agent/ui/permit.js` | 65 | ⬜ لسه |
+| `apps/branch-agent/ui/permit.js` | 65 | ✅ اتراجع كامل — سليم. إذن التحويل A4: كل القيم مهرّبة، نفس تنسيق التاريخ واللوجو بتاع الفاتورة، عمود «ملاحظة الاستلام» سايبه فاضي عشان يتكتب بالقلم، وإجمالي القطع محسوب من الأسطر |
 | `apps/branch-agent/src/clock.ts` | 58 | ✅ اتراجع كامل — سليم (تصحيح ساعة الجهاز من /health بتاع السيرفر اللي بيتكلم معاه) |
 | `apps/branch-agent/installer.nsh` | 55 | ⬜ لسه |
 | `apps/branch-agent/scripts/raw-print.ps1` | 51 | ⬜ لسه |
@@ -68,11 +68,11 @@
 | `apps/branch-agent/src/mirror-offline.test.ts` | 27 | ⬜ لسه |
 | `apps/branch-agent/ui/icons.js` | 27 | ⬜ لسه |
 | `apps/branch-agent/src/provision-cli.ts` | 26 | ⬜ لسه |
-| `apps/branch-agent/preload.cjs` | 17 | ⬜ لسه |
+| `apps/branch-agent/preload.cjs` | 17 | ✅ اتراجع كامل — سليم. `branchConfig` مجمّد، والطلبات بتمر على `branch:request` في الـmain اللي بيطابقها مع قايمة المسارات المسموحة (`local-allowlist.test.ts` بيحميها) |
 | `apps/branch-agent/src/sync-url.ts` | 17 | ✅ اتراجع كامل — سليم (الـprefix صح للسحابة والـLAN) |
 | `apps/branch-agent/src/sync-signal.ts` | 15 | ✅ اتراجع كامل — سليم |
 | `apps/branch-agent/src/shift-identity.ts` | 13 | ✅ اتراجع كامل — سليم |
-| `apps/branch-agent/preload-settings.cjs` | 12 | ⬜ لسه |
+| `apps/branch-agent/preload-settings.cjs` | 12 | ✅ اتراجع كامل — سليم. جسر الإعدادات كله `invoke` ومجمّد بـ`Object.freeze`، ومفيش أي حاجة بتتعرض للصفحة غير الدوال السبعة |
 | `apps/branch-agent/cloud.config.json` | 5 | ⬜ لسه |
 | `apps/branch-agent/ui/brand-logo.js` | 4 | ⬜ لسه |
 | `apps/branch-agent/assets/fonts/fonts.css` | 3 | ⬜ لسه |
