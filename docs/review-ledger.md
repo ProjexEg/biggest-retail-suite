@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 671 سطر في السجل / 670 ملف في الشجرة — اتراجع كامل: 153 ملف · جزئي: 3 ملفات · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 511 ملف.**
+**الإجمالي: 671 سطر في السجل / 670 ملف في الشجرة — اتراجع كامل: 156 ملف · جزئي: 3 ملفات · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 508 ملف.**
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -115,7 +115,7 @@
 
 ## قاعدة البيانات والميجريشنز والسكربتات
 
-370 ملف / 32,892 سطر — اتراجع كامل: 95 ميجريشن (0167–0260، القائمة تحت).
+370 ملف / 32,892 سطر — اتراجع كامل: 98 ميجريشن (0167–0260، القائمة تحت).
 
 | الملف | سطور | الحالة |
 |---|---:|---|
@@ -241,7 +241,7 @@
 | `supabase/migrations/0114_a_refund_needs_a_cashbox_to_land_in.sql` | 208 | ⬜ لسه |
 | `supabase/migrations/0122_the_dispatcher_links_a_held_return_when_its_sale_arrives.sql` | 203 | ⬜ لسه |
 | `supabase/migrations/0060_order_holds_until_confirmed_or_cancelled.sql` | 197 | ⬜ لسه |
-| `supabase/migrations/0162_replica_retention.sql` | 197 | ⬜ لسه |
+| `supabase/migrations/0162_replica_retention.sql` | 197 | ✅ اتراجع كامل — استبقاء سجل النسخة المتماثلة: الجدول بيتقلّم **تحت** أقدم موضع أكّدته فرع لسه حيّ. الأرضية = الأقل بين (أقدم صف جوّه نافذة السماح ٧ أيام) و(أقدم watermark لعميل متصل خلال ١٤ يوم)، فالhistory الحديث بيفضل حتى لو الكل متزامن. الفرع الساكت أكتر من ١٤ يوم بيتعلّم `requires_resnapshot` ومش بيمنع التقليم. فيه سقف حجم (٢ مليون صف) بيرفع الأرضية ويعلّم اللي تحتها. الحذف بدفعات ١٠ آلاف عشان ما يمسكش قفل طويل، والموضع اللي اتقلّم بيتسجل في `replica_retention.pruned_below_txid` بشكل رتيب (greatest). الجدولين والـ٤ دوال: RLS + سحب الصلاحيات من public/anon/authenticated/service_role (السيرفر بيدخل باتصال Postgres مباشر). pg_cron بيتسجل كل نص ساعة لو موجود، ومحاط بـexception فما بيفشّلش الميجريشن لو مش متاح. **اتأكدت إن 0246 اللي جاي بعدها بيسحب تنفيذ `replica_*` من authenticated كمان** فمفيش ارتداد للصلاحيات |
 | `supabase/tests/50_transfer_sides.test.sql` | 197 | ⬜ لسه |
 | `supabase/migrations/0038_document_numbering.sql` | 194 | ⬜ لسه |
 | `supabase/migrations/0017_biggest_mens_big_tall_storefront.sql` | 193 | ⬜ لسه |
@@ -325,7 +325,7 @@
 | `supabase/migrations/0100_a_rollup_of_on_hand_that_the_movements_keep.sql` | 82 | ⬜ لسه |
 | `supabase/migrations/0117_a_return_cannot_be_rung_against_a_voided_invoice.sql` | 82 | ⬜ لسه |
 | `supabase/migrations/0120_a_return_whose_sale_has_not_arrived_is_held_by_its_invoice_number.sql` | 82 | ⬜ لسه |
-| `supabase/migrations/0161_seed_governance_active_roles.sql` | 81 | ⬜ لسه |
+| `supabase/migrations/0161_seed_governance_active_roles.sql` | 81 | ✅ اتراجع كامل — `seed_company_governance` idempotent (كل الإدخالات `on conflict do nothing`): مصفوفة صلاحيات ٢٠ مفتاح لكل دور (بيتخطى الليبل القديم `branch_manager`)، و١٣ إجراء حساس بمستواه، و١١ إعداد افتراضي بحدوده، و١١ feature flag. بيشيل التلاتة بتوع الحضور (`leave_decide`/`dispute_decide`/`generate_absences`) اللي 0252 بتديهم لشركة موجودة، عشان الشركة الجديدة تاخد نفس المفاتيح |
 | `supabase/migrations/0219_change_log_keeps_fourteen_days.sql` | 81 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0082_return_checks_role_before_the_sale.sql` | 78 | ⬜ لسه |
 | `supabase/migrations/0134_a_shift_can_be_opened_and_the_expiry_can_run_alone.sql` | 77 | ⬜ لسه |
@@ -497,7 +497,7 @@
 | `supabase/migrations/0214_a_draft_belongs_to_the_side_that_wrote_it.sql` | 26 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/ARCHITECTURE.md` | 25 | ⬜ لسه |
 | `scripts/embed-brand-logo.mjs` | 25 | ⬜ لسه |
-| `supabase/migrations/0160_availability_by_location.sql` | 25 | ⬜ لسه |
+| `supabase/migrations/0160_availability_by_location.sql` | 25 | ✅ اتراجع كامل — `branch_availability` بتجمّع حركة المخزون لكل **موقع** (مش لكل فرع) فمخزن وفرع بنفس الـbranch id ما يختلطوش. المخزن الرئيسي مستبعد لغير (super_admin/admin/stock_keeper) — ده تنفيذ قاعدة «المخزن مش باين للفرع». SECURITY DEFINER مقيّدة بالشركة، ممنوحة لـauthenticated بس، وبترجّع الصفوف اللي رصيدها > 0 بس |
 | `docs/CHANGELOG-2.9.3.md` | 24 | ⬜ لسه |
 | `docs/store-insights-provider-usage.md` | 24 | ⬜ لسه |
 | `supabase/migrations/0135_a_price_cannot_sit_below_its_own_sizes.sql` | 24 | ⬜ لسه |
