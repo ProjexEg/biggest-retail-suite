@@ -18,6 +18,7 @@ import { cacheStats, ensurePicture } from './media.js';
 import { buildBundle, importBundle } from './provision.js';
 import { mirrorAge, mirrorRefreshWindowMs, pendingReplayCount, queueTransfer, queueTransferAction, queueWarehouseRequest, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
 import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity, workingBranchId } from './device.js';
+import { shiftIdToUse } from './shift-identity.js';
 import { heartbeatBody, sendHeartbeat, settingsBlock } from './heartbeat.js';
 import { apiUrl, supabaseReady, userAgent } from './config.js';
 import * as oplog from './oplog.js';
@@ -1398,6 +1399,36 @@ async function cloudOpenShift(accessToken: string, branchId: string) {
   } catch { return null; }
 }
 
+/**
+ * Before a close, make sure this till is working under the shift id the office holds. A drawer opened while the line
+ * was down has an id the cloud never saw; the close would be refused as SHIFT_NOT_FOUND and the money would never
+ * reach the office. The local shift - its row, the sales and cash movements that name it, and the events still
+ * queued for it - is re-pointed to the office's own id.
+ */
+async function alignShiftWithCloud(session: StaffSession | null | undefined, localId: string): Promise<string> {
+  const branchId = workingBranchId(session);
+  if (!session?.accessToken || !branchId) return localId;
+  const cloudId = shiftIdToUse(localId, await cloudOpenShift(session.accessToken, branchId));
+  if (cloudId === localId) return localId;
+  const tx = db.transaction(() => {
+    db.prepare('update sales set shift_id=? where shift_id=?').run(cloudId, localId);
+    db.prepare('update cash_movements set shift_id=? where shift_id=?').run(cloudId, localId);
+    // A copy of the office's shift may already be here from an adopted open; the till's own row is the duplicate.
+    if (db.prepare('select id from shifts where id=?').get(cloudId)) db.prepare('delete from shifts where id=?').run(localId);
+    else db.prepare('update shifts set id=? where id=?').run(cloudId, localId);
+    // The office already has this shift, so an open for our own id would only be refused; a queued close must name
+    // the shift that exists.
+    db.prepare("delete from outbox where event_type='shift.opened' and json_extract(payload,'$.shiftId')=? and status in ('pending','failed','blocked')").run(localId);
+    for (const type of ['shift.closed', 'cash.moved']) {
+      const rows = db.prepare("select id,payload from outbox where event_type=? and json_extract(payload,'$.shiftId')=? and status in ('pending','failed','blocked')").all(type, localId) as any[];
+      const upd = db.prepare('update outbox set payload=? where id=?');
+      for (const row of rows) { const payload = JSON.parse(row.payload); payload.shiftId = cloudId; upd.run(JSON.stringify(payload), row.id); }
+    }
+  });
+  tx();
+  return cloudId;
+}
+
 app.post('/v1/shifts/open', async (req, res) => {
   const staff = staffOf(req)?.staff;
   const cashierId = staff?.userId || process.env.BRANCH_CASHIER_ID;
@@ -1414,11 +1445,11 @@ app.post('/v1/shifts/open', async (req, res) => {
   const branchId = workingBranchId(session);
   if (session?.accessToken && branchId) {
     const open = await cloudOpenShift(session.accessToken, branchId);
-    if (open) {
+    if (open && shiftIdToUse('', open)) {
       db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name) values(?,?,?,?,?) on conflict(id) do nothing')
-        .run(String(open.id), open.cashier_id || null, String(open.opened_at), Number(open.opening_cash_minor || 0), null);
+        .run(shiftIdToUse('', open), open.cashier_id || null, String(open.opened_at), Number(open.opening_cash_minor || 0), null);
       return res.status(200).json({
-        id: String(open.id), openedAt: String(open.opened_at), openingCashMinor: Number(open.opening_cash_minor || 0), adopted: true,
+        id: shiftIdToUse('', open), openedAt: String(open.opened_at), openingCashMinor: Number(open.opening_cash_minor || 0), adopted: true,
         message: 'الفرع عنده وردية مفتوحة على جهاز تاني — الجهاز ده بيسجل عليها نفس الوردية. اقفلها من الجهاز اللي فتحها.',
       });
     }
@@ -1428,11 +1459,17 @@ app.post('/v1/shifts/open', async (req, res) => {
   addOutbox('shift.opened',{shiftId:id,cashierId,deviceId:process.env.BRANCH_DEVICE_ID||'device-local',openedAt,openingCashMinor:parsed.data.openingCashMinor});
   res.status(201).json({ id, openedAt, openingCashMinor: parsed.data.openingCashMinor });
 });
-app.post('/v1/shifts/close', (req, res) => {
+app.post('/v1/shifts/close', async (req, res) => {
   const parsed = z.object({ actualCashMinor: z.number().int().nonnegative().max(100000000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_ACTUAL_CASH' });
-  const shift = db.prepare('select * from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
+  let shift = db.prepare('select * from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
   if (!shift) return res.status(409).json({ error: 'NO_OPEN_SHIFT' });
+  // The close has to name the shift the office holds, or it is refused as SHIFT_NOT_FOUND and the drawer's money never
+  // arrives. A till that opened its own while the line was down is re-pointed here, before anything is counted.
+  try {
+    const aligned = await alignShiftWithCloud(staffOf(req), String(shift.id));
+    if (aligned !== shift.id) shift = { ...shift, id: aligned };
+  } catch { /* the line is down: close under our own id, and the queue keeps it until it can be sent */ }
   // Counted by the shift the sale was taken in, not by the clock. Two shifts back to back on one till can
   // overlap in the same second, and a time window would then tell this drawer it took money it never took.
   // Rows written before sales carried a shift id keep the old time rule so an upgrade does not lose them.
