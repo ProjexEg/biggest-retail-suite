@@ -768,13 +768,15 @@ export function BackupRunsPanel({ db, role }: { db: any; role: string }) {
 }
 
 /* ---------------------------------------------------- Intake / model pager */
+// The intake statuses a document can hold, in Arabic; an unexpected value still shows itself.
+const INTAKE_STATUS: Record<string, string> = { draft: 'مسودة', posted: 'معتمد', void: 'ملغي', cancelled: 'ملغى', pending: 'بانتظار الاعتماد' };
 export function IntakeTable({ db, companyId, locations, refreshKey, role }: { db: any; companyId: string; locations: { id: string; name: string }[]; refreshKey: number; role: string }) {
   const columns: Col[] = [
     { key: 'doc', header: 'رقم المستند', sort: 'document_no', render: (r) => <b className="code-text">{r.document_no}</b>, exportValue: (r) => r.document_no },
     { key: 'loc', header: 'الموقع', render: (r) => dash(r.locations?.name), exportValue: (r) => r.locations?.name },
     { key: 'lines', header: 'الأصناف', render: (r) => { const lines = r.stock_intake_lines || []; const pieces = lines.reduce((n: number, l: any) => n + Number(l.quantity || 0), 0); const full = lines.map((l: any) => `${l.variants?.sku || ''} × ${l.quantity}`); const shown = full.slice(0, 3); return <span className="line-summary" title={full.join('، ')}><b>{lines.length ? `${lines.length} صنف · ${pieces} قطعة` : '—'}</b>{shown.length > 0 && <small>{shown.join('، ')}{full.length > shown.length ? ` … +${full.length - shown.length}` : ''}</small>}</span>; }, exportValue: (r) => (r.stock_intake_lines || []).map((l: any) => `${l.variants?.sku} x ${l.quantity}`).join(' | ') },
     { key: 'qty', header: 'إجمالي القطع', render: (r) => <b>{(r.stock_intake_lines || []).reduce((n: number, l: any) => n + Number(l.quantity || 0), 0)}</b>, exportValue: (r) => (r.stock_intake_lines || []).reduce((n: number, l: any) => n + Number(l.quantity || 0), 0) },
-    { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <span className={`state ${r.status === 'posted' ? 'green' : 'grey'}`}>{r.status === 'posted' ? 'معتمد' : dash(r.status)}</span>, exportValue: (r) => r.status },
+    { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <span className={`state ${r.status === 'posted' ? 'green' : 'grey'}`}>{INTAKE_STATUS[r.status] || dash(r.status)}</span>, exportValue: (r) => r.status },
     { key: 'date', header: 'التاريخ', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
   ];
   return <ServerTable db={db} table="stock_intakes" select="id,document_no,status,created_at,location_id,locations(name),stock_intake_lines(quantity,variants(sku,size,color_name))" base={[['company_id', 'eq', companyId]]}
