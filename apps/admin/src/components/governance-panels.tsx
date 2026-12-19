@@ -817,7 +817,15 @@ function Devices({ db, profile, notify }: Props) {
     const res = await db.rpc('register_sync_device', { p_device_id: f.deviceId.trim(), p_branch: f.branch, p_token_hash: await sha256Hex(token) });
     if (!res.error) setIssued(token);
     return res;
-  }, 'تم تسجيل الجهاز', load);
+  }, 'تم تسجيل الجهاز', load, async () => {
+    // The token is shown once, so the row has to be there and active before the screen hands it over.
+    const { row, error } = await readBack(db, 'sync_devices', { id: f.deviceId.trim() }, 'id,branch_id,active');
+    if (error) return UNCONFIRMED;
+    if (!row) return 'الجهاز مش موجود بعد التسجيل. أعد المحاولة، والرمز اللي ظهر مش صالح.';
+    if (row.active === false) return 'الجهاز اتسجل موقوف. حدّث الصفحة وتحقق قبل ما تدّي الرمز لأحد.';
+    if (row.branch_id !== f.branch) return 'الجهاز اتسجل على فرع تاني. حدّث الصفحة وتحقق قبل ما تدّي الرمز لأحد.';
+    return null;
+  });
   return <Box title="أجهزة الفروع (المزامنة)" sub="الرمز السري يظهر مرة واحدة فقط ويُخزن في القاعدة كبصمة SHA-256؛ لا يمكن استرجاعه لاحقًا. الأجهزة المعلّمة «بيانات تجريبية» أنشأها العرض التجريبي ولم تتصل من فرع حقيقي.">
     <ErrorLine text={err} />
     <ServerTable db={db} table="sync_devices_safe" select="id,branch_id,last_cursor,last_seen_at,active" base={[['company_id', 'eq', profile.company_id]]}

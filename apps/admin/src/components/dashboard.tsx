@@ -315,6 +315,9 @@ export default function Dashboard(){
   const [customerForm,setCustomerForm]=useState({name:'',phone:'',governorate:''});
   const [returnForm,setReturnForm]=useState({saleId:'',reason:'استرجاع بناءً على طلب العميل',variant:'',quantity:'1',docNo:'',lines:{} as Record<string,string>});
   const returnDocNo=useRef('');
+  // The id a write returned, kept for the read-back that follows it.
+  const lastExpenseId=useRef<string|null>(null);
+  const recordedAttendanceId=useRef<string|null>(null);
   const [permissionForm,setPermissionForm]=useState({permission:'settings.change',scope:'company',reason:''});
   // The request form used to offer role permissions (catalog.manage, finance.manage…), which request_permission
   // rejects: it only accepts the sensitive actions the database actually gates. Load the real list.
@@ -680,14 +683,52 @@ export default function Dashboard(){
             throw new CatalogActionMessage(`تم رفع ${done} من ${files.length} صور. اللي فشل: ${failures.slice(0,3).join(' · ')}${failures.length>3?` و${failures.length-3} كمان`:''}`);
           }
           return {uploaded:done};
-        },`تم رفع ${files.length===1?'الصورة':'الصور'}.`)} onDeleteImage={(modelId,imageId)=>runMutation(()=>catalogRequest(db,`/v1/admin/models/${modelId}/images/${imageId}`,{method:'DELETE'},'تعذر حذف الصورة. حدّث القائمة وتأكد أنها ما زالت موجودة قبل إعادة المحاولة.'),'تم حذف صورة المنتج من التخزين.')} onReorderImage={(modelId,imageIds)=>runMutation(()=>db.rpc('set_model_image_order',{p_model:modelId,p_image_ids:imageIds}),'تم ترتيب صور المنتج')} onSetSizePrice={async(modelId,size,priceMinor)=>runMutation(()=>db.rpc('set_size_price',{p_model:modelId,p_size:size,p_price_minor:priceMinor}),priceMinor==null?'تم إرجاع مقاس '+size+' لسعر المنتج':'تم حفظ سعر مقاس '+size)} onSetSizePrices={async(modelId,sizes,priceMinor)=>runMutation(()=>db.rpc('set_size_prices',{p_model:modelId,p_sizes:sizes,p_price_minor:priceMinor}),priceMinor==null?'تم إرجاع '+sizes.length+' مقاس لسعر المنتج':'تم حفظ سعر '+sizes.length+' مقاس')} onSetVariantPrice={async(variantId,priceMinor)=>runMutation(()=>db.rpc('set_variant_price',{p_variant:variantId,p_price_minor:priceMinor}),priceMinor==null?'تم إرجاع اللون لسعر المقاس':'تم حفظ سعر اللون')} onEdit={(modelId,values)=>runVerified(()=>catalogRequest(db,`/v1/admin/models/${modelId}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)},'تعذر حفظ بيانات المنتج. أعد المحاولة بعد قليل.'),'تم حفظ بيانات المنتج.',async()=>{
+        },`تم رفع ${files.length===1?'الصورة':'الصور'}.`)} onDeleteImage={(modelId,imageId)=>runVerified(()=>catalogRequest(db,`/v1/admin/models/${modelId}/images/${imageId}`,{method:'DELETE'},'تعذر حذف الصورة. حدّث القائمة وتأكد أنها ما زالت موجودة قبل إعادة المحاولة.'),'تم حذف صورة المنتج من التخزين، ومش موجودة في صفوف المنتج.',async()=>{
+          // A delete that matched no row returns no error: the picture is still on the product, and the screen would
+          // have said it was gone.
+          const {data,error}=await db.from('model_images').select('id').eq('id',imageId).maybeSingle();
+          if(error)return 'اتعمل طلب الحذف، لكن تعذر التأكد. حدّث الصفحة وتأكد إن الصورة اتشالت.';
+          if(data)return 'الصورة لسه موجودة على المنتج. حدّث الصفحة وأعد المحاولة.';
+          return null;
+        })} onReorderImage={(modelId,imageIds)=>runVerified(()=>db.rpc('set_model_image_order',{p_model:modelId,p_image_ids:imageIds}),'تم ترتيب صور المنتج، والترتيب المحفوظ هو اللي في المعرض.',async()=>{
+          // The order is what the shop shows first: read the stored sequence back instead of trusting the drag.
+          const {data,error}=await db.from('model_images').select('id,sort_order').eq('model_id',modelId).order('sort_order');
+          if(error)return 'اتعمل طلب الترتيب، لكن تعذر التأكد منه. حدّث الصفحة وتحقق من المعرض.';
+          const stored=(data||[]).map((row:any)=>String(row.id));
+          if(stored.join(',')!==imageIds.join(','))return 'الترتيب ما اتحفظش زي ما رتبته. حدّث الصفحة وأعد الترتيب.';
+          return null;
+        })} onSetSizePrice={async(modelId,size,priceMinor)=>runVerified(()=>db.rpc('set_size_price',{p_model:modelId,p_size:size,p_price_minor:priceMinor}),priceMinor==null?'تم إرجاع مقاس '+size+' لسعر المنتج':'تم حفظ سعر مقاس '+size,async()=>{
+          const {data,error}=await db.from('variants').select('size,price_minor').eq('model_id',modelId).eq('size',size);
+          if(error)return 'اتعمل طلب السعر، لكن تعذر التأكد منه. حدّث الصفحة وتحقق من المقاس.';
+          if(!data||!data.length)return 'مفيش مقاس '+size+' على المنتج ده. حدّث الصفحة وتحقق.';
+          if(data.some((row:any)=>(row.price_minor??null)!==priceMinor))return 'سعر المقاس '+size+' ما اتحفظش زي ما كتبته. حدّث الصفحة وتحقق.';
+          return null;
+        })} onSetSizePrices={async(modelId,sizes,priceMinor)=>runVerified(()=>db.rpc('set_size_prices',{p_model:modelId,p_sizes:sizes,p_price_minor:priceMinor}),priceMinor==null?'تم إرجاع '+sizes.length+' مقاس لسعر المنتج':'تم حفظ سعر '+sizes.length+' مقاس',async()=>{
+          const {data,error}=await db.from('variants').select('size,price_minor').eq('model_id',modelId).in('size',sizes);
+          if(error)return 'اتعمل طلب الأسعار، لكن تعذر التأكد منه. حدّث الصفحة وتحقق من المقاسات.';
+          const wrong=(data||[]).filter((row:any)=>(row.price_minor??null)!==priceMinor).map((row:any)=>row.size);
+          if(wrong.length)return 'المقاسات دي ما اتحفظتش: '+[...new Set(wrong)].join('، ')+'. حدّث الصفحة وتحقق.';
+          return null;
+        })} onSetVariantPrice={async(variantId,priceMinor)=>runVerified(()=>db.rpc('set_variant_price',{p_variant:variantId,p_price_minor:priceMinor}),priceMinor==null?'تم إرجاع اللون لسعر المقاس':'تم حفظ سعر اللون',async()=>{
+          const {data,error}=await db.from('variants').select('id,price_minor').eq('id',variantId).maybeSingle();
+          if(error)return 'اتعمل طلب السعر، لكن تعذر التأكد منه. حدّث الصفحة وتحقق من اللون.';
+          if(!data)return 'اللون مش موجود. حدّث الصفحة وتحقق.';
+          if((data.price_minor??null)!==priceMinor)return 'سعر اللون ما اتحفظش زي ما كتبته. حدّث الصفحة وتحقق.';
+          return null;
+        })} onEdit={(modelId,values)=>runVerified(()=>catalogRequest(db,`/v1/admin/models/${modelId}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)},'تعذر حفظ بيانات المنتج. أعد المحاولة بعد قليل.'),'تم حفظ بيانات المنتج.',async()=>{
           const {data}=await db.from('models').select('published,active,name,base_price_minor,compare_at_minor').eq('id',modelId).maybeSingle();
           if(!data)return 'المنتج مش موجود — حدّث الصفحة.';
           if(values.published!==undefined&&Boolean(data.published)!==Boolean(values.published))return `النشر ما اتنفذش — المنتج لسه ${data.published?'منشور':'مسودة'}.`;
           if(values.active!==undefined&&Boolean(data.active)!==Boolean(values.active))return `تغيير حالة المنتج ما اتنفذش — المنتج لسه ${data.active?'نشط':'موقوف'}.`;
           if(values.name!==undefined&&String(data.name)!==String(values.name))return 'الاسم ما اتغيرش — حدّث الصفحة وجرب تاني.';
           if(values.base_price_minor!==undefined&&Number(data.base_price_minor)!==Number(values.base_price_minor))return 'السعر ما اتغيرش — حدّث الصفحة وجرب تاني.';
-          return null;})} onRefreshModel={async(modelId)=>{const {data,error}=await db.from('models').select('id,base_price_minor,compare_at_minor,variants(id,size,color_name,active,price_minor)').eq('id',modelId).maybeSingle();if(error)return null;return data}} onDiscount={async(modelId,percent)=>{let saved:any=null;const ok=await runMutation(async()=>{const {data,error}=await db.rpc('set_model_discount',{p_model:modelId,p_percent:percent});if(error)throw error;saved=Array.isArray(data)?data[0]:data;return {data}},percent>0?'تم تطبيق الخصم على المنتج.':'تم شيل الخصم ورجوع السعر اللي كان قبل الخصم.');return ok?saved:null}}onDiscountMany={async(ids,percent)=>{const failed:string[]=[];for(const id of ids){const {error}=await db.rpc('set_model_discount',{p_model:id,p_percent:percent});if(error)failed.push(id);}const done=ids.length-failed.length;const ok=await runMutation(async()=>{if(!done&&failed.length)throw new Error('تعذر تطبيق الخصم على المنتجات المحددة.');return {data:null}},percent>0?`تم تطبيق الخصم على ${done}${failed.length?` من ${ids.length}`:''} منتج.`:`تم شيل الخصم عن ${done}${failed.length?` من ${ids.length}`:''} منتج.`);return ok?{done,failed:failed.length}:null}}  onDelete={row=>runMutation(()=>catalogRequest(db,`/v1/admin/models/${row.id}`,{method:'DELETE'},'تعذر حذف المنتج. حدّث القائمة وتأكد أن المنتج ما زال موجودًا قبل إعادة المحاولة.'),'تم تنفيذ طلب حذف المنتج.')} canEdit={canEditCatalog} onSave={()=>runMutation(async()=>{const price=Math.round(Number(modelForm.price)*100);if(!modelForm.code.trim()||!modelForm.name.trim()||!Number.isFinite(price)||price<0)throw new CatalogActionMessage('راجعي كود الموديل والاسم والسعر.');const sizes=[...new Set(modelForm.sizes.split(',').map(x=>x.trim().toUpperCase()).filter(Boolean))];const colors=[...new Set(modelForm.colors.split(',').map(x=>x.trim()).filter(Boolean))];if(!sizes.length||!colors.length)throw new CatalogActionMessage('أضيفي مقاسًا ولونًا واحدًا على الأقل.');if(sizes.length*colors.length>500)throw new CatalogActionMessage('عدد المتغيرات يتجاوز 500.');const variants=sizes.flatMap(size=>colors.map(colorName=>({size,colorName})));const {data,error}=await db.rpc('create_model_with_variants',{p_code:modelForm.code.trim().toUpperCase(),p_name:modelForm.name.trim(),p_price_minor:price,p_description:modelForm.description||null,p_category:modelForm.category||null,p_variants:variants});if(error)throw error;
+          return null;})} onRefreshModel={async(modelId)=>{const {data,error}=await db.from('models').select('id,base_price_minor,compare_at_minor,variants(id,size,color_name,active,price_minor)').eq('id',modelId).maybeSingle();if(error)return null;return data}} onDiscount={async(modelId,percent)=>{let saved:any=null;const ok=await runMutation(async()=>{const {data,error}=await db.rpc('set_model_discount',{p_model:modelId,p_percent:percent});if(error)throw error;saved=Array.isArray(data)?data[0]:data;return {data}},percent>0?'تم تطبيق الخصم على المنتج.':'تم شيل الخصم ورجوع السعر اللي كان قبل الخصم.');return ok?saved:null}}onDiscountMany={async(ids,percent)=>{const failed:string[]=[];for(const id of ids){const {error}=await db.rpc('set_model_discount',{p_model:id,p_percent:percent});if(error)failed.push(id);}const done=ids.length-failed.length;const ok=await runMutation(async()=>{if(!done&&failed.length)throw new Error('تعذر تطبيق الخصم على المنتجات المحددة.');return {data:null}},percent>0?`تم تطبيق الخصم على ${done}${failed.length?` من ${ids.length}`:''} منتج.`:`تم شيل الخصم عن ${done}${failed.length?` من ${ids.length}`:''} منتج.`);return ok?{done,failed:failed.length}:null}}  onDelete={row=>runVerified(()=>catalogRequest(db,`/v1/admin/models/${row.id}`,{method:'DELETE'},'تعذر حذف المنتج. حدّث القائمة وتأكد أن المنتج ما زال موجودًا قبل إعادة المحاولة.'),'تم تنفيذ طلب حذف المنتج، والمنتج مش ظاهر في المتجر.',async()=>{
+          // Deleting is a soft stop here: the row may stay for the history, but it must not stay published and active.
+          const {data,error}=await db.from('models').select('id,published,active').eq('id',row.id).maybeSingle();
+          if(error)return 'اتعمل طلب الحذف، لكن تعذر التأكد منه. حدّث القائمة وتحقق.';
+          if(data&&data.published!==false&&data.active!==false)return 'المنتج لسه ظاهر في المتجر. حدّث القائمة وأعد المحاولة.';
+          return null;
+        })} canEdit={canEditCatalog} onSave={()=>runMutation(async()=>{const price=Math.round(Number(modelForm.price)*100);if(!modelForm.code.trim()||!modelForm.name.trim()||!Number.isFinite(price)||price<0)throw new CatalogActionMessage('راجعي كود الموديل والاسم والسعر.');const sizes=[...new Set(modelForm.sizes.split(',').map(x=>x.trim().toUpperCase()).filter(Boolean))];const colors=[...new Set(modelForm.colors.split(',').map(x=>x.trim()).filter(Boolean))];if(!sizes.length||!colors.length)throw new CatalogActionMessage('أضيفي مقاسًا ولونًا واحدًا على الأقل.');if(sizes.length*colors.length>500)throw new CatalogActionMessage('عدد المتغيرات يتجاوز 500.');const variants=sizes.flatMap(size=>colors.map(colorName=>({size,colorName})));const {data,error}=await db.rpc('create_model_with_variants',{p_code:modelForm.code.trim().toUpperCase(),p_name:modelForm.name.trim(),p_price_minor:price,p_description:modelForm.description||null,p_category:modelForm.category||null,p_variants:variants});if(error)throw error;
           // The RPC answers with the new model's id; a screen that reports success on a null answer is reporting a
           // model nobody can find.
           const createdId=typeof data==='string'?data:(Array.isArray(data)?data[0]?.id:data?.id)||null;
@@ -719,7 +760,13 @@ export default function Dashboard(){
       {currentModule==='returns'&&<Returns table={<ReturnsTable db={db} refreshKey={version} role={profile.role}/>} rows={filtered} form={returnForm} setForm={setReturnForm} showCreate={showCreate} onOpen={()=>setShowCreate(true)} sales={rows} variants={variants} db={db} branchId={profile.branch_id||null} onClose={()=>{setShowCreate(false);returnDocNo.current='';setReturnForm(current=>({...current,docNo:''}))}} onSave={()=>runMutation(async()=>{const docNo=returnDocNo.current||(returnDocNo.current='RET-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,6).toUpperCase());const {data,error}=await db.rpc('post_sale_return',{p_sale:returnForm.saleId,p_document_no:docNo,p_reason:returnForm.reason,p_lines:Object.entries(returnForm.lines||{}).map(([variantId,quantity])=>({variantId,quantity:Number(quantity)})).filter((line)=>line.quantity>0)});if(error)throw error;return data},'تم تسجيل المرتجع وحركة المخزون العكسية.')} />}
       {currentModule==='orders'&&<OrdersPanel db={db} companyId={profile.company_id} role={profile.role}/>}
       {currentModule==='storefront'&&<StorefrontSettingsPage/>}
-      {currentModule==='branches'&&canSeeBranches&&<Branches rows={filtered} employees={employees} branches={branches} currentRole={profile.role} busy={busy} showCreate={showCreate} form={branchForm} setForm={setBranchForm} staffForm={staffForm} setStaffForm={setStaffForm} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('create_company_branch',{p_code:branchForm.code,p_name:branchForm.name}),'تم إنشاء الفرع ومخزن الفرع الافتراضي.')} onInvite={()=>runMutation(async()=>{
+      {currentModule==='branches'&&canSeeBranches&&<Branches rows={filtered} employees={employees} branches={branches} currentRole={profile.role} busy={busy} showCreate={showCreate} form={branchForm} setForm={setBranchForm} staffForm={staffForm} setStaffForm={setStaffForm} onClose={()=>setShowCreate(false)} onSave={()=>runVerified(()=>db.rpc('create_company_branch',{p_code:branchForm.code,p_name:branchForm.name}),'تم إنشاء الفرع ومخزن الفرع الافتراضي.',async()=>{
+          const {data,error}=await db.from('branches').select('id,code,name,active').eq('code',branchForm.code).maybeSingle();
+          if(error)return 'اتعمل طلب إنشاء الفرع، لكن تعذر التأكد منه. حدّث الصفحة وتحقق.';
+          if(!data)return 'الفرع مش موجود بعد الإنشاء. حدّث الصفحة وتحقق قبل التكرار.';
+          if(data.name!==branchForm.name)return 'الفرع اتحفظ باسم «'+data.name+'» مش «'+branchForm.name+'». حدّث الصفحة وتحقق.';
+          return null;
+        })} onInvite={()=>runMutation(async()=>{
         const API=process.env.NEXT_PUBLIC_API_URL||'http://localhost:8787';
         const email=staffForm.email.trim().toLowerCase();
         const {data}=await db.auth.getSession();
@@ -750,14 +797,36 @@ export default function Dashboard(){
           return { data: true };
         }, 'تم حفظ مواعيد الوردية.');
       }}/>}
-      {currentModule==='quotas'&&<Quotas table={<QuotasTable db={db} branches={branches} refreshKey={version}/>} rows={filtered} branches={branches} variants={variants} form={quotaForm} setForm={setQuotaForm} showCreate={showCreate} busy={busy} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>{const days=Math.min(30,Math.max(1,Number(quotaForm.days)||7));return db.rpc('provision_branch_offline_quota',{p_branch:quotaForm.branch,p_lines:[{variantId:quotaForm.variant,quantity:Number(quotaForm.quantity)}],p_valid_until:new Date(Date.now()+days*86400000).toISOString()})},'تم تخصيص حصة البيع دون اتصال للفرع.')} />}
+      {currentModule==='quotas'&&<Quotas table={<QuotasTable db={db} branches={branches} refreshKey={version}/>} rows={filtered} branches={branches} variants={variants} form={quotaForm} setForm={setQuotaForm} showCreate={showCreate} busy={busy} onClose={()=>setShowCreate(false)} onSave={()=>runVerified(()=>{const days=Math.min(30,Math.max(1,Number(quotaForm.days)||7));return db.rpc('provision_branch_offline_quota',{p_branch:quotaForm.branch,p_lines:[{variantId:quotaForm.variant,quantity:Number(quotaForm.quantity)}],p_valid_until:new Date(Date.now()+days*86400000).toISOString()})},'تم تخصيص حصة البيع دون اتصال للفرع.',async()=>{
+          // The quota row is what the branch's device will read offline: no row, no offline sale.
+          const {data,error}=await db.from('branch_offline_quotas').select('allocated,valid_until').eq('branch_id',quotaForm.branch).eq('variant_id',quotaForm.variant).maybeSingle();
+          if(error)return 'اتعمل طلب الحصة، لكن تعذر التأكد منه. حدّث الصفحة وتحقق.';
+          if(!data)return 'الحصة مش موجودة بعد التخصيص. حدّث الصفحة وتحقق قبل التكرار.';
+          if(Number(data.allocated)!==Number(quotaForm.quantity))return 'الحصة اتحفظت '+data.allocated+' مش '+quotaForm.quantity+'. حدّث الصفحة وتحقق.';
+          return null;
+        })} />}
       {currentModule==='quotas'&&<SyncConflictsPanel db={db} role={profile.role}/>}
       {currentModule==='quotas'&&<QuarantinePanel db={db} role={profile.role}/>}
       {currentModule==='quotas'&&<BackupRunsPanel db={db} role={profile.role}/>}
       {currentModule==='attendance'&&<AttendanceBoard db={db} profile={profile} />}
-      {currentModule==='attendance'&&<Attendance table={<AttendanceEventsTable db={db} profile={profile} branches={branches} refreshKey={version}/>} rows={filtered} employees={scopeAttendancePeople(employees,profile)} form={attendanceForm} setForm={setAttendanceForm} showCreate={showCreate} db={db} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('record_attendance',{p_employee:attendanceForm.employee,p_event_type:attendanceForm.event,p_occurred_at:new Date().toISOString(),p_clock_source:attendanceForm.source,p_reason:attendanceForm.reason||null}),'تم تسجيل حدث الحضور.')} />}
+      {currentModule==='attendance'&&<Attendance table={<AttendanceEventsTable db={db} profile={profile} branches={branches} refreshKey={version}/>} rows={filtered} employees={scopeAttendancePeople(employees,profile)} form={attendanceForm} setForm={setAttendanceForm} showCreate={showCreate} db={db} onClose={()=>setShowCreate(false)} onSave={()=>runVerified(async()=>{const res=await db.rpc('record_attendance',{p_employee:attendanceForm.employee,p_event_type:attendanceForm.event,p_occurred_at:new Date().toISOString(),p_clock_source:attendanceForm.source,p_reason:attendanceForm.reason||null});recordedAttendanceId.current=typeof res?.data==='string'?res.data:null;return res;},'تم تسجيل حدث الحضور، وهو ظاهر في سجل اليوم.',async()=>{
+          const id=recordedAttendanceId.current;
+          if(!id)return 'الحدث اتسجل من غير رقم. حدّث الصفحة وتحقق من سجل الحضور.';
+          const {data,error}=await db.from('attendance_events').select('id,event_type,employee_id').eq('id',id).maybeSingle();
+          if(error)return 'اتعمل طلب التسجيل، لكن تعذر التأكد منه. حدّث الصفحة وتحقق.';
+          if(!data)return 'حدث الحضور مش موجود بعد التسجيل. حدّث الصفحة وتحقق قبل التكرار.';
+          if(data.event_type!==attendanceForm.event)return 'الحدث اتحفظ بنوع مختلف. حدّث الصفحة وتحقق.';
+          return null;
+        })} />}
       {currentModule==='shifts'&&<ShiftsPanel db={db} role={profile.role}/>}
-      {currentModule==='finance'&&<Finance table={<ExpensesTable db={db} companyId={profile.company_id} refreshKey={version} branches={branches} role={profile.role} onVoid={(row:any)=>runMutation(async()=>{const reason=window.prompt('سبب إلغاء المصروف؟ (٣ أحرف على الأقل)')||'';if(reason.trim().length<3)throw new Error('اكتب سبب الإلغاء — ٣ أحرف على الأقل.');const {error}=await db.rpc('void_expense',{p_expense:row.id,p_reason:reason});if(error)throw error;return {ok:true};},'تم إلغاء المصروف ورجوع المبلغ للخزينة.')}/>} rows={filtered} branches={branches} cashboxes={cashboxes} form={expenseForm} setForm={setExpenseForm} showCreate={showCreate} issue={error} busy={busy} onClose={()=>setShowCreate(false)} onSave={()=>{const log:any[]=(window as any).__expenseLog=((window as any).__expenseLog||[]);const k=expenseKey;return runMutation(async()=>{let r:any;try{r=await db.rpc('create_expense',{p_branch:expenseForm.branch||null,p_cashbox:expenseForm.cashbox||null,p_category:expenseForm.category,p_amount_minor:Math.round(Number(expenseForm.amount)*100),p_description:expenseForm.description,p_client_key:k});}catch(e:any){log.push({key:k,threw:String((e&&e.message)||e)});throw e;}log.push({key:k,error:r&&r.error?String(r.error.message||r.error):null});return r},'تم تسجيل المصروف؛ وتم خصمه من الخزنة المحددة إذا تم اختيارها.').then((ok:any)=>{log.push({key:k,ok});if(ok)setExpenseKey(newClientKey());return ok})}} />}
+      {currentModule==='finance'&&<Finance table={<ExpensesTable db={db} companyId={profile.company_id} refreshKey={version} branches={branches} role={profile.role} onVoid={(row:any)=>runMutation(async()=>{const reason=window.prompt('سبب إلغاء المصروف؟ (٣ أحرف على الأقل)')||'';if(reason.trim().length<3)throw new Error('اكتب سبب الإلغاء — ٣ أحرف على الأقل.');const {error}=await db.rpc('void_expense',{p_expense:row.id,p_reason:reason});if(error)throw error;return {ok:true};},'تم إلغاء المصروف ورجوع المبلغ للخزينة.')}/>} rows={filtered} branches={branches} cashboxes={cashboxes} form={expenseForm} setForm={setExpenseForm} showCreate={showCreate} issue={error} busy={busy} onClose={()=>setShowCreate(false)} onSave={()=>{const log:any[]=(window as any).__expenseLog=((window as any).__expenseLog||[]);const k=expenseKey;return runVerified(async()=>{let r:any;try{r=await db.rpc('create_expense',{p_branch:expenseForm.branch||null,p_cashbox:expenseForm.cashbox||null,p_category:expenseForm.category,p_amount_minor:Math.round(Number(expenseForm.amount)*100),p_description:expenseForm.description,p_client_key:k});}catch(e:any){log.push({key:k,threw:String((e&&e.message)||e)});throw e;}log.push({key:k,error:r&&r.error?String(r.error.message||r.error):null});lastExpenseId.current=typeof r?.data==='string'?r.data:null;return r},'تم تسجيل المصروف؛ وتم خصمه من الخزنة المحددة إذا تم اختيارها.',async()=>{
+          const id=typeof lastExpenseId==='string'?lastExpenseId:null;
+          if(!id)return null;
+          const {data,error}=await db.from('expenses').select('id,amount_minor,cashbox_id').eq('id',id).maybeSingle();
+          if(error)return 'اتسجل طلب المصروف، لكن تعذر التأكد من الصف. حدّث الصفحة وتحقق قبل التكرار.';
+          if(!data)return 'المصروف مش موجود بعد التسجيل. حدّث الصفحة وتحقق قبل التكرار.';
+          return null;
+        }).then((ok:any)=>{log.push({key:k,ok});if(ok)setExpenseKey(newClientKey());return ok})}} />}
       {currentModule==='finance'&&<CashboxLedger db={db} refreshKey={version} role={profile.role}/>}
       {currentModule==='store_insights'&&<StoreInsightsPanel db={db}/>}
       {currentModule==='provider_usage'&&sessionRole==='super_admin'&&<ProviderUsagePanel db={db}/>}
@@ -775,7 +844,14 @@ export default function Dashboard(){
       {currentModule==='notifications'&&<NotificationSettings db={db}/>}
       {currentModule==='system_admin'&&<SystemAdminPanel db={db} profile={profile} notify={notify}/>}
       {currentModule==='settings'&&<ReceiptDesignPanel db={db} notify={notify}/>}
-      {currentModule==='settings'&&<SettingsPanel table={<SettingsVersionsTable db={db} companyId={profile.company_id} refreshKey={version}/>} rows={filtered} template={codeTemplate} aliases={codeAliases} form={templateForm} setForm={setTemplateForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('create_code_template_version',{p_separator:templateForm.separator,p_parts:[{key:'model',label:'الموديل',kind:templateForm.modelKind,length:Number(templateForm.modelLength)},{key:'color',label:'اللون',kind:templateForm.colorKind,length:Number(templateForm.colorLength)},{key:'size',label:'المقاس',kind:templateForm.sizeKind,length:Number(templateForm.sizeLength)}],p_check_digit:templateForm.checkDigit,p_grant:templateForm.grant||null}),'تم إنشاء إصدار جديد من قالب الأكواد. راجعي طلب التصريح إذا تم تغيير بنية مستخدمة سابقًا.')} />}</>}
+      {currentModule==='settings'&&<SettingsPanel table={<SettingsVersionsTable db={db} companyId={profile.company_id} refreshKey={version}/>} rows={filtered} template={codeTemplate} aliases={codeAliases} form={templateForm} setForm={setTemplateForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runVerified(()=>db.rpc('create_code_template_version',{p_separator:templateForm.separator,p_parts:[{key:'model',label:'الموديل',kind:templateForm.modelKind,length:Number(templateForm.modelLength)},{key:'color',label:'اللون',kind:templateForm.colorKind,length:Number(templateForm.colorLength)},{key:'size',label:'المقاس',kind:templateForm.sizeKind,length:Number(templateForm.sizeLength)}],p_check_digit:templateForm.checkDigit,p_grant:templateForm.grant||null}),'تم إنشاء إصدار جديد من قالب الأكواد. راجعي طلب التصريح إذا تم تغيير بنية مستخدمة سابقًا.',async()=>{
+          // The newest version is the one the next barcode will use: read it back rather than trust the call.
+          const {data,error}=await db.from('code_templates').select('version,separator,check_digit').order('version',{ascending:false}).limit(1).maybeSingle();
+          if(error)return 'اتعمل طلب الإصدار، لكن تعذر التأكد منه. حدّث الصفحة وتحقق.';
+          if(!data)return 'مفيش إصدار قالب بعد الحفظ. حدّث الصفحة وتحقق قبل التكرار.';
+          if(data.separator!==templateForm.separator)return 'الإصدار اتحفظ بفاصل مختلف. حدّث الصفحة وتحقق.';
+          return null;
+        })} />}</>}
       {busy&&<div className="loading-line"><span/> جارٍ تحميل البيانات أو تنفيذ العملية…</div>}
       <div className="page-footer"><span>BIGGEST RETAIL CONTROL CENTER</span><span>جميع المبالغ مخزنة بالقروش</span></div>
       </div></main>
@@ -930,7 +1006,14 @@ function Labels(_props:{variants?:any[]}) {
     try{
       const {error}=await ctx.db.from('label_templates').upsert({company_id:companyId,width_mm:wmm,height_mm:hmm,font_size:Number(tpl.font_size||8),logo_url:tpl.logo_url||null,show:tpl.show,updated_at:new Date().toISOString()},{onConflict:'company_id'});
       if(error) throw error;
-      setSavedNote('تم حفظ تصميم الملصق. كل طباعة بعده تتبعه.');
+      // Every print after this follows the row, so the row is what the note reports: an upsert that landed with a
+      // different size is a label that comes out the wrong size on paper.
+      const {data:labelRow,error:labelRead}=await ctx.db.from('label_templates').select('width_mm,height_mm,font_size,show').eq('company_id',companyId).maybeSingle();
+      if(labelRead) throw new Error('اتعمل طلب الحفظ، لكن تعذر التأكد من الصف. حدّث الصفحة وتحقق قبل الطباعة.');
+      if(!labelRow) throw new Error('تصميم الملصق مش محفوظ: مفيش صف للشركة. أعد المحاولة قبل الطباعة.');
+      if(Number(labelRow.width_mm)!==Number(wmm)||Number(labelRow.height_mm)!==Number(hmm)) throw new Error('مقاس الملصق ما اتحفظش زي ما اخترته. حدّث الصفحة وتحقق قبل الطباعة.');
+      if(Number(labelRow.font_size)!==Number(tpl.font_size||8)) throw new Error('حجم خط الملصق ما اتحفظش زي ما اخترته. حدّث الصفحة وتحقق قبل الطباعة.');
+      setSavedNote('تم حفظ تصميم الملصق، والصف المحفوظ مطابق لما اخترته. كل طباعة بعده تتبعه.');
     }catch(e:any){ setSavedNote('تعذر الحفظ: '+(e?.message||'حاول مرة أخرى')); }
     finally{ setSaving(false); }
   };

@@ -6,6 +6,7 @@ import { AlertTriangle, MessageCircle, RefreshCw, X, ArrowRight } from 'lucide-r
 import PrintAction from './print-action';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { fmtMoney, fmtDateTime } from '@/lib/format';
+import { readBack, MISSING_ROW, UNCONFIRMED } from '@/lib/read-back';
 
 const money = (minor: unknown) => fmtMoney(minor);
 const when = (v: unknown) => fmtDateTime(v);
@@ -164,11 +165,15 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   }, [db, id]);
   useEffect(() => { void load(); }, [load]);
 
-  async function run(label: string, fn: () => Promise<any>, after?: () => void) {
+  // `verify` reads the order back before the drawer says a step happened: the drawer reloads after every action, so
+  // a status that came back unchanged would otherwise sit under «تم تحديث الحالة».
+  async function run(label: string, fn: () => Promise<any>, after?: () => void, verify?: () => Promise<string | null>) {
     setBusy(true); setError(''); setOk('');
     try {
       const res = await fn();
       if (res?.error) throw new Error(res.error.message);
+      const problem = verify ? await verify() : null;
+      if (problem) throw new Error(problem);
       setOk(label); after?.(); await load(); onChanged();
       // The confirmation is written at the top of the drawer while the buttons are at the bottom: without this the
       // screen after a successful step looked the same as a screen where nothing happened.
@@ -191,7 +196,14 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
     }
     if (to === 'fulfilled' && order.payment_status !== 'paid' && !window.confirm('الدفع غير مؤكد بعد (قد يكون دفعًا عند الاستلام). هل تريد تسجيل التسليم وخصم المخزون؟')) return;
     return run(`تم تحديث الحالة: ${ORDER_STATUS[to]}`, () => db.rpc('transition_online_order', { p_order: id, p_status: to }),
-      () => setOrder((o: any) => (o ? { ...o, status: to } : o)));
+      () => setOrder((o: any) => (o ? { ...o, status: to } : o)),
+      async () => {
+        const { row, error } = await readBack(db, 'online_orders', { id }, 'status');
+        if (error) return UNCONFIRMED;
+        if (!row) return 'الطلب مش موجود بعد التحديث. ' + MISSING_ROW;
+        if (row.status !== to) return `حالة الطلب اتحفظت «${ORDER_STATUS[row.status] || row.status}» مش «${ORDER_STATUS[to] || to}». حدّث الصفحة وتحقق.`;
+        return null;
+      });
   };
 
   const customer = order?.customers;
@@ -317,7 +329,14 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
                   <label className="form-field"><span>ملاحظة التحقق</span><input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="تم مطابقة التحويل مع كشف الحساب" /></label>
                 </div>
                 {payEmptyWarning && <div className="inline-error" role="alert">اختر الحالة الجديدة أولًا — لا يوجد ما يُحفظ بدون اختيار.</div>}
-                <BusyButton type="button" className="primary-action compact" busy={busy} busyLabel="جارٍ حفظ الدفع…" onClick={() => { if (!payTarget) { setPayEmptyWarning(true); return; } setPayEmptyWarning(false); void run(`تم تحديث حالة الدفع: ${PAYMENT_STATUS[payTarget]}`, () => db.rpc('set_order_payment_status', { p_order: id, p_status: payTarget, p_method: payMethod, p_reference: payRef.trim() || null, p_note: payNote.trim() || null }), () => { setPayTarget(''); setPayRef(''); setPayNote(''); }); }}>حفظ حالة الدفع</BusyButton>
+                <BusyButton type="button" className="primary-action compact" busy={busy} busyLabel="جارٍ حفظ الدفع…" onClick={() => { if (!payTarget) { setPayEmptyWarning(true); return; } setPayEmptyWarning(false); void run(`تم تحديث حالة الدفع: ${PAYMENT_STATUS[payTarget]}`, () => db.rpc('set_order_payment_status', { p_order: id, p_status: payTarget, p_method: payMethod, p_reference: payRef.trim() || null, p_note: payNote.trim() || null }), () => { setPayTarget(''); setPayRef(''); setPayNote(''); }, async () => {
+                    // The payment state decides whether the order is shipped as paid: report the stored one, not the click.
+                    const { row, error } = await readBack(db, 'online_orders', { id }, 'payment_status');
+                    if (error) return UNCONFIRMED;
+                    if (!row) return 'الطلب مش موجود بعد التحديث. ' + MISSING_ROW;
+                    if (row.payment_status !== payTarget) return `حالة الدفع اتحفظت «${PAYMENT_STATUS[row.payment_status] || row.payment_status}» مش «${PAYMENT_STATUS[payTarget] || payTarget}». حدّث الصفحة وتحقق.`;
+                    return null;
+                  }); }}>حفظ حالة الدفع</BusyButton>
                 {order.payment_verified_at && <p className="form-hint">آخر تحقق: {when(order.payment_verified_at)} · المرجع: {order.payment_reference || '—'}</p>}
               </section>
             )}

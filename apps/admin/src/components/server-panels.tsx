@@ -12,6 +12,7 @@ import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
 import VariantPicker from './variant-picker';
 import { normalizeEgypt } from '@/lib/phone';
+import { readBack, MISSING_ROW, UNCONFIRMED } from '@/lib/read-back';
 import { foldArabic, fetchAllPages } from '@/lib/table-utils';
 import { printTransferNote } from '@/lib/transfer-note';
 import { transferActions } from '@/lib/transfer-actions';
@@ -210,9 +211,12 @@ export function CustomersPanel({ db, companyId, role }: { db: any; companyId: st
     setBusy(true); setError('');
     const exists = await db.from('customers').select('id,name').eq('company_id', companyId).eq('phone_normalized', phone).maybeSingle();
     if (exists.data) { setError(`هذا الرقم مسجل بالفعل باسم «${exists.data.name}».`); setBusy(false); return; }
-    const { error: e } = await db.from('customers').insert({ company_id: companyId, name: form.name.trim(), phone_normalized: phone, phone_last4: phone.slice(-4), governorate: form.governorate.trim() || null, source: 'admin' });
+    // The insert answers with the row it wrote: a customer who is not in the row did not get saved, and closing the
+    // form over that leaves the clerk believing the customer exists.
+    const { data: created, error: e } = await db.from('customers').insert({ company_id: companyId, name: form.name.trim(), phone_normalized: phone, phone_last4: phone.slice(-4), governorate: form.governorate.trim() || null, source: 'admin' }).select('id,name,phone_normalized').single();
     setBusy(false);
     if (e) { setError(e.message); return; }
+    if (!created || created.phone_normalized !== phone || created.name !== form.name.trim()) { setError('العميل ما اتحفظش زي ما اتكتب. راجع الاسم والرقم قبل إعادة المحاولة.'); return; }
     setCreate(false); setForm({ name: '', phone: '', governorate: '' }); setRefresh((n) => n + 1);
   }
 
@@ -616,11 +620,15 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
   const canAct = ['super_admin', 'admin', 'branch'].includes(role);
   useEffect(() => { db.from('branches').select('id,name,code,kind').eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name, online: isOnlineBranch(b) })))); }, [db]);
 
-  async function run(label: string, fn: () => Promise<any>) {
+  // The shift row is the answer: opening a shift writes one, and a screen that says «تم فتح الوردية» over no row
+  // leaves the branch without a drawer to sell against.
+  async function run(label: string, fn: () => Promise<any>, verify?: (data: any) => Promise<string | null>) {
     setBusy(true); setError(''); setOk('');
     const res = await fn();
     setBusy(false);
     if (res?.error) { setError(shiftMsg(res.error.message)); return false; }
+    const problem = verify ? await verify(res?.data) : null;
+    if (problem) { setError(problem); setRefresh((n) => n + 1); return false; }
     setOk(label); setRefresh((n) => n + 1); return true;
   }
   const hoursOpen = (r: any) => (Date.now() - new Date(r.opened_at).getTime()) / 3_600_000;
@@ -671,7 +679,17 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
             <Field label="رصيد البداية (جنيه)"><input type="number" min="0" step="0.01" dir="ltr" value={oFloat} onChange={(e) => setOFloat(e.target.value)} /></Field>
           </div>
           <BusyButton type="button" className="primary-action" busy={busy} busyLabel="جارٍ فتح الوردية…" disabled={!oBranch || oFloat === '' || Number(oFloat) < 0} onClick={async () => {
-            if (await run('تم فتح الوردية.', () => db.rpc('console_open_cash_shift', { p_branch: oBranch, p_opening_cash_minor: Math.round(Number(oFloat) * 100) }))) setOpening(false);
+            if (await run('تم فتح الوردية.', () => db.rpc('console_open_cash_shift', { p_branch: oBranch, p_opening_cash_minor: Math.round(Number(oFloat) * 100) }), async (id) => {
+              // The opened shift has to be there, on the branch it was opened for, and still open.
+              if (!id) return MISSING_ROW;
+              const { row, error } = await readBack(db, 'cash_shifts', { id: String(id) }, 'id,branch_id,closed_at,opening_cash_minor');
+              if (error) return UNCONFIRMED;
+              if (!row) return 'الوردية مش موجودة بعد الفتح. ' + MISSING_ROW;
+              if (row.closed_at) return 'الوردية اتقفلت بعد الفتح مباشرة. حدّث الصفحة وتحقق قبل البيع.';
+              if (row.branch_id !== oBranch) return 'الوردية اتفتحت على فرع تاني. حدّث الصفحة وتحقق قبل البيع.';
+              if (Number(row.opening_cash_minor) !== Math.round(Number(oFloat) * 100)) return 'رصيد البداية اتحفظ بقيمة مختلفة. حدّث الصفحة وتحقق.';
+              return null;
+            })) setOpening(false);
           }}>فتح الوردية</BusyButton>
         </Modal>
       )}
@@ -1357,7 +1375,12 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
     });
     setBusy(false);
     if (res.error) return setErr(pcError(res.error));
-    setOk('تم ترحيل مستند الاستلام وتحديث رصيد المخزن.');
+    // The intake document is the proof the stock moved: read the row the function returned before saying it was posted.
+    if (!res.data) return setErr(MISSING_ROW);
+    const { row: intake, error: intakeRead } = await readBack(db, 'stock_intakes', { id: String(res.data) }, 'id,document_no,status,location_id');
+    if (intakeRead) return setErr(UNCONFIRMED);
+    if (!intake) return setErr('مستند الاستلام مش موجود بعد الترحيل. ' + MISSING_ROW);
+    setOk(`تم ترحيل مستند الاستلام ${intake.document_no} وتحديث رصيد المخزن.`);
     setI({ ...i, variant: '', qty: '1', reason: '' });
     setRefresh((n) => n + 1);
   }
