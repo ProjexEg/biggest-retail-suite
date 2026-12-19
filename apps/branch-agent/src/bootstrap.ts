@@ -19,7 +19,7 @@ export type BootstrapEntity = 'models' | 'variants' | 'customers' | 'quotas' | '
 // and no reprint limit, and said so only on the settings screen. The lists below are pinned by sync-contract.test.ts
 // against both servers' own literals, so the three can no longer drift apart in silence.
 export const LAN_BOOTSTRAP_ENTITIES: BootstrapEntity[] = ['models', 'variants', 'customers', 'quotas', 'settings', 'cashboxes'];
-export const CLOUD_BOOTSTRAP_ENTITIES: BootstrapEntity[] = ['models', 'variants', 'customers', 'quotas', 'setting_definitions', 'settings_versions'];
+export const CLOUD_BOOTSTRAP_ENTITIES: BootstrapEntity[] = ['models', 'variants', 'customers', 'quotas', 'setting_definitions', 'settings_versions', 'cashboxes'];
 /** The LAN dialect, and the default for a caller that does not say which server it is talking to. */
 export const BOOTSTRAP_ORDER: BootstrapEntity[] = LAN_BOOTSTRAP_ENTITIES;
 /** Every entity either server can serve, so progress markers are read whatever dialect wrote them. */

@@ -555,7 +555,10 @@ window.OFFICE = (function () {
       else if (name === 'stock') { await loadStock(); await openStockTab(stockTab); }
       else if (name === 'transfers') await loadTransfers();
       else if (name === 'sales') { await loadSales(); await openSalesTab(salesTab); }
-      else if (name === 'returns') await loadReturns();
+      // The invoice picker above the return form is filled from the till's own sales. Nothing filled it on a fresh
+      // session, so «ابحث عن الفاتورة» found the invoice and then had no option to select: the return screen opened
+      // with an empty picker and no line inputs. Both are loaded together now.
+      else if (name === 'returns') { await loadReturns(); await window.POS?.loadReturnOptions?.(); }
       // One screen for the people and their drawer: the attendance events, then the shifts they opened and closed.
       else if (name === 'attendance') { await loadAttendance(); await loadShifts(); }
       else if (name === 'requests') await loadRequests();

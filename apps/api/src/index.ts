@@ -100,6 +100,9 @@ function refusalReason(code: string) {
   if (code === 'RETURN_QUANTITY_EXCEEDED') return 'الكمية المرتجعة أكبر من المبيعة — المرتجع لم يُطبَّق.';
   if (code === 'BRANCH_LOCATION_NOT_CONFIGURED') return 'موقع الفرع غير مضبوط على السحابة — العملية لم تُطبَّق.';
   if (code === 'CASHBOX_NOT_CONFIGURED') return 'الفرع ليس له خزينة مفعّلة — المرتجع لم يُسجَّل والفلوس مرجعتش.';
+  // One shift per branch per day (0147). The second till that opened its own drawer is refused by that index, and
+  // the person at the counter has to be told what to do instead of reading a Postgres sentence about a constraint.
+  if (code === 'SHIFT_ALREADY_OPEN') return 'الفرع عنده وردية مفتوحة على جهاز تاني. الجهاز ده يشتغل على وردية الفرع، أو المدير يقفلها من شاشة الورديات. العملية مش هتتكرر.';
   if (code === 'NOT_APPLIED') return 'السحابة لم تُطبّق العملية — لسه في طابور الجهاز.';
   return `السحابة رفضت العملية (${code}) — لسه في طابور الجهاز.`;
 }
@@ -1518,7 +1521,10 @@ const BOOTSTRAP_PAGE_MAX = 1000;
 // setting used to receive nothing, because the settings rows fell before the snapshot cursor, so it ran on defaults with
 // nothing on screen saying so. The definition travels with the value, because the till needs the default for a key it
 // has never been given a value for.
-const BOOTSTRAP_ENTITIES = ['models', 'variants', 'customers', 'quotas', 'setting_definitions', 'settings_versions'] as const;
+// cashboxes travel here too: a till learns them from the change feed, but the feed starts at the snapshot cursor,
+// so a cashbox created before the till's first bootstrap never reached it and the return screen refused every
+// refund with CASHBOX_REQUIRED (a branch account cannot read cashboxes directly - RLS keeps them for the office).
+const BOOTSTRAP_ENTITIES = ['models', 'variants', 'customers', 'quotas', 'setting_definitions', 'settings_versions', 'cashboxes'] as const;
 type BootstrapEntity = (typeof BOOTSTRAP_ENTITIES)[number];
 
 async function authorizedDevice(c: any, deviceId: string | undefined, branchId: string | undefined) {
@@ -1593,7 +1599,7 @@ app.get('/v1/sync/bootstrap/start', async c => {
   const { data: cursorRows, error: cursorError } = await db.from('change_log').select('seq').eq('company_id', device.company_id).order('seq', { ascending: false }).limit(1);
   if (cursorError) return c.json(jsonError('BOOTSTRAP_DATA_UNAVAILABLE', 503), 503);
   const asOf = new Date().toISOString();
-  const [branch, location, models, variants, customers, quotas, settingDefs, settingVals] = await Promise.all([
+  const [branch, location, models, variants, customers, quotas, settingDefs, settingVals, cashboxes] = await Promise.all([
     db.from('branches').select('id,code,name,active').eq('id', branchId).eq('company_id', device.company_id).single(),
     db.from('locations').select('id,name').eq('branch_id', branchId).eq('company_id', device.company_id).eq('kind', 'branch').eq('active', true).limit(1).maybeSingle(),
     db.from('models').select('id', { count: 'exact', head: true }).eq('company_id', device.company_id),
@@ -1602,14 +1608,15 @@ app.get('/v1/sync/bootstrap/start', async c => {
     db.from('branch_offline_quotas').select('variant_id', { count: 'exact', head: true }).eq('branch_id', branchId).gt('valid_until', asOf),
     db.from('setting_definitions').select('key', { count: 'exact', head: true }).eq('company_id', device.company_id),
     db.from('settings_versions').select('id', { count: 'exact', head: true }).eq('company_id', device.company_id),
+    db.from('cashboxes').select('id', { count: 'exact', head: true }).eq('company_id', device.company_id).eq('branch_id', branchId),
   ]);
-  if (!branch.data || branch.error || models.error || variants.error || customers.error || quotas.error || settingDefs.error || settingVals.error) return c.json(jsonError('BOOTSTRAP_DATA_UNAVAILABLE', 503), 503);
+  if (!branch.data || branch.error || models.error || variants.error || customers.error || quotas.error || settingDefs.error || settingVals.error || cashboxes.error) return c.json(jsonError('BOOTSTRAP_DATA_UNAVAILABLE', 503), 503);
   if (!location.data) return c.json(jsonError('BRANCH_LOCATION_NOT_CONFIGURED', 409), 409);
   return c.json({
     ok: true, branch: branch.data, location: location.data,
     snapshotCursor: Number(cursorRows?.[0]?.seq || 0), asOf, pageMax: BOOTSTRAP_PAGE_MAX,
     counts: { models: models.count ?? 0, variants: variants.count ?? 0, customers: customers.count ?? 0, quotas: quotas.count ?? 0,
-              setting_definitions: settingDefs.count ?? 0, settings_versions: settingVals.count ?? 0 },
+              setting_definitions: settingDefs.count ?? 0, settings_versions: settingVals.count ?? 0, cashboxes: cashboxes.count ?? 0 },
   });
 });
 
@@ -1638,6 +1645,8 @@ app.get('/v1/sync/bootstrap/page', async c => {
     keyColumn = 'key';
   } else if (entity === 'settings_versions') {
     query = db.from('settings_versions').select('id,company_id,key,value,version,change_level,created_at').eq('company_id', device.company_id);
+  } else if (entity === 'cashboxes') {
+    query = db.from('cashboxes').select('id,name,branch_id,active').eq('company_id', device.company_id).eq('branch_id', device.branch_id);
   } else {
     keyColumn = 'variant_id';
     query = db.from('branch_offline_quotas').select('variant_id,allocated,consumed,valid_until,version').eq('branch_id', device.branch_id).gt('valid_until', asOf);
@@ -1759,7 +1768,10 @@ app.post('/v1/sync/push', async c => {
   const refused = batchError ? [] : (batchRows || [])
     .filter(row => row.quarantined_at !== null || row.processed_at === null)
     .map(row => {
-      const code = String(row.error || 'NOT_APPLIED');
+      const raw = String(row.error || 'NOT_APPLIED');
+      // The branch already has its one shift of the day open: 0147's unique index refused this device's own drawer.
+      // Named as its own code so the till can stop retrying it instead of pushing it every hour forever.
+      const code = /cash_shifts_one_per_branch_day/i.test(raw) ? 'SHIFT_ALREADY_OPEN' : raw;
       return { eventId: row.id, code, reason: refusalReason(code) };
     });
   return c.json({ ok: refused.length === 0, result: data, processed, conflicts, refused, serverTime: new Date().toISOString() });

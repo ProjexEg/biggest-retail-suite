@@ -17,7 +17,7 @@ import { CloudError, q, rpc, selectRows } from './cloud.js';
 import { cacheStats, ensurePicture } from './media.js';
 import { buildBundle, importBundle } from './provision.js';
 import { mirrorAge, mirrorRefreshWindowMs, pendingReplayCount, queueTransfer, queueTransferAction, queueWarehouseRequest, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
-import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity } from './device.js';
+import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity, workingBranchId } from './device.js';
 import { heartbeatBody, sendHeartbeat, settingsBlock } from './heartbeat.js';
 import { apiUrl, supabaseReady, userAgent } from './config.js';
 import * as oplog from './oplog.js';
@@ -1386,13 +1386,43 @@ app.get('/v1/shifts/current', (_req, res) => {
   const shift = db.prepare('select * from shifts where closed_at is null order by opened_at desc limit 1').get();
   res.json(shift || null);
 });
-app.post('/v1/shifts/open', (req, res) => {
+/**
+ * The branch's open shift, as the office holds it. One shift per branch per day (0147), so a second till works on
+ * the shift the branch already has open instead of opening a drawer of its own that the cloud will refuse.
+ * Returns null when there is none, or when the line is down: the till then opens its own, as it always did offline.
+ */
+async function cloudOpenShift(accessToken: string, branchId: string) {
+  try {
+    const rows = await selectRows(`cash_shifts?select=id,cashier_id,opened_at,opening_cash_minor&branch_id=eq.${q(branchId)}&closed_at=is.null&order=opened_at.desc&limit=1`, accessToken);
+    return (rows || [])[0] || null;
+  } catch { return null; }
+}
+
+app.post('/v1/shifts/open', async (req, res) => {
   const staff = staffOf(req)?.staff;
   const cashierId = staff?.userId || process.env.BRANCH_CASHIER_ID;
   if (!cashierId) return res.status(503).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع أولًا.' });
   const parsed = z.object({ openingCashMinor: z.number().int().nonnegative().max(100000000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_OPENING_CASH' });
-  if (db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_ALREADY_OPEN' });
+  if (db.prepare('select id from shifts where closed_at is null').get()) {
+    return res.status(409).json({ error: 'SHIFT_ALREADY_OPEN', message: 'في وردية مفتوحة على الجهاز ده — اقفلها الأول قبل ما تفتح غيرها.' });
+  }
+  // One shift per branch per day: if the branch already has one open on another device, this till works on that
+  // shift. It is copied here under the office's own id so the sales it rings belong to the same day and drawer, and
+  // no shift.opened event is queued - the cloud already holds this one.
+  const session = staffOf(req);
+  const branchId = workingBranchId(session);
+  if (session?.accessToken && branchId) {
+    const open = await cloudOpenShift(session.accessToken, branchId);
+    if (open) {
+      db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name) values(?,?,?,?,?) on conflict(id) do nothing')
+        .run(String(open.id), open.cashier_id || null, String(open.opened_at), Number(open.opening_cash_minor || 0), null);
+      return res.status(200).json({
+        id: String(open.id), openedAt: String(open.opened_at), openingCashMinor: Number(open.opening_cash_minor || 0), adopted: true,
+        message: 'الفرع عنده وردية مفتوحة على جهاز تاني — الجهاز ده بيسجل عليها نفس الوردية. اقفلها من الجهاز اللي فتحها.',
+      });
+    }
+  }
   const id = crypto.randomUUID(); const openedAt = clock.nowIso();
   db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name) values(?,?,?,?,?)').run(id,cashierId,openedAt,parsed.data.openingCashMinor,staff?.displayName || process.env.BRANCH_CASHIER_NAME || null);
   addOutbox('shift.opened',{shiftId:id,cashierId,deviceId:process.env.BRANCH_DEVICE_ID||'device-local',openedAt,openingCashMinor:parsed.data.openingCashMinor});

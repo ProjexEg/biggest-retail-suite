@@ -2,6 +2,7 @@ import { db } from './db.js';
 import { entitiesFor, runBootstrap, readProgress } from './bootstrap.js';
 import { apiUrl, lanUrl, syncBaseUrl, syncTarget, userAgent } from './config.js';
 import { onSyncSignal } from './sync-signal.js';
+import { refusalOutcomes } from './refusal.js';
 import { loadDeviceIdentity } from './device.js';
 import { noteServerTime } from './clock.js';
 import { sendHeartbeat } from './heartbeat.js';
@@ -229,17 +230,18 @@ async function pushBatch(): Promise<{ sent: number; more: boolean }> {
     // An answer is only an acknowledgement for what the server actually applied. Anything it refused -
     // an event type it has no handler for, a sale it cannot find, a table it does not have - stays in the
     // queue with the server's own reason, so the till shows it in the issues bar instead of forgetting it.
-    const refused = new Map<string, string>();
-    for (const entry of (Array.isArray(answer?.refused) ? answer.refused : [])) {
-      const id = String(entry?.eventId || '').trim();
-      if (id) refused.set(id, String(entry?.reason || 'NOT_APPLIED').slice(0, 200));
-    }
+    // A refusal that no amount of waiting will fix is kept on the issues bar as 'rejected' and taken out of the
+    // retry loop; everything else keeps its hourly retry, because the office may still fix what stopped it.
+    const refused = refusalOutcomes(Array.isArray(answer?.refused) ? answer.refused : []);
     const mark = db.prepare("update outbox set status='synced',last_error=null,next_attempt_at=null where id=?");
     const keep = db.prepare("update outbox set status='blocked',last_error=?,attempts=attempts+1,next_attempt_at=? where id=?");
+    const reject = db.prepare("update outbox set status='rejected',last_error=?,attempts=attempts+1,next_attempt_at=null where id=?");
     const retryAt = new Date(Date.now() + 3_600_000).toISOString();
     const tx = db.transaction(() => events.forEach((event) => {
-      if (refused.has(event.id)) keep.run(refused.get(event.id), retryAt, event.id);
-      else mark.run(event.id);
+      const refusal = refused.get(event.id);
+      if (!refusal) mark.run(event.id);
+      else if (refusal.permanent) reject.run(refusal.reason, event.id);
+      else keep.run(refusal.reason, retryAt, event.id);
     }));
     tx();
     return { sent: events.length - refused.size, more: events.length === PUSH_BATCH };
