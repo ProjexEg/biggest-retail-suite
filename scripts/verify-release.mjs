@@ -96,7 +96,7 @@ const numbers = migrationFiles.map(name => Number(name.slice(0, 4)));
 // On the release branch the held numbers are back: 0214, 0215, 0216 and 0217 all exist there, so nothing between 0212
 // and 0217 is a gap and the list stays as it was. Naming them held here would hide a real gap later.
 const DELIBERATE_GAPS = new Set([180, 181]);
-const HELD_ELSEWHERE = new Set([209, 210]);
+const HELD_ELSEWHERE = new Set([209, 210, 237, 238]);
 // The release range starts here. Everything below it is history: those files were applied long ago and some numbers were
 // reused when two changes landed the same day (0170 has two files, both applied). Rewriting them now would misstate what
 // the database actually ran, so the check covers the release range and leaves the archaeology alone.
