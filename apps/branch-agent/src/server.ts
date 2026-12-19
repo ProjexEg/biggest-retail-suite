@@ -1292,8 +1292,15 @@ app.post('/v1/sales', (req, res) => {
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_SALE', message: validationMessage(parsed.error, 'بيانات الفاتورة غير مكتملة أو غير صحيحة.'), details: parsed.error.flatten() });
   if (!db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_REQUIRED', message: 'يجب فتح وردية قبل تسجيل البيع.' });
-  const staff = staffOf(req)?.staff;
-  if (staff && !mayRingSale(staff)) {
+  // The cashier on the invoice is a person, never an empty column: a sale that carries nobody wrecks the reports the
+  // office reads. A request with no session is recorded against the last person who signed in on this device; a device
+  // that never saw a sign-in at all refuses the sale instead of writing an anonymous one. The selling key is asked of
+  // whichever account is about to be named, so the fallback cannot be used to sell as somebody who may not sell.
+  const staff = staffOf(req)?.staff || lastActiveSession?.staff || null;
+  if (!staff) {
+    return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'الجهاز ده ما سجّلش دخول ولا مرة — سجّل دخول قبل ما تسجل أي بيع، عشان الفاتورة يبقى عليها اسم اللي باع.' });
+  }
+  if (!mayRingSale(staff)) {
     return res.status(403).json({ error: 'FORBIDDEN', key: 'sales.create', message: 'الحساب ده مالوش صلاحية تسجيل بيع (sales.create) — سجّل الدخول بحساب كاشير أو اطلب الصلاحية من المكتب.' });
   }
   const cashier = staff ? { id: staff.userId, name: staff.displayName || undefined } : undefined;
@@ -1976,7 +1983,11 @@ app.post('/v1/prints/invoice', (req, res) => {
     reprint: z.boolean().optional(),
   }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_PRINT_RECORD' });
+  // The same counter and the same cap as the thermal receipt: a duplicate A4 invoice is the same duplicate paper, and
+  // leaving this path open meant the cap could be stepped around by printing the other sheet.
   const printed = printsSoFar(parsed.data.invoiceNo);
+  const cap = reprintCap();
+  if (cap !== null && printed >= cap) return res.status(409).json(reprintRefusal(parsed.data.invoiceNo, printed, cap));
   const staff = staffOf(req);
   db.prepare('insert into sale_prints(id,invoice_no,sale_id,printed_at,reprint,printed_by,printed_name) values(?,?,?,?,?,?,?)')
     .run(crypto.randomUUID(), parsed.data.invoiceNo, parsed.data.saleId || null, new Date().toISOString(),
