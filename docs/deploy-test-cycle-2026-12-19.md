@@ -91,3 +91,31 @@ an admin, so 2,383 is that one branch, not every location. The card already has 
 («قطع متاحة أونلاين»), so the branch-scoped roles need their own wording; the number itself is right for its scope.
 
 Suggested: a copy change in `apps/admin/src/components/overview-panel.tsx` only. No migration.
+
+## Batch 6 — online orders, catalogue, the online role
+
+| Screen | Number on screen | Independent number | Verdict |
+|--------|------------------|--------------------|---------|
+| Online orders | "عرض 1-25 من 189" | 189 rows in `online_orders` | matches |
+| Overview, new customers | 566 | 566 rows in `customers` | matches |
+| Models and products | "عرض 1-24 من 372" | 372 rows in `models` | matches |
+| Overview as the online manager | "قطع متاحة أونلاين 6,440 · 0 نافد" | sum of `stock_balances.available_quantity` on the online location = 6,440, with 0 rows at or below zero | matches |
+
+The online manager's navigation is scoped to selling, orders, the storefront, reports and approvals; no catalogue, no
+branches, no finance. The "104 منخفض" on that card depends on the low-stock threshold setting, which this check did not
+read, so only the available figure and the zero count are verified.
+
+## Defect found in batch 6 (copy, not arithmetic)
+
+**Overview, online orders by status.** The status list renders `returned: 1` in English among the Arabic labels. The
+label map in `apps/admin/src/components/overview-panel.tsx` line 15 (`ORDER_LABELS`) has pending, confirmed, preparing,
+shipped, fulfilled and cancelled, and no entry for `returned`, so the raw database value is shown. The orders screen
+itself labels the same state «مرتجع» correctly.
+
+Suggested: add `returned: 'مرتجع'` to `ORDER_LABELS`. One line in one file, no migration.
+
+## Could not verify
+
+The cashier role. The vault's `karim.elshazly@biggest-eg.com` login is rejected by the live sign-in
+(«البريد الإلكتروني أو كلمة المرور غير صحيحة»), and no readable source maps an account email to a role, so a cashier
+session was not opened. Everything the cashier screens show is unverified.
