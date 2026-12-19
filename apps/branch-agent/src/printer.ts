@@ -24,7 +24,10 @@ export function savedPrinterConfig(): Record<string, unknown> | null {
 
 export function savePrinterConfig(input: { transport?: string; queue?: string; host?: string; port?: number; width?: number; cut?: boolean; drawer?: boolean }) {
   const transport = String(input.transport || '').toLowerCase();
-  if (['windows', 'network'].indexOf(transport) === -1) throw new Error('PRINTER_TRANSPORT_INVALID');
+  // 'file' is a transport the rest of this module understands (it writes the job to a file, which is how a shop with no
+  // printer yet checks the paper, and how the settings screen proves a layout). Refusing it here meant the one screen
+  // that saves a printer could never save that one.
+  if (['windows', 'network', 'file'].indexOf(transport) === -1) throw new Error('PRINTER_TRANSPORT_INVALID');
   const queue = String(input.queue || '').trim().slice(0, 200);
   const host = String(input.host || '').trim().slice(0, 200);
   if (transport === 'windows' && !queue) throw new Error('PRINTER_QUEUE_REQUIRED');

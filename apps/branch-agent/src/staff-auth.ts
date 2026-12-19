@@ -73,12 +73,33 @@ export function hasCachedCredential(email: string): boolean {
   return Boolean(db.prepare('select 1 from staff_credentials where email=?').get(email.toLowerCase()));
 }
 
+// An offline till checks the password against a hash it holds itself, with nobody in the middle to slow a guesser
+// down. Five wrong answers lock that email for a minute; the count is per account, not per machine, so one person
+// mistyping does not lock the shop out of the till.
+const LOGIN_LOCK_AFTER = 5;
+const LOGIN_LOCK_MS = 60_000;
+const attemptKey = (email: string) => `login_fail:${email.toLowerCase()}`;
+function attemptState(email: string): { count: number; until: number } {
+  const row = db.prepare('select value from meta where key=?').get(attemptKey(email)) as any;
+  try { const parsed = JSON.parse(row?.value || '{}'); return { count: Number(parsed.count || 0), until: Number(parsed.until || 0) }; } catch { return { count: 0, until: 0 }; }
+}
+function noteFailedAttempt(email: string) {
+  const state = attemptState(email);
+  const count = state.count + 1;
+  const until = count >= LOGIN_LOCK_AFTER ? Date.now() + LOGIN_LOCK_MS : 0;
+  db.prepare('insert into meta(key,value) values(?,?) on conflict(key) do update set value=excluded.value').run(attemptKey(email), JSON.stringify({ count: until ? 0 : count, until }));
+  if (until) console.warn('[staff-auth] too many wrong passwords for', email, '- locked for a minute');
+}
+function clearFailedAttempts(email: string) { db.prepare('delete from meta where key=?').run(attemptKey(email)); }
+
 export function verifyCachedCredential(email: string, password: string): CachedCredential | null {
   const row = db.prepare('select * from staff_credentials where email=?').get(email.toLowerCase()) as any;
   if (!row) return null;
+  if (attemptState(email).until > Date.now()) return null;
   const candidate = Buffer.from(hashPassword(password, row.salt, Number(row.iterations)), 'hex');
   const expected = Buffer.from(row.password_hash, 'hex');
-  if (candidate.length !== expected.length || !crypto.timingSafeEqual(candidate, expected)) return null;
+  if (candidate.length !== expected.length || !crypto.timingSafeEqual(candidate, expected)) { noteFailedAttempt(email); return null; }
+  clearFailedAttempts(email);
   let permissions: string[] = [];
   try { permissions = JSON.parse(row.permissions || '[]'); } catch { permissions = []; }
   const identity: StaffIdentity = { userId: row.user_id, email: row.email, displayName: row.display_name, role: row.role, branchId: row.branch_id, companyId: null, permissions };

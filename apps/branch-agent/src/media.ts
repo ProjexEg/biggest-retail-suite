@@ -137,7 +137,10 @@ export async function ensurePicture(key: string, options: { cover?: boolean; sig
     return { ok: false, reason: 'NO_ROOM', message: 'مساحة القرص قليلة — الصور مش هتتنزّل لحد ما المساحة تتظبط' };
   }
   try {
-    const response = await fetch(`${base}/${stored}`, {
+    // The key is a storage path, not a URL: a space or a # in a file name used to truncate the request and the picture
+    // came out broken. Each segment is encoded and the slashes are kept.
+    const encoded = stored.split('/').map((segment) => encodeURIComponent(segment)).join('/');
+    const response = await fetch(`${base}/${encoded}`, {
       headers: { 'user-agent': userAgent(), accept: 'image/*' },
       signal: options.signal ?? AbortSignal.timeout(15_000),
     });

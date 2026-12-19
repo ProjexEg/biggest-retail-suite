@@ -25,6 +25,15 @@ const staff: StaffIdentity = {
 };
 const password = 'test-fixture-password';
 
+test('five wrong passwords lock that account for a minute, then the right one works again', () => {
+  rememberCredential(staff, password);
+  for (let i = 0; i < 5; i += 1) assert.equal(verifyCachedCredential(staff.email, 'wrong-' + i), null);
+  assert.equal(verifyCachedCredential(staff.email, password), null, 'the right password must not open a locked account');
+  // A minute passing: move the lock end into the past rather than waiting for it.
+  db.prepare('update meta set value=? where key=?').run(JSON.stringify({ count: 0, until: 0 }), 'login_fail:' + staff.email.toLowerCase());
+  assert.equal(verifyCachedCredential(staff.email, password)?.userId, staff.userId);
+});
+
 test('offline cache accepts the same password and rejects unknown credentials', () => {
   rememberCredential(staff, password);
   assert.equal(verifyCachedCredential(staff.email, password)?.userId, staff.userId);

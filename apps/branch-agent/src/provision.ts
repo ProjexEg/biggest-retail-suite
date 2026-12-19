@@ -70,8 +70,11 @@ export function importBundle(raw: unknown): { counts: Record<string, number> } {
     on conflict(id) do update set product_id=excluded.product_id,sku=excluded.sku,size=excluded.size,color=excluded.color,barcode=excluded.barcode,active=excluded.active,price_minor=excluded.price_minor`);
   const customer = db.prepare(`insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)
     on conflict(id) do update set name=excluded.name,phone_normalized=excluded.phone_normalized,phone_last4=excluded.phone_last4,updated_at=excluded.updated_at`);
+  // A bundle is a starting point, not a correction. Imported onto a PC that has already been selling, it used to write
+  // the exporting branch shelf over this one - so the import wiped real stock. A variant this machine has never held
+  // takes the bundle numbers; one it already holds keeps its own shelf and only takes the quota.
   const stock = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota) values(?,?,?,0,?)
-    on conflict(variant_id,location_id) do update set on_hand=excluded.on_hand,offline_quota=excluded.offline_quota`);
+    on conflict(variant_id,location_id) do update set offline_quota=excluded.offline_quota`);
   const setMeta = db.prepare('insert into meta(key,value) values(?,?) on conflict(key) do update set value=excluded.value');
 
   const tx = db.transaction(() => {

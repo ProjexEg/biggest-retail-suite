@@ -1524,10 +1524,14 @@ app.post('/v1/stock/supplier-return', (req, res) => {
   const tx = db.transaction(() => {
     // The header row is what keeps the document number unique; the lines hang off it.
     db.prepare('insert into stock_documents(document_no,kind,created_at,cashier_id,cashier_name,note) values(?,?,?,?,?,?)').run(parsed.data.documentNo, 'supplier_return', now, staff?.userId || null, staff?.displayName || null, reason);
+    // Per variant, not per line: the same size listed twice passed each check on its own and took the shelf negative.
+    const goingBack = new Map<string, number>();
     for (const line of parsed.data.lines) {
       const balance = db.prepare('select on_hand from stock_balances where variant_id=? and location_id=?').get(line.variantId, locationId) as any;
       const onHand = Number(balance?.on_hand || 0);
-      if (line.quantity > onHand) throw Object.assign(new Error(`المتاح في المخزن ${onHand} بس.`), { status: 409, code: 'INSUFFICIENT_STOCK' });
+      const already = goingBack.get(line.variantId) || 0;
+      if (already + line.quantity > onHand) throw Object.assign(new Error(`المتاح في المخزن ${onHand} بس.`), { status: 409, code: 'INSUFFICIENT_STOCK' });
+      goingBack.set(line.variantId, already + line.quantity);
       const id = crypto.randomUUID();
       db.prepare('update stock_balances set on_hand=on_hand-? where variant_id=? and location_id=?').run(line.quantity, line.variantId, locationId);
       db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)').run(crypto.randomUUID(), line.variantId, locationId, -line.quantity, 'supplier_return', id, now);
