@@ -27,6 +27,23 @@ const app = express();
 app.disable('x-powered-by');
 app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(express.json({ limit: '256kb' }));
+// The till's own page is opened from file://, so its requests arrive with «Origin: null» and the browser throws the
+// answer away unless the service says who may read it. Without this header the screen said «تعذر الاتصال» while
+// /health answered 200 to curl on the same machine, and signing in failed for the same reason. Only the packaged page
+// (null) and a page served from this machine are allowed; anything else gets no CORS answer at all.
+const localOrigin = (origin: string) => origin === 'null' || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+app.use((req, res, next) => {
+  const origin = String(req.get('origin') || '');
+  if (origin && localOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Branch-Token, Authorization');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Max-Age', '600');
+    if (req.method === 'OPTIONS') { res.status(204).end(); return; }
+  }
+  next();
+});
 const token = process.env.BRANCH_LOCAL_TOKEN || '';
 if (process.env.NODE_ENV === 'production' && token.length < 32) {
   console.error('BRANCH_LOCAL_TOKEN must contain at least 32 characters before production use');

@@ -353,7 +353,9 @@ ipcMain.handle('backup:apply', async (event, filePath) => {
   } catch (error) { return { ok: false, error: String(error?.message || error) }; }
 });
 
-async function waitForServer(timeoutMs = 20000) {
+// A branch machine can be slow: the first start writes the mirror database and the catalogue, and 20 seconds was not
+// enough on a real one - the app quit before the service answered and looked like a program that does not open.
+async function waitForServer(timeoutMs = 60000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     try {
@@ -461,6 +463,17 @@ function openSettings() {
   settingsWin.on('closed', () => { settingsWin = null; });
 }
 function showWindow() { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+// While the local service starts, a window says so. Before this the program simply did not appear for the first
+// seconds, and on a slow machine it quit before it ever did.
+let splash = null;
+function showSplash(text) {
+  const body = encodeURIComponent(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><body style="margin:0;height:100vh;display:grid;place-items:center;background:#14261d;color:#e7eee9;font:15px/1.9 Arial,sans-serif;text-align:center"><div><div style="font:800 20px Arial;letter-spacing:2px;margin-bottom:10px">BIGGEST</div><div>${text}</div></div></body></html>`);
+  if (splash && !splash.isDestroyed()) { splash.loadURL(`data:text/html;charset=utf-8,${body}`); splash.show(); return; }
+  splash = new BrowserWindow({ width: 420, height: 200, frame: false, resizable: false, center: true, backgroundColor: '#14261d', webPreferences: { sandbox: true } });
+  splash.loadURL(`data:text/html;charset=utf-8,${body}`);
+  splash.show();
+}
+function closeSplash() { if (splash && !splash.isDestroyed()) splash.close(); splash = null; }
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 920, minWidth: 900, minHeight: 650, show: false,
@@ -517,8 +530,28 @@ app.whenReady().then(async () => {
     server = startService(null);
   }
   server.on('exit', (code) => { if (!quitting && code !== 0) dialog.showMessageBox({ type: 'error', title: 'توقفت خدمة الفرع', message: `تم إيقاف الخدمة المحلية برمز ${code ?? 'غير معروف'}.` }); });
+  const startServiceAndWait = async () => {
+    showSplash('جارٍ تشغيل خدمة الفرع…');
+    try {
+      await waitForServer();
+      return true;
+    } catch (error) {
+      closeSplash();
+      const { response } = await dialog.showMessageBox({
+        type: 'error', title: 'تعذر تشغيل خدمة الفرع', message: 'خدمة الفرع المحلية ما اشتغلتش في الوقت المتوقع.',
+        detail: `${error.message}\n\nالبرنامج سجّل التفاصيل في service.log. جرّب تاني، ولو بتتكرر ابعت لنا الملف ده.`,
+        buttons: ['حاول تاني', 'إغلاق البرنامج'], defaultId: 0, cancelId: 1,
+      });
+      if (response !== 0) return false;
+      try { server?.kill(); } catch {}
+      server = startService(logStream);
+      server.on('exit', (code) => { if (!quitting && code !== 0) dialog.showMessageBox({ type: 'error', title: 'توقفت خدمة الفرع', message: `تم إيقاف الخدمة المحلية برمز ${code ?? 'غير معروف'}.` }); });
+      return startServiceAndWait();
+    }
+  };
   try {
-    await waitForServer();
+    if (!await startServiceAndWait()) { quitting = true; app.quit(); return; }
+    closeSplash();
     createWindow();
     const icon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
     tray = new Tray(icon);
@@ -531,6 +564,7 @@ app.whenReady().then(async () => {
     ]));
     tray.on('double-click', showWindow);
   } catch (error) {
+    closeSplash();
     await dialog.showMessageBox({ type: 'error', title: 'تعذر تشغيل الفرع', message: error.message });
     quitting = true; app.quit();
   }
