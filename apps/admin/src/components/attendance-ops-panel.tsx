@@ -41,7 +41,10 @@ const ABS_KIND: Record<string, string> = { unexcused: 'غياب بدون عذر'
 // The branch account's own day. It punches in and out for itself and for nobody else: there is no employee field
 // here and none is sent, so the page cannot be edited into recording somebody else's day. Recording other people
 // is the office's work and lives in the tabs below.
-const PUNCH_ROLES = ['super_admin', 'admin', 'branch'];
+// The roles the database's record_attendance accepts (0022), not a second list of our own. They disagreed: this card
+// was drawn for a role spelled 'branch' while the function accepts 'branch_manager', so the account that was offered the
+// button was the one refused by it. A role outside this list is told why rather than shown a button that cannot work.
+const PUNCH_ROLES = ['super_admin', 'admin', 'branch_manager', 'cashier'];
 function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; call: Call; refresh: number }) {
   const [mine, setMine] = useState<{ in?: string; out?: string }>({});
   const [busy, setBusy] = useState(false);
@@ -58,6 +61,11 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
       });
     })();
   }, [db, profile.id, refresh]);
+  // Attendance is branch-scoped by the schema itself (attendance_events.branch_id is NOT NULL), so an account with no
+  // branch has nowhere to be recorded. Saying that here is the difference between a refusal a person can act on and a
+  // button that fails.
+  const noBranch = !profile.branch_id;
+  const mayPunch = PUNCH_ROLES.includes(String(profile.role || ''));
   const punch = async (eventType: 'clock_in' | 'clock_out') => {
     setBusy(true);
     // A punch that left no event row is a day the office does not see: read the row the function returned.
