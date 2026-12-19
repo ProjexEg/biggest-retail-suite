@@ -502,3 +502,44 @@ begin
     case when before_row.company_id is null then null else to_jsonb(before_row) end,
     jsonb_build_object('cashbox_id', p_cashbox, 'enabled', p_enabled, 'note', p_note));
 end $function$;
+
+-- ---- and the two diagnostics back as they are today, with their grant ----
+
+CREATE OR REPLACE FUNCTION public.stock_balances_diff()
+ RETURNS TABLE(location_id uuid, variant_id uuid, rollup_on_hand bigint, view_on_hand bigint, rollup_available bigint, view_available bigint, kind text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select coalesce(s.location_id, b.location_id), coalesce(s.variant_id, b.variant_id),
+         s.on_hand, b.on_hand, s.available_quantity, b.available_quantity,
+         case when s.location_id is null then 'missing_from_rollup' when b.location_id is null then 'extra_in_rollup' else 'different' end
+    from public.stock_balances s
+    full join public.inventory_balances b
+      on b.location_id = s.location_id and b.variant_id = s.variant_id
+   where s.location_id is null or b.location_id is null
+      or s.on_hand is distinct from b.on_hand
+      or s.reserved is distinct from b.reserved
+      or s.available_quantity is distinct from b.available_quantity
+$function$;
+
+revoke all on function public.stock_balances_diff() from public, anon;
+grant execute on function public.stock_balances_diff() to authenticated;
+
+CREATE OR REPLACE FUNCTION public.stock_rollup_diff()
+ RETURNS TABLE(location_id uuid, variant_id uuid, rollup_on_hand bigint, view_on_hand bigint, kind text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select coalesce(r.location_id, b.location_id), coalesce(r.variant_id, b.variant_id), r.on_hand, b.on_hand,
+         case when r.location_id is null then 'missing_from_rollup' when b.location_id is null then 'extra_in_rollup' else 'different' end
+    from public.stock_rollup r
+    full join (select location_id, variant_id, sum(quantity_delta) as on_hand
+                 from public.stock_movements group by location_id, variant_id) b
+      on b.location_id = r.location_id and b.variant_id = r.variant_id
+   where r.location_id is null or b.location_id is null or r.on_hand is distinct from b.on_hand
+$function$;
+
+revoke all on function public.stock_rollup_diff() from public, anon;
+grant execute on function public.stock_rollup_diff() to authenticated;

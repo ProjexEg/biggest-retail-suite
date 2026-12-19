@@ -9,7 +9,7 @@
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
-> **0271 بقت بتغطي ست حاجات:** `post_sale_return` (المرتجعات كوحدة واحدة + الحارس + الفلوس) · `close_cash_shift` و`force_close_cash_shift` (فرق الخزينة على الفرع مش على الجهاز) · `seed_company_governance` (المفتاحين الميّتين) · `post_unmatched_return` (رقم المستند) · وtrigger `returns_respect_the_window` (المرتجع المعلّق). **مش مطبقة على الحية — مستنية موافقة أحمد.**
+> **0271 بقت بتغطي تسع حاجات:** `post_sale_return` (المرتجعات كوحدة واحدة + الحارس + الفلوس) · `close_cash_shift` و`force_close_cash_shift` (فرق الخزينة على الفرع مش على الجهاز) · `seed_company_governance` (المفتاحين الميّتين) · `post_unmatched_return` (رقم المستند) · وtrigger `returns_respect_the_window` (المرتجع المعلّق). **مش مطبقة على الحية — مستنية موافقة أحمد.**
 
 > تصحيح (19 ديسمبر، 12:10): الرقم اللي كان مكتوب هنا قبل كده («100 ملف اتراجع كامل / 567 فاضل») مكانش مطابق لسطور الجدول — العدّ الصح من السجل نفسه هو 30 كامل. الرقم القديم كان متوارث في الهيدر من غير ما يتحسب من الصفوف.
 
@@ -489,7 +489,7 @@
 | `supabase/migrations/0066_confirm_requires_live_hold.sql` | 43 | ⬜ لسه |
 | `supabase/migrations/0183_a_reprint_is_recorded.sql` | 43 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0006_initial_company.sql` | 42 | ⬜ لسه |
-| `supabase/migrations/0101_the_stock_screen_reads_the_rollup.sql` | 42 | ✅ اتراجع كامل — الـview `stock_balances` + `stock_balances_diff`. **عيب أمني مقيس (تحت):** الدالة definer وممنوحة لـ`authenticated` وبتقرا صفوف كل الشركات |
+| `supabase/migrations/0101_the_stock_screen_reads_the_rollup.sql` | 42 | ✅ اتراجع كامل — الـview `stock_balances` + `stock_balances_diff`. **عيب أمني مقيس (تحت) — اتصلح في 0271:** فلتر شركة + سحب الصلاحية من `authenticated` |
 | `supabase/migrations/0125_the_offline_limit_governs_the_quota.sql` | 42 | ✅ اتراجع كامل — سقف الكمية الأوفلاين بيحكم الحصة + شيل مفتاح الرواتب — **الشيل اترجع في السيدر (بند تحت)**|
 | `supabase/migrations/0130_a_setting_reaches_the_branch.sql` | 42 | ✅ اتراجع كامل — الإعدادات وتعريفاتها بقت على change_log (متجاوزة بـ0139 اللي زوّد الخزائن)|
 | `supabase/migrations/0157_catalog_image_upload_limit.sql` | 42 | ✅ اتراجع كامل — حد حجم صورة الكتالوج إعداد **خاص بالشركة**: الجدول مقفول (RLS + سحب من الكل) والقراءة عن طريق `get_catalog_upload_limit_internal` (service_role بس، افتراضي ٦ ميجا)، والتعديل لسوبر أدمن بس بحد ١–١٠ و`for update` على صف الشركة عشان التعديلات ما تتزاحمش وسطر تدقيق واحد لكل تغيير. الدوال `search_path=''` وكل المراجع مؤهّلة بـ`public.` |
@@ -923,7 +923,7 @@
   | **`stock_rollup_diff()`** | **بتسرّب — نفس الشكل** |
   | `expire_permission_grants()` | مش تسريب (بترجّع عدد)، بس أي مستخدم مسجّل بيقدر يشغّل كتابة على كل الشركات — الأفضل `service_role` بس |
 
-- **0101 — عيب أمني مقيس: تسريب أرصدة بين الشركات.** `stock_balances_diff()` (0101) و`stock_rollup_diff()` الاتنين `security definer` وممنوحين لـ`authenticated` ومفيهمش فلتر شركة، فبيروا صفوف كل الشركات لأي مستخدم مسجّل. **الدليل المقيس:** شركة تانية بموقع/صنف/رصيد، وبعدين نداء الدالة كـadmin الشركة الأولى → صف واحد رجع، وهو بتاع الشركة التانية. `run_system_checks` سليمة (فيها فلتر)، والدالتين التانيين في نفس القايمة trigger functions. مفيش أي حاجة في `apps/` أو `supabase/tests/` أو `scripts/` بتناديهم. **الإصلاح المقترح:** `company_id = current_company_id() or auth.uid() is null` في الاتنين. **مستني قرار الأب** (ضمّه لـ0271 ولا رقم جديد).
+- **0101 — عيب أمني مقيس: تسريب أرصدة بين الشركات.** `stock_balances_diff()` (0101) و`stock_rollup_diff()` الاتنين `security definer` وممنوحين لـ`authenticated` ومفيهمش فلتر شركة، فبيروا صفوف كل الشركات لأي مستخدم مسجّل. **الدليل المقيس:** شركة تانية بموقع/صنف/رصيد، وبعدين نداء الدالة كـadmin الشركة الأولى → صف واحد رجع، وهو بتاع الشركة التانية. `run_system_checks` سليمة (فيها فلتر)، والدالتين التانيين في نفس القايمة trigger functions. مفيش أي حاجة في `apps/` أو `supabase/tests/` أو `scripts/` بتناديهم. **الإصلاح المقترح:** `company_id = current_company_id() or auth.uid() is null` في الاتنين. **اتصلح في 0271 (التاسع):** فلتر `company_id = current_company_id() or auth.uid() is null` في الدالتين، وسحب EXECUTE من `authenticated` و`anon` (service_role بس). **تيست 82** بيثبت التلاتة. والرول‑باك بيرجّع الصلاحية زي ما كانت.
 
 - **0113 — عيب حقيقي (فلوس): مرتجع نقدي للإلغاء بيتكتب في خزنة متوقفة.** `void_sale_core` بتختار الخزنة بـ`where branch_id = … order by name limit 1` **من غير `active`**، فبتاخد أول خزنة بالاسم سواء شغالة أو لأ. وكل مسار فلوس تاني في المشروع (مرتجعات 0114/0228، و`post_sale_return` في 0271) بيشترط خزنة مفعّلة ويرمي `CASHBOX_NOT_CONFIGURED` لو مفيش. **الدليل المقيس** (على السكيما كاملة بعد 0270): فرع عنده خزنة شغالة «الخزينة الرئيسية» وخزنة متوقفة «A - درج قديم متوقف»، فاتورة 5,000 نقدي، `void_sale_core` → `cashRefundMinor: 5000` والحركة اتكتبت على **الخزنة المتوقفة**. يعني الدرج اللي الفلوس خرجت منه بيقرا زيادة 5,000، وخزنة مقفولة بتظهر عليها استرداد، ومفيش أي خطأ أو تحذير. **الإصلاح المقترح:** `and cbx.active` + `CASHBOX_NOT_CONFIGURED` لما مفيش خزنة شغالة — نفس اللي المرتجعات بتعمله. **مستني قرار الأب** (ضمّه لـ0271 ولا رقم جديد).
 

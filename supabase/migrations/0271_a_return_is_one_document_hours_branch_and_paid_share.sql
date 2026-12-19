@@ -646,3 +646,54 @@ begin
     case when before_row.company_id is null then null else to_jsonb(before_row) end,
     jsonb_build_object('cashbox_id', p_cashbox, 'enabled', p_enabled, 'note', p_note));
 end $$;
+
+-- ---- a diagnostic is a reader too ----
+
+-- stock_balances_diff (0101) and stock_rollup_diff are security definer and were granted to authenticated with no
+-- company filter, so any signed-in user read every company's locations, variants and on-hand. Measured: a signed-in
+-- admin of one company called stock_balances_diff with a single difference written for another company, and the one
+-- row it returned was that other company's. Nothing in apps/, supabase/tests/ or scripts/ calls either function, so
+-- the grant is withdrawn as well: the filter keeps the query honest if the grant ever comes back, and the grant
+-- keeps a person from reaching it at all.
+
+CREATE OR REPLACE FUNCTION public.stock_balances_diff()
+ RETURNS TABLE(location_id uuid, variant_id uuid, rollup_on_hand bigint, view_on_hand bigint, rollup_available bigint, view_available bigint, kind text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select coalesce(s.location_id, b.location_id), coalesce(s.variant_id, b.variant_id),
+         s.on_hand, b.on_hand, s.available_quantity, b.available_quantity,
+         case when s.location_id is null then 'missing_from_rollup' when b.location_id is null then 'extra_in_rollup' else 'different' end
+    from public.stock_balances s
+    full join public.inventory_balances b
+      on b.location_id = s.location_id and b.variant_id = s.variant_id
+   where (s.location_id is null or b.location_id is null
+      or s.on_hand is distinct from b.on_hand
+      or s.reserved is distinct from b.reserved
+      or s.available_quantity is distinct from b.available_quantity)
+     -- A diagnostic is still a reader: a signed-in person sees their own company's differences, and only the
+     -- server key (no account) sees every company.
+     and (auth.uid() is null or coalesce(s.company_id, b.company_id) = public.current_company_id())
+$function$;
+
+CREATE OR REPLACE FUNCTION public.stock_rollup_diff()
+ RETURNS TABLE(location_id uuid, variant_id uuid, rollup_on_hand bigint, view_on_hand bigint, kind text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select coalesce(r.location_id, b.location_id), coalesce(r.variant_id, b.variant_id), r.on_hand, b.on_hand,
+         case when r.location_id is null then 'missing_from_rollup' when b.location_id is null then 'extra_in_rollup' else 'different' end
+    from public.stock_rollup r
+    full join (select company_id, location_id, variant_id, sum(quantity_delta) as on_hand
+                 from public.stock_movements group by company_id, location_id, variant_id) b
+      on b.location_id = r.location_id and b.variant_id = r.variant_id
+   where (r.location_id is null or b.location_id is null or r.on_hand is distinct from b.on_hand)
+     and (auth.uid() is null or coalesce(r.company_id, b.company_id) = public.current_company_id())
+$function$;
+
+revoke all on function public.stock_balances_diff() from public, anon, authenticated;
+revoke all on function public.stock_rollup_diff() from public, anon, authenticated;
+grant execute on function public.stock_balances_diff() to service_role;
+grant execute on function public.stock_rollup_diff() to service_role;
