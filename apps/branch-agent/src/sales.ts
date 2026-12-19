@@ -275,7 +275,13 @@ export const createReturn = db.transaction((input: { saleId: string; documentNo:
     const stock = db.prepare('select variant_id from stock_balances where variant_id=? and location_id=?').get(line.variantId, getBranchLocationId());
     if (!stock) throw new Error('رصيد الصنف غير موجود في مخزن الفرع');
     insert.run(crypto.randomUUID(), returnId, line.variantId, line.quantity, line.refundMinor, line.saleLineId || null);
-    db.prepare('update stock_balances set on_hand=on_hand+?,offline_quota=offline_quota+? where variant_id=? and location_id=?')
+    // The unit comes back to the shelf, and to the quota only as far as the allocation goes: the quota is what head
+    // office said this branch may sell, and a branch cannot hand itself more of it by ringing a return. A shelf that
+    // was already past its allocation stays where it is instead of climbing.
+    db.prepare(`update stock_balances
+        set on_hand=on_hand+?,
+            offline_quota=min(offline_quota+?, coalesce(offline_quota_allocated, offline_quota))
+      where variant_id=? and location_id=?`)
       .run(line.quantity, line.quantity, line.variantId, getBranchLocationId());
     move.run(crypto.randomUUID(), line.variantId, getBranchLocationId(), line.quantity, 'return', returnId, now);
   }

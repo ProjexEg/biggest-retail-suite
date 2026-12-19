@@ -282,8 +282,9 @@ export function applyChanges(changes: any[], locationId: string) {
     on conflict(id) do update set product_id=excluded.product_id,sku=excluded.sku,size=excluded.size,color=excluded.color,barcode=excluded.barcode,active=excluded.active,price_minor=excluded.price_minor`);
   // The downloaded figure seeds a new row and afterwards only moves the quota. The physical count on the
   // branch's own shelf belongs to the branch: a pull must not put back stock already sold offline.
-  const stock = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota) values(?,?,?,0,?)
-    on conflict(variant_id,location_id) do update set offline_quota=excluded.offline_quota`);
+  // The third number is the allocation itself: the ceiling a return may restore the quota back up to.
+  const stock = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota,offline_quota_allocated) values(?,?,?,0,?,?)
+    on conflict(variant_id,location_id) do update set offline_quota=excluded.offline_quota, offline_quota_allocated=excluded.offline_quota_allocated`);
   const supplier = db.prepare(`insert into suppliers(id,name,phone,active,updated_at) values(?,?,?,?,?)
     on conflict(id) do update set name=excluded.name,phone=excluded.phone,active=excluded.active,updated_at=excluded.updated_at`);
   const customer = db.prepare(`insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)
@@ -351,8 +352,8 @@ export function applyChanges(changes: any[], locationId: string) {
       // leaves the shelf as it was.
       const ownBranch = workingBranchId(null);
       if (!ownBranch || !p.branch_id || String(p.branch_id) !== ownBranch) continue;
-      if (change.operation === 'DELETE' || (p.valid_until && new Date(p.valid_until).getTime()<=Date.now())) stock.run(p.variant_id,locationId,0,0);
-      else { const remaining=Math.max(0,Number(p.allocated||0)-Number(p.consumed||0)-(unsynced.get(p.variant_id)||0)); stock.run(p.variant_id,locationId,remaining,remaining); }
+      if (change.operation === 'DELETE' || (p.valid_until && new Date(p.valid_until).getTime()<=Date.now())) stock.run(p.variant_id,locationId,0,0,0);
+      else { const remaining=Math.max(0,Number(p.allocated||0)-Number(p.consumed||0)-(unsynced.get(p.variant_id)||0)); stock.run(p.variant_id,locationId,remaining,remaining,Math.max(0,Number(p.allocated||0))); }
     } else if (change.entity === 'cashboxes') {
       if (change.operation === 'DELETE') db.prepare('update cashboxes set active=0,updated_at=? where id=?').run(new Date().toISOString(), change.entity_id);
       else db.prepare(`insert into cashboxes(id,name,branch_id,active,updated_at) values(?,?,?,?,?)

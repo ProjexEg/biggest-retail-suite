@@ -92,6 +92,12 @@ ensureColumn('shifts', 'closed_by_name', 'text');
 ensureColumn('returns', 'cashier_id', 'text');
 ensureColumn('returns', 'cashier_name', 'text');
 ensureColumn('returns', 'refund_cash_minor', 'integer');
+// The quota on the shelf is what is LEFT of the allocation, so on its own it cannot say how much a return may put
+// back: a returned unit used to lift the shelf above what head office allocated. The allocation is kept beside it.
+ensureColumn('stock_balances', 'offline_quota_allocated', 'integer');
+// A shelf written before the column existed has no allocation to remember; its remaining quota is the most it can
+// honestly claim, which under-restores and never over-restores. The next sync brings the real allocation.
+db.exec('update stock_balances set offline_quota_allocated = offline_quota where offline_quota_allocated is null');
 // Receiving stock at the branch: what came in, at what cost, from whom, and who recorded it. The cloud's
 // intake records a quantity only, so the cost a shop actually paid had nowhere to live at the counter.
 ensureColumn('variants', 'avg_cost_minor', 'integer');

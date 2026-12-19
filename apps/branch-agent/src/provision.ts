@@ -73,8 +73,8 @@ export function importBundle(raw: unknown): { counts: Record<string, number> } {
   // A bundle is a starting point, not a correction. Imported onto a PC that has already been selling, it used to write
   // the exporting branch shelf over this one - so the import wiped real stock. A variant this machine has never held
   // takes the bundle numbers; one it already holds keeps its own shelf and only takes the quota.
-  const stock = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota) values(?,?,?,0,?)
-    on conflict(variant_id,location_id) do update set offline_quota=excluded.offline_quota`);
+  const stock = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota,offline_quota_allocated) values(?,?,?,0,?,?)
+    on conflict(variant_id,location_id) do update set offline_quota=excluded.offline_quota, offline_quota_allocated=excluded.offline_quota_allocated`);
   const setMeta = db.prepare('insert into meta(key,value) values(?,?) on conflict(key) do update set value=excluded.value');
 
   const tx = db.transaction(() => {
@@ -92,7 +92,8 @@ export function importBundle(raw: unknown): { counts: Record<string, number> } {
     for (const row of bundle.products) product.run(row.id, row.model_code, row.name, Number(row.price_minor || 0), row.active ? 1 : 0, row.updated_at || new Date().toISOString());
     for (const row of bundle.variants) variant.run(row.id, row.product_id, row.sku, row.size, row.color, row.barcode || null, row.active ? 1 : 0, row.price_minor === null || row.price_minor === undefined ? null : Number(row.price_minor));
     for (const row of bundle.customers || []) customer.run(row.id, row.name, row.phone_normalized, row.phone_last4, row.updated_at || new Date().toISOString());
-    for (const row of bundle.stock || []) stock.run(row.variant_id, locationId, Number(row.on_hand || 0), Number(row.offline_quota || 0));
+    // The bundle's quota is what was left on the exporting till, so it is also the most this one may restore to.
+    for (const row of bundle.stock || []) stock.run(row.variant_id, locationId, Number(row.on_hand || 0), Number(row.offline_quota || 0), Number(row.offline_quota || 0));
     // The catalogue is here, so the sync must not think this PC still needs its first download.
     db.prepare("insert into sync_state(key,value) values('bootstrapped','1') on conflict(key) do update set value='1'").run();
     db.prepare("insert into sync_state(key,value) values('bootstrap_at',?) on conflict(key) do update set value=excluded.value").run(new Date().toISOString());

@@ -165,9 +165,11 @@ function upsertPage(deps: BootstrapDeps, entity: BootstrapEntity, items: any[], 
     // every bootstrap used to write the quota over it, so a re-run wiped the branch's own stock back to the cloud's
     // allocation and the counter started selling against a number nobody had counted. A variant that is not here yet
     // starts at the quota, which is the one case where the two numbers really are the same.
-    const st = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota) values(?,?,?,0,?)
-      on conflict(variant_id,location_id) do update set offline_quota=excluded.offline_quota`);
-    for (const q of items) { const remaining = Math.max(0, Number(q.quantity || 0) - (unsynced.get(q.variantId) || 0)); st.run(q.variantId, session.locationId, remaining, remaining); }
+    const st = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota,offline_quota_allocated) values(?,?,?,0,?,?)
+      on conflict(variant_id,location_id) do update set offline_quota=excluded.offline_quota, offline_quota_allocated=excluded.offline_quota_allocated`);
+    // The bootstrap payload carries what is left, not the allocation, so what is left is the ceiling this till can
+    // honestly restore a return up to. The next sync replaces it with the real allocation.
+    for (const q of items) { const remaining = Math.max(0, Number(q.quantity || 0) - (unsynced.get(q.variantId) || 0)); st.run(q.variantId, session.locationId, remaining, remaining, remaining); }
   }
 }
 

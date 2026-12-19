@@ -22,7 +22,8 @@
 | `apps/branch-agent/src/sync.ts` | 485 | ⬜ لسه |
 | `apps/branch-agent/scripts/smoke.cjs` | 466 | ⬜ لسه |
 | `apps/branch-agent/ui/receipt.js` | 317 | ⬜ لسه |
-| `apps/branch-agent/src/sales.ts` | 310 | ✅ اتراجع — read in full (310 lines) |
+| `apps/branch-agent/src/sales.ts` | 310 | ✅ اتراجع كامل — العيب الوحيد اتصلح (سقف الحصة في المرتجع) |
+| `apps/branch-agent/src/sales-return-quota.test.ts` | 96 | ✅ جديد — ٤ تيستات تحمي السقف |
 | `apps/branch-agent/src/staff-auth.ts` | 298 | ⬜ لسه |
 | `apps/branch-agent/src/mirror.ts` | 296 | ⬜ لسه |
 | `apps/branch-agent/src/printer.ts` | 272 | ⬜ لسه |
@@ -717,5 +718,5 @@ read in full (310 lines)
 - Returns refund the paid share of the returned units using the same rule as post_sale_return (0078/0080), consume units from the front of the invoice lines, and cap at the money actually collected.
 - A return is refused when the branch has no active cashbox (after the till has heard from the server) and when the drawer cannot cover the cash share of the refund (INSUFFICIENT_DRAWER).
 - Observation: the till refuses a partly paid invoice outright ("الفاتورة غير مسددة بالكامل"), so credit/partial sales are impossible by design. If the shop wants them, that is a product decision, not a bug.
-- Observation: a return restores offline_quota without a cap, so a unit sold beyond the quota and then returned can lift the quota above what head office allocated.
+- ~~Observation: a return restores offline_quota without a cap.~~ **اتصلح (d501d2a1d + الكوميت اللي بعده):** الحصة بقت بترجع بس لحد التخصيص. صف جديد `stock_balances.offline_quota_allocated` بيحفظ السقف، وبيتكتب في التلات أماكن اللي الحصة بتتكتب فيها (المزامنة بالسقف الحقيقي `allocated`، والـbootstrap والـprovision بأقل قيمة آمنة = المتبقي). المرتجع بقى `min(offline_quota+?, ceiling)`، فوحدة اتباعت فوق الحصة ورجعت مش بترفعها فوق التخصيص، ولو المكتب قلّل التخصيص في السكة المرتجع مش بيتعدّى السقف الجديد. مغطى بـ٤ تيستات: بيع ٨ على حصة ٥ ومرتجع ٨ → الحصة ٥؛ مرتجع جوه الحصة بيرجّع بالظبط؛ تخصيص أقل واصل من السحابة بيقلّل السقف؛ البيع مش بيغيّر التخصيص.
 
