@@ -17,7 +17,7 @@
 | `apps/branch-agent/src/server.ts` | 2142 | ✅ اتراجع كامل — عيبين اتصلحوا (مصاريف الوردية، وصلاحية `sales.create`) وملاحظتين مسجلين تحت |
 | `apps/branch-agent/ui/office.js` | 1968 | 🟡 جزئي — كل مسارات الكتابة (٦ أزرار) اتراجعت واتصلحت: بقت تقرا السطر بعد النداء؛ قراءة الشاشات الباقية لسه |
 | `apps/branch-agent/ui/index.html` | 1050 | ⬜ لسه |
-| `apps/branch-agent/ui/parity.js` | 639 | ⬜ لسه |
+| `apps/branch-agent/ui/parity.js` | 639 | ✅ اتراجع كامل — ٤ مسارات كتابة اتصلحت (إنشاء/تعديل/حذف منتج، استلام، مرتجع مورد، جرد) بقت تقرا الصف/الرف بعد النداء |
 | `apps/branch-agent/main.cjs` | 582 | ⬜ لسه |
 | `apps/branch-agent/src/sync.ts` | 485 | ✅ اتراجع كامل — العيب اللي فيه كان في الـAPI مش هنا (اتصلح) |
 | `apps/branch-agent/scripts/smoke.cjs` | 466 | ⬜ لسه |

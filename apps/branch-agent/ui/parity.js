@@ -21,6 +21,31 @@ window.PARITY = (function () {
     node.textContent = text || '';
   }
 
+  /**
+   * The saved product is read back before the screen says «تم».
+   *
+   * This form writes prices, and a «تم حفظ المنتج» over a price that never changed is the worst thing this screen can
+   * say: the office believes the shelf is repriced when it is not. The read is the office's own GET - the same call the
+   * editor opened with - and `diffs` names every field that did not take the value that was sent.
+   */
+  async function readModel(id) {
+    const answer = await request(`/v1/catalog/models/${encodeURIComponent(id)}`);
+    return answer?.model || null;
+  }
+  function modelDiffs(row, want) {
+    if (!row) return ['المنتج مش موجود في الموقع'];
+    const diffs = [];
+    if (want.name !== undefined && String(row.name || '') !== want.name) diffs.push('الاسم');
+    if (want.price !== undefined && Number(row.base_price_minor || 0) !== Number(want.price)) diffs.push('السعر');
+    if (want.compare !== undefined && (row.compare_at_minor == null ? null : Number(row.compare_at_minor)) !== want.compare) diffs.push('السعر قبل الخصم');
+    for (const size of want.sizes || []) {
+      const found = (row.variants || []).filter((variant) => String(variant.size || '') === size.size && variant.active !== false);
+      if (!found.length) { diffs.push(`مقاس ${size.size}`); continue; }
+      if (!found.some((variant) => Number(variant.price_minor || 0) === Number(size.price))) diffs.push(`سعر مقاس ${size.size}`);
+    }
+    return diffs;
+  }
+
   // ---- نظرة عامة ------------------------------------------------------------------------------
   // What is waiting for this account, in one screen - the first screen the website opens on.
   //
@@ -215,7 +240,12 @@ window.PARITY = (function () {
     const button = $('mdSave');
     button.disabled = true;
     try {
-      await request('/v1/catalog/models', { method: 'POST', body: JSON.stringify({ code, name, price_minor: price, description: $('mdDescription').value, sizes, colors }) });
+      const answer = await request('/v1/catalog/models', { method: 'POST', body: JSON.stringify({ code, name, price_minor: price, description: $('mdDescription').value, sizes, colors }) });
+      // The function answers {modelId}, not {id}: the row is read by the id it actually returns.
+      const createdId = answer?.model?.modelId || answer?.model?.id || null;
+      if (!createdId) return hint(box, 'المنتج اتبعت، لكن السيرفر ما رجّعش رقمه — اضغط تحديث وابحث عنه بالكود ' + code + '.', true);
+      const diffs = modelDiffs(await readModel(createdId), { name, price });
+      if (diffs.length) { await loadModels(); return hint(box, `المنتج اتحفظ، لكن ${diffs.join(' و ')} في الموقع مش زي اللي بعتّه — افتحه من القايمة وراجع.`, true); }
       closeEditor();
       message('اتضاف المنتج ' + code + '.');
       await loadModels();
@@ -291,10 +321,19 @@ window.PARITY = (function () {
       });
       // A size with its own price is its own call, exactly as the website makes it.
       const sizeInputs = [...document.querySelectorAll('[data-size-price]')];
+      const sizeWrites = [];
       for (const input of sizeInputs) {
         const raw = String(input.value || '').trim();
         if (!raw) continue;
-        await request('/v1/catalog/size-price', { method: 'POST', body: JSON.stringify({ modelId: editing.id, size: input.dataset.sizePrice, price_minor: Math.round((Number(raw.replace(',', '.')) || 0) * 100) }) });
+        const sizePrice = Math.round((Number(raw.replace(',', '.')) || 0) * 100);
+        await request('/v1/catalog/size-price', { method: 'POST', body: JSON.stringify({ modelId: editing.id, size: input.dataset.sizePrice, price_minor: sizePrice }) });
+        sizeWrites.push({ size: input.dataset.sizePrice, price: sizePrice });
+      }
+      // Every price that was just sent is read back from the office's row before the screen calls it saved.
+      const diffs = modelDiffs(await readModel(editing.id), { name, price, compare, sizes: sizeWrites });
+      if (diffs.length) {
+        await loadModels();
+        return hint(box, `الحفظ اتبعت، لكن ${diffs.join(' و ')} في الموقع لسه مش زي اللي كتبته — افتح المنتج تاني وراجع.`, true);
       }
       closeEditor();
       message('تم حفظ المنتج.');
@@ -335,7 +374,12 @@ window.PARITY = (function () {
     const name = editing.loaded.name || '';
     if (!window.confirm(`حذف «${name}» من الكتالوج؟`)) return;
     try {
-      await request(`/v1/catalog/models/${encodeURIComponent(editing.id)}/delete`, { method: 'POST' });
+      const id = editing.id;
+      await request(`/v1/catalog/models/${encodeURIComponent(id)}/delete`, { method: 'POST' });
+      // Deleted means the office's own GET no longer returns it. A row that is still there is a product the shop thinks
+      // it removed and did not.
+      const still = await readModel(id).catch((error) => (error?.status === 404 || error?.code === 'MODEL_NOT_FOUND' ? null : Promise.reject(error)));
+      if (still) { await loadModels(); return hint($('mdHint'), 'الحذف اتبعت، لكن المنتج لسه موجود في الموقع — راجع مع المكتب.', true); }
       closeEditor();
       message('تم حذف المنتج.');
       await loadModels();
@@ -426,12 +470,30 @@ window.PARITY = (function () {
         method: 'POST',
         body: JSON.stringify({ documentNo: doc, supplier: supplier || undefined, lines: intake.lines.map((line) => ({ variantId: line.variantId, quantity: line.quantity, unitCostMinor: line.unitCostMinor })) }),
       });
-      hint(box, `تم تسجيل الاستلام ${result.documentNo} — ${result.lines.length} صنف.`);
+      const mismatch = await shelfMismatch(result.lines.map((line) => ({ sku: line.sku, variantId: line.variantId, want: line.onHandAfter })));
       intake.lines = [];
       drawIntake();
-      message('تم تسجيل الاستلام ' + result.documentNo + '.');
+      if (mismatch) hint(box, `الاستلام ${result.documentNo} اتسجل، لكن ${mismatch} — اضغط تحديث وراجع المخزون.`, true);
+      else { hint(box, `تم تسجيل الاستلام ${result.documentNo} — ${result.lines.length} صنف.`); message('تم تسجيل الاستلام ' + result.documentNo + '.'); }
     } catch (error) { hint(box, error.message || 'تعذر حفظ الاستلام.', true); }
     finally { if (button) button.disabled = false; }
+  }
+
+  /**
+   * The shelf is read again after a stock document: the quantity the document says it left behind has to be the
+   * quantity the shelf holds. `want` comes from the document's own answer, so this compares the server's two views of
+   * the same fact rather than the screen's opinion of it.
+   */
+  async function shelfMismatch(lines) {
+    for (const line of lines || []) {
+      if (!Number.isFinite(Number(line.want))) continue;
+      const rows = await request('/v1/stock/shelf?q=' + encodeURIComponent(line.sku || '')).catch(() => null);
+      if (!rows) continue; // the shelf read itself failed; the document already landed, and guessing is worse than silence
+      const found = (rows || []).find((row) => row.variant_id === line.variantId);
+      if (!found) return `${line.sku || 'الصنف'} مش في كشف المخزون بعد`;
+      if (Number(found.on_hand) !== Number(line.want)) return `${line.sku || 'الصنف'}: المخزون ${Number(found.on_hand)} مش ${Number(line.want)}`;
+    }
+    return null;
   }
 
   // ---- المشتريات والتوريدات --------------------------------------------------------------------
@@ -553,8 +615,9 @@ window.PARITY = (function () {
           method: 'POST',
           body: JSON.stringify({ documentNo: doc, reason, supplierName: supplierName || undefined, lines: purchasing.lines.map((line) => ({ variantId: line.variantId, quantity: line.quantity })) }),
         });
-        hint(box, `تم تسجيل الإرجاع ${result.documentNo} — ${result.lines.length} صنف.`);
-        message('تم تسجيل الإرجاع ' + result.documentNo + '.');
+        const mismatch = await shelfMismatch(result.lines.map((line, index) => ({ sku: purchasing.lines[index]?.sku, variantId: line.variantId, want: line.onHandAfter })));
+        if (mismatch) hint(box, `الإرجاع ${result.documentNo} اتسجل، لكن ${mismatch} — اضغط تحديث وراجع المخزون.`, true);
+        else { hint(box, `تم تسجيل الإرجاع ${result.documentNo} — ${result.lines.length} صنف.`); message('تم تسجيل الإرجاع ' + result.documentNo + '.'); }
       } else {
         const reason = ($('puCountReason')?.value || '').trim();
         if (reason.length < 2) return hint(box, 'سبب الجرد مطلوب.', true);
@@ -563,8 +626,9 @@ window.PARITY = (function () {
           body: JSON.stringify({ reason, lines: purchasing.lines.map((line) => ({ variantId: line.variantId, countedQuantity: line.counted })) }),
         });
         const differences = result.lines.filter((line) => line.delta !== 0).length;
-        hint(box, `تم تسجيل الجرد — ${differences} صنف بفرق.`);
-        message('تم تسجيل الجرد — ' + differences + ' صنف بفرق.');
+        const mismatch = await shelfMismatch(result.lines.map((line, index) => ({ sku: purchasing.lines[index]?.sku, variantId: line.variantId, want: line.counted })));
+        if (mismatch) hint(box, `الجرد اتسجل، لكن ${mismatch} — اضغط تحديث وراجع المخزون.`, true);
+        else { hint(box, `تم تسجيل الجرد — ${differences} صنف بفرق.`); message('تم تسجيل الجرد — ' + differences + ' صنف بفرق.'); }
       }
       purchasing.lines = [];
       drawPurchasing();
