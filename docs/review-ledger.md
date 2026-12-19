@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 671 سطر في السجل / 670 ملف في الشجرة — اتراجع كامل: 37 ملف · جزئي: 3 ملفات · خارج المراجعة سطر بسطر: 2 (مكتبة QR وملف SQLite ثنائي) · فاضل: 629 ملف.**
+**الإجمالي: 671 سطر في السجل / 670 ملف في الشجرة — اتراجع كامل: 42 ملف · جزئي: 3 ملفات · خارج المراجعة سطر بسطر: 2 (مكتبة QR وملف SQLite ثنائي) · فاضل: 624 ملف.**
 
 > تصحيح (19 ديسمبر، 12:10): الرقم اللي كان مكتوب هنا قبل كده («100 ملف اتراجع كامل / 567 فاضل») مكانش مطابق لسطور الجدول — العدّ الصح من السجل نفسه هو 30 كامل. الرقم القديم كان متوارث في الهيدر من غير ما يتحسب من الصفوف.
 
@@ -55,25 +55,25 @@
 | `apps/branch-agent/src/quota-branch.test.ts` | 66 | ⬜ لسه |
 | `apps/branch-agent/ui/permit.js` | 65 | ✅ اتراجع كامل — سليم. إذن التحويل A4: كل القيم مهرّبة، نفس تنسيق التاريخ واللوجو بتاع الفاتورة، عمود «ملاحظة الاستلام» سايبه فاضي عشان يتكتب بالقلم، وإجمالي القطع محسوب من الأسطر |
 | `apps/branch-agent/src/clock.ts` | 58 | ✅ اتراجع كامل — سليم (تصحيح ساعة الجهاز من /health بتاع السيرفر اللي بيتكلم معاه) |
-| `apps/branch-agent/installer.nsh` | 55 | ⬜ لسه |
-| `apps/branch-agent/scripts/raw-print.ps1` | 51 | ⬜ لسه |
+| `apps/branch-agent/installer.nsh` | 55 | ✅ اتراجع كامل — سليم. الإلغاء بيسأل عن بيانات البرنامج والافتراضي «لا» (ترقية أو إصلاح ما يكلّفش يوم بيع) · الإلغاء الصامت بيسيب البيانات · لو فيه حركات ما اترفعتش الرسالة بتقول الكمّ والنتيجة · المسارات مطابقة للي البرنامج بيكتبه فعلًا (`%PROGRAMDATA%\RetailSuite\Branch` للبيانات و`%PROGRAMDATA%\BIGGEST\Branch` للإعدادات، والاتنين بيتشالوا مع بعض عشان إعادة التثبيت ما ترجعش لهوية فرع قديمة) · `IntOp $0 $0 + 0` قبل المقارنة عشان سطر جديد في الملف ما يفتحش رسالة الخطأ |
+| `apps/branch-agent/scripts/raw-print.ps1` | 51 | ✅ اتراجع كامل — سليم. طباعة RAW عبر winspool: Open/StartDoc/StartPage/Write/EndPage/EndDoc/Close كلهم بيتنفذوا في `finally` فمفيش مقبض بيفضل مفتوح، والذاكرة بتتحرر قبل فحص نتيجة الكتابة، وكل فشل بيرفع كود Win32 مسمّى، و`Add-Type` محمي بفحص النوع |
 | `apps/branch-agent/scripts/dev.cjs` | 42 | ⬜ لسه |
 | `apps/branch-agent/src/backup-checksum.test.ts` | 39 | ⬜ لسه |
 | `apps/branch-agent/src/refusal.test.ts` | 37 | ⬜ لسه |
 | `apps/branch-agent/src/refusal.ts` | 37 | ✅ اتراجع كامل — سليم (الرفض الدائم بيتشال من حلقة الإعادة) |
 | `apps/branch-agent/src/pending-count.test.ts` | 34 | ⬜ لسه |
-| `apps/branch-agent/src/shift-identity.test.ts` | 30 | ⬜ لسه |
+| `apps/branch-agent/src/shift-identity.test.ts` | 30 | ✅ اتراجع كامل — ٤ تيستات على `shiftIdToUse`: التل بياخد **id المكتب** مش بتاعه، والمطابق بيفضل زي ما هو، ولو مفيش وردية على السحابة بيفضل id التل، والمسافات حوالين id المكتب بتتشال |
 | `apps/branch-agent/BRANCH-RULES.md` | 28 | ⬜ لسه |
 | `apps/branch-agent/scripts/package-win.cjs` | 28 | ⬜ لسه |
 | `apps/branch-agent/src/mirror-offline.test.ts` | 27 | ⬜ لسه |
 | `apps/branch-agent/ui/icons.js` | 27 | ⬜ لسه |
-| `apps/branch-agent/src/provision-cli.ts` | 26 | ⬜ لسه |
+| `apps/branch-agent/src/provision-cli.ts` | 26 | ✅ اتراجع كامل — سليم. CLI بسيط: `--export`/`--import` مع فحص الوسيط، كود خروج ٢ للاستخدام الغلط و١ للفشل، ورسالة الخطأ مطبوعة |
 | `apps/branch-agent/preload.cjs` | 17 | ✅ اتراجع كامل — سليم. `branchConfig` مجمّد، والطلبات بتمر على `branch:request` في الـmain اللي بيطابقها مع قايمة المسارات المسموحة (`local-allowlist.test.ts` بيحميها) |
 | `apps/branch-agent/src/sync-url.ts` | 17 | ✅ اتراجع كامل — سليم (الـprefix صح للسحابة والـLAN) |
 | `apps/branch-agent/src/sync-signal.ts` | 15 | ✅ اتراجع كامل — سليم |
 | `apps/branch-agent/src/shift-identity.ts` | 13 | ✅ اتراجع كامل — سليم |
 | `apps/branch-agent/preload-settings.cjs` | 12 | ✅ اتراجع كامل — سليم. جسر الإعدادات كله `invoke` ومجمّد بـ`Object.freeze`، ومفيش أي حاجة بتتعرض للصفحة غير الدوال السبعة |
-| `apps/branch-agent/cloud.config.json` | 5 | ⬜ لسه |
+| `apps/branch-agent/cloud.config.json` | 5 | ✅ اتراجع كامل — عنوان الـAPI ومشروع Supabase والمفتاح `sb_publishable_…`. ده مفتاح عام مقصود (محمي بـRLS) ومش سر — نفس اللي المتجر بيستخدمه. مفيش مفتاح خدمة ولا كلمة سر هنا |
 | `apps/branch-agent/ui/brand-logo.js` | 4 | ⬜ لسه |
 | `apps/branch-agent/assets/fonts/fonts.css` | 3 | ⬜ لسه |
 | `apps/branch-agent/ui/vendor/jsbarcode.all.min.js` | 2 | ⬜ لسه |
