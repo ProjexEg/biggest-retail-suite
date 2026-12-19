@@ -411,6 +411,12 @@ async function restorePlatformGrants(targetUrl: string): Promise<string[]> {
     await pool.query(`grant all on all tables in schema public to ${list}`);
     await pool.query(`grant all on all sequences in schema public to ${list}`);
     await pool.query(`grant execute on all functions in schema public to ${list}`);
+    // A dump carries the public schema and nothing of the platform's own: `auth` comes back owned by postgres alone, so
+    // a restored database answers «permission denied for schema auth» to every screen that calls a function reading
+    // auth.users — the notification bell and the attendance report among them — while reading public tables still works.
+    // The grants that let a signed-in user reach that schema go back with the rest.
+    const auth = await pool.query<{ present: boolean }>("select exists (select 1 from pg_namespace where nspname = 'auth') as present");
+    if (auth.rows[0]?.present) await pool.query(`grant usage on schema auth to ${list}`);
     return roles;
   } finally { await pool.end().catch(() => undefined); }
 }
@@ -428,6 +434,9 @@ async function grantsAnswer(targetUrl: string): Promise<boolean> {
     try {
       await pool.query('set local role authenticated');
       await pool.query('select 1 from public.models limit 1');
+      // Reading a public table is not enough: the schema a platform function reads is what a restore silently closes.
+      const fn = await pool.query<{ name: string }>("select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'unread_notification_count' limit 1");
+      if (fn.rows[0]?.name) await pool.query('select public.unread_notification_count()');
       return true;
     } finally { await pool.query('rollback').catch(() => undefined); }
   } catch { return false; } finally { await pool.end().catch(() => undefined); }
