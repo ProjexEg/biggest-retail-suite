@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 230 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 436.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 233 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 433.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -336,7 +336,7 @@
 | `supabase/migrations/0087_a_closed_shift_does_not_depend_on_the_device.sql` | 181 | ✅ اتراجع كامل — (١) `shift.closed` بقى يتطابق بـid+الفرع مش الجهاز، (٢) حركة خزنة للمرتجع المتزامن مفتاحها المرتجع نفسه. الاتنين اتأكدت منهم في الجسم الحي للـdispatcher: `branch_id=p_branch and closed_at is null` موجود، وحركة الـ`refund` مربوطة بالمرتجع موجودة، و`CASHBOX_NOT_CONFIGURED` (من 0114) كمان |
 | `supabase/migrations/0246_a_function_is_private_until_a_role_is_named.sql` | 179 | ✅ اتراجع كامل — أمان واسع: `revoke execute on all functions in schema public from public, anon` + منع الافتراضي للأجيال الجاية، وبعدها `grant` لـ`authenticated` وإلغاء تنفيذ ٣٧ دالة داخلية بالاسم (منها `void_sale_core`, `apply_*`, `ingest_outbox_batch`, `process_branch_outbox`, `emit_notification`, `replica_*`, `write_audit`)، وفتح بابين بس للمتجر على `anon` (`store_catalog_page` و`create_store_order`). كمان `effective_permissions` بقيت محصورة على صاحب الحساب أو مدير، و`record_sale_print` و`post_unmatched_return` بقوا بيتحققوا من الشركة والفرع. **اتأكدت إن الإلغاء مش بيكسر الكونسول:** الأدمن بينادي `void_sale` (0113، ممنوحة لـauthenticated، وبتتحقق من الصلاحية وبتنادي `void_sale_core` كـdefiner). `restore-acl.ts` في server-agent بيعيد تطبيق نفس الإلغاءات بعد أي استرجاع |
 | `apps/server-agent/SERVER-OPERATOR-SPEC.md` | 176 | ⬜ لسه |
-| `supabase/migrations/0086_synced_returns_reach_the_cashbox.sql` | 176 | ⬜ لسه |
+| `supabase/migrations/0086_synced_returns_reach_the_cashbox.sql` | 176 | ✅ اتراجع كامل — الـdispatcher مع حركة خزنة للمرتجع المتزامن. اتقارن توكن بتوكن مع 0087: **سطر كود واحد** اتغيّر (شيل `device_id=p_device` من مطابقة `shift.closed`) — بالظبط زي ما هيدر 0087 بيقول ✅ |
 | `supabase/migrations/0091_no_free_orders.sql` | 175 | ✅ اتراجع كامل — `set_variant_price` (رفض الصفر) + `create_store_order` (رفض الإجمالي غير الموجب). الاتنين عاشوا: الجسم الحي لسه فيه `INVALID_PRICE` و`can_edit_storefront_setting`، و`ORDER_TOTAL_INVALID` موجود في النسخة الحية ✅ |
 | `supabase/migrations/0051_store_stock_source_branches.sql` | 174 | ⬜ لسه |
 | `supabase/migrations/0061_size_prices.sql` | 171 | ⬜ لسه |
@@ -538,7 +538,7 @@
 | `supabase/tests/01_helpers.sql` | 33 | ⬜ لسه |
 | `scripts/setup-admin-env.ps1` | 32 | ⬜ لسه |
 | `supabase/migrations/0043_restore_branch_transfer_requests.sql` | 32 | ⬜ لسه |
-| `supabase/migrations/0084_expected_cash_takes_refunds_and_expenses.sql` | 32 | ⬜ لسه |
+| `supabase/migrations/0084_expected_cash_takes_refunds_and_expenses.sql` | 32 | ✅ اتراجع كامل — `close_cash_shift` بيخصم المرتجعات والمصاريف من النقد المتوقع. **هنا أصل عيب فرق الخزينة:** مبيعات الكاش بتتفلتر على `s.device_id=sh.device_id` (سطر 17) فوردية على جهاز مش بتشوف مبيعات جهاز تاني، وده اللي **اتصلح في 0271** (الفرع كله، مع `transfer_out`/`transfer_in`/`income`) |
 | `supabase/migrations/0136_a_device_says_what_it_knows.sql` | 32 | ✅ اتراجع كامل — جدول `device_settings_reports` — **0137 شالته بعدها بدقايق، فمفيش أثر صافي** (متسجل تحت)|
 | `supabase/migrations/0155_custom_set_respects_active.sql` | 32 | ✅ اتراجع كامل — حساب موقوف ما يعدّيش حتى بالمجموعة المخصّصة — التفاصيل في الملاحظات تحت |
 | `supabase/migrations/0258_supplier_returns_belong_to_their_branch.sql` | 32 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -547,7 +547,7 @@
 | `apps/server-agent/package.json` | 30 | ⬜ لسه |
 | `docs/WINDOWS-WISHLIST-AND-SERVER-HEALTH.md` | 30 | ⬜ لسه |
 | `supabase/migrations/0061_set_variant_price.sql` | 30 | ⬜ لسه |
-| `supabase/migrations/0085_sale_lines_keep_the_name_they_were_sold_under.sql` | 30 | ⬜ لسه |
+| `supabase/migrations/0085_sale_lines_keep_the_name_they_were_sold_under.sql` | 30 | ✅ اتراجع كامل — تلات أعمدة snapshot + backfill + trigger `sale_line_snapshot` (before insert). على السكيما المبنية: التلات أعمدة موجودين والـtrigger واحد ✅ |
 | `supabase/migrations/0119_the_offices_supplier_list_reaches_the_branch.sql` | 30 | ✅ اتراجع كامل — الموردين على change_log (متجاوزة بـ0130 ثم 0139)|
 | `supabase/migrations/0210_the_catalogue_page_has_the_indexes_it_reads.sql` | 30 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0218_seven_columns_nobody_reads_leave.sql` | 30 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
