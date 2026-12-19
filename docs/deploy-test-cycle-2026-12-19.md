@@ -119,3 +119,19 @@ Suggested: add `returned: 'مرتجع'` to `ORDER_LABELS`. One line in one file,
 The cashier role. The vault's `karim.elshazly@biggest-eg.com` login is rejected by the live sign-in
 («البريد الإلكتروني أو كلمة المرور غير صحيحة»), and no readable source maps an account email to a role, so a cashier
 session was not opened. Everything the cashier screens show is unverified.
+
+## The two copy defects are fixed
+
+Commit `915f91dc4` (one file, `apps/admin/src/components/overview-panel.tsx`, two lines):
+
+- the stock card's title follows the caller's scope: «قطع في المخزون (كل المواقع)» for super_admin, admin and
+  accountant, «قطع في المخزون (فرعك)» for every branch-scoped role. The caption below it still names the warehouses,
+  branches and the store, which is the company-wide wording; left as it was because the approved change was the title.
+- `ORDER_LABELS` gains `returned: 'مرتجع'`, so the status list no longer prints a raw English key.
+
+Checked: `tsc --noEmit` clean, `pnpm --filter @suite/admin test` 91/91, `pnpm --filter @suite/admin build` succeeds, and
+a small script evaluated the two expressions out of the real source file: every label is Arabic and the title resolves
+to the right scope for all seven roles. The two screens themselves were not rendered: the cloud browser cannot reach a
+local dev server, so the visual check waits for the next deploy.
+
+Not deployed. Nothing was pushed to main.
