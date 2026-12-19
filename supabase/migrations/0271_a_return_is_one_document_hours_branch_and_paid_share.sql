@@ -484,3 +484,165 @@ revoke all on function public.returns_respect_the_window() from public, anon, au
 
 revoke all on function public.post_sale_return(uuid,text,text,jsonb) from public, anon;
 grant execute on function public.post_sale_return(uuid,text,text,jsonb) to authenticated;
+
+-- ---- a void's refund goes to a drawer that is open ----
+
+-- void_sale_core picked the drawer by name with no active filter, so a void's cash refund landed in whichever
+-- cashbox sorted first - including one the shop had stopped using. Measured on the full schema: a branch with an
+-- active «الخزينة الرئيسية» and a stopped «A - درج قديم متوقف», a 5,000 cash invoice, void_sale_core -> the refund
+-- was written to the stopped drawer, the live drawer read 5,000 high and a closed drawer showed the refund, with no
+-- error anywhere. Every other refund path (returns, 0114/0228) already requires an active drawer and refuses with
+-- CASHBOX_NOT_CONFIGURED when the branch has none.
+
+create or replace function public.void_sale_core(p_company uuid, p_branch uuid, p_sale uuid, p_reason text, p_actor uuid)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to 'public'
+as $function$
+declare
+  s public.sales%rowtype;
+  loc uuid;
+  cash_minor bigint := 0;
+  refunded_minor bigint := 0;
+  net_cash bigint := 0;
+  cb uuid;
+  v_reason text;
+begin
+  select * into s from public.sales where id = p_sale and company_id = p_company for update;
+  if not found then raise exception 'SALE_NOT_FOUND'; end if;
+  if p_branch is not null and s.branch_id <> p_branch then raise exception 'SALE_NOT_IN_BRANCH'; end if;
+  if s.status = 'void' then
+    return jsonb_build_object('applied', false, 'reason', 'already_void', 'sale', s.id, 'invoiceNo', s.invoice_no);
+  end if;
+
+  v_reason := coalesce(nullif(btrim(coalesce(p_reason, '')), ''), 'إلغاء فاتورة ' || s.invoice_no);
+  update public.sales set status = 'void' where id = s.id;
+
+  loc := public.console_branch_location(s.branch_id);
+  if loc is null then
+    select l.id into loc from public.locations l where l.branch_id = s.branch_id order by l.id limit 1;
+  end if;
+
+  if loc is not null then
+    insert into public.stock_movements (company_id, location_id, variant_id, kind, quantity_delta,
+        reference_type, reference_id, device_id, created_at, reason)
+    select p_company, loc, net.variant_id, 'sale_void', net.quantity, 'sale', s.id, s.device_id, now(), v_reason
+      from (
+        select sl.variant_id,
+               sum(sl.quantity) - coalesce(sum(rq.quantity), 0) as quantity
+          from public.sale_lines sl
+          left join public.returned_qty_for_sale(s.id) rq on rq.variant_id = sl.variant_id
+         where sl.sale_id = s.id and sl.variant_id is not null
+         group by sl.variant_id
+      ) net
+     where net.quantity > 0;
+  end if;
+
+  select coalesce(sum(amount_minor), 0) into cash_minor
+    from public.sale_payments where sale_id = s.id and method = 'cash';
+
+  -- A return books its refund against the return document (reference_type 'return' or 'sales_return'), never
+  -- against the sale, so looking only at reference_type = 'sale' saw zero and the void refunded the whole
+  -- invoice on top of what the customer had already been handed back.
+  select coalesce(sum(m.amount_minor), 0) into refunded_minor
+    from public.cashbox_movements m
+   where m.kind = 'refund'
+     and ((m.reference_type = 'sale' and m.reference_id = s.id)
+       or (m.reference_type in ('return', 'sales_return')
+           and m.reference_id in (select r.id from public.returns r where r.original_sale_id = s.id)));
+
+  net_cash := greatest(cash_minor - refunded_minor, 0);
+
+  if net_cash > 0 then
+    select cbx.id into cb from public.cashboxes cbx
+     where cbx.branch_id = s.branch_id and cbx.company_id = p_company and cbx.active
+     order by cbx.name limit 1;
+    if cb is null then raise exception 'CASHBOX_NOT_CONFIGURED'; end if;
+    if cb is not null then
+      insert into public.cashbox_movements (cashbox_id, kind, amount_minor, reference_type, reference_id, created_by, reason, created_at)
+      values (cb, 'refund', net_cash, 'sale', s.id, p_actor, v_reason, now());
+    end if;
+  end if;
+
+  insert into public.audit_logs (company_id, branch_id, actor_id, action, entity, entity_id, after_data)
+  values (p_company, s.branch_id, p_actor, 'sale.voided', 'sale', s.id::text,
+    jsonb_build_object('invoiceNo', s.invoice_no, 'totalMinor', s.total_minor,
+                       'cashPaidMinor', cash_minor, 'cashAlreadyRefundedMinor', refunded_minor,
+                       'cashRefundMinor', net_cash, 'reason', v_reason, 'stockLocation', loc));
+
+  return jsonb_build_object('applied', true, 'sale', s.id, 'invoiceNo', s.invoice_no,
+                            'cashPaidMinor', cash_minor, 'cashAlreadyRefundedMinor', refunded_minor,
+                            'cashRefundMinor', net_cash, 'stockLocation', loc);
+end $function$;
+
+-- ---- online money lands in a drawer that is open ----
+
+-- The destination is chosen once in online_payment_settings and a drawer is retired later. The movement was written
+-- to whatever box the setting named, active or not, so an online order's money could land in a stopped drawer while
+-- the live one read low by the order.
+
+create or replace function public.record_online_payment_movement(p_order uuid, p_kind text)
+returns void language plpgsql security definer set search_path to 'public' as $$
+declare o public.online_orders%rowtype; cfg public.online_payment_settings%rowtype;
+begin
+  if p_kind not in ('income','refund') then raise exception 'INVALID_ONLINE_PAYMENT_KIND'; end if;
+  select * into o from public.online_orders where id = p_order;
+  if not found then raise exception 'ORDER_NOT_FOUND'; end if;
+  -- A signed-in account acts for one company and needs the payment permission. The server key has no account and is
+  -- gated by the key itself, exactly as set_order_payment_status treats it.
+  if auth.uid() is not null then
+    if o.company_id is distinct from public.current_company_id() then raise exception 'ORDER_NOT_FOUND'; end if;
+    if coalesce(public.current_app_role()::text, '') = '' or not public.has_permission('orders.verify_payment') then
+      raise exception 'FORBIDDEN';
+    end if;
+  end if;
+  select * into cfg from public.online_payment_settings where company_id = o.company_id;
+  -- No destination chosen yet: record nothing rather than invent a cashbox.
+  if not found or not cfg.enabled or cfg.cashbox_id is null then return; end if;
+  -- The destination is chosen once, and a drawer is retired later. Money must not land in a drawer the shop has
+  -- stopped using: the live drawer would read low by the order and a closed one would show the collection.
+  if not exists (select 1 from public.cashboxes cb where cb.id = cfg.cashbox_id and cb.company_id = o.company_id and cb.active) then
+    raise exception 'CASHBOX_NOT_ACTIVE';
+  end if;
+  -- One movement per order per kind, so a repeated payment update cannot double the money.
+  if exists(select 1 from public.cashbox_movements where reference_type = 'online_order' and reference_id = p_order and kind = p_kind) then return; end if;
+  insert into public.cashbox_movements(cashbox_id, kind, amount_minor, reference_type, reference_id, created_by, reason)
+  values(cfg.cashbox_id, p_kind, o.total_minor, 'online_order', p_order, auth.uid(),
+    case p_kind when 'income' then 'تحصيل طلب أونلاين ' else 'استرداد طلب أونلاين ' end || coalesce(o.order_no, ''));
+end $$;
+
+-- And the screen that chooses the destination refuses a stopped drawer while turning it on.
+
+create or replace function public.set_online_payment_destination(p_cashbox uuid, p_enabled boolean, p_note text default null)
+returns void language plpgsql security definer set search_path to 'public' as $$
+declare company uuid; before_row public.online_payment_settings%rowtype;
+begin
+  company := public.current_company_id();
+  if company is null then raise exception 'FORBIDDEN'; end if;
+  if public.current_app_role() not in ('super_admin','admin') or not public.has_permission('settings.manage') then
+    raise exception 'FORBIDDEN';
+  end if;
+  -- A destination that is on must name a cashbox this company owns; an empty destination is a real choice.
+  if p_enabled and p_cashbox is null then raise exception 'CASHBOX_REQUIRED'; end if;
+  if p_cashbox is not null and not exists(select 1 from public.cashboxes where id = p_cashbox and company_id = company) then
+    raise exception 'CASHBOX_NOT_FOUND';
+  end if;
+  -- Turning the destination on with a drawer that has been stopped would point the money at a closed box, so the
+  -- screen refuses it and names the reason. Turning it off with the old box still named is fine.
+  if p_enabled and p_cashbox is not null
+     and not exists(select 1 from public.cashboxes where id = p_cashbox and company_id = company and active) then
+    raise exception 'CASHBOX_NOT_ACTIVE';
+  end if;
+  select * into before_row from public.online_payment_settings where company_id = company;
+  insert into public.online_payment_settings(company_id, cashbox_id, enabled, note)
+  values (company, p_cashbox, coalesce(p_enabled, false), nullif(trim(coalesce(p_note, '')), ''))
+  on conflict (company_id) do update set
+    cashbox_id = excluded.cashbox_id,
+    enabled = excluded.enabled,
+    note = excluded.note,
+    updated_at = now();
+  perform public.write_audit('online_payment.destination_changed', 'online_payment_settings', company::text,
+    case when before_row.company_id is null then null else to_jsonb(before_row) end,
+    jsonb_build_object('cashbox_id', p_cashbox, 'enabled', p_enabled, 'note', p_note));
+end $$;

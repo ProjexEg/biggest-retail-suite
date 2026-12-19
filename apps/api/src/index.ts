@@ -122,7 +122,10 @@ function refusalReason(code: string) {
   if (code === 'RETURN_WINDOW_EXPIRED') return 'فات الفترة المسموح بيها للاسترجاع — المرتجع لم يُطبَّق.';
   if (code === 'SALE_IS_VOID') return 'الفاتورة ملغاة — المرتجع لم يُطبَّق.';
   if (code === 'BRANCH_LOCATION_NOT_CONFIGURED') return 'موقع الفرع غير مضبوط على السحابة — العملية لم تُطبَّق.';
-  if (code === 'CASHBOX_NOT_CONFIGURED') return 'الفرع ليس له خزينة مفعّلة — المرتجع لم يُسجَّل والفلوس مرجعتش.';
+  if (code === 'CASHBOX_NOT_CONFIGURED') return 'الفرع ليس له خزينة مفعّلة — العملية لم تُسجَّل والفلوس ما اتحسبتش.';
+  // 0271: the destination drawer for online money, or the drawer a void refunds from, is stopped. The money must not
+  // land in a closed box, so the operation is refused until someone picks an open drawer.
+  if (code === 'CASHBOX_NOT_ACTIVE') return 'الخزنة المختارة متوقفة — اختر خزنة مفعّلة، والعملية لسه ما اتسجلتش.';
   // One shift per branch per day (0147). The second till that opened its own drawer is refused by that index, and
   // the person at the counter has to be told what to do instead of reading a Postgres sentence about a constraint.
   if (code === 'SHIFT_ALREADY_OPEN') return 'الفرع عنده وردية مفتوحة على جهاز تاني. الجهاز ده يشتغل على وردية الفرع، أو المدير يقفلها من شاشة الورديات. العملية مش هتتكرر.';
