@@ -15,7 +15,7 @@
 -- reading a guard that is not there. The loop below is the same one 0222 used, and it ends by proving the result rather
 -- than assuming it: every one of the 25 must carry the guard, or the migration fails.
 do $$
-declare f record; d text; n integer := 0; missing text[] := '{}';
+declare f record; d text; n integer := 0; missing text[] := '{}'; touched text[] := '{}';
 begin
   for f in
     select p.oid, p.proname from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
@@ -38,13 +38,14 @@ begin
       else
         execute d;
         n := n + 1;
+        touched := touched || f.proname;
       end if;
     end if;
   end loop;
   if cardinality(missing) > 0 then
     raise exception 'ROLE_GUARD_NOT_APPLIED: %', array_to_string(missing, ', ');
   end if;
-  raise notice 'role guards restored: %', n;
+  raise notice 'role guards restored: % (%)', n, array_to_string(touched, ', ');
 end $$;
 
 -- The proof, separate from the work: every one of the 25 reads its role through coalesce, whoever wrote it last.
