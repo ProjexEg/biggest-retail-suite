@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 259 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 407.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 264 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 402.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -349,7 +349,7 @@
 | `supabase/migrations/0270_a_company_alone_is_not_a_permission.sql` | 157 | ✅ اتراجع كامل — ٢٩ جدول: القراءة زي ما هي، والكتابة بقت بمفتاح صلاحية — والفحص على قاعدة مبنية أثبت إن أسعار التكلفة لسه محجوبة والكونسول مش بيخسر أي كتابة — التفاصيل تحت|
 | `supabase/migrations/0250_the_warehouse_receives_a_delivery.sql` | 162 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0132_a_held_return_gives_up_and_says_so.sql` | 155 | ✅ اتراجع كامل — `expire_held_returns` + عدّ المرتجعات المعلّقة في الإحصاءات — سليمة|
-| `supabase/migrations/0059_store_order_size_in_error.sql` | 145 | ⬜ لسه |
+| `supabase/migrations/0059_store_order_size_in_error.sql` | 145 | ✅ اتراجع كامل — `create_store_order` بقى يرفع `INSUFFICIENT_STOCK:مقاس|لون` بدل الكود المجرد (اتنين: فحص الإجمالي وفحص التخصيص)، وده اللي الـAPI بيحوّله لجملة فيها المقاس. النسخة دي لسه بسعر الموديل (`m.base_price_minor`) ولسه بحجز 20 دقيقة — اتجاوزتها 0060/0061/0063/0227. |
 | `supabase/migrations/0102_the_console_documents_carry_the_key_the_form_sent.sql` | 145 | ✅ اتراجع كامل — تلات دوال كونسول (استلام/إرجاع مورد/جرد). الجسم الحي لكل واحدة لسه فيه `client_key` وفحص التكرار ✅ (اتأكدت من `pg_proc`)، والصلاحيات `authenticated` بس، والدوال القديمة السبعة-باراميتر اتشالت بـ`drop function` |
 | `supabase/migrations/0239_the_console_reads_the_indexes_it_has.sql` | 145 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0011_store_inventory_policy.sql` | 142 | ⬜ لسه |
@@ -454,7 +454,7 @@
 | `supabase/migrations/0236_the_delivery_counter_counts_its_own_documents.sql` | 54 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/00_supabase_stub.sql` | 54 | ⬜ لسه |
 | `supabase/migrations/0028_customer_duplicates.sql` | 53 | ⬜ لسه |
-| `supabase/migrations/0057_cache_branch_lookup_in_policies.sql` | 53 | ⬜ لسه |
+| `supabase/migrations/0057_cache_branch_lookup_in_policies.sql` | 53 | ✅ اتراجع كامل — لفة على `pg_policies` بتحوّل كل نداء لـ`current_app_role()/current_company_id()/current_branch_id()` لـ`(select public.…)` عشان الـplanner يعمل InitPlan مرة لكل استatement بدل كل صف، مع تصحيح اللف المزدوج للحالة اللي فيها بادئة `public.`. الدوال STABLE، فالتخزين لكل استatement آمن ومش بيغيّر النتيجة. البلوك التاني بيعيد نفس اللف على السياسات المقيّدة (`server_operator_denied`). ملاحظة: التحويل نصّي (`replace`)، فأي سياسة جديدة بعد كده بتتكتب من غير اللف ده هترجع لنفس البطء — مش عيب، بس لازم يتقال في أي سياسة جديدة. |
 | `supabase/tests/65_purchase_receipt_lines.test.sql` | 53 | ⬜ لسه |
 | `supabase/migrations/0074_return_takes_money_from_cashbox.sql` | 52 | ✅ اتراجع كامل — `post_sale_return` بيكتب حركة خزنة للمرتجع، **والخزنة مفلترة على `active` أصلاً هنا** ✅. عاش في 0235 و0271 |
 | `supabase/migrations/0215_the_branch_role_is_the_branch.sql` | 52 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -524,7 +524,7 @@
 | `supabase/migrations/0139_a_cashbox_reaches_the_branch.sql` | 36 | ✅ اتراجع كامل — `write_change_log` بيبلّغ الخزائن كمان + trigger على `cashboxes` (آخر تعريف للدالة؛ 0246 بتعمل revoke بس)|
 | `supabase/migrations/0205_a_draft_transfer_can_be_deleted.sql` | 36 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0015_authenticated_rls_table_grants.sql` | 35 | ⬜ لسه |
-| `supabase/migrations/0058_product_image_order.sql` | 35 | ⬜ لسه |
+| `supabase/migrations/0058_product_image_order.sql` | 35 | ✅ اتراجع كامل — `set_model_image_order`: `has_permission('catalog.manage')` + ملكية الموديل للشركة + طول القائمة لازم يساوي عدد صور الموديل + كل صورة لازم تكون من نفس الموديل + ترتيب `sort_order = pos-1` في جملة واحدة + أثر تدقيق بالترتيب قبل وبعد. ملاحظة (تصلّب مش عيب): لو القائمة جت فيها نفس الـid مرتين، فحص الطول والانتماء بيعدّي، والنتيجة إن صورة تاخد ترتيب مكرر مع صورة تانية — الـUI مش بيبعت تكرار، بس الفاليديشن مكانه هنا. |
 | `supabase/migrations/0148_remove_qa_accounts.sql` | 35 | ✅ اتراجع كامل — مسح حسابات QA مع سجل audit وفتح الحاجز للترانزاكشن بس — سليمة |
 | `supabase/seed/testdata12-leaves-and-holidays.sql` | 35 | ⬜ لسه |
 | `scripts/create-demo-users.mjs` | 34 | ⬜ لسه |
@@ -562,7 +562,7 @@
 | `supabase/migrations/0257_the_lines_of_a_stock_count_are_visible.sql` | 28 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-SERVER-2.5.8.md` | 27 | ⬜ لسه |
 | `supabase/migrations/0046_fast_inventory_balances.sql` | 27 | ⬜ لسه |
-| `supabase/migrations/0056_accounting_belongs_to_admin_not_branch.sql` | 27 | ⬜ لسه |
+| `supabase/migrations/0056_accounting_belongs_to_admin_not_branch.sql` | 27 | ✅ اتراجع كامل — رجّع صلاحيات دور الفرع (`finance.manage`, `audit.view`, `orders.verify_payment`, `attendance.view_all` = false) وأعاد سياسات القراءة على `expenses`/`cashboxes`/`cashbox_movements`/`audit_logs` لأدوار المال (`super_admin`,`admin`,`accountant`، والأخيرة على `audit_logs` بس سوبر/أدمن). ملاحظة: بيتكلم عن الدور باسم `branch_manager` وده الاسم القديم في الـenum — وقت الميجريشن كان صح، والدور الحالي `branch` بيتغطى في ميجريشن تانية. |
 | `supabase/migrations/0077_expense_role_scope.sql` | 27 | ✅ اتراجع كامل — `create_expense` بيرفض `branch_manager`. الحارس لسه شغال في 0108/النسخة الحية ✅ (وفحص `branch_manager` في السطر 15 كود ميت لأن الحارس فوقه بيسمح لتلات أدوار بس) |
 | `supabase/migrations/0088_the_anonymous_role_executes_no_function.sql` | 27 | ✅ اتراجع كامل — بيسحب EXECUTE من `public` و`anon` على كل الدوال ويرجّعها لـ`service_role`/`authenticated` اللي كانت معاها، وبيسحب الـdefault privileges. **مفيش انحدار:** الدوال اللي عندها `anon` على السكيما المبنية هي بس اللي اتgranted بعد كده بقصد — `create_store_order` و`store_catalog_page` (المتجر العام) ومساعدات السياسة في 0248 اللي بترجّع null/فاضي للزائر |
 | `supabase/migrations/0202_a_transfer_list_is_the_transfers_you_are_part_of.sql` | 27 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -623,7 +623,7 @@
 | `scripts/build-sql-bundle.mjs` | 14 | ⬜ لسه |
 | `supabase/tests/README.md` | 14 | ⬜ لسه |
 | `packages/domain/package.json` | 13 | ⬜ لسه |
-| `supabase/migrations/0055_audit_read_for_branch_role.sql` | 13 | ⬜ لسه |
+| `supabase/migrations/0055_audit_read_for_branch_role.sql` | 13 | ✅ اتراجع كامل — `audit_logs_read` بقت تسمح لـ`branch_manager` يقرأ سطور فرعه أو السطور اللي هو كتبها (`actor_id = auth.uid()`) جوّه شركته، والسوبر/الأدمن/المحاسب الشركة كلها. اتجاوزتها 0056 اللي رجّعت السياسة لسوبر/أدمن بس (واللي اتأكد قبل كده إنها السياسة الحية على الجدول). |
 | `supabase/migrations/0200_roles_can_be_read_by_the_console.sql` | 13 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/assets/installer.nsh` | 12 | ⬜ لسه |
 | `supabase/migrations/0233_the_warehouse_buys_and_needs_the_cost.sql` | 12 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
