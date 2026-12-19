@@ -521,10 +521,23 @@ app.use(express.json({ limit: '256kb' }));
 // The shop's own database and the local network sync, both off unless a local database is configured.
 // Nothing about the existing backup/restore work changes when they are off.
 const localDatabaseUrl = (process.env.LOCAL_DATABASE_URL || '').trim();
-if (localDatabaseUrl && process.env.LAN_SYNC === '1') {
+const lanSyncEnabled = process.env.LAN_SYNC === '1';
+if (localDatabaseUrl && lanSyncEnabled) {
   const pool = localPool(localDatabaseUrl);
   app.use(lanRouter({ pool }));
   console.log('[lan] local network sync mounted on the shop database');
+}
+// A shop database is configured but the till network is switched off. Nothing in the program says so otherwise: the
+// branches simply fail their bootstrap with HTTP 404 and the person reads «أول دخول يحتاج إنترنت». The switch stays
+// explicit - starting a network service on a machine that was never meant to serve one is worse - but it must not be
+// silent. Said once at startup, and carried in /health for whoever looks there.
+const lanSyncWarning = localDatabaseUrl && !lanSyncEnabled
+  ? 'مزامنة الفرع على الشبكة المحلية متوقفة: قاعدة بيانات محلية مضبوطة لكن LAN_SYNC غير مفعّل. برنامج الفرع على نفس الشبكة لن يستطيع البناء الأول (bootstrap) وسيظهر «أول دخول يحتاج إنترنت». للتفعيل: عيّن LAN_SYNC=1 في بيئة السيرفر ثم أعد تشغيله.'
+  : null;
+if (lanSyncWarning) {
+  console.warn('[lan] ' + lanSyncWarning);
+  // The management page reads setupIssues, so the same sentence is on the screen the shopkeeper opens.
+  setupIssues.push(lanSyncWarning);
 }
 // A body that is not JSON used to fall through to Express's HTML error page with a stack in it. The
 // server answers its own screens with JSON, so a bad body must come back as JSON too.
@@ -558,6 +571,8 @@ async function healthSnapshot() {
     freeMemoryBytes: os.freemem(),
     uptimeSeconds: Math.floor(os.uptime()),
     databaseConfigured: !!pool,
+    // Whether the shop's local network sync is serving the tills, and the reason in words when it is not.
+    lanSync: { mounted: Boolean(localDatabaseUrl && lanSyncEnabled), warning: lanSyncWarning },
     // The database that lives inside the program, and whether it answers right now: a restart shows as not answering
     // and then as answering again, which is what the setup card reads.
     embeddedDatabase: cfg.embeddedDatabase === true,
