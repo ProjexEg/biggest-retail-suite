@@ -71,3 +71,23 @@ state on a closed branch rather than an arithmetic problem.
 
 The transfers list renders its rows, states and the send/receive counts per document without an error; the pieces sent
 and received per document were not summed across all 31 documents, so only the count is verified.
+
+## Batch 5 — a second role and the reports screen
+
+Signed in as the stock keeper (`amr.gamal@biggest-eg.com`, role stock_keeper). The console scopes itself: no finance,
+no settings, no branches, no staff screens in the navigation.
+
+| Screen | Number on screen | Independent number | Verdict |
+|--------|------------------|--------------------|---------|
+| Reports and analytics, super admin, 30 days, all branches | net 790,036 · 526 invoices · returns 52,625 | the overview screen shows the same three, and both match the base tables (batch 1) | the two screens agree with each other and with the tables |
+| Reports, profit | 372,939 with "cost recorded for 100% of lines" | net after expenses 33,574 = 372,939 - 339,365 | the subtraction is right; the profit itself was not recomputed from `sale_lines` |
+
+## Defect found in batch 5 (copy, not arithmetic)
+
+**Overview, stock card, for a branch-scoped role.** As the stock keeper the card reads
+«قطع في المخزون (كل المواقع) · 2,383» with the caption «المخازن والفروع والمتجر، لا المتجر وحده». The same card for the
+super admin reads 30,580. `admin_overview_stats` scopes the stock query to the caller's branch whenever the caller is not
+an admin, so 2,383 is that one branch, not every location. The card already has a special case for `online_manager`
+(«قطع متاحة أونلاين»), so the branch-scoped roles need their own wording; the number itself is right for its scope.
+
+Suggested: a copy change in `apps/admin/src/components/overview-panel.tsx` only. No migration.
