@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 223 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 443.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 225 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 441.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -298,7 +298,7 @@
 | `apps/server-agent/electron/main.cjs` | 327 | ⬜ لسه |
 | `supabase/migrations/0022_attendance_administration.sql` | 311 | ⬜ لسه |
 | `apps/server-agent/src/lan.ts` | 306 | ⬜ لسه |
-| `supabase/migrations/0093_purchasing_suppliers_cost_and_counts.sql` | 306 | ⬜ لسه |
+| `supabase/migrations/0093_purchasing_suppliers_cost_and_counts.sql` | 306 | ✅ اتراجع كامل — ٧ جداول (موردين/إيصالات/سطور/تكاليف/إرجاع مورد/جرد/سطوره) + RLS على كل واحدة + `on_hand_at` و`weighted_cost_after` و`apply_stock_received`/`apply_stock_supplier_returned`/`apply_stock_counted`. التلات دوال `service_role` بس ✅. **`on_hand_at` في 0093 كان من غير حارس شركة، واتقفل في 0222** (`auth.uid() is null or ... company_id = current_company_id()`) — اتأكدت من الجسم الحي. متوسط التكلفة المرجّح بيحسب على المخزون الفعلي مش الصفر ✅ |
 | `supabase/migrations/0131_a_refund_needs_a_shift_to_be_open.sql` | 300 | ✅ اتراجع كامل — شرط الوردية في `post_sale_return` ومسار المرتجع في الـoutbox — الدالتين اتجاوزوا بعدها (0271 / 0228)|
 | `supabase/migrations/0216_an_open_order_keeps_its_hold.sql` | 283 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0138_the_drawer_the_till_moved_is_the_drawer_the_office_books.sql` | 280 | ✅ اتراجع كامل — `cash.moved` بقى بيتسجل في الخزنة مرة واحدة، و`close_cash_shift` بقى يعد كل أنواع الحركة — الجسم الحالي من 0228 (0246 بتعمل revoke بس)|
@@ -324,7 +324,7 @@
 | `supabase/migrations/0038_document_numbering.sql` | 194 | ⬜ لسه |
 | `supabase/migrations/0017_biggest_mens_big_tall_storefront.sql` | 193 | ⬜ لسه |
 | `supabase/migrations/0227_a_double_submit_answers_with_the_order_it_made.sql` | 191 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/migrations/0094_the_dispatcher_accepts_the_stock_events.sql` | 190 | ⬜ لسه |
+| `supabase/migrations/0094_the_dispatcher_accepts_the_stock_events.sql` | 190 | ✅ اتراجع كامل — الـdispatcher مع تلات فروع المخزون. اتقارن توكن بتوكن مع 0114 (اللي بنى عليه): التلات فروع موجودين، والتغيير الوحيد في 0114 هو `CASHBOX_NOT_CONFIGURED` بدل التخطي الصامت. النسخة الحية = 0228 + تعديل 0268 بـ`replace` ✅ |
 | `supabase/tests/40_orders_notifications_attendance.test.sql` | 189 | ⬜ لسه |
 | `supabase/migrations/0019_biggest_catalog_grant_and_content_timestamps.sql` | 188 | ⬜ لسه |
 | `supabase/migrations/0063_order_hold_policy_setting.sql` | 185 | ⬜ لسه |
