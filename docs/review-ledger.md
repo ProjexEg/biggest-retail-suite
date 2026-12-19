@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 236 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 430.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 239 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 427.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -342,7 +342,7 @@
 | `supabase/migrations/0061_size_prices.sql` | 171 | ⬜ لسه |
 | `supabase/migrations/0012_atomic_product_catalog.sql` | 170 | ⬜ لسه |
 | `apps/server-agent/src/localschema.ts` | 169 | ⬜ لسه |
-| `supabase/migrations/0079_model_validation_names_its_field.sql` | 168 | ⬜ لسه |
+| `supabase/migrations/0079_model_validation_names_its_field.sql` | 168 | ✅ اتراجع كامل — `create_model_with_variants` برسائل بتسمّي الحقل والحد. آخر نسخة هي دي، والتلات رسائل موجودة في الجسم الحي ✅ |
 | `apps/server-agent/src/config.ts` | 167 | ⬜ لسه |
 | `supabase/migrations/0104_an_order_carries_the_price_the_customer_saw.sql` | 165 | ✅ اتراجع كامل — `create_store_order`. الجسم الحي فيه كل حراسات 0104 (فحص السعر `PRICE_CHANGED`، `ORDER_TOTAL_INVALID`، `STORE_LOCATION_NOT_ALLOWED`، قفل الـadvisory، `INSUFFICIENT_STOCK`) واتبنى عليه 0227 (الضغطة المزدوجة) و0246 (الصلاحية). مفتاح التكرار له فهرس unique على الطاولة، والسعر دايمًا بيتقرا من الداتابيز مش من العميل، والطلب المجاني مرفوض |
 | `supabase/migrations/0241_the_stock_card_reads_the_rollup.sql` | 165 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -385,7 +385,7 @@
 | `supabase/migrations/0198_stock_documents_name_the_accounts_own_place.sql` | 98 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/ADMIN-SUPABASE-SETUP.md` | 97 | ⬜ لسه |
 | `scripts/verify-windows-upgrade.ps1` | 96 | ⬜ لسه |
-| `supabase/migrations/0080_returns_are_idempotent_and_refund_collected.sql` | 95 | ⬜ لسه |
+| `supabase/migrations/0080_returns_are_idempotent_and_refund_collected.sql` | 95 | ✅ اتراجع كامل — فهرس unique على `(branch_id, document_no)` + trigger `returns_document_no_taken` + idempotency برقم المستند. على السكيما المبنية: الفهرس والـtrigger موجودين، والحصة المدفوعة موجودة في الجسم الحي ✅ |
 | `supabase/migrations/0244_a_void_after_a_return_refunds_only_the_difference.sql` | 95 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0081_attendance_days_and_expense_cap.sql` | 92 | ✅ اتراجع كامل — `attendance_month_report` (يوم واحد لكل يوم شغل) + سقف المصروف. **عيب حقيقي: إصلاح عدد الأيام ضاع في 0199** (تحت) |
 | `supabase/migrations/0032_permissions_for_new_actions.sql` | 89 | ⬜ لسه |
@@ -425,7 +425,7 @@
 | `supabase/migrations/0251_the_shipping_line_follows_the_order.sql` | 68 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/scripts/proof-backup.mjs` | 65 | ⬜ لسه |
 | `scripts/test-db.mjs` | 64 | ⬜ لسه |
-| `supabase/migrations/0078_return_refunds_the_paid_share.sql` | 64 | ⬜ لسه |
+| `supabase/migrations/0078_return_refunds_the_paid_share.sql` | 64 | ✅ اتراجع كامل — `post_sale_return` بحصة المدفوع (ratio) + السحب من سطور الفاتورة بالترتيب. الجسم الحي بيستخدم `least(1, paid_minor/v_gross)` وبيقصّ بـ`v_paid_left` ✅ (أدق من نسخة 0078 اللي كانت `total_minor`) |
 | `supabase/migrations/0230_a_hold_takes_the_branch_quota_and_gives_it_back.sql` | 64 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/60_security.test.sql` | 64 | ⬜ لسه |
 | `supabase/migrations/0154_custom_permission_sets_replace.sql` | 63 | ✅ اتراجع كامل — المجموعة المخصّصة بتحل محل مصفوفة الدور بدل ما تتجمع عليها — التفاصيل في الملاحظات تحت |
