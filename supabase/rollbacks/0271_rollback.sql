@@ -279,3 +279,77 @@ begin
     (p_company, 'eta_connector', false, '{}'), (p_company, 'stock_policy', true, '{}')
   on conflict do nothing;
 end $function$;
+
+-- ---- and put the held-return path back as it is today ----
+
+CREATE OR REPLACE FUNCTION public.post_unmatched_return(p_branch uuid, p_invoice_no text, p_document_no text, p_reason text, p_lines jsonb)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  c uuid := public.current_company_id();
+  v_invoice text := nullif(upper(btrim(coalesce(p_invoice_no,''))),'');
+  v_doc text := coalesce(nullif(upper(btrim(coalesce(p_document_no,''))),''), public.next_document_no('RETURN'));
+  loc uuid; rid uuid; ln jsonb; v_variant uuid; v_qty int; v_existing uuid;
+begin
+  if c is null then raise exception 'FORBIDDEN'; end if;
+  if coalesce(public.current_app_role()::text,'') not in ('super_admin','admin','branch','cashier') then raise exception 'FORBIDDEN'; end if;
+  if not exists (select 1 from public.branches where id = p_branch and company_id = c and active) then
+    raise exception 'INVALID_BRANCH';
+  end if;
+  if coalesce(public.current_app_role()::text,'') = 'branch' and not public.can_access_branch(p_branch) then
+    raise exception 'FORBIDDEN_BRANCH';
+  end if;
+  if v_invoice is null then raise exception 'INVOICE_NO_REQUIRED'; end if;
+  if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) = 0 then
+    raise exception 'INVALID_LINES';
+  end if;
+  select id into v_existing from public.returns where branch_id = p_branch and document_no = v_doc;
+  if v_existing is not null then return v_existing; end if;
+  -- If the sale is here after all, this is an ordinary return and the caller should use the matched path.
+  select id into v_existing from public.sales where company_id = c and branch_id = p_branch and invoice_no = v_invoice;
+  if v_existing is not null then
+    raise exception 'SALE_IS_PRESENT';
+  end if;
+  loc := public.console_branch_location(p_branch);
+  if loc is null then raise exception 'BRANCH_LOCATION_NOT_CONFIGURED'; end if;
+  insert into public.returns (original_sale_id, original_invoice_no, branch_id, document_no, reason)
+  values (null, v_invoice, p_branch, v_doc, coalesce(nullif(btrim(coalesce(p_reason,'')),''), 'مرتجع بانتظار الفاتورة ' || v_invoice))
+  returning id into rid;
+  for ln in select * from jsonb_array_elements(p_lines) loop
+    v_variant := nullif(ln->>'variantId','')::uuid;
+    v_qty := (ln->>'quantity')::int;
+    if v_variant is null or v_qty is null or v_qty < 1 then raise exception 'INVALID_LINES'; end if;
+    insert into public.return_lines (return_id, variant_id, quantity, refund_minor)
+    values (rid, v_variant, v_qty, coalesce((ln->>'refundMinor')::bigint, 0));
+    insert into public.stock_movements (company_id, location_id, variant_id, kind, quantity_delta,
+        reference_type, reference_id, created_at, reason)
+    values (c, loc, v_variant, 'return_in', v_qty, 'return', rid, now(), 'مرتجع بانتظار الفاتورة ' || v_invoice);
+  end loop;
+  insert into public.audit_logs (company_id, branch_id, actor_id, action, entity, entity_id, after_data)
+  values (c, p_branch, auth.uid(), 'return.unmatched', 'return', rid::text,
+    jsonb_build_object('invoiceNo', v_invoice, 'documentNo', v_doc, 'lines', p_lines));
+  return rid;
+end $function$;
+
+-- ---- and put the window trigger back as it is today ----
+
+CREATE OR REPLACE FUNCTION public.returns_respect_the_window()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_at timestamptz; v_company uuid;
+begin
+  select s.occurred_at, s.company_id into v_at, v_company from public.sales s where s.id = new.original_sale_id;
+  if v_at is null then raise exception 'RETURN_SALE_NOT_FOUND'; end if;
+  if v_at < coalesce(new.created_at, now()) - make_interval(days => public.return_window_days(v_company)) then
+    raise exception 'RETURN_WINDOW_EXPIRED';
+  end if;
+  return new;
+end $function$;
+
+revoke all on function public.returns_respect_the_window() from public, anon, authenticated;

@@ -380,5 +380,107 @@ begin
   on conflict do nothing;
 end $function$;
 
+-- ---- a held return answers about the invoice it was asked about ----
+--
+-- post_unmatched_return treated a document number that already existed as "this request, again" without asking which
+-- invoice it belonged to. A cashier who reused a number for a second invoice got the first return back and was told it
+-- worked: the return he meant was never written, and nothing on the screen disagreed. The number is now checked
+-- against the invoice, and a number that belongs to another invoice is refused with RETURN_DOCUMENT_NO_EXISTS — the
+-- same answer post_sale_return gives for a sale.
+
+CREATE OR REPLACE FUNCTION public.post_unmatched_return(p_branch uuid, p_invoice_no text, p_document_no text, p_reason text, p_lines jsonb)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  c uuid := public.current_company_id();
+  v_invoice text := nullif(upper(btrim(coalesce(p_invoice_no,''))),'');
+  v_doc text := coalesce(nullif(upper(btrim(coalesce(p_document_no,''))),''), public.next_document_no('RETURN'));
+  loc uuid; rid uuid; ln jsonb; v_variant uuid; v_qty int; v_existing uuid;
+begin
+  if c is null then raise exception 'FORBIDDEN'; end if;
+  if coalesce(public.current_app_role()::text,'') not in ('super_admin','admin','branch','cashier') then raise exception 'FORBIDDEN'; end if;
+  if not exists (select 1 from public.branches where id = p_branch and company_id = c and active) then
+    raise exception 'INVALID_BRANCH';
+  end if;
+  if coalesce(public.current_app_role()::text,'') = 'branch' and not public.can_access_branch(p_branch) then
+    raise exception 'FORBIDDEN_BRANCH';
+  end if;
+  if v_invoice is null then raise exception 'INVOICE_NO_REQUIRED'; end if;
+  if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) = 0 then
+    raise exception 'INVALID_LINES';
+  end if;
+  -- A document number identifies one request, and the answer has to be about the same invoice: handing back a return
+  -- that belongs to a different invoice would tell the caller "posted" for a return nobody wrote. post_sale_return
+  -- checks the sale the same way; this checks the invoice number.
+  select id into v_existing from public.returns where branch_id = p_branch and document_no = v_doc;
+  if v_existing is not null then
+    if exists (select 1 from public.returns r where r.id = v_existing and r.original_invoice_no = v_invoice) then
+      return v_existing;
+    end if;
+    raise exception 'RETURN_DOCUMENT_NO_EXISTS';
+  end if;
+  -- If the sale is here after all, this is an ordinary return and the caller should use the matched path.
+  select id into v_existing from public.sales where company_id = c and branch_id = p_branch and invoice_no = v_invoice;
+  if v_existing is not null then
+    raise exception 'SALE_IS_PRESENT';
+  end if;
+  loc := public.console_branch_location(p_branch);
+  if loc is null then raise exception 'BRANCH_LOCATION_NOT_CONFIGURED'; end if;
+  insert into public.returns (original_sale_id, original_invoice_no, branch_id, document_no, reason)
+  values (null, v_invoice, p_branch, v_doc, coalesce(nullif(btrim(coalesce(p_reason,'')),''), 'مرتجع بانتظار الفاتورة ' || v_invoice))
+  returning id into rid;
+  for ln in select * from jsonb_array_elements(p_lines) loop
+    v_variant := nullif(ln->>'variantId','')::uuid;
+    v_qty := (ln->>'quantity')::int;
+    if v_variant is null or v_qty is null or v_qty < 1 then raise exception 'INVALID_LINES'; end if;
+    insert into public.return_lines (return_id, variant_id, quantity, refund_minor)
+    values (rid, v_variant, v_qty, coalesce((ln->>'refundMinor')::bigint, 0));
+    insert into public.stock_movements (company_id, location_id, variant_id, kind, quantity_delta,
+        reference_type, reference_id, created_at, reason)
+    values (c, loc, v_variant, 'return_in', v_qty, 'return', rid, now(), 'مرتجع بانتظار الفاتورة ' || v_invoice);
+  end loop;
+  insert into public.audit_logs (company_id, branch_id, actor_id, action, entity, entity_id, after_data)
+  values (c, p_branch, auth.uid(), 'return.unmatched', 'return', rid::text,
+    jsonb_build_object('invoiceNo', v_invoice, 'documentNo', v_doc, 'lines', p_lines));
+  return rid;
+end $function$;
+
+-- ---- a held return can be written at all ----
+--
+-- 0190 moved the return window into a trigger on public.returns, and the trigger reads the sale to find the date. A
+-- held return (0120) has no sale — that is the point of it — so the trigger raised RETURN_SALE_NOT_FOUND on every
+-- insert. post_unmatched_return, link_unmatched_returns, expire_held_returns and the dashboard counters built on them
+-- were all unreachable: the counter could take a return on paper and the cloud could never record it. No test posted a
+-- held return, so nothing noticed.
+--
+-- The window still applies to every return that has a sale; a held one is judged when it is written, and matched to its
+-- sale later by link_unmatched_returns.
+
+CREATE OR REPLACE FUNCTION public.returns_respect_the_window()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_at timestamptz; v_company uuid;
+begin
+  -- A held return (0120) has no sale yet: it is written against the invoice number on the paper and matched later by
+  -- link_unmatched_returns. There is no date to judge, so the window cannot be applied here — and refusing the insert
+  -- outright made the whole held-return path unreachable: every attempt raised RETURN_SALE_NOT_FOUND, so the return
+  -- the counter had already taken could never be recorded on the cloud.
+  if new.original_sale_id is null then return new; end if;
+  select s.occurred_at, s.company_id into v_at, v_company from public.sales s where s.id = new.original_sale_id;
+  if v_at is null then raise exception 'RETURN_SALE_NOT_FOUND'; end if;
+  if v_at < coalesce(new.created_at, now()) - make_interval(days => public.return_window_days(v_company)) then
+    raise exception 'RETURN_WINDOW_EXPIRED';
+  end if;
+  return new;
+end $function$;
+
+revoke all on function public.returns_respect_the_window() from public, anon, authenticated;
+
 revoke all on function public.post_sale_return(uuid,text,text,jsonb) from public, anon;
 grant execute on function public.post_sale_return(uuid,text,text,jsonb) to authenticated;
