@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 239 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 427.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 243 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 423.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -456,9 +456,9 @@
 | `supabase/migrations/0028_customer_duplicates.sql` | 53 | ⬜ لسه |
 | `supabase/migrations/0057_cache_branch_lookup_in_policies.sql` | 53 | ⬜ لسه |
 | `supabase/tests/65_purchase_receipt_lines.test.sql` | 53 | ⬜ لسه |
-| `supabase/migrations/0074_return_takes_money_from_cashbox.sql` | 52 | ⬜ لسه |
+| `supabase/migrations/0074_return_takes_money_from_cashbox.sql` | 52 | ✅ اتراجع كامل — `post_sale_return` بيكتب حركة خزنة للمرتجع، **والخزنة مفلترة على `active` أصلاً هنا** ✅. عاش في 0235 و0271 |
 | `supabase/migrations/0215_the_branch_role_is_the_branch.sql` | 52 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/migrations/0076_offline_quota_scope.sql` | 51 | ⬜ لسه |
+| `supabase/migrations/0076_offline_quota_scope.sql` | 51 | ✅ اتراجع كامل — سياسة `offline_quotas_company` + `provision_branch_offline_quota`. النسخة الحية أحدث وبتستخدم `current_branch_id()` (التضييق عاش) ✅. فحص `quantity is null` موجود |
 | `supabase/migrations/0174_the_ship_step_speaks_the_same_code.sql` | 51 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0212_the_online_money_destination_has_a_screen.sql` | 51 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/70_second_till_shift.test.sql` | 51 | ⬜ لسه |
@@ -520,7 +520,7 @@
 | `supabase/migrations/0072_cashbox_balances_show_closed.sql` | 37 | ⬜ لسه |
 | `supabase/migrations/0149_drop_training.sql` | 37 | ✅ اتراجع كامل — شيل `sales.training` وإعادة بناء `sales_unified` — سليمة |
 | `supabase/migrations/0191_an_account_cannot_promote_itself.sql` | 37 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/migrations/0075_shift_records_expected_cash.sql` | 36 | ⬜ لسه |
+| `supabase/migrations/0075_shift_records_expected_cash.sql` | 36 | ✅ اتراجع كامل — `close_cash_shift` بقى يخزّن `expected_cash_minor`. هنا كمان الفلتر على الجهاز (`s.device_id=sh.device_id`) — نفس عيب 0084 اللي **اتصلح في 0271** (الفرع كله) |
 | `supabase/migrations/0139_a_cashbox_reaches_the_branch.sql` | 36 | ✅ اتراجع كامل — `write_change_log` بيبلّغ الخزائن كمان + trigger على `cashboxes` (آخر تعريف للدالة؛ 0246 بتعمل revoke بس)|
 | `supabase/migrations/0205_a_draft_transfer_can_be_deleted.sql` | 36 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0015_authenticated_rls_table_grants.sql` | 35 | ⬜ لسه |
@@ -563,7 +563,7 @@
 | `docs/CHANGELOG-SERVER-2.5.8.md` | 27 | ⬜ لسه |
 | `supabase/migrations/0046_fast_inventory_balances.sql` | 27 | ⬜ لسه |
 | `supabase/migrations/0056_accounting_belongs_to_admin_not_branch.sql` | 27 | ⬜ لسه |
-| `supabase/migrations/0077_expense_role_scope.sql` | 27 | ⬜ لسه |
+| `supabase/migrations/0077_expense_role_scope.sql` | 27 | ✅ اتراجع كامل — `create_expense` بيرفض `branch_manager`. الحارس لسه شغال في 0108/النسخة الحية ✅ (وفحص `branch_manager` في السطر 15 كود ميت لأن الحارس فوقه بيسمح لتلات أدوار بس) |
 | `supabase/migrations/0088_the_anonymous_role_executes_no_function.sql` | 27 | ✅ اتراجع كامل — بيسحب EXECUTE من `public` و`anon` على كل الدوال ويرجّعها لـ`service_role`/`authenticated` اللي كانت معاها، وبيسحب الـdefault privileges. **مفيش انحدار:** الدوال اللي عندها `anon` على السكيما المبنية هي بس اللي اتgranted بعد كده بقصد — `create_store_order` و`store_catalog_page` (المتجر العام) ومساعدات السياسة في 0248 اللي بترجّع null/فاضي للزائر |
 | `supabase/migrations/0202_a_transfer_list_is_the_transfers_you_are_part_of.sql` | 27 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-SERVER-2.5.7.md` | 26 | ⬜ لسه |
@@ -910,6 +910,8 @@
 | `apps/admin/tsconfig.tsbuildinfo` | 1 | ⬜ لسه |
 
 ## الملاحظات المسجّلة
+
+- **فحص جانبي (0076/0077):** `branch_manager` لسه قيمة موجودة في enum `app_role` (الـenum فيه `branch_manager` و`branch` الاتنين)، والسياسات اللي بتسمّيها (على `locations` و`sale_payments` و`customers`) بتسمّي `branch` معاها كمان — يعني مش سياسة ميتة ولا تسريب.
 
 - **0081/0199 — عيب مقيس: تقرير الحضور بيعدّ اليوم مرتين.** 0081 خلّى `attendance_month_report` يعدّ **يوم شغل واحد** لكل موظف (distinct على يوم الشيفت، وأسوأ لون في اليوم). 0199 أعادت بناء الدالة (عشان تضيف تقييد الفرع/الدور بـ`me`) و**شالت العدّ باليوم**: بترجع تعدّ كل بصمة لوحدها. **الدليل المقيس** (سكيما كاملة + fixtures، ترانزاكشن واترجعت): بصمة دخول وخروج في نفس اليوم، الاتنين `green` → `green_count = 2` بدل 1 (النقاط 2.00 صح، لأنها لكل حدث بالقصد). **الإصلاح جاهز للكتابة:** إعادة `attendance_month_report` بـdistinct على (employee_id، يوم الشيفت) زي 0081 + الحفاظ على تقييد 0199. **اتصلح في 0272** (ميجريشن مستقلة عن 0271 اللي اتقدمت لأحمد): العدّ اليومي رجع + تقييد 0199 كامل، وتيست 83 بيثبت إن يوم الشغل الواحد بيزوّد يوم واحد مش اتنين.
 
