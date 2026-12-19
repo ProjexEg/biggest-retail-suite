@@ -6,6 +6,7 @@ import { transferOutcome, type TransferAction } from '@/lib/transfer-result';
 import { attendanceScope, scopeAttendancePeople } from '@/lib/attendance-scope';
 import { CatalogActionMessage, catalogRequest, validateCatalogImage } from "@/lib/catalog-requests";
 import { printDocument } from "@/lib/print-document";
+import { perfSummary } from '@/lib/perf';
 import { ComponentType, FormEvent, Fragment, ReactNode, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { withoutOnlineBranch } from '@/lib/branches';
 import { TablePager, usePager } from './table-pager';
@@ -502,7 +503,12 @@ export default function Dashboard(){
       return { data: null };
     }, message);
   }
-  async function runMutation(action:()=>Promise<any>,message:string){setBusy(true);setError('');try{const result=await action();if(result?.error){
+  async function runMutation(action:()=>Promise<any>,message:string){
+    // The save is measured from here: how many requests it took and how long they took. The database answers these
+    // in milliseconds, so a save that drags is spending the time on the wire, and this says so instead of leaving
+    // «بطيء» as the only evidence.
+    const mark=Date.now();
+    setBusy(true);setError('');try{const result=await action();if(result?.error){
           const raw:any=result.error;
           const text=typeof raw==='string'?raw:(raw?.message||raw?.details||raw?.hint||JSON.stringify(raw));
           throw new Error(String(text));
@@ -514,6 +520,11 @@ export default function Dashboard(){
           const outcome=await revalidateStore(db,profile?.company_id||'');
           if(outcome==='failed')notify('تم الحفظ، لكن تعذر إبلاغ المتجر الآن — التغيير يظهر خلال ثوانٍ على أي حال.');
         }
+        // A save that took more than eight seconds says what it cost and where the time went. Short saves stay quiet:
+        // the number is only worth a person's attention when it explains something they felt.
+        const cost=perfSummary(mark);
+        if(cost.count)console.info('[admin] save requests',{screen:active,requests:cost.count,totalMs:cost.totalMs,slowest:cost.slowest,repeated:cost.repeated});
+        if(cost.totalMs>8000)notify(`${message} · استغرق ${(cost.totalMs/1000).toFixed(1)} ثانية في ${cost.count} طلب${cost.slowest?` (أبطأهم ${(cost.slowest.ms/1000).toFixed(1)} ث على ${cost.slowest.path})`:''}.`);
         return true}catch(e){
         // A refused RPC arrives as a plain object ({message, code, details}), not an Error: read its message
         // instead of stringifying the object to "[object Object]", which hid the real reason.
