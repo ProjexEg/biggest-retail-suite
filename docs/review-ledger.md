@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 220 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 446.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 223 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 443.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -367,9 +367,9 @@
 | `supabase/migrations/0047_server_operator.sql` | 115 | ⬜ لسه |
 | `supabase/migrations/0208_the_overview_ignores_a_voided_expense.sql` | 115 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0023_catalog_sources_theme_and_storefront_governance.sql` | 114 | ⬜ لسه |
-| `supabase/migrations/0096_the_office_enters_a_delivery_a_return_and_a_count.sql` | 114 | ⬜ لسه |
+| `supabase/migrations/0096_the_office_enters_a_delivery_a_return_and_a_count.sql` | 114 | ✅ اتراجع كامل — `console_branch_location` + التلاتة wrappers. الجسم الحي لـ`console_branch_location` (من 0222) فيه حارس شركة (`b.company_id = current_company_id()`) ✅، و`on_hand_at` كمان محروس على الشركة، و`my_stock_locations` بترجّع `{}` لغير المسجّل. حارس الكمية `RETURN_EXCEEDS_ON_HAND` لسه موجود ✅ |
 | `supabase/migrations/0193_the_online_account_reads_the_online_stock.sql` | 113 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/migrations/0095_a_return_document_and_a_count_against_the_cloud_shelf.sql` | 112 | ⬜ لسه |
+| `supabase/migrations/0095_a_return_document_and_a_count_against_the_cloud_shelf.sql` | 112 | ✅ اتراجع كامل — أعمدة `document_no` و`cloud_on_hand`/`stale_lines`/`stale_max_diff` + الدالتين. كل الشغل ده عاش في النسخ الأحدث: 0116 لسه بيكتب `cloud_on_hand` و`stale_lines` و`stale_max_diff`، و0110/0116 بيكتبوا `document_no` ✅ |
 | `supabase/migrations/0123_the_low_stock_threshold_is_read_by_the_dashboard.sql` | 112 | ✅ اتراجع كامل — `setting_number` (التعريف الوحيد، ولسه الحية) + الإحصاءات بقت تقرا `stock.low_threshold` — الإحصاءات متجاوزة بـ0241|
 | `docs/SCREEN-AUDIT-2.9.1.md` | 110 | ⬜ لسه |
 | `supabase/migrations/0116_the_tills_return_names_its_supplier.sql` | 108 | ✅ اتراجع كامل — `apply_stock_supplier_returned` و`apply_stock_counted` آخر نسخة في الشجرة. المورد بيتجاب من `purchase_receipts` بنفس الفرع، وتأكدت إن التل بيبعت `receiptDocumentNo` و`supplierName`، وإنه بيبعت **حدث لكل سطر بـ`returnId` خاص بيه** — فمفتاح التكرار (فرع، return_id، صنف) مش بيبلع سطر تاني لنفس الصنف. الهيدر مكتوب فيه «0115» بالغلط (تجميل) |
@@ -506,7 +506,7 @@
 | `supabase/migrations/0140_every_sellable_size_has_a_price.sql` | 40 | ✅ اتراجع كامل — تسعير الحجات اللي بلا سعر بثلاث قواعد حتمية + ضبط سعر الموديل — داتا فقط، idempotent|
 | `supabase/migrations/0168_transfer_own_side_is_the_accounts.sql` | 39 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/seed/testdata12-models-and-stock.sql` | 39 | ⬜ لسه |
-| `supabase/migrations/0097_supplier_returns_grouped_by_their_document.sql` | 38 | ⬜ لسه |
+| `supabase/migrations/0097_supplier_returns_grouped_by_their_document.sql` | 38 | ✅ اتراجع كامل — الـview `supplier_return_documents` بـ`security_invoker = true` (فالـRLS بيطبق). النسخة الحية (0222) زوّدت `receipt_document_no` و`supplier_name`، والـ`value_minor` لسه بيرجّع null لما مفيش تكلفة معروفة بدل صفر ✅ |
 | `supabase/migrations/0118_the_order_the_events_happened_in.sql` | 38 | ✅ اتراجع كامل — `ingest_outbox_batch` بيحفظ وقت الحدث نفسه فترتيب التطبيق بقى ترتيب الحقيقة + بيفتح المرفوض للتكرار|
 | `supabase/migrations/0143_self_attendance_only.sql` | 38 | ✅ اتراجع كامل — `record_attendance` بقت «كل واحد لنفسه» — 0145 بعدها بتضيف دور `branch` (الحيّة فيها `branch` وcoalesce)|
 | `supabase/migrations/0167_image_order_uses_the_storefront_catalog_gate.sql` | 38 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
