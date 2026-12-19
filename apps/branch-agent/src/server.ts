@@ -231,7 +231,7 @@ async function fetchContext(session: StaffSession) {
   const companyId = profile?.company_id || session.staff.companyId;
   const [company, branches, locations] = await Promise.all([
     companyId ? selectRows(`companies?select=id,name&id=eq.${q(companyId)}`, at) : Promise.resolve([]),
-    companyId ? selectRows(`branches?select=id,code,name,active&company_id=eq.${q(companyId)}&order=name.asc`, at) : Promise.resolve([]),
+    companyId ? selectRows(`branches?select=id,code,name,active,address,phone&company_id=eq.${q(companyId)}&order=name.asc`, at) : Promise.resolve([]),
     companyId ? selectRows(`locations?select=id,name,kind,branch_id&company_id=eq.${q(companyId)}&active=eq.true&order=name.asc`, at) : Promise.resolve([]),
   ]);
   const branchId = profile?.branch_id || session.staff.branchId;
@@ -1268,6 +1268,24 @@ app.get('/v1/sales', (req, res) => {
   res.json(rows);
 });
 
+/**
+ * The branch this till works from, as the office keeps it on the branch row: the context fetch caches it in
+ * `branch_context`, so the paper names the same branch, address and phone the office typed. `branch_info` and the
+ * environment stay as overrides for a PC provisioned before the branch carried them.
+ */
+function branchIdentity(): { name: string; address: string; phone: string } {
+  const meta = (key: string) => {
+    try { const row = db.prepare('select value from meta where key=?').get(key) as any; return row ? JSON.parse(row.value) : {}; } catch { return {}; }
+  };
+  const info = meta('branch_info') || {};
+  const row = (meta('branch_context') || {}).branch || {};
+  return {
+    name: String(info.name || row.name || process.env.BRANCH_NAME || 'BIGGEST'),
+    address: String(info.address || row.address || process.env.BRANCH_ADDRESS || ''),
+    phone: String(info.phone || row.phone || process.env.BRANCH_PHONE || ''),
+  };
+}
+
 app.get('/v1/sales/:id/receipt', (req, res) => {
   const sale = db.prepare('select * from sales where id=?').get(req.params.id) as any;
   if (!sale) return res.sendStatus(404);
@@ -1276,14 +1294,7 @@ app.get('/v1/sales/:id/receipt', (req, res) => {
   // is voided if it is.
   const lines = db.prepare('select sl.quantity,sl.unit_price_minor,sl.discount_minor,sl.list_price_minor,sl.compare_at_minor,v.id as variant_id,v.sku,v.size,v.color,p.name from sale_lines sl join variants v on v.id=sl.variant_id join products p on p.id=v.product_id where sl.sale_id=?').all(sale.id);
   const payments = db.prepare('select method,amount_minor,reference from sale_payments where sale_id=?').all(sale.id);
-  let info: any = {};
-  try { const row = db.prepare("select value from meta where key='branch_info'").get() as any; info = row ? JSON.parse(row.value) : {}; } catch { info = {}; }
-  const branch = {
-    name: info.name || process.env.BRANCH_NAME || 'BIGGEST',
-    address: info.address || process.env.BRANCH_ADDRESS || '',
-    phone: info.phone || process.env.BRANCH_PHONE || '',
-    cashier: sale.cashier_name || '',
-  };
+  const branch = { ...branchIdentity(), cashier: sale.cashier_name || '' };
   const voidRow = db.prepare('select reason,created_at,cashier_name from sale_voids where sale_id=?').get(sale.id) as any;
   res.json({ ...sale, customer, lines, payments, branch, voidReason: voidRow?.reason || null, voidedAt: voidRow?.created_at || null, voidedBy: voidRow?.cashier_name || null });
 });
@@ -1603,14 +1614,12 @@ app.get('/v1/returns/:id/receipt', (req, res) => {
   const lines = db.prepare('select rl.quantity,rl.refund_minor,v.sku,v.size,v.color,p.name from return_lines rl join variants v on v.id=rl.variant_id join products p on p.id=v.product_id where rl.return_id=?').all(ret.id);
   const cash = Number(ret.refund_cash_minor || 0);
   const card = Number(ret.refund_minor || 0) - cash;
-  let info: any = {};
-  try { const row = db.prepare("select value from meta where key='branch_info'").get() as any; info = row ? JSON.parse(row.value) : {}; } catch { info = {}; }
   res.json({
     ...ret,
     original: original ? { invoiceNo: original.invoice_no, totalMinor: original.total_minor, occurredAt: original.occurred_at } : null,
     lines,
     refund: { totalMinor: Number(ret.refund_minor || 0), cashMinor: cash, cardMinor: card > 0 ? card : 0 },
-    branch: { name: info.name || process.env.BRANCH_NAME || 'BIGGEST', address: info.address || '', phone: info.phone || '', cashier: ret.cashier_name || '' },
+    branch: { ...branchIdentity(), cashier: ret.cashier_name || '' },
   });
 });
 

@@ -25,6 +25,8 @@ const money = (minor: unknown) => {
   return `<span class="money" dir="rtl">${text} ج.م</span>`;
 };
 const date = (v: unknown) => dateTimeText(v);
+/** A branch line is printed only when it has something to say: a stored blank must not become a line of spaces. */
+const filled = (v: unknown) => String(v ?? '').trim();
 /** The return window the office set, on the last line of the footer of both papers. Absent when the setting is not known. */
 const windowLine = (inv: Invoice): string => {
   const days = Number(inv.returnWindowDays);
@@ -135,7 +137,7 @@ function invoiceHtmlBase(inv: Invoice, companyName = 'BIGGEST'): string {
   </style></head><body>
   <div class="head"><div><img class="brand-logo" src="${BRAND_LOGO_DATA_URI}" alt="${esc(companyName)}" width="${BRAND_LOGO_WIDTH}" height="${BRAND_LOGO_HEIGHT}"><div class="sub">فاتورة مبيعات</div></div>
     <div class="no"><span class="sub">رقم الفاتورة</span><b>${esc(inv.invoiceNo)}</b><span class="sub">${esc(date(inv.at))}</span></div></div>
-  <div class="parties"><div class="party"><span>الفرع</span><b>${esc(inv.branch || '—')}</b>${inv.branchAddress ? `<span class="wrap">${esc(inv.branchAddress)}</span>` : ''}${inv.branchPhone ? `<span dir="ltr" class="phone">${esc(inv.branchPhone)}</span>` : ''}</div>
+  <div class="parties"><div class="party"><span>الفرع</span><b>${esc(inv.branch || '—')}</b>${filled(inv.branchAddress) ? `<span class="wrap">${esc(filled(inv.branchAddress))}</span>` : ''}${filled(inv.branchPhone) ? `<span dir="ltr" class="phone">${esc(filled(inv.branchPhone))}</span>` : ''}</div>
     <div class="party"><span>العميل</span><b>${esc(inv.customer || 'عميل نقدي')}</b>${inv.phoneLast4 ? `<span>هاتف ينتهي بـ ${esc(inv.phoneLast4)}</span>` : ''}</div></div>
   <div class="meta"><span>طريقة الدفع: <b>${esc(inv.paymentMethod || '—')}</b></span></div>
   <table><thead><tr><th class="c">#</th><th class="c">الكود</th><th>الصنف</th><th class="c">المقاس</th><th class="c">اللون</th><th class="c">الكمية</th><th class="c">السعر</th><th class="c">الإجمالي</th></tr></thead>
@@ -176,7 +178,7 @@ function invoiceReceiptBase(inv: Invoice, companyName = 'BIGGEST'): string {
   }
   </style></head><body>
   <img class="brand-logo" src="${BRAND_LOGO_DATA_URI}" alt="${esc(companyName)}" width="${BRAND_LOGO_WIDTH}" height="${BRAND_LOGO_HEIGHT}"><div class="sub">${esc(inv.branch || '')}</div>
-  ${inv.branchAddress ? `<div class="sub">${esc(inv.branchAddress)}</div>` : ''}${inv.branchPhone ? `<div class="sub" dir="ltr">${esc(inv.branchPhone)}</div>` : ''}
+  ${filled(inv.branchAddress) ? `<div class="sub">${esc(filled(inv.branchAddress))}</div>` : ''}${filled(inv.branchPhone) ? `<div class="sub" dir="ltr">${esc(filled(inv.branchPhone))}</div>` : ''}
   <div class="no">${esc(inv.invoiceNo)}</div><div class="sub">${esc(date(inv.at))}</div>
   ${inv.paymentMethod ? `<div class="sub">الدفع: ${esc(inv.paymentMethod)}</div>` : ''}
   <table><thead><tr><th class="l">الصنف</th><th class="c">كمية</th><th class="c">قيمة</th></tr></thead><tbody>${rows}</tbody></table>

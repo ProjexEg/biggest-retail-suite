@@ -46,7 +46,7 @@ export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: an
       setPrintNote(`الفاتورة دي اتطبعت ${res.data.printed} مرة، والحد المسموح ${res.data.limit}. لو محتاج نسخة تانية كلّم مدير النظام.`);
       return;
     }
-    printInvoice({ ...invoiceFrom(row, branchInfo), returnWindowDays }, undefined, kind, receiptDesign);
+    printInvoice({ ...invoiceFrom(row), returnWindowDays }, undefined, kind, receiptDesign);
   }
   // A printed invoice is recorded like every other document: the log says who printed it, when, and whether this copy is
   // the first or a repeat, so a reprint can be told apart from the original.
@@ -62,11 +62,7 @@ export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: an
   const [voidReason, setVoidReason] = useState('');
   const [voidBusy, setVoidBusy] = useState(false);
   const [voidError, setVoidError] = useState('');
-  // The branches table holds only the name, so the address and phone printed on the invoice come from the
-  // storefront branch list, matched by branch code. Missing entries simply leave those lines off the paper.
-  const [branchInfo, setBranchInfo] = useState<Record<string, { address?: string; phone?: string }>>({});
   useEffect(() => { db.from('branches').select('id,name,code,kind').eq('company_id', companyId).eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name, online: isOnlineBranch(b) })))); }, [db, companyId]);
-  useEffect(() => { db.from('storefront_settings').select('value').eq('company_id', companyId).eq('setting_key', 'branches').maybeSingle().then((r: any) => { const items: any[] = r.data?.value?.items || []; const map: Record<string, { address?: string; phone?: string }> = {}; for (const it of items) if (it?.code) map[String(it.code).toUpperCase()] = { address: it.address, phone: it.phone }; setBranchInfo(map); }); }, [db, companyId]);
   // A branch account reads its own branch's invoices and nothing else: the query is narrowed to the account's
   // branch, and the branch picker is not offered at all, so another branch is not even listed.
   const scoped = role === 'branch' && !!branchId;
@@ -93,7 +89,7 @@ export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: an
   return (
     <>
       <Panel title="فواتير المبيعات" sub="الفواتير المرحّلة من نقاط البيع (دون فواتير التدريب). الفاتورة المرحّلة لا تُعدَّل؛ التصحيح يتم عبر المرتجعات.">
-        <ServerTable db={db} table="sales" select="id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,device_id,branches(name,code),customers(name,phone_last4),sale_payments(method,amount_minor),sale_lines(quantity,unit_price_minor,discount_minor,compare_at_minor,product_name,color_name,size_label,variants(sku,size,color_name,models(name)))"
+        <ServerTable db={db} table="sales" select="id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,device_id,branches(name,code,address,phone),customers(name,phone_last4),sale_payments(method,amount_minor),sale_lines(quantity,unit_price_minor,discount_minor,compare_at_minor,product_name,color_name,size_label,variants(sku,size,color_name,models(name)))"
           base={scoped ? [['company_id', 'eq', companyId], ['branch_id', 'eq', String(branchId)]] : [['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['invoice_no']} searchPlaceholder="رقم الفاتورة…"
           defaultSort={{ column: 'occurred_at', asc: false }} onRowClick={setOpen} exportName="sales" canExport={ADMIN_ROLES.includes(role) || role === 'branch'} emptyTitle="لا توجد فواتير" emptyHint="ستظهر الفواتير هنا بعد مزامنة نقاط البيع." />
       </Panel>
@@ -134,13 +130,13 @@ export function SalesPanel({ db, companyId, role, branchId, onVoided }: { db: an
 
 /** Map a sales row (with its lines) to the invoice document. */
 const PAYMENT_LABEL: Record<string, string> = { cash: 'نقدي', card: 'بطاقة', instapay: 'InstaPay', wallet: 'محفظة', other: 'أخرى' };
-function invoiceFrom(row: any, branchInfo: Record<string, { address?: string; phone?: string }> = {}): Invoice {
+function invoiceFrom(row: any): Invoice {
   const lines: any[] = (row.sale_lines || []).map((l: any) => ({ name: l.product_name ?? l.variants?.models?.name, sku: l.variants?.sku, size: l.size_label ?? l.variants?.size, color: l.color_name ?? l.variants?.color_name, quantity: l.quantity, unitPriceMinor: l.unit_price_minor, discountMinor: l.discount_minor, compareAtMinor: l.compare_at_minor == null ? null : Number(l.compare_at_minor) }));
   const subtotal = lines.reduce((n: number, l: any) => n + Number(l.unitPriceMinor || 0) * Number(l.quantity || 0), 0);
-  const info = branchInfo[String(row.branches?.code || '').toUpperCase()] || {};
   const methods = [...new Set((row.sale_payments || []).map((p: any) => PAYMENT_LABEL[p.method] || p.method).filter(Boolean))] as string[];
   return { invoiceNo: row.invoice_no, at: row.occurred_at, branch: row.branches?.name || row.branches?.code || null, customer: row.customers?.name, phoneLast4: row.customers?.phone_last4,
-    branchAddress: info.address || null, branchPhone: info.phone || null, paymentMethod: methods.length ? methods.join(' + ') : null,
+    // The branch of the sale carries its own address and phone (0254); an unfilled one leaves both lines off the paper.
+    branchAddress: row.branches?.address || null, branchPhone: row.branches?.phone || null, paymentMethod: methods.length ? methods.join(' + ') : null,
     subtotalMinor: subtotal, discountMinor: Number(row.discount_minor || 0), totalMinor: Number(row.total_minor || 0), paidMinor: Number(row.paid_minor || 0), lines };
 }
 

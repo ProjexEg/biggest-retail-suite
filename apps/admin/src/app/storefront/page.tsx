@@ -14,7 +14,7 @@ type SettingKey = 'brand'|'homepage'|'contact'|'policies'|'seo'|'size_guide'|'na
 type Profile = { id: string; company_id: string; full_name: string; role: string };
 type SettingRow = { id: string; setting_key: SettingKey; value: any; version: number; published: boolean; updated_at: string };
 type GrantRow = { id: string; profile_id: string; setting_key: SettingKey; expires_at: string; revoked_at: string | null; profiles?: { full_name: string; role: string } };
-type BranchRow = { id: string; code: string; name: string; active: boolean };
+type BranchRow = { id: string; code: string; name: string; active: boolean; address: string | null; phone: string | null };
 const groups: Array<{ key: SettingKey; title: string; description: string; example: any }> = [
   { key: 'catalog', title: 'كتالوج وتصنيفات الملابس', description: 'إدارة تصنيفات المتجر وروابطها وصورها وترتيبها وظهورها العام. تحرير تفاصيل كل موديل يتم من وحدة المنتجات.', example: {} },
   { key: 'brand', title: 'هوية البراند', description: 'الاسم التجاري، الشعار، الوصف، العبارة التعريفية وبيانات البلد والعملة.', example: { name: 'BIGGEST', tagline: 'ملابس رجالي بمقاسات كبيرة', description: 'الوصف الرسمي للعلامة التجارية.', aboutTitle: 'BIGGEST — ملابس رجالي بمقاسات كبيرة', aboutIntro: 'نبذة مختصرة عن البراند.', brandStory: 'قصة BIGGEST وتخصصها في الملابس الرجالي الكبيرة.', mission: 'رسالة البراند وما يقدمه للعملاء.', logoUrl: '/brand/logo-black.png', country: 'مصر', currency: 'EGP' } },
@@ -38,7 +38,7 @@ export default function StorefrontSettingsPage() {
   const [grants, setGrants] = useState<GrantRow[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [branchRecords, setBranchRecords] = useState<BranchRow[]>([]);
-  const [branchEdits, setBranchEdits] = useState<Record<string, { name: string; active: boolean }>>({});
+  const [branchEdits, setBranchEdits] = useState<Record<string, { name: string; active: boolean; address: string; phone: string }>>({});
   const [categoryForm, setCategoryForm] = useState<any>({ id: '', name: '', slug: '', description: '', cover_image_url: '', storefront_visible: true, sort_order: '100', active: true });
   const [selected, setSelected] = useState<SettingKey>('brand');
   const [jsonText, setJsonText] = useState('');
@@ -74,7 +74,7 @@ export default function StorefrontSettingsPage() {
         db.from('storefront_edit_grants').select('id,profile_id,setting_key,expires_at,revoked_at,profiles:profiles!storefront_edit_grants_profile_id_fkey(full_name,role)').eq('company_id', me.company_id).order('created_at', { ascending: false }),
         db.from('profiles_directory').select('id,full_name,role').eq('company_id', me.company_id).eq('active', true).order('full_name'),
         db.from('categories').select('id,name,slug,description,cover_image_url,storefront_visible,sort_order,active').eq('company_id', me.company_id).order('sort_order').order('name'),
-        db.from('branches').select('id,code,name,active').eq('company_id', me.company_id).order('name'),
+        db.from('branches').select('id,code,name,active,address,phone').eq('company_id', me.company_id).order('name'),
       ]);
       if (settingsError) throw settingsError;
       if (grantsError) throw grantsError;
@@ -83,7 +83,7 @@ export default function StorefrontSettingsPage() {
       if (branchesError) throw branchesError;
       setSettings(settingRows || []); setGrants((grantRows || []) as unknown as GrantRow[]); setEmployees(employeeRows || []); setCategories(categoryRows || []);
       setBranchRecords(branchRows || []);
-      setBranchEdits(Object.fromEntries((branchRows || []).map((branch: BranchRow) => [branch.id, { name: branch.name, active: branch.active }])));
+      setBranchEdits(Object.fromEntries((branchRows || []).map((branch: BranchRow) => [branch.id, { name: branch.name, active: branch.active, address: branch.address || '', phone: branch.phone || '' }])));
       const activeGrantRows = (grantRows || []).filter((grant: any) => grant.profile_id === userId && !grant.revoked_at && new Date(grant.expires_at).getTime() > Date.now());
       const permissions: Record<string, boolean> = {};
       // The per-group answer comes from the database's own rule, not from the permission list. `storefront.<group>`
@@ -324,7 +324,7 @@ export default function StorefrontSettingsPage() {
         block keeps only the refresh action instead of restating the title and the sidebar. */}
     <div className="page-intro storefront-toolbar"><div className="intro-actions"><button className="secondary-action" onClick={() => void load()}><RefreshCw size={15}/> تحديث البيانات</button></div></div>
     {error && <div className="notice error" role="alert">{error}</div>}{success && <div className="notice success" role="status" aria-live="polite"><Check size={15}/>{success}</div>}
-    {profile && <section className="data-panel storefront-branch-directory"><div className="panel-heading"><div><b>إدارة الفروع الأساسية</b><small>تعديل الاسم وحالة الفرع يتطلب صلاحية مجموعة الفروع. كود الفرع ثابت حتى لا تتأثر الأكواد والحركات المرتبطة به.</small></div><div className="branch-head-actions"><span className="soft-tag">{branchRecords.length} فروع مسجلة</span><button className="primary-action compact" disabled={busy || !canEdit.branches || !Object.keys(branchEdits).length} onClick={()=>void saveAllBranches()}><Save size={14}/> حفظ تعديلات الفروع</button></div></div>{branchRecords.length ? <div className="storefront-branch-list">{branchRecords.map(branch => <article key={branch.id}><span className="branch-code" dir="ltr">{branch.code}</span><label>اسم الفرع<input value={branchEdits[branch.id]?.name ?? branch.name} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...(current[branch.id]||{active:branch.active}),name:event.target.value}}))}/></label><label className="branch-active-toggle"><input type="checkbox" checked={branchEdits[branch.id]?.active ?? branch.active} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...(current[branch.id]||{name:branch.name}),active:event.target.checked}}))}/> فرع نشط</label></article>)}</div> : <p className="form-hint">لا توجد فروع مسجلة. أنشئ الفروع من وحدة إدارة الفروع أولًا.</p>}</section>}
+    {profile && <section className="data-panel storefront-branch-directory"><div className="panel-heading"><div><b>إدارة الفروع الأساسية</b><small>تعديل الاسم والعنوان والتليفون وحالة الفرع يتطلب صلاحية مجموعة الفروع. العنوان والتليفون هما السطران اللي بيتطبعوا على الإيصال وفاتورة A4 تحت اسم الفرع. كود الفرع ثابت حتى لا تتأثر الأكواد والحركات المرتبطة به.</small></div><div className="branch-head-actions"><span className="soft-tag">{branchRecords.length} فروع مسجلة</span><button className="primary-action compact" disabled={busy || !canEdit.branches || !Object.keys(branchEdits).length} onClick={()=>void saveAllBranches()}><Save size={14}/> حفظ تعديلات الفروع</button></div></div>{branchRecords.length ? <div className="storefront-branch-list">{branchRecords.map(branch => <article key={branch.id}><span className="branch-code" dir="ltr">{branch.code}</span><label>اسم الفرع<input value={branchEdits[branch.id]?.name ?? branch.name} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...blankBranchEdit(branch),...(current[branch.id]||{}),name:event.target.value}}))}/></label><label>عنوان الفرع (يُطبع على الإيصال والفاتورة)<textarea value={branchEdits[branch.id]?.address ?? branch.address ?? ''} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...blankBranchEdit(branch),...(current[branch.id]||{}),address:event.target.value}}))}/></label><label>تليفون الفرع (يُطبع على الإيصال والفاتورة)<input dir="ltr" value={branchEdits[branch.id]?.phone ?? branch.phone ?? ''} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...blankBranchEdit(branch),...(current[branch.id]||{}),phone:event.target.value}}))}/></label><label className="branch-active-toggle"><input type="checkbox" checked={branchEdits[branch.id]?.active ?? branch.active} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...blankBranchEdit(branch),...(current[branch.id]||{}),active:event.target.checked}}))}/> فرع نشط</label></article>)}</div> : <p className="form-hint">لا توجد فروع مسجلة. أنشئ الفروع من وحدة إدارة الفروع أولًا.</p>}</section>}
     {!profile && <div className="data-panel"><div className="panel-heading"><b>يلزم تسجيل الدخول</b></div><div className="pad-20"><Link href="/" className="primary-action">العودة إلى تسجيل الدخول</Link></div></div>}
     {profile && <StoreStockPolicy db={db} companyId={profile.company_id} notify={setSuccess} />}
     {slow && loading && <div className="notice" role="status">التحميل بياخد وقت أطول من المعتاد. الصفحة بتعرض اللي وصل، وتقدر تضغط «تحديث البيانات» بعد شوية.</div>}
@@ -376,6 +376,9 @@ function SettingFields({ jsonText, onChange, disabled, settingKey, onUpload }: {
 
 const branchDays = ['saturday','sunday','monday','tuesday','wednesday','thursday','friday'] as const;
 const branchDayLabels: Record<(typeof branchDays)[number], string> = { saturday: 'السبت', sunday: 'الأحد', monday: 'الإثنين', tuesday: 'الثلاثاء', wednesday: 'الأربعاء', thursday: 'الخميس', friday: 'الجمعة' };
+/** The edit row's starting point: every field of the branch, so a handler that changes one keeps the rest. */
+const blankBranchEdit = (branch: BranchRow) => ({ name: branch.name, active: branch.active, address: branch.address || '', phone: branch.phone || '' });
+
 function BranchDetailsEditor({ jsonText, onChange, disabled, branches }: { jsonText: string; onChange: (value: string) => void; disabled: boolean; branches: BranchRow[] }) {
   const [selectedCode, setSelectedCode] = useState('');
   let config: Record<string, any> = {};

@@ -76,3 +76,43 @@ test('a till sale whose header discount is still zero still prints its discount,
   assert.equal(amounts(html, 'الخصم'), '350 ج.م');
   assert.equal(amounts(html, 'الإجمالي'), '1,650 ج.م');
 });
+
+/**
+ * The branch block: the name always, the address and phone only when the branch has them. Both papers, because a
+ * receipt reprinted on the roll has to say what the A4 says.
+ */
+test('a branch with an address and a phone prints all three, on the A4 and on the roll', () => {
+  const inv = make({ branchAddress: '٢٧ شارع الجلاء، القاهرة', branchPhone: '0100 000 0000' });
+  const a4 = invoiceHtml(inv);
+  assert.match(a4, /فرع الإسكندرية/);
+  assert.match(a4, /٢٧ شارع الجلاء، القاهرة/);
+  assert.match(a4, /0100 000 0000/);
+  const roll = invoiceReceiptHtml(inv);
+  assert.match(roll, /فرع الإسكندرية/);
+  assert.match(roll, /٢٧ شارع الجلاء، القاهرة/);
+  assert.match(roll, /0100 000 0000/);
+});
+
+test('a branch with no address and no phone prints no line for them on either paper', () => {
+  const inv = make({ branchAddress: null, branchPhone: null });
+  const a4 = invoiceHtml(inv);
+  assert.doesNotMatch(a4, /class="wrap"/);
+  assert.doesNotMatch(a4, /class="phone"/);
+  const roll = invoiceReceiptHtml(inv);
+  assert.doesNotMatch(roll, /<div class="sub"><\/div>/);
+  assert.doesNotMatch(roll, /<div class="sub" dir="ltr"><\/div>/);
+});
+
+test('a branch whose address was saved as blanks is treated as one with no address', () => {
+  const inv = make({ branchAddress: '   ', branchPhone: '  ' });
+  const a4 = invoiceHtml(inv);
+  assert.doesNotMatch(a4, /class="wrap"/);
+  assert.doesNotMatch(a4, /class="phone"/);
+  assert.doesNotMatch(invoiceReceiptHtml(inv), /<div class="sub">\s*<\/div>/);
+});
+
+test('one of the two filled in prints that one and leaves the other off', () => {
+  const a4 = invoiceHtml(make({ branchAddress: 'شارع الجلاء، القاهرة', branchPhone: null }));
+  assert.match(a4, /class="wrap"/);
+  assert.doesNotMatch(a4, /class="phone"/);
+});

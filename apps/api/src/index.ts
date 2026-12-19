@@ -617,12 +617,15 @@ app.patch('/v1/admin/branches/:branchId', async c => {
   // The branch day's window: the admin sets when the shift starts and ends. Empty clears it, which reads as
   // "no window yet" rather than as midnight.
   const clock = z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional();
-  const schema = z.object({ name: z.string().trim().min(2).max(100), active: z.boolean(), shiftStart: clock, shiftEnd: clock }).strict();
+  // The branch's own address and phone: the two lines the receipt and the A4 invoice print under the branch name.
+  // Empty means "not filled in yet", which the paper reads as a line that is not printed at all.
+  const contact = z.string().trim().max(200).nullable().optional();
+  const schema = z.object({ name: z.string().trim().min(2).max(100), active: z.boolean(), shiftStart: clock, shiftEnd: clock, address: contact, phone: contact }).strict();
   const parsed = schema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json(jsonError('INVALID_BRANCH_DETAILS', 400, 'راجع اسم الفرع وحالته ومواعيد الوردية.'), 400);
   const branchId = c.req.param('branchId');
   const { data: before, error: readError } = await auth.db.from('branches')
-    .select('id,code,name,active,shift_start_time,shift_end_time').eq('id', branchId).eq('company_id', auth.profile.company_id).maybeSingle();
+    .select('id,code,name,active,shift_start_time,shift_end_time,address,phone').eq('id', branchId).eq('company_id', auth.profile.company_id).maybeSingle();
   if (readError) return c.json(jsonError('BRANCH_LOOKUP_FAILED', 503), 503);
   if (!before) return c.json(jsonError('BRANCH_NOT_FOUND', 404, 'الفرع غير موجود داخل الشركة.'), 404);
   const patch = {
@@ -630,10 +633,13 @@ app.patch('/v1/admin/branches/:branchId', async c => {
     active: parsed.data.active,
     ...(parsed.data.shiftStart !== undefined ? { shift_start_time: parsed.data.shiftStart } : {}),
     ...(parsed.data.shiftEnd !== undefined ? { shift_end_time: parsed.data.shiftEnd } : {}),
+    // An empty box is stored as null, never as '': the paper decides whether to print a line by whether there is one.
+    ...(parsed.data.address !== undefined ? { address: parsed.data.address || null } : {}),
+    ...(parsed.data.phone !== undefined ? { phone: parsed.data.phone || null } : {}),
   };
   const { data, error } = await auth.db.from('branches').update(patch)
     .eq('id', branchId).eq('company_id', auth.profile.company_id)
-    .select('id,code,name,active,shift_start_time,shift_end_time').single();
+    .select('id,code,name,active,shift_start_time,shift_end_time,address,phone').single();
   if (error) return c.json(jsonError('BRANCH_UPDATE_FAILED', 422, 'تعذر حفظ بيانات الفرع.'), 422);
   await auth.db.from('audit_logs').insert({
     company_id: auth.profile.company_id, actor_id: auth.profile.id,
