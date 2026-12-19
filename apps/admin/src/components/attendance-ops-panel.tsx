@@ -130,7 +130,7 @@ export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: 
   useEffect(() => {
     (async () => {
       const scope=attendanceScope(profile);
-      let people=db.from('profiles').select('id,full_name,branch_id').eq('company_id',profile.company_id).eq('active',true).order('full_name');
+      let people=db.from('profiles_directory').select('id,full_name,branch_id').eq('company_id',profile.company_id).eq('active',true).order('full_name');
       if(scope.branchId)people=people.eq('branch_id',scope.branchId);
       else if(!scope.admin)people=people.eq('id',profile.id);
       let branches=db.from('branches').select('id,name,code,kind').eq('company_id',profile.company_id).eq('active',true).order('name');

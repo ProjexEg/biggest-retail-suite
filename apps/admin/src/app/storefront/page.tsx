@@ -71,7 +71,7 @@ export default function StorefrontSettingsPage() {
       const [{ data: settingRows, error: settingsError }, { data: grantRows, error: grantsError }, { data: employeeRows, error: employeesError }, { data: categoryRows, error: categoriesError }, { data: branchRows, error: branchesError }] = await Promise.all([
         db.from('storefront_settings').select('id,setting_key,value,version,published,updated_at').eq('company_id', me.company_id).order('setting_key'),
         db.from('storefront_edit_grants').select('id,profile_id,setting_key,expires_at,revoked_at,profiles:profiles!storefront_edit_grants_profile_id_fkey(full_name,role)').eq('company_id', me.company_id).order('created_at', { ascending: false }),
-        db.from('profiles').select('id,full_name,role').eq('company_id', me.company_id).eq('active', true).order('full_name'),
+        db.from('profiles_directory').select('id,full_name,role').eq('company_id', me.company_id).eq('active', true).order('full_name'),
         db.from('categories').select('id,name,slug,description,cover_image_url,storefront_visible,sort_order,active').eq('company_id', me.company_id).order('sort_order').order('name'),
         db.from('branches').select('id,code,name,active').eq('company_id', me.company_id).order('name'),
       ]);

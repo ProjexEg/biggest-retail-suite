@@ -61,7 +61,7 @@ export default function AttendanceBoard({ db, profile }: { db: any; profile: Pro
     const weekday = cairoWeekday();
     const scope=attendanceScope(profile);
     try {
-      let peopleQuery=db.from('profiles').select('id,full_name,branch_id').eq('company_id',profile.company_id).eq('active',true);
+      let peopleQuery=db.from('profiles_directory').select('id,full_name,branch_id').eq('company_id',profile.company_id).eq('active',true);
       if(scope.branchId)peopleQuery=peopleQuery.eq('branch_id',scope.branchId);
       else if(!scope.admin)peopleQuery=peopleQuery.eq('id',profile.id);
       const people=await peopleQuery;

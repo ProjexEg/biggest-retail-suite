@@ -264,7 +264,7 @@ export function AuditPanel({ db, companyId, role }: { db: any; companyId: string
   const [people, setPeople] = useState<{ value: string; label: string }[]>([]);
   useEffect(() => {
     let cancelled = false;
-    db.from('profiles').select('id,full_name').eq('company_id', companyId).order('full_name')
+    db.from('profiles_directory').select('id,full_name').eq('company_id', companyId).order('full_name')
       .then((res: any) => { if (!cancelled) setPeople((res.data || []).map((person: any) => ({ value: person.id, label: person.full_name || person.id }))); });
     return () => { cancelled = true; };
   }, [db, companyId]);

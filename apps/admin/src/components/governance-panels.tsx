@@ -464,7 +464,7 @@ function Absence({ db, profile, notify }: Props) {
   const { err, busy, run } = useAction(notify);
   useEffect(() => {
     void (async () => {
-      try { setStaff(await fetchAllPages<any>((from, to) => db.from('profiles').select('id,full_name').eq('company_id', profile.company_id).eq('active', true).order('full_name').order('id').range(from, to))); } catch (e: any) { notify(e.message || 'تعذر تحميل الموظفين'); }
+      try { setStaff(await fetchAllPages<any>((from, to) => db.from('profiles_directory').select('id,full_name').eq('company_id', profile.company_id).eq('active', true).order('full_name').order('id').range(from, to))); } catch (e: any) { notify(e.message || 'تعذر تحميل الموظفين'); }
     })();
   }, [db, profile.company_id]);
   return <>
