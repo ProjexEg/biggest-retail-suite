@@ -115,6 +115,12 @@
 
 | الملف | سطور | الحالة |
 |---|---:|---|
+**ميجريشنز اتراجعت كاملة (الأحدث الأول):** 0254، 0255، 0256، 0257، 0258، 0259، 0260 — كلهم سليمين.
+
+- 0257 لقت عيب قديم: سياسة `stock_count_lines` كانت بتقارن `c.id = c.count_id` فكل سطور الجرد كانت مخفية عن كل الأدوار، والشاشة كانت بتقول «مطابق» وهي مش شايفة الأسطر. اتصلح في 0257 نفسها.
+- 0258/0259: `supplier_returns` و`stock_counts` بقوا مربوطين بالفرع. اتأكدت إن مسار الكتابة (`apply_stock_supplier_returned` / `apply_stock_counted`) بيمرّ بـ`security definer` وبيكتب `branch_id` من الجهاز، فمفيش إدخال بيترفض بسبب السياسة الجديدة.
+- 0260 (`return_stock_transfer`): بيكتب `stock_movements` بـkind `transfer_return` — العمود `text` مش enum، والأرصدة بتتحسب من `stock_rollup` فوق الحركات، فالرف بيتحدّث صح.
+
 | `supabase/seed/demo.sql` | 826 | ⬜ لسه |
 | `supabase/migrations/0027_orders_payment_notifications_overview_attendance.sql` | 816 | ⬜ لسه |
 | `apps/server-agent/src/replica.ts` | 789 | ⬜ لسه |
