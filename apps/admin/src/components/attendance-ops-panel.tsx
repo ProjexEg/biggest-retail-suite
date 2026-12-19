@@ -41,10 +41,10 @@ const ABS_KIND: Record<string, string> = { unexcused: 'غياب بدون عذر'
 // The branch account's own day. It punches in and out for itself and for nobody else: there is no employee field
 // here and none is sent, so the page cannot be edited into recording somebody else's day. Recording other people
 // is the office's work and lives in the tabs below.
-// The roles the database's record_attendance accepts (0022), not a second list of our own. They disagreed: this card
-// was drawn for a role spelled 'branch' while the function accepts 'branch_manager', so the account that was offered the
-// button was the one refused by it. A role outside this list is told why rather than shown a button that cannot work.
-const PUNCH_ROLES = ['super_admin', 'admin', 'branch_manager', 'cashier'];
+// The roles the database's record_attendance accepts (0145: super_admin, admin, branch, cashier), not a second list of
+// our own. 'branch_manager' is the retired label 0146 makes unstorable, so it is not here. A role outside this list is
+// told why rather than shown a button that cannot work.
+const PUNCH_ROLES = ['super_admin', 'admin', 'branch', 'cashier'];
 function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; call: Call; refresh: number }) {
   const [mine, setMine] = useState<{ in?: string; out?: string }>({});
   const [busy, setBusy] = useState(false);
