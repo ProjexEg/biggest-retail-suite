@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Check, Clock3, Eye, RefreshCw, Save, ShieldCheck, Store, UserPlus, X } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
+import { changedFields, fieldList, sameText } from '@/lib/row-verify';
 import { fmtDateTime } from '@/lib/format';
 import { ProductImportPanel } from '@/components/product-import-panel';
 import { MarketingEditor, NavigationEditor, SeoEditor, SizeGuideEditor, ThemeEditor } from '@/components/storefront-editors';
@@ -15,6 +16,9 @@ type Profile = { id: string; company_id: string; full_name: string; role: string
 type SettingRow = { id: string; setting_key: SettingKey; value: any; version: number; published: boolean; updated_at: string };
 type GrantRow = { id: string; profile_id: string; setting_key: SettingKey; expires_at: string; revoked_at: string | null; profiles?: { full_name: string; role: string } };
 type BranchRow = { id: string; code: string; name: string; active: boolean; address: string | null; phone: string | null };
+/** The names a person sees when a save comes back holding something else. */
+const CATEGORY_FIELD_LABELS: Record<string, string> = { name: 'الاسم', slug: 'الرابط', description: 'الوصف', cover_image_url: 'صورة التصنيف', storefront_visible: 'الظهور في المتجر', sort_order: 'الترتيب', active: 'الحالة' };
+const BRANCH_FIELD_LABELS: Record<string, string> = { name: 'اسم الفرع', active: 'حالة الفرع', address: 'عنوان الفرع', phone: 'تليفون الفرع' };
 const groups: Array<{ key: SettingKey; title: string; description: string; example: any }> = [
   { key: 'catalog', title: 'كتالوج وتصنيفات الملابس', description: 'إدارة تصنيفات المتجر وروابطها وصورها وترتيبها وظهورها العام. تحرير تفاصيل كل موديل يتم من وحدة المنتجات.', example: {} },
   { key: 'brand', title: 'هوية البراند', description: 'الاسم التجاري، الشعار، الوصف، العبارة التعريفية وبيانات البلد والعملة.', example: { name: 'BIGGEST', tagline: 'ملابس رجالي بمقاسات كبيرة', description: 'الوصف الرسمي للعلامة التجارية.', aboutTitle: 'BIGGEST — ملابس رجالي بمقاسات كبيرة', aboutIntro: 'نبذة مختصرة عن البراند.', brandStory: 'قصة BIGGEST وتخصصها في الملابس الرجالي الكبيرة.', mission: 'رسالة البراند وما يقدمه للعملاء.', logoUrl: '/brand/logo-black.png', country: 'مصر', currency: 'EGP' } },
@@ -167,6 +171,16 @@ export default function StorefrontSettingsPage() {
       }
       const { error: saveError } = await db.from('storefront_settings').upsert({ company_id: profile.company_id, setting_key: selected, value, published: true, created_by: profile.id, updated_by: profile.id }, { onConflict: 'company_id,setting_key' });
       if (saveError) throw saveError;
+      // The call coming back is not the save: read the row that was left behind and say what it holds. A row that
+      // did not change - because a trigger rewrote it, or because it is not the row this company owns - has to be
+      // told as a failure, not as «تم الحفظ ونشر».
+      const { data: saved, error: readBackError } = await db.from('storefront_settings')
+        .select('value,published').eq('company_id', profile.company_id).eq('setting_key', selected).maybeSingle();
+      if (readBackError) throw new CatalogActionMessage('تم إرسال الحفظ، لكن تعذر التأكد من البيانات المحفوظة. أعد تحميل الصفحة قبل تكرار الحفظ.');
+      if (!saved) throw new CatalogActionMessage('لم يتم حفظ بيانات المتجر: لم أجد صفًا محفوظًا لهذه المجموعة. أعد المحاولة، وإن تكرر الأمر راجع صلاحيتك على المتجر.');
+      if (saved.published !== true) throw new CatalogActionMessage('البيانات لم تُنشر: الصف محفوظ لكنه غير منشور. أعد الحفظ، وإن تكرر الأمر راجع الصلاحيات.');
+      const notStored = changedFields(value, saved.value);
+      if (notStored.length) throw new CatalogActionMessage(`البيانات لم تُحفظ كما هي: ${fieldList(notStored)} رجعت بقيمة مختلفة. راجعها قبل إعادة الحفظ.`);
       // Clear the storefront cache now instead of waiting for its window: the publish is the moment the
       // shop is supposed to change, and the store proves the caller may publish before it clears anything.
       // The API worker also caches the public catalogue at its edge, and a longer edge window only stays honest if the
@@ -197,18 +211,40 @@ export default function StorefrontSettingsPage() {
   async function saveAllBranches() {
     const ids = Object.keys(branchEdits);
     if (!db || !ids.length) return;
-    for (const id of ids) await saveBranchRecord(id);
-    setBranchEdits({});
+    const failedIds: string[] = [];
+    const failures: string[] = [];
+    for (const id of ids) { const problem = await saveBranchRecord(id); if (problem) { failedIds.push(id); failures.push(problem); } }
+    // Only the branches that were actually saved lose their edit row: clearing every row on a partial save throws
+    // away what the person typed into the branches that failed, and the screen then shows one error over an empty form.
+    setBranchEdits(current => {
+      const next = { ...current };
+      for (const id of ids) if (!failedIds.includes(id)) delete next[id];
+      return next;
+    });
+    if (failures.length) setError(`لم يتم حفظ ${failures.length} من ${ids.length} فرع. ${failures[0]} تعديلات الفروع التي لم تُحفظ باقية في الجدول.`);
+    else setSuccess(ids.length === 1 ? 'تم حفظ الفرع، والصف المحفوظ مطابق لما أدخلته.' : `تم حفظ ${ids.length} فرع، وكل صف محفوظ مطابق لما أدخلته.`);
   }
 
-  async function saveBranchRecord(branchId: string) {
-    if (!db || !branchEdits[branchId]) return;
+  /** The reason the branch was not saved, or null when its row was left holding what was sent. */
+  async function saveBranchRecord(branchId: string): Promise<string | null> {
+    if (!db || !branchEdits[branchId]) return null;
     setBusy(true); setError(''); setSuccess('');
+    const sent = branchEdits[branchId];
     try {
-      const result = await catalogRequest(db,`/v1/admin/branches/${encodeURIComponent(branchId)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(branchEdits[branchId])},'تعذر حفظ بيانات الفرع. راجع الاسم وحالة الفرع ثم أعد المحاولة.');
-      setSuccess(`تم تحديث بيانات الفرع ${result.branch?.name || ''}.`);
+      const result = await catalogRequest(db,`/v1/admin/branches/${encodeURIComponent(branchId)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(sent)},'تعذر حفظ بيانات الفرع. راجع الاسم وحالة الفرع ثم أعد المحاولة.');
+      // The branch that came back is the branch that is now in the shop: report that one. An empty address box is
+      // stored as null, which is the same «not filled in yet», so the two compare as equal.
+      const notStored = changedFields(sent, result?.branch ?? null, sameText);
+      if (notStored.length) throw new CatalogActionMessage(`بيانات الفرع لم تُحفظ كما هي: ${fieldList(notStored, BRANCH_FIELD_LABELS)} رجعت بقيمة مختلفة. حدّث الصفحة وتحقق من الفرع قبل إعادة الحفظ.`);
+      setSuccess(`تم تحديث بيانات الفرع ${result?.branch?.name || ''}، والصف المحفوظ مطابق لما أدخلته.`);
       await load();
-    } catch (reason) { if (!(reason instanceof CatalogActionMessage)) console.error('[storefront] branch update failed',reason);setError(reason instanceof CatalogActionMessage ? reason.message : 'تعذر حفظ بيانات الفرع. حدّث البيانات للتأكد قبل إعادة الحفظ.'); }
+      return null;
+    } catch (reason) {
+      if (!(reason instanceof CatalogActionMessage)) console.error('[storefront] branch update failed',reason);
+      const message = reason instanceof CatalogActionMessage ? reason.message : 'تعذر حفظ بيانات الفرع. حدّث البيانات للتأكد قبل إعادة الحفظ.';
+      setError(message);
+      return message;
+    }
     finally { setBusy(false); }
   }
 
@@ -271,7 +307,13 @@ export default function StorefrontSettingsPage() {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new CatalogActionMessage(catalogFailure(result,'تعذر حفظ التصنيف. راجع الاسم والرابط ثم أعد المحاولة.'));
-      setSuccess(categoryForm.id ? 'تم تحديث التصنيف.' : 'تم إنشاء التصنيف.');
+      // The API answers with the row it wrote, so the screen reports that row and not the request: a category whose
+      // slug or visibility came back different is a save that did not happen, and saying «تم تحديث التصنيف» over it
+      // is how the list ends up disagreeing with what the person believes they saved.
+      const stored = result?.category ?? null;
+      const notStored = changedFields(payload, stored, sameText);
+      if (notStored.length) throw new CatalogActionMessage(`التصنيف لم يُحفظ كما هو: ${fieldList(notStored, CATEGORY_FIELD_LABELS)} رجعت بقيمة مختلفة. حدّث القائمة وتحقق من التصنيف قبل إعادة الحفظ.`);
+      setSuccess(categoryForm.id ? 'تم تحديث التصنيف، والصف المحفوظ مطابق لما أدخلته.' : 'تم إنشاء التصنيف، وهو ظاهر في القائمة الآن.');
       setCategoryForm({ id: '', name: '', slug: '', description: '', cover_image_url: '', storefront_visible: true, sort_order: '100', active: true });
       await load();
     } catch (reason) { if (!(reason instanceof CatalogActionMessage)) console.error('[storefront] category update failed',reason);setError(reason instanceof CatalogActionMessage ? reason.message : 'تعذر حفظ التصنيف. حدّث القائمة وتأكد من حالته قبل إعادة الحفظ.'); }
@@ -286,7 +328,14 @@ export default function StorefrontSettingsPage() {
       const expiresAt = new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
       const { error: grantError } = await db.from('storefront_edit_grants').upsert({ company_id: profile.company_id, profile_id: targetProfile, setting_key: grantKey, granted_by: profile.id, expires_at: expiresAt, revoked_at: null }, { onConflict: 'company_id,profile_id,setting_key' });
       if (grantError) throw grantError;
-      setSuccess('تم فتح صلاحية التعديل مؤقتًا للمجموعة المحددة.');
+      // The grant is open only if the row says so: a grant that landed revoked, or under another person, would read
+      // as «فتحنا الصلاحية» while the colleague still cannot edit a thing.
+      const { data: opened, error: openError } = await db.from('storefront_edit_grants')
+        .select('profile_id,setting_key,expires_at,revoked_at').eq('company_id', profile.company_id).eq('profile_id', targetProfile).eq('setting_key', grantKey).maybeSingle();
+      if (openError) throw new CatalogActionMessage('تم إرسال منح الصلاحية، لكن تعذر التأكد من الصف. أعد تحميل الصفحة قبل تكرار المنح.');
+      if (!opened || opened.revoked_at) throw new CatalogActionMessage('لم تُفتح الصلاحية: الصف غير موجود أو موقوف. أعد المحاولة بعد تحديث الصفحة.');
+      if (new Date(opened.expires_at).getTime() <= Date.now()) throw new CatalogActionMessage('لم تُفتح الصلاحية: تاريخ الانتهاء المحفوظ في الماضي. أعد المحاولة بعد تحديث الصفحة.');
+      setSuccess(`تم فتح صلاحية التعديل على «${grantKey}» حتى ${fmtDateTime(opened.expires_at)}.`);
       setTargetProfile(''); await load();
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر منح الصلاحية.'); }
     finally { setBusy(false); }
@@ -295,8 +344,13 @@ export default function StorefrontSettingsPage() {
   async function revokeGrant(id: string) {
     if (!db) return;
     setBusy(true); setError(''); setSuccess('');
-    const { error: revokeError } = await db.from('storefront_edit_grants').update({ revoked_at: new Date().toISOString() }).eq('id', id);
-    if (revokeError) setError(revokeError.message); else { setSuccess('تم إيقاف صلاحية التعديل.'); await load(); }
+    // An update that matched no row returns no error, so «تم إيقاف الصلاحية» used to appear over a grant that was
+    // still open - already deleted, or belonging to another company. The row that comes back is the answer.
+    const { data: revoked, error: revokeError } = await db.from('storefront_edit_grants').update({ revoked_at: new Date().toISOString() }).eq('id', id).select('id,revoked_at').maybeSingle();
+    if (revokeError) setError(revokeError.message);
+    else if (!revoked) setError('لم يتم إيقاف الصلاحية: الصف غير موجود. حدّث الصفحة وتحقق من الجدول أدناه.');
+    else if (!revoked.revoked_at) setError('لم يتم إيقاف الصلاحية: الصف ما زال مفتوحًا. أعد المحاولة.');
+    else { setSuccess('تم إيقاف صلاحية التعديل.'); await load(); }
     setBusy(false);
   }
 

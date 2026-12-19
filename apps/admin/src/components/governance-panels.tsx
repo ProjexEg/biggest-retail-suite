@@ -170,6 +170,21 @@ function Inbox({ db, profile, notify }: Props) {
   useEffect(() => { void load(); }, [load]);
   const [tick, setTick] = useState(0);
   const pending = rows.filter((r) => r.status === 'pending');
+  // A decision is reported from the row it leaves behind. The buttons used to say «تمت الموافقة» over whatever the
+  // call returned, and the grant was re-read only as a list refresh - so a decision that changed nothing looked done.
+  const decide = (id: string, approve: boolean) => {
+    const minutes = approve ? Math.max(1, Number(mins) || 30) : 1;
+    const useCount = approve ? Math.max(1, Number(uses) || 1) : 1;
+    return run(async () => {
+      const res = await db.rpc('decide_permission', { p_grant: id, p_approve: approve, p_minutes: minutes, p_uses: useCount });
+      if (res?.error) return res;
+      const { data } = await db.from('permission_grants').select('status,remaining_uses,expires_at').eq('id', id).maybeSingle();
+      const want = approve ? 'approved' : 'rejected';
+      if (!data) throw new Error('لم أجد الطلب بعد القرار. حدّث الصفحة وتحقق من سجل التصاريح.');
+      if (data.status !== want) throw new Error(`الطلب ما زال «${data.status}» ولم يتغيّر. حدّث الصفحة وتحقق من سجل التصاريح.`);
+      return { data: null };
+    }, approve ? `تمت الموافقة على التصريح لمدة ${minutes} دقيقة، بعدد ${useCount} استخدام.` : 'تم رفض الطلب، والصف يقول «مرفوض».', load);
+  };
   return <>
     {isSuper && <Box title={`طلبات بانتظار القرار (${pending.length})`} sub="الموافقة تنشئ تصريحًا لمدة واستخدامات محددة، ثم ينتهي تلقائيًا.">
       <div className="form-grid" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -178,8 +193,8 @@ function Inbox({ db, profile, notify }: Props) {
       </div>
       <Grid headers={['الصلاحية', 'النطاق', 'السبب', 'تاريخ الطلب', 'قرار']} empty="لا توجد طلبات معلقة"
         rows={pending.map((r) => [<PermissionMeaning key={`${r.id}-p`} code={r.permission} />, r.scope, r.reason, fdate(r.created_at), <span key={r.id} style={{ display: 'flex', gap: 6 }}>
-          <button className="primary-action" disabled={busy} onClick={() => run(() => db.rpc('decide_permission', { p_grant: r.id, p_approve: true, p_minutes: Math.max(1, Number(mins) || 30), p_uses: Math.max(1, Number(uses) || 1) }), 'تمت الموافقة', load)}>موافقة</button>
-          <button className="secondary-action" disabled={busy} onClick={() => run(() => db.rpc('decide_permission', { p_grant: r.id, p_approve: false, p_minutes: 1, p_uses: 1 }), 'تم الرفض', load)}>رفض</button></span>])} />
+          <button className="primary-action" disabled={busy} onClick={() => decide(r.id, true)}>موافقة</button>
+          <button className="secondary-action" disabled={busy} onClick={() => decide(r.id, false)}>رفض</button></span>])} />
     </Box>}
     <Box title="طلب تصريح جديد" sub="للعمليات التي يحددها السوبر أدمن كـ «تتطلب تصريحًا».">
       <form className="form-grid" onSubmit={(e) => { e.preventDefault(); void run(() => db.rpc('request_permission', { p_permission: form.permission.trim(), p_scope: form.scope.trim(), p_reason: form.reason.trim() }), 'تم إرسال الطلب', async () => { setForm({ permission: '', scope: '', reason: '' }); await load(); }); }}>
@@ -191,7 +206,16 @@ function Inbox({ db, profile, notify }: Props) {
       <ErrorLine text={err} />
     </Box>
     <Box title="سجل التصاريح">
-      <PermissionGrantsTable db={db} companyId={profile.company_id} refreshKey={tick} canDecide={false} onDecision={() => undefined} onRevoke={(id) => void db.rpc('revoke_permission_grant', { p_grant: id }).then(() => setTick(n => n + 1))} />
+      <PermissionGrantsTable db={db} companyId={profile.company_id} refreshKey={tick} canDecide={false} onDecision={() => undefined} onRevoke={(id) => void run(async () => {
+        // A revoke that matched no row returns no error, so the list used to refresh silently over a grant that was
+        // still open. The row says whether it ended.
+        const res = await db.rpc('revoke_permission_grant', { p_grant: id });
+        if (res?.error) return res;
+        const { data } = await db.from('permission_grants').select('status,revoked_at').eq('id', id).maybeSingle();
+        if (!data) throw new Error('لم أجد الصلاحية بعد الإلغاء. حدّث الصفحة وتحقق من سجل التصاريح.');
+        if (data.status !== 'expired' || !data.revoked_at) throw new Error('الصلاحية ما زالت مفتوحة بعد طلب الإلغاء. حدّث الصفحة وتحقق من سجل التصاريح.');
+        return { data: null };
+      }, 'تم إلغاء الصلاحية فورًا، وسُجّل من ألغاها ووقتها.', load)} />
     </Box>
   </>;
 }
@@ -215,9 +239,15 @@ function Roles({ db, profile, isSuper, notify }: { db: Db; profile: { company_id
     try {
       const { error } = await db.rpc('set_role_permission', { p_role: role, p_permission: perm, p_allowed: next });
       if (error) throw error;
-      setCell((c) => ({ ...c, [k]: { value: next, state: 'saved' } }));
-      notify('تم تحديث الصلاحية');
+      // The cell reports the stored value, not the click: reload first, then read the matrix back. A cell that says
+      // «محفوظة» while the table still holds the old answer is the same lie as a save button that never saved.
       await load();
+      const { data: stored, error: readError } = await db.from('role_permissions').select('allowed').eq('role', role).eq('permission', perm).maybeSingle();
+      if (readError) throw readError;
+      if (!stored) throw new Error('لم أجد خلية الصلاحية بعد الحفظ. حدّث الصفحة وتحقق من المصفوفة.');
+      if (stored.allowed !== next) throw new Error(`الخلية ما زالت «${stored.allowed ? 'مسموح' : 'ممنوع'}» ولم تتغير. حدّث الصفحة وتحقق من المصفوفة.`);
+      setCell((c) => ({ ...c, [k]: { value: next, state: 'saved' } }));
+      notify('تم تحديث الصلاحية، والخلية المحفوظة مطابقة لما اخترته');
     } catch (e: any) {
       setCell((c) => ({ ...c, [k]: { value: !next, state: 'failed' } }));
       notify(explain(e));
