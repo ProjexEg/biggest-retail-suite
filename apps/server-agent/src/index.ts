@@ -377,6 +377,47 @@ async function performBackup(label: BackupLabel) {
   }
 }
 
+/**
+ * Put the platform's own grants back after a --no-acl restore, and say which roles got them.
+ *
+ * A role the target does not have is skipped rather than fatal: a plain PostgreSQL has no anon/authenticated at all,
+ * and a restore into one is legitimate. Nothing is swallowed silently - a grant that fails throws, because a restore
+ * that cannot grant is a restore whose screens will not open.
+ */
+async function restorePlatformGrants(targetUrl: string): Promise<string[]> {
+  const pool = new Pool({ connectionString: targetUrl, max: 1, connectionTimeoutMillis: 5000 });
+  try {
+    const { rows } = await pool.query<{ rolname: string }>(
+      'select rolname from pg_roles where rolname = any($1::text[])', [['anon', 'authenticated', 'service_role']]);
+    const roles = rows.map((row) => row.rolname);
+    if (!roles.length) return [];
+    const list = roles.map((role) => `"${role.replace(/"/g, '""')}"`).join(', ');
+    await pool.query(`grant usage on schema public to ${list}`);
+    await pool.query(`grant all on all tables in schema public to ${list}`);
+    await pool.query(`grant all on all sequences in schema public to ${list}`);
+    await pool.query(`grant execute on all functions in schema public to ${list}`);
+    return roles;
+  } finally { await pool.end().catch(() => undefined); }
+}
+
+/**
+ * Can the role a screen uses actually read a table? The check runs in a transaction that is rolled back, so it changes
+ * nothing; a target with no `authenticated` role (a plain PostgreSQL) has nothing to prove and passes.
+ */
+async function grantsAnswer(targetUrl: string): Promise<boolean> {
+  const pool = new Pool({ connectionString: targetUrl, max: 1, connectionTimeoutMillis: 5000 });
+  try {
+    const { rows } = await pool.query<{ present: boolean }>("select exists (select 1 from pg_roles where rolname = 'authenticated') as present");
+    if (!rows[0]?.present) return true;
+    await pool.query('begin');
+    try {
+      await pool.query('set local role authenticated');
+      await pool.query('select 1 from public.models limit 1');
+      return true;
+    } finally { await pool.query('rollback').catch(() => undefined); }
+  } catch { return false; } finally { await pool.end().catch(() => undefined); }
+}
+
 /** Restores a backup into a target database with pg_restore. Writing over the live database needs explicit confirmation and takes a safety backup first. */
 async function restoreBackup(input: { file: string; targetUrl: string; confirm?: string; dryRun?: boolean; allowLive?: boolean }) {
   const target = parsePgUrl(input.targetUrl);
@@ -412,11 +453,19 @@ async function restoreBackup(input: { file: string; targetUrl: string; confirm?:
     const args = ['--no-owner', '--no-acl', '--clean', '--if-exists', '--single-transaction', '--exit-on-error', '--host', target.hostname, '--port', String(target.port || 5432), '--username', decodeURIComponent(target.username), '--dbname', targetName, temporary];
     const result = await spawnCapture(tool, args, connectionEnv(target));
     if (result.code !== 0) throw new Error(`pg_restore failed: ${result.stderr.trim().slice(0, 500)}`);
+    // The dump is taken with --no-acl so it restores into any machine whatever its roles are. The price is that the
+    // recreated tables carry no grants at all: on a database whose screens read as anon/authenticated - Supabase, and
+    // the shop server set up the same way - every screen answers «permission denied» after a restore that reported
+    // success. The grants go back, and then the restore *proves* it by reading a table as the authenticated role.
+    const granted = await restorePlatformGrants(input.targetUrl);
+    if (!(await grantsAnswer(input.targetUrl))) {
+      throw new Error('الاسترجاع أعاد الجداول من غير صلاحيات: القراءة بحساب authenticated مرفوضة. القاعدة دي هتفتح وكل شاشة فيها «permission denied» — صلّح grants الأدوار (anon/authenticated/service_role) قبل ما تستخدمها.');
+    }
     const probe = new Pool({ connectionString: input.targetUrl, max: 1, connectionTimeoutMillis: 5000 });
     try {
       const { rows } = await probe.query("select count(*)::int as tables from information_schema.tables where table_schema = 'public'");
       await reportToCloud({ status: 'restore_tested', file: input.file, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), verified: true });
-      return { restored: true, file: input.file, target: `${target.hostname}:${target.port || 5432}/${targetName}`, publicTables: rows[0]?.tables ?? 0, safetyBackup };
+      return { restored: true, file: input.file, target: `${target.hostname}:${target.port || 5432}/${targetName}`, publicTables: rows[0]?.tables ?? 0, safetyBackup, grantsRestored: granted };
     } finally { await probe.end().catch(() => undefined); }
   } finally { await fs.promises.rm(temporary, { force: true }).catch(() => undefined); }
 }
