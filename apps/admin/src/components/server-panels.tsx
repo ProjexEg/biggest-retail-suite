@@ -17,6 +17,7 @@ import { printTransferNote } from '@/lib/transfer-note';
 import { transferActions } from '@/lib/transfer-actions';
 import { printInvoice, type Invoice } from '@/lib/invoice-document';
 import { fmt, fmtMoney, fmtDateTime } from '@/lib/format';
+import { countLinesText, shelfVerdict } from '@/lib/stock-counts';
 
 const money = (minor: unknown) => fmtMoney(minor);
 const when = (v: unknown) => fmtDateTime(v);
@@ -1519,10 +1520,18 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
       exportName="stock-counts" canExport emptyTitle="لا يوجد جرد مسجل"
       columns={[
         { key: 'r', header: 'السبب', render: (r: any) => r.reason || '—', exportValue: (r: any) => r.reason || '' },
-        { key: 'l', header: 'الأسطر', render: (r: any) => { const ls = r.stock_count_lines || []; const adj = ls.filter((x: any) => x.delta !== 0).length; return `${ls.length} سطر · ${adj} تعديل`; } },
-        { key: 'f', header: 'رف مختلف عن النظام', render: (r: any) => (Number(r.stale_lines) > 0
-            ? <span className="state amber">{r.stale_lines} سطر · فرق {r.stale_max_diff > 0 ? '+' : ''}{r.stale_max_diff}</span>
-            : <span className="state green">مطابق</span>) },
+        // A count whose lines did not arrive is not a count of nothing: the row's own totals are written from those
+        // lines, so the screen says it cannot report instead of claiming «مطابق» (see lib/stock-counts.ts).
+        { key: 'l', header: 'الأسطر', render: (r: any) => {
+            const rows = Array.isArray(r.stock_count_lines) ? r.stock_count_lines : null;
+            return rows && rows.length
+              ? countLinesText(rows)
+              : <span className="state grey" title="الأسطر مش واصلة من قاعدة البيانات">{countLinesText(rows)}</span>;
+          }, exportValue: (r: any) => countLinesText(r.stock_count_lines) },
+        { key: 'f', header: 'رف مختلف عن النظام', render: (r: any) => {
+            const verdict = shelfVerdict(r.stock_count_lines, r.stale_lines, r.stale_max_diff);
+            return <span className={`state ${verdict.tone}`}>{verdict.text}</span>;
+          }, exportValue: (r: any) => shelfVerdict(r.stock_count_lines, r.stale_lines, r.stale_max_diff).text },
         { key: 'w', header: 'الكاشير', render: (r: any) => r.cashier_name || '—' },
         { key: 'o', header: 'التاريخ', sort: 'occurred_at', render: (r: any) => when(r.occurred_at), exportValue: (r: any) => r.occurred_at },
       ]} />}
