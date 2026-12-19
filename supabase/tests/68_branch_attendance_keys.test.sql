@@ -12,6 +12,12 @@ select t.ok((select count(*) from public.role_permissions
                 and allowed) = 4,
   'a branch holds the four attendance keys');
 
+-- 0253: the tree and the live company agree on the rest of what a branch does.
+select t.ok((select count(*) from public.role_permissions
+              where role = 'branch' and allowed
+                and permission in ('orders.manage','catalog.view','customers.create','customers.manage','sales.create','sales.view','sales.return','reports.view','shifts.review','stock.transfer','branches.view')) = 11,
+  'a branch holds the eleven keys the live company and this tree agree on');
+
 select t.ok((select coalesce(bool_or(allowed), false) = false from public.role_permissions
               where role = 'branch' and permission = 'attendance.view_all'),
   'a branch does not read every branch''s attendance');
