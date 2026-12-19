@@ -435,10 +435,10 @@ function ScopedRules({ db, profile, employees, branches, empName, branchName, ca
         </div>
         <button type="button" className="primary-action compact" disabled={form.scope !== 'company' && !form.target} onClick={async () => {
           const ok = await call('تم حفظ إصدار جديد من القاعدة.', () => db.rpc('save_attendance_rule_scoped', { p_rule_key: form.key, p_color: form.color, p_points: Number(form.points), p_active: form.active, p_scope_kind: form.scope, p_scope_id: form.scope === 'company' ? null : form.target, p_effective_from: form.from || null, p_effective_to: form.to || null }), undefined, async (id) => {
-            // A rule is versioned and scoped: the newest row for this key is the one that will be applied, so that
-            // is the row the screen reads before it says the version was saved.
+            // save_attendance_rule_scoped answers with the VERSION it wrote, not a row id: reading by id found no
+            // row and reported a failure over a rule that had in fact been saved. The version plus the key is the row.
             if (!id) return MISSING_ROW;
-            const { row, error } = await readBack(db, 'attendance_point_rules', { id: String(id) }, 'rule_key,color,points,active,scope_kind,version');
+            const { row, error } = await readBack(db, 'attendance_point_rules', { rule_key: form.key, version: Number(id) }, 'rule_key,color,points,active,scope_kind,version');
             if (error) return UNCONFIRMED;
             if (!row) return 'إصدار القاعدة مش موجود بعد الحفظ. ' + MISSING_ROW;
             if (Number(row.points) !== Number(form.points)) return `الإصدار اتحفظ بـ ${row.points} نقطة مش ${form.points}. حدّث الصفحة وتحقق.`;
