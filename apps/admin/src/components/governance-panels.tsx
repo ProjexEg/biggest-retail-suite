@@ -10,6 +10,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { scopeAttendancePeople } from '@/lib/attendance-scope';
 import { PERMISSION_GROUPS, groupedPermissions, permissionInfo, permissionLabel } from '@/lib/permission-labels';
 import { fmtDateTime, fmtTime } from '@/lib/format';
+import { readBack, MISSING_ROW, UNCONFIRMED } from '@/lib/read-back';
 import { Check } from 'lucide-react';
 
 /** Devices created by the demo seed (supabase/seed/demo.sql); they never check in from a real branch. */
@@ -115,11 +116,15 @@ function Grid({ headers, rows, empty = 'لا توجد بيانات' }: { headers
 function useAction(notify: (m: string) => void) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const run = useCallback(async (fn: () => Promise<any>, ok: string, after?: () => void | Promise<void>) => {
+  // The row after the call decides what the screen says. `verify` reads it back and returns the sentence to show
+  // instead of «تم» when it does not hold what was asked for; a screen that changes something passes one.
+  const run = useCallback(async (fn: () => Promise<any>, ok: string, after?: () => void | Promise<void>, verify?: (data: any) => Promise<string | null>) => {
     setBusy(true); setErr('');
     try {
       const res = await fn();
       if (res?.error) throw res.error;
+      const problem = verify ? await verify(res?.data) : null;
+      if (problem) throw new Error(problem);
       notify(ok);
       if (after) await after();
     } catch (e) { setErr(explain(e)); } finally { setBusy(false); }
@@ -392,7 +397,17 @@ function Schedules({ db, profile, notify }: { db: Db; profile: Profile; notify: 
     setShifts(isAdmin ? s : s.filter((x: any) => x.branch_id === profile.branch_id)); setBranches(visibleBranches); setStaff(visibleStaff);
   }, [db, profile.id, profile.company_id, profile.branch_id, profile.role, isAdmin, notify]);
   useEffect(() => { void load(); }, [load]);
-  const saveShift = () => run(() => db.rpc('save_shift_template', { p_id: f.id || null, p_branch: f.branch || null, p_name: f.name.trim(), p_start: f.start, p_end: f.end, p_grace: Number(f.grace), p_early_grace: Number(f.early), p_active: f.active }), 'تم حفظ الوردية', async () => { setF({ ...f, id: '', name: '' }); await load(); });
+  const saveShift = () => run(() => db.rpc('save_shift_template', { p_id: f.id || null, p_branch: f.branch || null, p_name: f.name.trim(), p_start: f.start, p_end: f.end, p_grace: Number(f.grace), p_early_grace: Number(f.early), p_active: f.active }), 'تم حفظ الوردية', async () => { setF({ ...f, id: '', name: '' }); await load(); }, async (id) => {
+    // The saved template is the answer, not the call: a name that came back different, or a row that is not there,
+    // means the shift the person thinks they saved is not the shift the branch will run.
+    if (!id) return MISSING_ROW;
+    const { row, error } = await readBack(db, 'attendance_schedules', { id: String(id) }, 'id,name,start_time,end_time,active');
+    if (error) return UNCONFIRMED;
+    if (!row) return 'الوردية مش موجودة بعد الحفظ. ' + MISSING_ROW;
+    if (row.name !== f.name.trim()) return `الوردية اتحفظت باسم «${row.name}» مش «${f.name.trim()}». حدّث الصفحة وتحقق.`;
+    if (String(row.start_time).slice(0, 5) !== f.start || String(row.end_time).slice(0, 5) !== f.end) return `مواعيد الوردية اتحفظت ${String(row.start_time).slice(0, 5)}–${String(row.end_time).slice(0, 5)} مش ${f.start}–${f.end}. حدّث الصفحة وتحقق.`;
+    return null;
+  });
   const saveSchedule = () => run(() => db.rpc('set_employee_schedule', { p_employee: emp, p_days: DAYS.map((_, i) => ({ weekday: i, off_day: days[i]?.off ?? false, schedule_id: days[i]?.off ? null : (days[i]?.schedule || null) })) }), 'تم حفظ جدول الموظف');
   return <>
     <Box title="قوالب الورديات" sub="موعد الحضور والانصراف ومدة السماح لكل فرع.">
@@ -438,7 +453,16 @@ function Rules({ db, notify }: { db: Db; notify: (m: string) => void }) {
         <select value={r.color} onChange={(e) => upd(r.rule_key, { color: e.target.value })}>{Object.entries(COLORS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></span>,
       <input key="p" type="number" step="0.5" min={-50} max={50} value={r.points} onChange={(e) => upd(r.rule_key, { points: e.target.value })} className="w-90" />,
       <input key="a" type="checkbox" checked={r.active} onChange={(e) => upd(r.rule_key, { active: e.target.checked })} />,
-      <button key="s" className="primary-action" disabled={busy} onClick={() => run(() => db.rpc('save_attendance_rule', { p_rule_key: r.rule_key, p_color: r.color, p_points: Number(r.points), p_active: r.active }), 'تم حفظ القاعدة', load)}>حفظ</button>])} />
+      <button key="s" className="primary-action" disabled={busy} onClick={() => run(() => db.rpc('save_attendance_rule', { p_rule_key: r.rule_key, p_color: r.color, p_points: Number(r.points), p_active: r.active }), 'تم حفظ القاعدة', load, async () => {
+        // A rule is versioned, so the row to read is the newest one for this key: the screen has to say the points
+        // and the colour that are now in force, not the ones that were typed.
+        const { row, error } = await readBack(db, 'attendance_point_rules', { rule_key: r.rule_key }, 'rule_key,color,points,active,version', { column: 'version', ascending: false });
+        if (error) return UNCONFIRMED;
+        if (!row) return 'القاعدة مش موجودة بعد الحفظ. ' + MISSING_ROW;
+        if (Number(row.points) !== Number(r.points)) return `القاعدة اتحفظت بـ ${row.points} نقطة مش ${r.points}. حدّث الصفحة وتحقق.`;
+        if (String(row.color).toLowerCase() !== String(r.color).toLowerCase()) return `لون القاعدة اتحفظ «${row.color}» مش «${r.color}». حدّث الصفحة وتحقق.`;
+        return null;
+      })}>حفظ</button>])} />
   </Box>;
 }
 
@@ -541,7 +565,12 @@ function CloseMonth({ db, notify }: { db: Db; notify: (m: string) => void }) {
     <div className="att-pad att-close-month">
       <label className="form-field"><span>السنة</span><input type="number" value={m.year} onChange={(e) => setM({ ...m, year: e.target.value })} /></label>
       <label className="form-field"><span>الشهر</span><input type="number" min={1} max={12} value={m.month} onChange={(e) => setM({ ...m, month: e.target.value })} /></label>
-      <button className="primary-action" disabled={busy} onClick={() => { if (window.confirm('إغلاق الشهر لا يمكن التراجع عنه. متابعة؟')) void run(() => db.rpc('close_attendance_month', { p_year: Number(m.year), p_month: Number(m.month) }), 'تم إغلاق الشهر'); }}>إغلاق الشهر</button>
+      <button className="primary-action" disabled={busy} onClick={() => { if (window.confirm('إغلاق الشهر لا يمكن التراجع عنه. متابعة؟')) void run(() => db.rpc('close_attendance_month', { p_year: Number(m.year), p_month: Number(m.month) }), 'تم إغلاق الشهر، والشهر مقفول في السجل', undefined, async () => {
+        const { row, error } = await readBack(db, 'attendance_month_closures', { year: Number(m.year), month: Number(m.month) }, 'year,month,closed_at');
+        if (error) return UNCONFIRMED;
+        if (!row) return 'الشهر مش مقفول: مفيش صف إغلاق. أعد المحاولة، وإن تكرر الأمر راجع صلاحيتك.';
+        return null;
+      }); }}>إغلاق الشهر</button>
     </div>
   </Box>;
 }
@@ -702,7 +731,16 @@ function InventoryPolicy({ db, profile, notify }: Props) {
       <label className="form-field"><span>مخزون الأمان (قطع تُخصم من المعروض)</span><input type="number" min={0} max={100} value={p.safety} onChange={(e) => setP({ ...p, safety: e.target.value })} /></label>
       <label className="form-field"><span><input type="checkbox" checked={p.hide} onChange={(e) => setP({ ...p, hide: e.target.checked })} /> إخفاء المقاسات النافدة</span></label>
       <label className="form-field"><span><input type="checkbox" checked={p.preorder} onChange={(e) => setP({ ...p, preorder: e.target.checked })} /> السماح بالطلب المسبق</span></label>
-      <button className="primary-action" disabled={busy} onClick={() => run(() => db.rpc('set_inventory_policy', { p_mode: Number(p.mode), p_included: p.mode === '2' || p.mode === '4' ? p.included : [], p_safety: Number(p.safety), p_hide: p.hide, p_preorder: p.preorder }), 'تم حفظ سياسة المخزون')}>حفظ السياسة</button>
+      <button className="primary-action" disabled={busy} onClick={() => run(() => db.rpc('set_inventory_policy', { p_mode: Number(p.mode), p_included: p.mode === '2' || p.mode === '4' ? p.included : [], p_safety: Number(p.safety), p_hide: p.hide, p_preorder: p.preorder }), 'تم حفظ سياسة المخزون، والصف المحفوظ مطابق لما اخترته', undefined, async () => {
+        // The policy is one row per company: the screen reports the mode that is now in the row, because the mode is
+        // what decides which stock the shop shows.
+        const { row, error } = await readBack(db, 'inventory_policy', { company_id: profile.company_id }, 'mode,safety_stock,hide_unavailable,allow_preorder');
+        if (error) return UNCONFIRMED;
+        if (!row) return 'سياسة المخزون مش محفوظة: مفيش صف للشركة. أعد المحاولة، وإن تكرر الأمر راجع صلاحيتك.';
+        if (Number(row.mode) !== Number(p.mode)) return `وضع الحساب اتحفظ ${row.mode} مش ${p.mode}. حدّث الصفحة وتحقق.`;
+        if (Number(row.safety_stock) !== Number(p.safety)) return `مخزون الأمان اتحفظ ${row.safety_stock} مش ${p.safety}. حدّث الصفحة وتحقق.`;
+        return null;
+      })}>حفظ السياسة</button>
     </div>
   </Box>;
 }
@@ -728,7 +766,14 @@ function BranchProgramAccess({ db, profile, notify }: Props) {
       {missing && <div className="notice" role="status">الإعداد ده لسه مش متفعّل على قاعدة البيانات (migration 0220 لسه ما اتطبّقتش). لحد ما تتطبّق، برنامج الفرع بيقبل حسابات الفرع بس.</div>}
       {open && <div className="inline-error" role="alert" style={{ marginBottom: 12 }}>الوضع <b>مفتوح</b> الآن: أي حساب نشط في الشركة يقدر يدخل برنامج الفرع. اقفله بعد التجربة.</div>}
       <div className="form-grid stack-12">
-        <label className="form-field"><span><input type="checkbox" checked={open} disabled={!isSuper || busy || missing} onChange={(e) => run(() => db.rpc('set_branch_program_any_account', { p_allow: e.target.checked }), e.target.checked ? 'تم فتح الوضع: أي حساب نشط في الشركة يقدر يدخل برنامج الفرع' : 'تم القفل: حسابات الفرع بس', load)} /> السماح بأي حساب على برنامج الفرع</span></label>
+        <label className="form-field"><span><input type="checkbox" checked={open} disabled={!isSuper || busy || missing} onChange={(e) => run(() => db.rpc('set_branch_program_any_account', { p_allow: e.target.checked }), e.target.checked ? 'تم فتح الوضع: أي حساب نشط في الشركة يقدر يدخل برنامج الفرع' : 'تم القفل: حسابات الفرع بس', load, async () => {
+        // An open door has to be seen open: the switch reads the stored flag, not the click, before it says it moved.
+        const { row, error } = await readBack(db, 'branch_program_settings', { company_id: profile.company_id }, 'allow_any_account');
+        if (error) return UNCONFIRMED;
+        if (!row) return 'الإعداد مش محفوظ: مفيش صف للشركة. راجع إن migration 0220 اتطبّقت.';
+        if (row.allow_any_account !== e.target.checked) return `الإعداد ما اتغيّرش: الصف لسه بيقول ${row.allow_any_account ? 'مفتوح' : 'مقفول'}. حدّث الصفحة وتحقق.`;
+        return null;
+      })} /> السماح بأي حساب على برنامج الفرع</span></label>
         <p className="form-hint">{isSuper ? 'الحسابات الموقوفة مرفوضة دايمًا. الفحص بيحصل وقت الدخول، فالجلسات المفتوحة لازم تخرج وتدخل تاني بعد التغيير.' : 'التعديل للسوبر أدمن فقط.'}</p>
       </div>
     </>}

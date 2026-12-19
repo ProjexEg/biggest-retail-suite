@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Bell, BellOff } from 'lucide-react';
 import { Panel } from './dashboard-panels';
+import { readBack, UNCONFIRMED } from '@/lib/read-back';
 
 type CatalogRow = {
   kind: string;
@@ -32,7 +33,13 @@ export default function NotificationSettings({ db }: { db: any }) {
     setError('');
     setRows((current) => (current || []).map((item) => (item.kind === row.kind ? { ...item, enabled: next } : item)));
     const { error: saveError } = await db.rpc('set_notification_setting', { p_kind: row.kind, p_enabled: next });
-    if (saveError) { setError(saveError.message); await load(); }
+    if (saveError) { setError(saveError.message); await load(); setBusy(null); return; }
+    // The switch is drawn from the stored flag, not from the click: it used to stay flipped on screen while the row
+    // still held the old answer, so the next notification arrived exactly as before.
+    const { row: saved, error: readError } = await readBack(db, 'notification_settings', { event_kind: row.kind }, 'event_kind,enabled');
+    if (readError) setError(UNCONFIRMED);
+    else if (!saved) setError('الإعداد مش محفوظ: مفيش صف للإشعار ده. أعد المحاولة بعد تحديث الصفحة.');
+    else if (saved.enabled !== next) { setError(`الإعداد ما اتغيّرش: الصف لسه بيقول ${saved.enabled ? 'مفعّل' : 'مقفول'}. حدّث الصفحة وتحقق.`); await load(); }
     setBusy(null);
   };
 

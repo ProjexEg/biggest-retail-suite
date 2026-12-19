@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { groupedPermissions, permissionInfo, permissionLabel } from '@/lib/permission-labels';
 import { ShieldCheck, Trash2, UserPlus, X } from 'lucide-react';
+import { UNCONFIRMED } from '@/lib/read-back';
 
 type Profile = { id: string; company_id: string; full_name?: string; role: string };
 type Role = { id: string; key: string; name_ar: string; branch_scoped: boolean; active: boolean; created_at?: string };
@@ -57,11 +58,15 @@ export default function CustomRolesPanel({ db, profile, notify }: { db: any; pro
 
   useEffect(() => { void load(); }, [load]);
 
-  const run = async (work: () => Promise<any>, ok: string) => {
+  // `verify` reads the row back and returns the sentence to show instead of «تم» when it does not hold what was
+  // asked for: a role whose permissions were not written is a role that does nothing.
+  const run = async (work: () => Promise<any>, ok: string, verify?: (data: any) => Promise<string | null>) => {
     setBusy(true); setError('');
     try {
       const res = await work();
       if (res?.error) throw new Error(res.error.message || 'تعذر تنفيذ العملية.');
+      const problem = verify ? await verify(res?.data) : null;
+      if (problem) throw new Error(problem);
       notify(ok);
       await load();
       return true;
@@ -82,7 +87,19 @@ export default function CustomRolesPanel({ db, profile, notify }: { db: any; pro
       () => editing
         ? db.rpc('set_custom_role_permissions', { p_role: editing, p_permissions: picked })
         : db.rpc('create_custom_role', { p_key: key, p_name_ar: name, p_branch_scoped: form.branchScoped, p_permissions: picked }),
-      editing ? 'تم تحديث صلاحيات الدور.' : 'تم إنشاء الدور.');
+      editing ? 'تم تحديث صلاحيات الدور.' : 'تم إنشاء الدور.',
+      async (data) => {
+        // The permission set is the whole point of a custom role: read it back and count it against what was picked.
+        const roleId = editing || (typeof data === 'string' ? data : null);
+        if (!roleId) return 'الدور اتعمل لكن مش عارف أتحقق من صلاحياته. حدّث الصفحة وتحقق من الجدول.';
+        let query = db.from('role_permission_sets').select('permission').eq('role_id', roleId).eq('allowed', true);
+        const { data: stored, error: readError } = await query;
+        if (readError) return UNCONFIRMED;
+        const saved = (stored || []).map((row: any) => String(row.permission));
+        const missing = picked.filter((permission) => !saved.includes(permission));
+        if (missing.length) return `الصلاحيات ما اتحفظتش كلها: ${missing.length} من ${picked.length} مش موجودة في الدور. حدّث الصفحة وتحقق.`;
+        return null;
+      });
     if (ok) reset();
   };
 

@@ -7,6 +7,7 @@ import { Check, Plus, Trash2, X } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
 import { fmtDateTime, fmtDay, fmtTime } from '@/lib/format';
+import { readBack, MISSING_ROW, UNCONFIRMED } from '@/lib/read-back';
 
 type Profile = { id: string; company_id: string; branch_id: string | null; full_name: string; role: string };
 type Tab = 'leaves' | 'disputes' | 'holidays' | 'absences' | 'rules';
@@ -147,10 +148,14 @@ export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: 
   // The refusal is reported twice on purpose: once in the panel's banner, and once to whoever asked, because a form
   // inside a modal covers that banner. A leave request refused for an overlapping date used to look like a button
   // that did nothing.
-  const call = useCallback(async (ok: string, fn: () => Promise<any>, onError?: (message: string) => void) => {
+  // A screen that changes a row reads it back before it says «تم»: `verify` returns the sentence to show instead
+  // when the row did not end up holding what was asked for.
+  const call = useCallback(async (ok: string, fn: () => Promise<any>, onError?: (message: string) => void, verify?: (data: any) => Promise<string | null>) => {
     setError(''); setFlash('');
     const res = await fn();
     if (res?.error) { const message = msg(res.error.message); setError(message); onError?.(message); return false; }
+    const problem = verify ? await verify(res?.data) : null;
+    if (problem) { setError(problem); onError?.(problem); setRefresh((n) => n + 1); return false; }
     setFlash(ok); setRefresh((n) => n + 1); return res?.data ?? true;
   }, []);
 
@@ -174,7 +179,7 @@ export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: 
   );
 }
 
-type Call = (ok: string, fn: () => Promise<any>, onError?: (message: string) => void) => Promise<any>;
+type Call = (ok: string, fn: () => Promise<any>, onError?: (message: string) => void, verify?: (data: any) => Promise<string | null>) => Promise<any>;
 
 /* ---------------------------------------------------------------- Leaves */
 function Leaves({ db, profile, employees, isManager, call, refresh }: { db: any; profile: Profile; employees: any[]; isManager: boolean; call: Call; refresh: number }) {
@@ -320,7 +325,16 @@ function Holidays({ db, profile, branches, call, refresh }: { db: any; profile: 
         <label className="srv-filter"><span>التاريخ</span><input type="date" lang="ar-EG" dir="rtl" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} /></label>
         <label className="srv-filter grow"><span>الاسم</span><input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="مثال: عيد الفطر" /></label>
         <label className="srv-filter"><span>الفرع</span><select value={form.branch} onChange={(e) => setForm((f) => ({ ...f, branch: e.target.value }))}><option value="">كل الفروع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
-        <button type="button" className="primary-action compact" disabled={form.name.trim().length < 2} onClick={async () => { const ok = await call('تمت إضافة العطلة.', () => db.rpc('save_attendance_holiday', { p_date: form.date, p_name: form.name.trim(), p_branch: form.branch || null })); if (ok) { setForm((f) => ({ ...f, name: '' })); setBump((n) => n + 1); } }}><Plus size={15} /> إضافة</button>
+        <button type="button" className="primary-action compact" disabled={form.name.trim().length < 2} onClick={async () => { const ok = await call('تمت إضافة العطلة، وهي ظاهرة في الجدول.', () => db.rpc('save_attendance_holiday', { p_date: form.date, p_name: form.name.trim(), p_branch: form.branch || null }), undefined, async (id) => {
+            // The row that came back is the holiday the branch will actually get: a date that stored a different
+            // name, or a save that left no row, is not an added holiday.
+            const { row, error } = await readBack(db, 'attendance_holidays', { id: String(id ?? '') }, 'id,holiday_date,name');
+            if (error) return UNCONFIRMED;
+            if (!row) return 'العطلة مش موجودة بعد الحفظ. ' + MISSING_ROW;
+            if (row.name !== form.name.trim()) return `العطلة اتحفظت باسم «${row.name}» مش «${form.name.trim()}». حدّث الصفحة وتحقق.`;
+            if (String(row.holiday_date).slice(0, 10) !== form.date) return `العطلة اتحفظت بتاريخ ${row.holiday_date} مش ${form.date}. حدّث الصفحة وتحقق.`;
+            return null;
+          }); if (ok) { setForm((f) => ({ ...f, name: '' })); setBump((n) => n + 1); } }}><Plus size={15} /> إضافة</button>
       </div>
       <ServerTable db={db} table="attendance_holidays" select="id,holiday_date,name,branch_id,branches(name)" base={[['company_id', 'eq', profile.company_id]]} columns={columns}
         filters={[{ key: 'from', label: 'من', kind: 'date_from', column: 'holiday_date' }, { key: 'to', label: 'إلى', kind: 'date_to', column: 'holiday_date' }]}
@@ -396,7 +410,18 @@ function ScopedRules({ db, profile, employees, branches, empName, branchName, ca
           <Field label="الحالة"><select value={form.active ? '1' : '0'} onChange={(e) => setForm((f) => ({ ...f, active: e.target.value === '1' }))}><option value="1">مفعّلة</option><option value="0">معطّلة (تُلغي القاعدة في هذا النطاق)</option></select></Field>
         </div>
         <button type="button" className="primary-action compact" disabled={form.scope !== 'company' && !form.target} onClick={async () => {
-          const ok = await call('تم حفظ إصدار جديد من القاعدة.', () => db.rpc('save_attendance_rule_scoped', { p_rule_key: form.key, p_color: form.color, p_points: Number(form.points), p_active: form.active, p_scope_kind: form.scope, p_scope_id: form.scope === 'company' ? null : form.target, p_effective_from: form.from || null, p_effective_to: form.to || null }));
+          const ok = await call('تم حفظ إصدار جديد من القاعدة.', () => db.rpc('save_attendance_rule_scoped', { p_rule_key: form.key, p_color: form.color, p_points: Number(form.points), p_active: form.active, p_scope_kind: form.scope, p_scope_id: form.scope === 'company' ? null : form.target, p_effective_from: form.from || null, p_effective_to: form.to || null }), undefined, async (id) => {
+            // A rule is versioned and scoped: the newest row for this key is the one that will be applied, so that
+            // is the row the screen reads before it says the version was saved.
+            if (!id) return MISSING_ROW;
+            const { row, error } = await readBack(db, 'attendance_point_rules', { id: String(id) }, 'rule_key,color,points,active,scope_kind,version');
+            if (error) return UNCONFIRMED;
+            if (!row) return 'إصدار القاعدة مش موجود بعد الحفظ. ' + MISSING_ROW;
+            if (Number(row.points) !== Number(form.points)) return `الإصدار اتحفظ بـ ${row.points} نقطة مش ${form.points}. حدّث الصفحة وتحقق.`;
+            if (String(row.color).toLowerCase() !== String(form.color).toLowerCase()) return `لون الإصدار اتحفظ «${row.color}» مش «${form.color}». حدّث الصفحة وتحقق.`;
+            if (String(row.scope_kind) !== form.scope) return `نطاق الإصدار اتحفظ «${row.scope_kind}» مش «${form.scope}». حدّث الصفحة وتحقق.`;
+            return null;
+          });
           if (ok) setBump((n) => n + 1);
         }}>حفظ كإصدار جديد</button></div>
         <ServerTable db={db} table="attendance_point_rules" select="id,rule_key,color,points,active,version,scope_kind,scope_id,effective_from,effective_to" base={[['company_id', 'eq', profile.company_id]]} columns={columns}

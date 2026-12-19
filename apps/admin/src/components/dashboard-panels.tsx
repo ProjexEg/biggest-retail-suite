@@ -12,6 +12,7 @@ import {
   Truck, Users, Wallet, X,
 } from 'lucide-react';
 import { fmtMoney, fmtDateTime } from '@/lib/format';
+import { readBack, UNCONFIRMED } from '@/lib/read-back';
 
  type Setter<T> = Dispatch<SetStateAction<T>>;
  type LocationOption = { id: string; name: string; kind?: string };
@@ -208,8 +209,13 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
       }
       const { error: linkError } = await db.from('profiles').update({ custom_role_id: role.id }).eq('id', person.id);
       if (linkError) throw linkError;
+      // The link is the row on the profile: a role created but never attached leaves the account on its old role while
+      // the screen says the custom set is active.
+      const { row: linked, error: linkReadError } = await readBack(db, 'profiles', { id: person.id }, 'id,custom_role_id');
+      if (linkReadError) throw new Error(UNCONFIRMED);
+      if (!linked || linked.custom_role_id !== role.id) throw new Error('المجموعة المخصصة اتعملت لكن الحساب مش مربوط بيها. حدّث الصفحة وتحقق قبل إعادة المحاولة.');
       setCustomRole(role.id);
-      setNote('المجموعة المخصصة اتفعّلت لهذا الحساب. من هنا، التعديلات على الصلاحيات هي اللي بتحكم صلاحياته.');
+      setNote('المجموعة المخصصة اتفعّلت لهذا الحساب، والحساب مربوط بيها في الصف. من هنا، التعديلات على الصلاحيات هي اللي بتحكم صلاحياته.');
     } catch (error: any) {
       console.error('[permissions] custom attach failed',error);setNote('تعذر تطبيق الصلاحيات الخاصة. حدّث الصفحة وتأكد من الحالة قبل المحاولة مرة أخرى.');
     } finally { setBusy(false); }
@@ -222,6 +228,10 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
     try {
       const { error } = await db.from('role_permission_sets').upsert({ role_id: customRole, permission, allowed: !current }, { onConflict: 'role_id,permission' });
       if (error) throw error;
+      // The tick is drawn from the stored row: a cell that saved nothing used to read as saved until the page reloaded.
+      const { row: stored, error: readError } = await readBack(db, 'role_permission_sets', { role_id: customRole, permission }, 'permission,allowed');
+      if (readError) throw new Error(UNCONFIRMED);
+      if (!stored || Boolean(stored.allowed) !== !current) throw new Error(`الصلاحية ما اتغيّرتش: الصف لسه بيقول ${stored?.allowed ? 'مسموح' : 'ممنوع'}. حدّث الصفحة وتحقق.`);
       setState((prev) => ({ ...prev, [permission]: { allowed: !current, source: 'custom' } }));
     } catch (error: any) {
       console.error('[permissions] permission update failed',error);setNote('تعذر حفظ التعديل. أعد المحاولة بعد قليل.');
@@ -234,7 +244,10 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
     try {
       const { error } = await db.from('profiles').update({ custom_role_id: null }).eq('id', person.id);
       if (error) throw error;
-      setCustomRole(null); setState({}); setNote('اتشالت المجموعة المخصصة — الحساب رجع لمصفوفة دوره زي باقي الحسابات.');
+      const { row: cleared, error: clearReadError } = await readBack(db, 'profiles', { id: person.id }, 'id,custom_role_id');
+      if (clearReadError) throw new Error(UNCONFIRMED);
+      if (!cleared || cleared.custom_role_id) throw new Error('المجموعة المخصصة لسه مربوطة بالحساب. حدّث الصفحة وتحقق قبل إعادة المحاولة.');
+      setCustomRole(null); setState({}); setNote('اتشالت المجموعة المخصصة، والحساب رجع لمصفوفة دوره زي باقي الحسابات.');
     } catch (error: any) {
       console.error('[permissions] custom detach failed',error);setNote('تعذر الرجوع لصلاحيات الدور. أعد المحاولة بعد قليل.');
     } finally { setBusy(false); }

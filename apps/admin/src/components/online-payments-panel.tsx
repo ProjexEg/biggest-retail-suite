@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Save, Wallet } from 'lucide-react';
+import { readBack, UNCONFIRMED } from '@/lib/read-back';
 
 type Cashbox = { id: string; name: string; branch_id?: string | null };
 type Props = { db: any; profile: { id: string; company_id: string; role: string } | null };
@@ -60,7 +61,14 @@ export function OnlinePaymentsPanel({ db, profile }: Props) {
         p_note: note.trim() || null,
       });
       if (failure) throw failure;
-      setMessage(enabled && cashbox ? 'تم الحفظ. كل طلب أونلاين يتأكد دفعه بعد كده يتسجل في الخزينة دي.' : 'تم الحفظ. التحصيل التلقائي متوقف لحد ما تختار خزينة وتفعّله.');
+      // The row is the answer: this screen decides where money lands, so it reads back the cashbox and the switch
+      // before it says it saved them. A blank box is stored as null, which is the same «not set».
+      const { row: stored, error: readError } = await readBack(db, 'online_payment_settings', { company_id: profile.company_id }, 'cashbox_id,enabled,note');
+      if (readError) throw new Error(UNCONFIRMED);
+      if (!stored) throw new Error('إعداد تحصيل الطلبات مش محفوظ: مفيش صف للشركة. أعد المحاولة، وإن تكرر الأمر راجع migration 0212.');
+      if (Boolean(stored.enabled) !== enabled) throw new Error(`التحصيل ما اتغيّرش: الصف لسه بيقول ${stored.enabled ? 'مفعّل' : 'متوقف'}. حدّث الصفحة وتحقق.`);
+      if ((stored.cashbox_id || '') !== (cashbox || '')) throw new Error('الخزينة ما اتغيّرتش: الصف محفوظ بخزينة تانية. حدّث الصفحة وتحقق.');
+      setMessage(enabled && cashbox ? 'تم الحفظ، والصف المحفوظ يشير للخزينة دي. كل طلب أونلاين يتأكد دفعه بعد كده يتسجل فيها.' : 'تم الحفظ. التحصيل التلقائي متوقف لحد ما تختار خزينة وتفعّله.');
     } catch (reason: any) {
       setError(missingRelation(reason)
         ? 'قاعدة البيانات لسه ما فيهاش دالة الحفظ دي (migration 0212). الشاشة جاهزة، لكن الحفظ مش هينفع قبل تطبيق الترحيل.'
