@@ -52,6 +52,12 @@ try {
 
   if ($App -eq 'branch') {
     if (-not (Test-Path (Join-Path $dir 'resources\app.asar'))) { throw 'Packaged app.asar missing' }
+    # USB printing runs this script through powershell.exe, which cannot read inside app.asar: it has to be a real file
+    # beside the executable. Without it every print on an installed copy fails with SPOOLER_FAILED. The check used to sit
+    # in the server branch below, so the branch installer - the one that actually prints - was never checked at all.
+    $rawPrint = Join-Path $dir 'resources\scripts\raw-print.ps1'
+    if (-not (Test-Path $rawPrint -PathType Leaf)) { throw "Print script missing from the installed copy: $rawPrint" }
+    Write-Host 'Print script shipped beside the executable'
   } else {
     $migrations = Join-Path $dir 'resources\supabase\migrations'
     $sourceMigrations = @(Get-ChildItem (Join-Path $root 'supabase\migrations') -File -Filter '*.sql')
@@ -62,11 +68,6 @@ try {
       if ((Get-FileHash $file).Hash -ne (Get-FileHash $source.FullName).Hash) { throw "Packaged migration differs: $($source.Name)" }
     }
     Write-Host "All $($sourceMigrations.Count) source migrations match the installed files"
-    # USB printing runs this script through powershell.exe, which cannot read inside app.asar: it has to be a real file
-    # beside the executable. Without it every print on an installed copy fails with SPOOLER_FAILED.
-    $rawPrint = Join-Path $dir 'resources\scripts\raw-print.ps1'
-    if (-not (Test-Path $rawPrint -PathType Leaf)) { throw "Print script missing from the installed copy: $rawPrint" }
-    Write-Host 'Print script shipped beside the executable'
   }
 } finally {
   if (Test-Path $dir) {
