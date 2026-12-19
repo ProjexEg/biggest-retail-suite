@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 275 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 391.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 279 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 387.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -449,7 +449,7 @@
 | `supabase/migrations/0045_branch_self_device_registration.sql` | 55 | ✅ اتراجع كامل — `register_own_device` (تسجيل ذاتي لجهاز الفرع): `is_branch_user()` + تحقق صيغة `device_id` و`token_hash` (64 hex) + الفرع موجود ونشط، وجهاز موجود بنفس الشركة والفرع بيتحدّث توكنه، وأي تعارض بيرفع `DEVICE_TAKEN`، و`revoke_own_device` مقصوص على فرع صاحبه. العمودين `first_seen_at`/`device_name` اتضافوا. ملاحظة مقبولة: حساب فرع يقدر يعيد تسجيل جهاز تاني في نفس الفرع ويغيّر توكنه — ده جوّه الفرع وبيمر بتدقيق. |
 | `supabase/migrations/0163_super_admin_can_edit_its_own_row.sql` | 55 | ✅ اتراجع كامل — `set_role_permission`: السوبر أدمن بقى يقدر يعدّل صفه هو (كان مرفوض بـSUPER_ADMIN_IS_FIXED)، مع **أرضية** بتمنع إطفاء `settings.manage`/`staff.manage`/`roles.manage` من صفه؛ صف `admin` ماحدش يلمسه غير سوبر أدمن؛ غير السوبر أدمن لازم يعدّي `assert_grantable`؛ والصلاحية لازم تكون موجودة في كتالوج الشركة (`UNKNOWN_PERMISSION`)، وكل تغيير بيتكتب في `audit_logs` بالقيمة قبل وبعد. اتأكدت إنه آخر تعريف للدالة في الشجرة (مفيش إعادة تعريف في 0167+) |
 | `docs/DEPLOYMENT.md` | 54 | ⬜ لسه |
-| `supabase/migrations/0044_branch_never_sees_warehouse.sql` | 54 | ⬜ لسه |
+| `supabase/migrations/0044_branch_never_sees_warehouse.sql` | 54 | ✅ اتراجع كامل — `branch_availability` بقت تخفي صفوف `main_warehouse` عن أي دور مش سوبر/أدمن/مسؤول مخزون، و`request_from_warehouse` بتبني طلب تحويل من المخزن لموقع الفرع بكمية 1..1000 من غير ما ترجّع أي أرقام مخزون. ملاحظة صغيرة: اختيار المخزن بـ`limit 1` من غير ترتيب — لو فيه أكتر من مخزن رئيسي الاختيار مش محدد. |
 | `supabase/migrations/0071_return_keeps_stock_honest.sql` | 54 | ✅ اتراجع كامل — hold متستهلك بيرجع للمخزون، وhold نشط بيتلغى بس. الجسم الحي (من 0190) لسه فيه `came_back` و`released` ✅ |
 | `supabase/migrations/0236_the_delivery_counter_counts_its_own_documents.sql` | 54 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/00_supabase_stub.sql` | 54 | ⬜ لسه |
@@ -537,7 +537,7 @@
 | `supabase/migrations/0067_relabel_lapsed_holds.sql` | 33 | ✅ اتراجع كامل — `re_reserve_online_order`: بوابة دور (سوبر/أدمن) + قفل `for update` على الطلب + رفض إلا pending/confirmed، وبعدين بيسجّل الحركات المعلّقة المنتهية `expired` قبل ما يعيد الحجز، وبيكمّل السطر اللي لسه عنده حجز نشط ساري (`expires_at > now()`). لو سطر فشل بيرفع `ORDER_LINES_UNAVAILABLE` بأكواد الـSKU، والـraise بيلغي الترانزاكشن فمفيش حجز نصّي بيفضل. الموقع البديل بياخده من آخر حجز للسطر أو من موقع `kind='online'` النشط. ملاحظة مش عيب: تسجيل «expired» بيترجع مع الـrollback لو الرفع حصل، فإعادة التسمية بتثبت بس لما إعادة الحجز تنجح — مقبول لأن الغرض منع قارئ يشوف حجزين نشطين، وده متحقق في الحالة الناجحة. |
 | `supabase/tests/01_helpers.sql` | 33 | ⬜ لسه |
 | `scripts/setup-admin-env.ps1` | 32 | ⬜ لسه |
-| `supabase/migrations/0043_restore_branch_transfer_requests.sql` | 32 | ⬜ لسه |
+| `supabase/migrations/0043_restore_branch_transfer_requests.sql` | 32 | ✅ اتراجع كامل — رجّع مسار طلب الفرع اللي ضاع في 0038: دور شركي يحرّك لأي مكان، والفرع يطلب لموقعه من مكان مش بتاعه (`FORBIDDEN_DESTINATION`/`TRANSFER_FROM_OWN_BRANCH`)، مع تحقق المواقع النشطة في نفس الشركة والسطور والمتغيرات، ورقم مستند من `next_document_no`. آخر تعريف للدالة بقى 0213 اللي بدّل القاعدة بـ«جهة واحدة من التحويل لازم تكون بتاعتك» (`TRANSFER_SIDE_NOT_YOURS`) — ده تغيير سياسة مقصود مش فقدان قاعدة. |
 | `supabase/migrations/0084_expected_cash_takes_refunds_and_expenses.sql` | 32 | ✅ اتراجع كامل — `close_cash_shift` بيخصم المرتجعات والمصاريف من النقد المتوقع. **هنا أصل عيب فرق الخزينة:** مبيعات الكاش بتتفلتر على `s.device_id=sh.device_id` (سطر 17) فوردية على جهاز مش بتشوف مبيعات جهاز تاني، وده اللي **اتصلح في 0271** (الفرع كله، مع `transfer_out`/`transfer_in`/`income`) |
 | `supabase/migrations/0136_a_device_says_what_it_knows.sql` | 32 | ✅ اتراجع كامل — جدول `device_settings_reports` — **0137 شالته بعدها بدقايق، فمفيش أثر صافي** (متسجل تحت)|
 | `supabase/migrations/0155_custom_set_respects_active.sql` | 32 | ✅ اتراجع كامل — حساب موقوف ما يعدّيش حتى بالمجموعة المخصّصة — التفاصيل في الملاحظات تحت |
@@ -558,7 +558,7 @@
 | `supabase/migrations/0062_size_price_ranges.sql` | 29 | ✅ اتراجع كامل — `set_size_prices`: بوابة دور (سوبر/أدمن) + `can_edit_storefront_setting(...,'catalog')` + سقف سعر (0..1,000,000,000 قرش) + ملكية الموديل للشركة قبل التحديث، والـnull بيمسح السعر ويرجع لسعر الموديل. بيسجل `before` بالـsku/المقاس/السعر و`after` بالمقاسات والعدد. ملاحظة مش عيب: مفيش `for update` على المتغيرات، فتعديلين متزامنين على نفس المقاس بيتسابقوا — آخر واحد بيفوز، والـaudit بيسجل الاتنين. |
 | `supabase/migrations/0176_the_label_design_lives_in_the_database.sql` | 29 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0031_cashbox_ledger.sql` | 28 | ⬜ لسه |
-| `supabase/migrations/0041_availability_includes_warehouse.sql` | 28 | ⬜ لسه |
+| `supabase/migrations/0041_availability_includes_warehouse.sql` | 28 | ✅ اتراجع كامل — `branch_availability` بقت تشمل `main_warehouse` مع مواقع الفروع، وبترجّع `location_id`/`location_kind` عشان زرار الطلب ما يحتاجش قراءة `locations`. اتجاوزتها 0044 (اللي خبّت المخزن عن الفروع) — والاتنين اتقروا كسلسلة. |
 | `supabase/migrations/0257_the_lines_of_a_stock_count_are_visible.sql` | 28 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-SERVER-2.5.8.md` | 27 | ⬜ لسه |
 | `supabase/migrations/0046_fast_inventory_balances.sql` | 27 | ✅ اتراجع كامل — فيو `inventory_balances` بقت بتجمّع الحجوزات النشطة مرة واحدة وتعمل join (بدل subquery مترابط مرتين لكل صف)، مع فهرس جزئي على `stock_reservations(company_id, location_id, variant_id) where status='active'`، و`security_invoker = true` فالـRLS بيطبّق. `available_quantity = greatest(0, on_hand - reserved)`. |
@@ -596,7 +596,7 @@
 | `supabase/migrations/0249_the_bootstrap_has_no_main_branch.sql` | 22 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/rollbacks/0259_rollback.sql` | 22 | ⬜ لسه |
 | `apps/server-agent/scripts/apply-schema.mjs` | 21 | ⬜ لسه |
-| `supabase/migrations/0042_transfers_branch_scope.sql` | 21 | ⬜ لسه |
+| `supabase/migrations/0042_transfers_branch_scope.sql` | 21 | ✅ اتراجع كامل — سياسة `company_isolation_transfers` بقت تقصّ الفرع على التحويلات اللي طالعة من مواقعه أو رايحة له (والأدوار الشركية بتشوف الكل)، وسياسة إدخال منفصلة، وسطور التحويل بتتبع التحويل عن طريق subquery على `transfers` (فالـRLS بتاعه هو اللي بيحدد). لاحقًا 0213 وسّعت ده بـ`my_stock_locations()` — اتأكدت إن ده توسيع مقصود (التحويل بقى ليه جهتين: طلب وإرسال) مش فقدان قاعدة. |
 | `supabase/migrations/0068_revoke_browser_execute_on_sync_and_stock.sql` | 21 | ✅ اتراجع كامل — سحب EXECUTE من المتصفح على `ingest_outbox_batch` و`reserve_online_stock` (service_role بس على السكيما المبنية ✅) وإبقاء `refuse_stock_transfer` للمسجّل، وسحب TRUNCATE/REFERENCES/TRIGGER من anon |
 | `supabase/migrations/0248_the_policy_helpers_answer_a_visitor.sql` | 21 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0253_a_branch_sees_the_online_orders.sql` | 20 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
