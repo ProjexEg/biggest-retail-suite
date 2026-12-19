@@ -61,3 +61,13 @@ Compared `admin_cashbox_balances` against the movements table itself, with the f
 
 All five agree to the piaster, and so do the movement counts. The main cashbox's balance is negative, which is a data
 state on a closed branch rather than an arithmetic problem.
+
+## Batch 4 — stock and transfers
+
+| Screen | Number on screen | Independent number | Query | Verdict |
+|--------|------------------|--------------------|-------|---------|
+| Overview, pieces in stock (all locations) | 30,580 | 30,580 | sum of `stock_balances.on_hand` over all 2,883 balance rows, paged 1,000 at a time | matches |
+| Transfers and exchanges | "عرض 1-25 من 31" | 31 rows in `transfers`, 407 in `transfer_lines` | `count=exact` on both tables | matches |
+
+The transfers list renders its rows, states and the send/receive counts per document without an error; the pieces sent
+and received per document were not summed across all 31 documents, so only the count is verified.
