@@ -1345,6 +1345,25 @@ function branchIdentity(): { name: string; address: string; phone: string } {
   };
 }
 
+/**
+ * Whether an invoice exists, and whether this till is the one that can return it. A return is rung on the device that
+ * holds the invoice: `createReturn` reads the local sale, the local stock ledger and the local drawer, so a till that
+ * never rang the invoice cannot post a return for it. The office can, from «المرتجعات والاستبدال». The counter still
+ * has to answer the customer standing in front of it, and «لا توجد فاتورة بهذا الرقم» for an invoice the branch really
+ * did issue is a wrong answer — so this asks the mirror the device already holds.
+ */
+app.get('/v1/sales/lookup', (req, res) => {
+  const want = String(req.query.invoiceNo || '').trim().toUpperCase();
+  if (!want) return res.status(400).json({ error: 'INVOICE_NO_REQUIRED', message: 'اكتب رقم الفاتورة.' });
+  const local = db.prepare('select id, invoice_no, total_minor, occurred_at from sales where upper(invoice_no)=?').get(want) as any;
+  if (local) return res.json({ found: 'local', sale: local });
+  const mirrored = (db.prepare("select payload from cloud_rows where table_name='sales'").all() as any[])
+    .map((row) => { try { return JSON.parse(row.payload); } catch { return null; } })
+    .find((sale) => String(sale?.invoice_no || '').toUpperCase() === want);
+  if (mirrored) return res.json({ found: 'other-device', invoiceNo: mirrored.invoice_no, occurredAt: mirrored.occurred_at, totalMinor: mirrored.total_minor });
+  return res.json({ found: 'none' });
+});
+
 app.get('/v1/sales/:id/receipt', (req, res) => {
   const sale = db.prepare('select * from sales where id=?').get(req.params.id) as any;
   if (!sale) return res.sendStatus(404);

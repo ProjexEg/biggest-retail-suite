@@ -81,6 +81,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/customers\/search(?:\?.*)?$/,
     /^\/v1\/sales(?:\?[^#]*)?$/,
     /^\/v1\/sales\/[0-9a-f-]{36}\/receipt$/i,
+    /^\/v1\/sales\/lookup(?:\?[^#]*)?$/,
     /^\/v1\/shifts\/current$/,
     /^\/v1\/sync\/outbox$/,
     /^\/v1\/receipt\/template$/,
