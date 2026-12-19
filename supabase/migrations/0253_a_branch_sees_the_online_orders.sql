@@ -1,21 +1,20 @@
--- 0253: a branch holds orders.manage, so the two databases agree on the role.
+-- 0253: the online queue is not a branch's queue.
 --
--- The live company gives role 'branch' orders.manage and a database built from this tree does not; the tree gives it
--- catalog.view, customers.create and sales.create and the live company does not. The union of the two is what a
--- branch actually does: look at the products, add a customer, write an invoice, and see the online orders that come
--- to its shop. This adds the one key the tree is missing; the live side is brought up to the same union by hand.
+-- The live company gives role 'branch' orders.manage and this tree does not. 0215 says why the tree is right: the
+-- online orders are the online manager's queue, not a branch counter, and the company has a separate account for
+-- them. This migration makes the tree's answer explicit and safe to apply in either order: the key is written as
+-- false for a branch, whether it was there or not.
 --
--- What this changes for a branch: the «الطلبات الإلكترونية» screen appears, and transition_online_order accepts the
--- role it already named (0174 lists 'branch' in its role check). Whether a branch should see the online queue at all
--- is a question for the owner; until it is answered the tree and the live database say the same thing.
+-- A branch keeps the ten keys it had plus the four attendance keys 0252 grants - fourteen in all, which is what the
+-- live company is being brought to.
 --
 -- Safe to run more than once.
 
 begin;
 
 insert into public.role_permissions (company_id, role, permission, allowed)
-select c.id, 'branch'::public.app_role, 'orders.manage', true
+select c.id, 'branch'::public.app_role, 'orders.manage', false
   from public.companies c
-on conflict (company_id, role, permission) do update set allowed = true;
+on conflict (company_id, role, permission) do update set allowed = false;
 
 commit;
