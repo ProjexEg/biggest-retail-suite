@@ -48,6 +48,14 @@ for (const file of files) {
   const relative = rel(file);
   const info = await stat(file);
   if (info.size === 0) failures.push(`ملف فارغ: ${relative}`);
+  // A secret that was committed once stays in the history after it is deleted, so the gate reads every text file that
+  // ships. Two shapes only: a Supabase secret key, and a signed token (three base64url parts, the middle one carrying
+  // the claims). Placeholders in the docs (`sb_secret_REPLACE_ME`, `eyJ...`) are short and do not match either.
+  if (/\.(ts|tsx|js|mjs|json|md|sql|yml|yaml|toml|example)$/.test(file) || /\.env\.local\.example$/.test(file)) {
+    const text = await readFile(file, 'utf8').catch(() => '');
+    if (/sb_secret_[A-Za-z0-9_-]{20,}/.test(text)) failures.push(`مفتاح سري مكتوب داخل الملف: ${relative}`);
+    if (/eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}/.test(text)) failures.push(`توكن موقّع مكتوب داخل الملف: ${relative}`);
+  }
   // .env.local and .dev.vars are supposed to exist on a working machine - the README tells you to create them, and both
   // are gitignored, so they can never travel with a clone. The failure this check is for is a secret that is committed.
   if (/\.env(?:\.local)?$|\.dev\.vars$/.test(path.basename(file)) && tracked.has(relative)) failures.push(`ملف أسرار لا يجب تضمينه: ${relative}`);
