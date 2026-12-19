@@ -41,14 +41,19 @@ export function catalogFailure(payload: unknown, fallback: string): string {
   return Object.hasOwn(messages, code) ? messages[code] : fallback;
 }
 
-export async function catalogRequest(db: any, path: string, init: RequestInit, fallback: string) {
+/**
+ * @param timeoutMs how long this call may take. Pictures are the reason it is a parameter: a 4 MB upload on a shop's
+ *   line needs more than the 30 seconds a JSON call gets, and a picture that timed out used to read as one that was
+ *   never sent.
+ */
+export async function catalogRequest(db: any, path: string, init: RequestInit, fallback: string, timeoutMs = 30_000) {
   // The session is read at the moment of the request and refreshed once on a 401, so a token that turned over while
   // the dialog was open does not turn into a silent failed save.
   const { data, error } = await db.auth.getSession();
   if (error || !data?.session?.access_token) throw new CatalogActionMessage(messages.AUTH_REQUIRED);
   let response: Response;
   try {
-    response = await workerFetch(db, `${API_BASE}${path}`, { ...init, signal: AbortSignal.timeout(30_000) });
+    response = await workerFetch(db, `${API_BASE}${path}`, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   } catch (cause) {
     console.error('[catalog] request failed', { path, method: init.method, cause });
     throw new CatalogActionMessage('تعذر الوصول للخادم. تحقق من اتصال الإنترنت ثم أعد المحاولة.');
