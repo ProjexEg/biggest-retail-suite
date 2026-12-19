@@ -88,6 +88,21 @@ function constantTimeEqual(a: string, b: string) {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+/**
+ * The sentence the till shows for an event the database refused. The shop server answers the same question in
+ * lan.ts; the cloud answered nothing at all, so a quarantined sale was acknowledged as delivered and cleared
+ * from the till's queue.
+ */
+function refusalReason(code: string) {
+  if (code.startsWith('UNSUPPORTED_BRANCH_EVENT')) return `السحابة لا تعرف نوع العملية ${code.split(':')[1] || ''} — العملية لم تُطبَّق، ولسه في طابور الجهاز.`;
+  if (code === 'SALE_NOT_FOUND') return 'فاتورة المرتجع غير موجودة على السحابة — المرتجع لم يُطبَّق، ولسه في طابور الجهاز.';
+  if (code === 'SHIFT_NOT_FOUND') return 'الوردية غير موجودة على السحابة — العملية لم تُطبَّق، ولسه في طابور الجهاز.';
+  if (code === 'RETURN_QUANTITY_EXCEEDED') return 'الكمية المرتجعة أكبر من المبيعة — المرتجع لم يُطبَّق.';
+  if (code === 'BRANCH_LOCATION_NOT_CONFIGURED') return 'موقع الفرع غير مضبوط على السحابة — العملية لم تُطبَّق.';
+  if (code === 'CASHBOX_NOT_CONFIGURED') return 'الفرع ليس له خزينة مفعّلة — المرتجع لم يُسجَّل والفلوس مرجعتش.';
+  if (code === 'NOT_APPLIED') return 'السحابة لم تُطبّق العملية — لسه في طابور الجهاز.';
+  return `السحابة رفضت العملية (${code}) — لسه في طابور الجهاز.`;
+}
 function normalizeDigits(value: string) {
   const arabic = '٠١٢٣٤٥٦٧٨٩';
   const eastern = '۰۱۲۳۴۵۶۷۸۹';
@@ -1610,7 +1625,10 @@ app.post('/v1/sync/push', async c => {
   const { data: device, error: deviceError } = await db.from('sync_devices').select('id,company_id,branch_id,active,token_hash').eq('id', parsed.data.deviceId).maybeSingle();
   if (deviceError || !device || !device.active || device.branch_id !== parsed.data.branchId) return c.json(jsonError('DEVICE_NOT_AUTHORIZED', 403), 403);
   if (!constantTimeEqual(await sha256Hex(token), device.token_hash)) return c.json(jsonError('DEVICE_TOKEN_INVALID', 403), 403);
-  const events = parsed.data.events.map(e => ({ id: e.id, company_id: device.company_id, branch_id: parsed.data.branchId, device_id: parsed.data.deviceId, event_type: e.type, payload: e.payload }));
+  // The event's own time travels with it: the dispatcher applies a batch in the order things happened, and
+  // without this every event in a batch shares the moment the batch arrived and sorts by a random uuid - a return
+  // can then be applied before the sale it returns (0118). The shop server already sends it.
+  const events = parsed.data.events.map(e => ({ id: e.id, company_id: device.company_id, branch_id: parsed.data.branchId, device_id: parsed.data.deviceId, event_type: e.type, payload: e.payload, createdAt: e.createdAt }));
   const { data, error } = await db.rpc('ingest_outbox_batch', { events });
   if (error) return c.json(jsonError('SYNC_REJECTED', 422), 422);
   const { data: processed, error: processError } = await db.rpc('process_branch_outbox', { p_branch: parsed.data.branchId, p_device: parsed.data.deviceId });
@@ -1651,7 +1669,20 @@ app.post('/v1/sync/push', async c => {
       }
     }
   }
-  return c.json({ ok: true, result: data, processed, conflicts, serverTime: new Date().toISOString() });
+  // What the database could not apply is named in the same answer, the way the shop server names it. The dispatcher
+  // quarantines a bad event instead of failing the batch (one sale must not block the branch queue), so an answer of
+  // "accepted" alone reads to the till as "delivered": it marks the event synced and never sends it again.
+  const batchIds = parsed.data.events.map(e => e.id);
+  const { data: batchRows, error: batchError } = await db.from('outbox')
+    .select('id,error,quarantined_at,processed_at')
+    .in('id', batchIds);
+  const refused = batchError ? [] : (batchRows || [])
+    .filter(row => row.quarantined_at !== null || row.processed_at === null)
+    .map(row => {
+      const code = String(row.error || 'NOT_APPLIED');
+      return { eventId: row.id, code, reason: refusalReason(code) };
+    });
+  return c.json({ ok: refused.length === 0, result: data, processed, conflicts, refused, serverTime: new Date().toISOString() });
 });
 
 app.get('/v1/sync/pull', async c => {

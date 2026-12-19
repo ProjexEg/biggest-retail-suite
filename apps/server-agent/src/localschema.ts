@@ -99,9 +99,18 @@ export async function applyLocalSchema(pool: Pool): Promise<SchemaReport> {
         return { ok: true, serverVersion, applied: [], skipped: files, error: undefined };
       }
     }
+    // pg_cron is not part of the PostgreSQL the shop server carries, and 0211 creates it and schedules with it
+    // unguarded: on that server the file failed and the schema stopped at 0210, so the program never finished
+    // setting itself up. The statements are lifted out when the server does not offer the extension; the check
+    // function the file defines still exists, it simply has no scheduler to call it (0162 and 0204 guard themselves).
+    let cronAvailable = true;
+    try { cronAvailable = ((await client.query("select 1 from pg_available_extensions where name='pg_cron'")).rowCount ?? 0) > 0; } catch { cronAvailable = false; }
     for (const file of files) {
       if (done.has(file)) { skipped.push(file); continue; }
-      const sql = forServerVersion(fs.readFileSync(path.join(dir, file), 'utf8'), major);
+      let sql = forServerVersion(fs.readFileSync(path.join(dir, file), 'utf8'), major);
+      if (!cronAvailable) {
+        sql = sql.replace(/create\s+extension[^;]*pg_cron[^;]*;/gi, '').replace(/select\s+cron\.schedule\s*\([^;]*;/gi, '');
+      }
       // A value added to an enum cannot be used in the transaction that adds it, and a Supabase migration
       // that adds a role and then grants it is written to run statement by statement. Those statements run
       // first, on their own, so the rest of the file can use the value.
