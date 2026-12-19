@@ -1,0 +1,23 @@
+# Post-deploy test cycle — 19 December 2026
+
+Published build under test: admin `إصدار 239e993-202612192123` (footer of the console), store served the same commit.
+Database: the live project, with 0271 and 0272 applied (applied 23:18 Cairo, before this cycle started).
+Read-only checks only. No code was changed and nothing was written to the database.
+
+Each row: the screen, what was done, what the screen showed, the independent number, the query behind it, verdict.
+
+| # | Screen | Action | Screen number | Independent number | Query | Verdict |
+|---|--------|--------|---------------|--------------------|-------|---------|
+| 1 | Console footer | opened the console | `239e993-202612192123` | commit `239e99375` built 21:23 UTC | — | the published build is the pushed commit |
+| 2 | Sign-in | expired session (expired token + invalid refresh token) then reload | login form within ~10 s | — | — | no hang; the 6 s watchdog in `dashboard.tsx` does its job |
+| 3 | Overview, 30 days, all branches | compared gross to base rows | 842,661 EGP · 526 invoices | 830,871 EGP · 519 invoices in `sales` (status posted) + 11,790 EGP · 7 orders in `online_orders` (status fulfilled) | `select total_minor from sales where company_id=… and status='posted' and occurred_at in [2026-11-20, 2026-12-20)` and the same over `online_orders where status='fulfilled'` | matches exactly: the console reads `sales_unified`, which is exactly those two sets |
+| 4 | Overview, 30 days | compared returns to return lines | 52,625 EGP | 52,625 EGP over 64 returns | `sum(return_lines.refund_minor)` over returns created in the window, joined to sales for the company | matches |
+| 5 | Overview, 30 days | net | 790,036 EGP | 842,661 − 52,625 = 790,036 | — | matches |
+| 6 | Returns and exchange | compared the refund column, first 25 documents | RET-MXTRDC63-KLCX 480 · RET-SEED-0003 1,135 · RET-SEED-0002 1,135 · RET-SEED-0001 905 · RT-0058 1,120 … | same amounts from `sum(return_lines.refund_minor)` per document | `returns?select=document_no,return_lines(refund_minor)` ordered by created_at desc | matches; 0271's per-line refund is what the screen shows |
+| 7 | Attendance, December 2026 | compared worked days per employee to distinct clock-in days | green+blue+red = 8, 8, 9, 9 for the four employees with activity | 8, 8, 9, 9 distinct Cairo days with a `clock_in` | `attendance_events` in the month grouped by employee and Cairo date | matches; 0272's per-day counting is live and correct |
+
+## Notes, not defects
+
+- The online-orders card shows `11,790 EGP` with the caption `163 طلب · المدفوع المؤكد 70,460 EGP`. The 11,790 is the revenue of the **7 fulfilled** orders (the part inside net sales); the 163 is every order in the window regardless of status. Both numbers are right, but read together they invite the wrong conclusion (163 orders earning 72 EGP each). Worth rewording the caption; nothing is wrong with the arithmetic.
+- The returns list orders documents with the same timestamp differently from `order by created_at desc` (ties), so page 1 shows a different tie order. Cosmetic.
+- `المدفوع المؤكد 70,460` counts orders with `payment_status = 'paid'` in the window without excluding cancelled ones. On today's data no paid order is cancelled (0), so the number is right; on other data it could include a cancelled order that was paid and refunded.
