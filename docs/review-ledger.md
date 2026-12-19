@@ -327,7 +327,7 @@
 | `supabase/migrations/0094_the_dispatcher_accepts_the_stock_events.sql` | 190 | ✅ اتراجع كامل — الـdispatcher مع تلات فروع المخزون. اتقارن توكن بتوكن مع 0114 (اللي بنى عليه): التلات فروع موجودين، والتغيير الوحيد في 0114 هو `CASHBOX_NOT_CONFIGURED` بدل التخطي الصامت. النسخة الحية = 0228 + تعديل 0268 بـ`replace` ✅ |
 | `supabase/tests/40_orders_notifications_attendance.test.sql` | 189 | ⬜ لسه |
 | `supabase/migrations/0019_biggest_catalog_grant_and_content_timestamps.sql` | 188 | ⬜ لسه |
-| `supabase/migrations/0063_order_hold_policy_setting.sql` | 185 | ⬜ لسه |
+| `supabase/migrations/0063_order_hold_policy_setting.sql` | 185 | ✅ اتراجع كامل — الإعداد (`hold_mode`/`hold_minutes` + قيود check) و`set_order_hold_policy` (دور + `settings.manage` + `require_sensitive` + نسخة بتزيد)، و`create_store_order`: تحقق مدخلات، idempotency بالمفتاح قبل الإنشاء وبرجوع بنفس الطلب، أقفال `pg_advisory_xact_lock` على (الشركة+الهاتف) و(الشركة+المتغير)، تخصيص الحجز على المواقع بالترتيب مع خصم `safety_stock` مرة واحدة، ورفع `INSUFFICIENT_STOCK:مقاس|لون` لو السطور ما اتغطتش، والسعر من `variants.price_minor` وإلا `models.base_price_minor`، والإجمالي بيتحسب من السطور ويتكتب على الطلب، وأثر تدقيق بالطلب والسعر والمواقع. **عيب مرصود (محتاج رقم ميجريشن من الأب، واتأكد على النسخة الحية: `create_store_order` آخر تعريف 0227 و`reserve_online_stock` آخر تعريف 0226 — الاتنين لسه بنفس السقفين):** سقف الكمية في إنشاء الطلب 150 للسطر (`v_line.quantity>150` في 0227 سطر 145)، بينما `reserve_online_stock` بترفض أي كمية > 20 (`INVALID_QUANTITY`). `re_reserve_online_order` (0067) بتناديها بكمية السطر كاملة، فطلب فيه 25 قطعة من متغير واحد بعد ما حجزه ينتهي: «إعادة حجز المخزون» هترفض بـ`ORDER_LINES_UNAVAILABLE` رغم إن المخزون موجود. الإصلاح المقترح: توحيد السقف (أو تمرير الكمية على دفعات ≤20) — سطر واحد في 0065 أو في 0067. |
 | `supabase/migrations/0217_the_console_can_say_what_each_product_sold.sql` | 184 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0221_profit_counts_the_invoice_discount.sql` | 183 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0222_every_door_checks_the_company_and_the_role.sql` | 183 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -555,7 +555,7 @@
 | `supabase/migrations/0254_a_branch_carries_its_address_and_phone.sql` | 30 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `packages/domain/src/sku.ts` | 29 | ⬜ لسه |
 | `scripts/sync-brand-assets.mjs` | 29 | ⬜ لسه |
-| `supabase/migrations/0062_size_price_ranges.sql` | 29 | ⬜ لسه |
+| `supabase/migrations/0062_size_price_ranges.sql` | 29 | ✅ اتراجع كامل — `set_size_prices`: بوابة دور (سوبر/أدمن) + `can_edit_storefront_setting(...,'catalog')` + سقف سعر (0..1,000,000,000 قرش) + ملكية الموديل للشركة قبل التحديث، والـnull بيمسح السعر ويرجع لسعر الموديل. بيسجل `before` بالـsku/المقاس/السعر و`after` بالمقاسات والعدد. ملاحظة مش عيب: مفيش `for update` على المتغيرات، فتعديلين متزامنين على نفس المقاس بيتسابقوا — آخر واحد بيفوز، والـaudit بيسجل الاتنين. |
 | `supabase/migrations/0176_the_label_design_lives_in_the_database.sql` | 29 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0031_cashbox_ledger.sql` | 28 | ⬜ لسه |
 | `supabase/migrations/0041_availability_includes_warehouse.sql` | 28 | ⬜ لسه |
@@ -569,7 +569,7 @@
 | `docs/CHANGELOG-SERVER-2.5.7.md` | 26 | ⬜ لسه |
 | `scripts/rebuild-native-for-electron.mjs` | 26 | ⬜ لسه |
 | `supabase/migrations/0035_role_scoped_rls_money_and_permissions.sql` | 26 | ⬜ لسه |
-| `supabase/migrations/0064_variant_price_in_change_log.sql` | 26 | ⬜ لسه |
+| `supabase/migrations/0064_variant_price_in_change_log.sql` | 26 | ✅ اتراجع كامل — `write_change_log` بيضيف `priceMinor` للـpayload لما الجدول `variants`، إضافة صرفة: كل المفاتيح القديمة زي ما هي فالبرنامج القديم بيكمل من غير ما يعرف الحقل. الاتجاه (`DELETE` بياخد `old`) والرجوع (`return old/new`) صح، والشركة بتتجاب من `models` للمتغيرات. |
 | `supabase/migrations/0111_a_stock_keeper_sees_their_own_branch.sql` | 26 | ✅ اتراجع كامل — سياسة `sales` على الحية هي نفس شكل 0111 بالظبط؛ وسياسة `customers` اتوسّعت بعدها (stock_keeper/online_manager مع `online_orders`) وده مش تضييع لحاجة 0111، والإدخال ليه سياسة `customers_company_insert` مستقلة فمش مقفول |
 | `supabase/migrations/0175_the_warehouse_can_read_the_order_it_ships.sql` | 26 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0196_the_stock_keeper_can_see_the_online_pool.sql` | 26 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
