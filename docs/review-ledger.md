@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 671 سطر في السجل / 670 ملف في الشجرة — اتراجع كامل: 156 ملف · جزئي: 3 ملفات · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 508 ملف.**
+**الإجمالي: 671 سطر في السجل / 670 ملف في الشجرة — اتراجع كامل: 159 ملف · جزئي: 3 ملفات · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 505 ملف.**
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -115,7 +115,7 @@
 
 ## قاعدة البيانات والميجريشنز والسكربتات
 
-370 ملف / 32,892 سطر — اتراجع كامل: 98 ميجريشن (0167–0260، القائمة تحت).
+370 ملف / 32,892 سطر — اتراجع كامل: 101 ميجريشن (0167–0260، القائمة تحت).
 
 | الملف | سطور | الحالة |
 |---|---:|---|
@@ -317,11 +317,11 @@
 | `supabase/migrations/0240_a_child_row_asks_about_its_own_parent.sql` | 88 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0243_voiding_an_invoice_returns_the_stock_it_still_holds.sql` | 88 | ✅ اتراجع كامل — إصلاح `void_sale_core`: كان بينادي `sl.variant_id` من جوه subquery والعمود الصح `net.variant_id`، فكل إلغاء فاتورة كان بيرمي `missing FROM-clause entry for table sl`. المنطق: قفل الفاتورة، رفض إلغاء مكرر، إرجاع صافي الكمية (المبيع − المرتجع) كحركة `sale_void`، وصافي الكاش (المدفوع − المسترد) كحركة `refund` على أول خزينة للفرع، وسطر تدقيق بكل الأرقام. **ملاحظة:** الفاتورة مش بتسجل الخزينة اللي استلمت الكاش (مفيش `cashbox_id` على `sales`)، فالاسترداد بيروح لأول خزينة بالاسم — قيد في المخطط مش في الدالة |
 | `supabase/migrations/0124_the_return_window_is_enforced.sql` | 86 | ⬜ لسه |
-| `supabase/migrations/0159_replica_change_log.sql` | 86 | ⬜ لسه |
+| `supabase/migrations/0159_replica_change_log.sql` | 86 | ✅ اتراجع كامل — سجل التغييرات للسيرفر المحلي: تريجر `replica_capture` بيكتب صف لكل INSERT/UPDATE/DELETE مع الـPK، وبيعمل DELETE للـkey القديم لما الـPK يتغير (عشان النسخة المحلية تشيل الصف القديم). `search_path = pg_catalog` مقفول. الجدول والـsequence مسحوبين من public/anon/authenticated/service_role مع RLS. `replica_install_triggers` بتركّب التريجر على كل جدول public له PK ما عدا `replica_*`، وبتتخطى لو `biggest.local_mirror=on`. **ملاحظة مسجّلة:** الدالة بتتنادى مرة واحدة بس (سطر ٨٦) — أي جدول جديد بعد 0159 مش بياخد تريجر تلقائيًا، ولازم حد ينادي الدالة على الحية. الجداول اللي اتولدت بعد 0159: `branch_program_settings`, `label_templates`, `print_log` — لو النسخة المحلية محتاجة أي واحد فيهم، محتاج نداء صريح |
 | `supabase/migrations/0199_attendance_is_read_where_the_person_stands.sql` | 86 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/66_warehouse_receipt.test.sql` | 85 | ⬜ لسه |
 | `supabase/migrations/0013_first_admin_bootstrap.sql` | 84 | ⬜ لسه |
-| `supabase/migrations/0158_store_visit_insights.sql` | 84 | ⬜ لسه |
+| `supabase/migrations/0158_store_visit_insights.sql` | 84 | ✅ اتراجع كامل — أحداث زيارة المتجر (مجهولة الهوية، مش قراءات خام): الجدول مسحوب من الكل بما فيهم service_role. `record_store_visit_event` للـservice_role بس، وبتتحقق إن المنتج بتاع نفس الشركة ومنشور وإن المسار مطابق للـslug قبل ما تسجل. `store_visit_insights` للأدمن/السوبر أدمن بس، بفترات ١/٧/٣٠ يوم بس، وبتحسب حدود اليوم بتوقيت القاهرة مع سقف ٣٠ يوم |
 | `supabase/migrations/0100_a_rollup_of_on_hand_that_the_movements_keep.sql` | 82 | ⬜ لسه |
 | `supabase/migrations/0117_a_return_cannot_be_rung_against_a_voided_invoice.sql` | 82 | ⬜ لسه |
 | `supabase/migrations/0120_a_return_whose_sale_has_not_arrived_is_held_by_its_invoice_number.sql` | 82 | ⬜ لسه |
@@ -413,7 +413,7 @@
 | `supabase/migrations/0101_the_stock_screen_reads_the_rollup.sql` | 42 | ⬜ لسه |
 | `supabase/migrations/0125_the_offline_limit_governs_the_quota.sql` | 42 | ⬜ لسه |
 | `supabase/migrations/0130_a_setting_reaches_the_branch.sql` | 42 | ⬜ لسه |
-| `supabase/migrations/0157_catalog_image_upload_limit.sql` | 42 | ⬜ لسه |
+| `supabase/migrations/0157_catalog_image_upload_limit.sql` | 42 | ✅ اتراجع كامل — حد حجم صورة الكتالوج إعداد **خاص بالشركة**: الجدول مقفول (RLS + سحب من الكل) والقراءة عن طريق `get_catalog_upload_limit_internal` (service_role بس، افتراضي ٦ ميجا)، والتعديل لسوبر أدمن بس بحد ١–١٠ و`for update` على صف الشركة عشان التعديلات ما تتزاحمش وسطر تدقيق واحد لكل تغيير. الدوال `search_path=''` وكل المراجع مؤهّلة بـ`public.` |
 | `supabase/migrations/0179_a_pending_request_is_not_a_grant.sql` | 42 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0201_a_request_names_the_source_a_send_names_the_destination.sql` | 42 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0004_sync_processing.sql` | 41 | ⬜ لسه |
