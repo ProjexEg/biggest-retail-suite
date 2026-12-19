@@ -45,3 +45,19 @@ Notes, not defects:
   timing; nothing was wrong with the rows once they came.
 - `close_cash_shift` in the local database `p270` still carries the old `device_id` filter, so that database predates
   0271. Local comparisons must re-apply 0271 and 0272 first.
+
+## Batch 3 — cashbox balances (screen: الخزائن والمصروفات, the balances table)
+
+Compared `admin_cashbox_balances` against the movements table itself, with the function's own sign rule
+(opening, sale, income, transfer_in and closing_adjustment add; everything else subtracts), over all 610 movements.
+
+| Cashbox | Balance on screen | Recomputed | Movements on screen | Movements counted | Verdict |
+|---------|-------------------|------------|---------------------|-------------------|---------|
+| Alexandria | 350,947 | 350,947 | 131 | 131 | matches |
+| Cairo | 299,689.50 | 299,689.50 | 200 | 200 | matches |
+| Online store | 24,060 | 24,060 | 117 | 117 | matches |
+| Tanta | 342,217 | 342,217 | 132 | 132 | matches |
+| Main (closed branch) | -43,230 | -43,230 | 30 | 30 | matches |
+
+All five agree to the piaster, and so do the movement counts. The main cashbox's balance is negative, which is a data
+state on a closed branch rather than an arithmetic problem.
