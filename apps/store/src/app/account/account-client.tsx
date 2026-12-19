@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { PackageCheck, Search } from 'lucide-react';
 import { money, formatDateTime } from '@/lib/catalog';
 import { EmptyState } from '@/components/empty-state';
+import { getPublicApiBase } from '@/lib/store-env';
 // Rendered per request so the CSP nonce from the middleware reaches its scripts; this page is cheap to render.
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,9 @@ export default function AccountPage() {
     if (phone.replace(/\D/g,'').length < 9) { setErrorKind('input'); setError('رقم الموبايل غير مكتمل.'); return; }
     setBusy(true);
     try {
-      const response = await fetch('/api/order-status',{method:'POST',signal:AbortSignal.timeout(12000),headers:{'content-type':'application/json'},body:JSON.stringify({orderNo:orderNo.trim(),phone:phone.trim()})});
+      const api = getPublicApiBase();
+      if (!api) { setErrorKind('unavailable'); setError('خدمة متابعة الطلب غير متاحة الآن. أعد المحاولة بعد قليل أو تواصل مع خدمة العملاء.'); return; }
+      const response = await fetch(`${api}/v1/store/order-status`,{method:'POST',signal:AbortSignal.timeout(12000),headers:{'content-type':'application/json'},body:JSON.stringify({orderNo:orderNo.trim(),phone:phone.trim()})});
       const data = await response.json().catch(()=>({}));
       if (!response.ok || typeof data.orderNo !== 'string') {
         if (response.status === 404) { setErrorKind('notfound');setError('راجع رقم الطلب ورقم الموبايل المسجل وقت الشراء.'); }

@@ -1,7 +1,8 @@
 'use client';
 import { useDismissable } from '@/lib/dismissable';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Search, SlidersHorizontal } from 'lucide-react';
 import { useCatalog } from '@/lib/use-catalog';
@@ -94,7 +95,13 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
   const visible = products;
   // A new search or filter starts again at page one: page four of the old list is rarely page four of the new one.
   const filterSignature = `${query}|${category}|${selectedSize}|${selectedColor}|${minPrice}|${maxPrice}|${sort}|${mode}`;
-  useEffect(() => { setPage(1); }, [filterSignature]);
+  // The reset belongs to a filter the customer changed, not to the first render: on mount this effect runs after the
+  // address bar has been read, and setPage(1) there is what made /shop?page=3 always open on page one.
+  const filterChanged = useRef(false);
+  useEffect(() => {
+    if (!filterChanged.current) { filterChanged.current = true; return; }
+    setPage(1);
+  }, [filterSignature]);
   useEffect(() => {
     setFiltersActive(Boolean(query.trim() || (category && category !== 'الكل') || selectedSize || selectedColor || minPrice || maxPrice || mode === 'new'));
   }, [query, category, selectedSize, selectedColor, minPrice, maxPrice, mode]);
@@ -120,8 +127,8 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
   // new-arrivals page, are not searches: they say how many pieces there are.
   const searching = Boolean(query.trim() || selectedSize || selectedColor || minPrice || maxPrice || (category && category !== 'الكل' && category !== initialCategory));
   return <main className="catalog-page" dir="rtl">
-    <div className="catalog-breadcrumb"><a href="/">الرئيسية</a><span>/</span><span>{title}</span></div>
-    <section className="catalog-heading"><div><span className="fashion-kicker">THE BIGGEST COLLECTION</span><h1>{title}</h1><p>{subtitle}</p></div><div className="catalog-heading-note"><b>{formatNumber(total ?? visible.length)}</b><span>{searching ? 'نتيجة للبحث' : 'قطعة في المتجر'}</span></div></section>
+    <div className="catalog-breadcrumb"><Link href="/">الرئيسية</Link><span>/</span><span>{title}</span></div>
+    <section className="catalog-heading"><div><span className="fashion-kicker">THE BIGGEST COLLECTION</span><h1>{title}</h1><p>{subtitle}</p></div><div className="catalog-heading-note"><b>{formatNumber(filtersActive ? visible.length : (total ?? visible.length))}</b><span>{searching ? 'نتيجة للبحث' : 'قطعة في المتجر'}</span></div></section>
     {headingExtra}
     <div className="catalog-toolbar"><div className="catalog-search"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث…"/></div><label className="catalog-select"><SlidersHorizontal size={16}/><select value={sort} onChange={e => setSort(e.target.value)} aria-label="ترتيب المنتجات"><option value="featured">ترتيب مقترح</option><option value="price-low">السعر: الأقل أولًا</option><option value="price-high">السعر: الأعلى أولًا</option><option value="name">الاسم</option></select></label></div>
     <button type="button" className="filters-toggle" onClick={() => setFiltersOpen(true)}><SlidersHorizontal size={15}/> تصفية</button>{filtersOpen && <div className="filters-backdrop" onClick={() => setFiltersOpen(false)}/>}
@@ -135,7 +142,7 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
           الخادم يقول إن فيه {formatNumber(total || 0)} قطعة، لكن القائمة ما وصلتش للجهاز. اضغط «إعادة المحاولة» — ولو بتتكرر ابعتلنا الكود اللي في عنوان الصفحة.
           <button className="fashion-button outline" type="button" onClick={retry} disabled={loading}>إعادة المحاولة</button>
         </div>}
-        {!loading && !live && error && !visible.length ? null : visible.length ? <div className="fashion-product-grid">{pageRows.map((p,i) => <ProductCard key={p.id} product={p} index={i} variantId={needle ? p.variants.find(v => normalizeArabic(v.sku) === needle)?.id : undefined}/>)}</div> : noFiltersActive ? <EmptyState icon={<Search size={26}/>} title="لا توجد قطع هنا بعد" description="هذا التصنيف لا يحتوي على قطع منشورة حاليًا. تصفّح كل المنتجات، أو عد قريبًا بعد نزول الجديد." action={<a className="fashion-button dark" href="/shop">تصفح كل المنتجات</a>}/> : <EmptyState icon={<Search size={26}/>} title="لا توجد نتائج مطابقة" description="لم نجد قطعًا تطابق البحث أو عوامل التصفية المختارة. جرّب كلمة أخرى أو أزل التصفية لعرض كل المنتجات." action={<button type="button" className="fashion-button dark" onClick={() => { setQuery(''); setCategory(''); setSelectedSize(''); setSelectedColor(''); setMinPrice(''); setMaxPrice(''); setSort('featured'); }}>مسح كل عوامل التصفية</button>}/>}
+        {!loading && !live && error && !visible.length ? null : visible.length ? <div className="fashion-product-grid">{pageRows.map((p,i) => <ProductCard key={p.id} product={p} index={i} variantId={needle ? p.variants.find(v => normalizeArabic(v.sku) === needle)?.id : undefined}/>)}</div> : noFiltersActive ? <EmptyState icon={<Search size={26}/>} title="لا توجد قطع هنا بعد" description="هذا التصنيف لا يحتوي على قطع منشورة حاليًا. تصفّح كل المنتجات، أو عد قريبًا بعد نزول الجديد." action={<Link className="fashion-button dark" href="/shop">تصفح كل المنتجات</Link>}/> : <EmptyState icon={<Search size={26}/>} title="لا توجد نتائج مطابقة" description="لم نجد قطعًا تطابق البحث أو عوامل التصفية المختارة. جرّب كلمة أخرى أو أزل التصفية لعرض كل المنتجات." action={<button type="button" className="fashion-button dark" onClick={() => { setQuery(''); setCategory(''); setSelectedSize(''); setSelectedColor(''); setMinPrice(''); setMaxPrice(''); setSort('featured'); }}>مسح كل عوامل التصفية</button>}/>}
         {visible.length > 0 && <nav className="catalog-pager" aria-label="تصفح الصفحات">
           <button type="button" className="pager-step" onClick={() => goToPage(currentPage - 1)} disabled={currentPage <= 1}>السابق</button>
           {Array.from({ length: pageCount }, (_, i) => i + 1).map(number => <a key={number} href={pageHref(number)} className={number === currentPage ? 'pager-page active' : 'pager-page'} aria-current={number === currentPage ? 'page' : undefined} onClick={event => { event.preventDefault(); goToPage(number); }}>{formatNumber(number)}</a>)}

@@ -7,6 +7,9 @@
  * server path, at most once every five minutes per instance, and never blocks a page if it fails.
  */
 const INTERVAL_MS = 5 * 60 * 1000;
+// A failed sweep is retried in half a minute instead of being treated as done: the stamp used to be written before the
+// call, so one timeout bought the shop five more minutes of held stock.
+const RETRY_MS = 30 * 1000;
 let lastRun = 0;
 
 export async function releaseExpiredReservations(): Promise<void> {
@@ -15,16 +18,17 @@ export async function releaseExpiredReservations(): Promise<void> {
   if (!url || !key) return;
   const now = Date.now();
   if (now - lastRun < INTERVAL_MS) return;
-  lastRun = now;
   try {
-    await fetch(`${url.replace(/\/$/, '')}/rest/v1/rpc/release_expired_store_reservations`, {
+    const response = await fetch(`${url.replace(/\/$/, '')}/rest/v1/rpc/release_expired_store_reservations`, {
       method: 'POST',
       headers: { apikey: key, authorization: `Bearer ${key}`, 'content-type': 'application/json' },
       body: '{}',
       cache: 'no-store',
       signal: AbortSignal.timeout(5_000),
     });
+    lastRun = response.ok ? now : now - INTERVAL_MS + RETRY_MS;
   } catch {
     /* best effort: a failed sweep must never break the shop */
+    lastRun = now - INTERVAL_MS + RETRY_MS;
   }
 }

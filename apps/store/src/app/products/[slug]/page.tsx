@@ -27,11 +27,14 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const { slug } = await params;
   let decodedSlug = slug;
   try { decodedSlug = decodeURIComponent(slug); } catch { notFound(); }
-  // The piece the address bar named, and the storefront's own settings: the catalogue is no longer read to find one.
-  const [product, storefront, relatedPage] = await Promise.all([getServerProduct(decodedSlug), getServerStorefront(), getServerStoreData({ page: 1, size: 8 })]);
-  const { config } = storefront;
+  const [product, { config, returnsWindowDays }] = await Promise.all([getServerProduct(decodedSlug), getServerStorefront()]);
   if (!product) notFound();
   const brandName = config.brand?.name || 'BIGGEST';
+  // The four pieces shown under this one come from its own category, asked for by name, instead of from a catalogue
+  // the page had already downloaded to find the product in the first place.
+  const related = product.categorySlug
+    ? (await getServerStoreData({ page: 1, size: 6, category: product.categorySlug })).products.filter(item => item.id !== product.id).slice(0, 4)
+    : [];
   const base = getStoreBaseUrl();
   const baseProductUrl = `${base}/products/${encodeURIComponent(product.slug)}`;
   const structuredData = {
@@ -77,6 +80,6 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   return <>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, '\\u003c') }}/><script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbData).replace(/</g, '\\u003c') }}/>
     <ProductInsight id={product.id} slug={product.slug}/>
-    <ProductDetail product={product} live returnWindowDays={storefront.returnsWindowDays} related={relatedPage.products.filter(item => item.id !== product.id && item.category === product.category).slice(0, 4)}/>
+    <ProductDetail product={product} live returnWindowDays={returnsWindowDays} related={related}/>
   </>;
 }

@@ -21,6 +21,8 @@ type Env = ProviderUsageEnv & {
   SERVER_API_TOKEN?: string;
   R2_PUBLIC_URL?: string;
   STORE_MAX_ORDER_ITEMS?: string;
+  /** Extra hosts a linked product picture may come from, comma separated (the media bucket is always allowed). */
+  STORE_IMAGE_HOSTS?: string;
   PRODUCT_MEDIA?: { put: (key: string, value: ArrayBuffer, options?: any) => Promise<unknown>; delete: (key: string) => Promise<void> };
 };
 const app = new Hono<{ Bindings: Env }>();
@@ -65,6 +67,19 @@ function resolveImageUrl(base: string, key: string) {
   if (/^https:\/\/[^\s]+$/.test(key)) return key;
   if (/^\/demo-media\/[A-Za-z0-9/_.-]+$/.test(key)) return key;
   return base ? `${base}/${key}` : '';
+}
+
+// A linked picture is not copied into the bucket: the storefront hands its URL to the browser and to the image
+// optimizer, which only render hosts they are configured for. A link to anything else is an image the page cannot show
+// and, in a product gallery, a request from every visitor to somebody else's server. Only the media bucket and the
+// hosts an operator names in STORE_IMAGE_HOSTS are accepted.
+function linkedImageAllowed(env: Env, url: URL): boolean {
+  const allowed = new Set<string>();
+  const add = (value?: string) => { try { const host = new URL(String(value || '')).hostname.toLowerCase(); if (host) allowed.add(host); } catch { /* not a URL */ } };
+  add(publicMediaBase(env.R2_PUBLIC_URL));
+  add(env.SUPABASE_URL);
+  for (const entry of String(env.STORE_IMAGE_HOSTS || '').split(',')) { const host = entry.trim().toLowerCase(); if (host) allowed.add(host); }
+  return allowed.has(url.hostname.toLowerCase());
 }
 
 function publicMediaBase(value?: string) {
@@ -118,6 +133,58 @@ function normalizeEgyptPhone(value: string) {
   if (digits.startsWith('0')) digits = digits.slice(1);
   return `+20${digits}`;
 }
+// The 27 governorates the checkout offers, and the spellings people arrive with. The order used to store whatever text
+// the caller sent, so the same governorate was counted as three different places in the reports.
+const GOVERNORATES = ['القاهرة', 'الجيزة', 'القليوبية', 'الإسكندرية', 'البحيرة', 'مطروح', 'الدقهلية', 'الغربية', 'كفر الشيخ', 'المنوفية',
+  'الشرقية', 'دمياط', 'بورسعيد', 'الإسماعيلية', 'السويس', 'شمال سيناء', 'جنوب سيناء', 'الفيوم', 'بني سويف', 'المنيا',
+  'أسيوط', 'سوهاج', 'قنا', 'الأقصر', 'أسوان', 'البحر الأحمر', 'الوادي الجديد'];
+const GOVERNORATE_ALIASES: Record<string, string> = {
+  cairo: 'القاهرة', giza: 'الجيزة', alexandria: 'الإسكندرية', dakahlia: 'الدقهلية', 'red sea': 'البحر الأحمر',
+  behira: 'البحيرة', beheira: 'البحيرة', fayoum: 'الفيوم', gharbia: 'الغربية', ismailia: 'الإسماعيلية',
+  menoufia: 'المنوفية', minya: 'المنيا', qaliubiya: 'القليوبية', 'new valley': 'الوادي الجديد', suez: 'السويس',
+  aswan: 'أسوان', assiut: 'أسيوط', 'beni suef': 'بني سويف', 'port said': 'بورسعيد', damietta: 'دمياط', sharqia: 'الشرقية',
+  'south sinai': 'جنوب سيناء', 'kafr el-sheikh': 'كفر الشيخ', matrouh: 'مطروح', luxor: 'الأقصر', qena: 'قنا',
+  'north sinai': 'شمال سيناء', sohag: 'سوهاج',
+};
+const looseArabic = (text: string) => text.replace(/[أإآا]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim();
+function normalizeGovernorate(value: string): string {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const exact = GOVERNORATES.find(item => item === raw);
+  if (exact) return exact;
+  const alias = GOVERNORATE_ALIASES[raw.toLowerCase().replace(/^el-|^al-/, '')];
+  if (alias) return alias;
+  const loose = looseArabic(raw);
+  // A name that is not one of the 27 is kept as typed: refusing the order over a spelling is worse than a stray row.
+  return GOVERNORATES.find(item => looseArabic(item) === loose) || raw.slice(0, 80);
+}
+
+// A number is only an Egyptian mobile if it starts like one: 20 then 10, 11, 12 or 15 and eight digits. The check used
+// to be a length, so +20 999… and +20 123… were accepted and the shop got orders it could never call back.
+function isEgyptMobile(normalized: string) {
+  return /^20(10|11|12|15)\d{8}$/.test(normalizeDigits(normalized));
+}
+// The caller's address, as the edge recorded it. Only cf-connecting-ip is read: x-forwarded-for is a header the
+// client writes, so a caller could send a different one per request and mint a fresh budget each time.
+function clientIp(c: any): string {
+  return c.req.header('cf-connecting-ip') || 'unknown';
+}
+
+// A setting that does not parse is the default, not "no limit": Number('abc') is NaN, and max(NaN) let an order carry
+// any number of lines.
+function maxOrderItems(env: Env): number {
+  const configured = Number(env.STORE_MAX_ORDER_ITEMS);
+  return Number.isInteger(configured) && configured >= 1 && configured <= 100 ? configured : 15;
+}
+
+// A device token is 32 random bytes in hex (branch-agent writes it), and it is also the per-device rate-limit key.
+// A value that is not token-shaped is ignored rather than counted: an invented key would add a map entry per request.
+const DEVICE_TOKEN = /^[A-Za-z0-9._:-]{6,128}$/;
+function deviceKey(c: any): string {
+  const raw = c.req.header('x-device-token') || c.req.query('deviceId') || '';
+  return DEVICE_TOKEN.test(raw) ? raw : '';
+}
+
 async function fetchAllRows<T = any>(queryFactory: () => any, pageSize = 1000, maximum = 50_000): Promise<T[]> {
   const rows: T[] = [];
   for (let offset = 0; offset < maximum; offset += pageSize) {
@@ -131,7 +198,10 @@ async function fetchAllRows<T = any>(queryFactory: () => any, pageSize = 1000, m
 }
 
 app.use('*', cors({
-  origin: (origin, c) => origin && ALLOWED_ORIGINS(c.env).includes(origin) ? origin : 'null',
+  // Only the sites the suite runs on are answered. An unknown origin used to be echoed as the string 'null', which is
+  // itself a real origin (any sandboxed iframe, any file:// page), so the API handed a stranger's page a pass it
+  // could read with. Nothing is sent back for an origin that is not on the list.
+  origin: (origin, c) => origin && ALLOWED_ORIGINS(c.env).includes(origin) ? origin : undefined,
   allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   allowHeaders: ['Content-Type', 'Authorization', 'X-Device-Token', 'Idempotency-Key'],
   exposeHeaders: ['X-Request-Id'],
@@ -177,8 +247,8 @@ app.use('*', async (c, next) => {
   // The counter is in memory inside this Worker instance and needs no storage binding.
   if (c.req.path.startsWith('/v1/')) {
     const limits = limitForPath(c.req.path);
-    const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown';
-    const device = c.req.header('x-device-token') || c.req.query('deviceId') || '';
+    const ip = clientIp(c);
+    const device = deviceKey(c);
     const ipOk = await hitRateLimit(`ip:${ip}:${c.req.path.split('/').slice(0, 4).join('/')}`, limits.perIp, limits.windowMs);
     const deviceOk = device ? await hitRateLimit(`dev:${device}:${c.req.path.split('/').slice(0, 4).join('/')}`, limits.perDevice, limits.windowMs) : true;
     if (!ipOk || !deviceOk) {
@@ -200,7 +270,9 @@ app.use('*', async (c, next) => {
   // catalogue is the slowest thing the store asks for and the one the customer waits on. A minute at the edge with five
   // minutes of stale-while-revalidate keeps the first paint fast, and the office's own save still purges it.
   const publicRead = c.req.method === 'GET' && ['/v1/store/catalog', '/v1/storefront/public'].includes(c.req.path);
-  c.header('Cache-Control', publicRead ? 'public, max-age=30, s-maxage=60, stale-while-revalidate=300' : 'no-store');
+  // No browser cache: the office's save purges the edge, but nothing can purge a copy already in a customer's browser,
+  // and a stale price on the card is a price the customer cannot buy at. The edge copy keeps the shop fast.
+  c.header('Cache-Control', publicRead ? 'public, max-age=0, s-maxage=60, stale-while-revalidate=300' : 'no-store');
   if (publicRead) c.header('CDN-Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
   if (isImageUpload(c.req.method, c.req.path, c.req.header('content-type'))) {
     return bodyLimit({ maxSize: bodyCapForRequest(c.req.method, c.req.path, c.req.header('content-type')),
@@ -388,16 +460,32 @@ app.delete('/v1/admin/models/:modelId', async c => {
   const modelId = c.req.param('modelId');
   const { data: model } = await auth.db.from('models').select('id,code,name').eq('id', modelId).eq('company_id', auth.profile.company_id).maybeSingle();
   if (!model) return c.json(jsonError('MODEL_NOT_FOUND', 404, 'المنتج غير موجود أو تم حذفه بالفعل.'), 404);
-  const { data: images } = await auth.db.from('model_images').select('id,storage_key').eq('model_id', modelId);
-  const { error: variantError } = await auth.db.from('variants').delete().eq('model_id', modelId);
-  if (variantError) {
+  const { data: images } = await auth.db.from('model_images').select('id,storage_key,alt,sort_order').eq('model_id', modelId);
+  // PostgREST cannot put two statements in one transaction, so a failure half way is undone here instead of left behind.
+  // The sizes and the pictures are read before they are deleted and written back if the product row refuses to go: a
+  // product that loses its sizes is invisible in the shop, unpriced in the cart and still listed in the console.
+  const { data: variantRows, error: variantReadError } = await auth.db.from('variants').select('*').eq('model_id', modelId);
+  if (variantReadError) return c.json(jsonError('DELETE_FAILED', 503, 'تعذر قراءة مقاسات المنتج. أعد المحاولة أو أبلغ مدير النظام.'), 503);
+  const archive = async (reason: string) => {
     await auth.db.from('models').update({ active: false, published: false, featured: false }).eq('id', modelId).eq('company_id', auth.profile.company_id);
-    await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'model.archived', entity: 'model', entity_id: modelId, after_data: { code: model.code, reason: 'linked_history' } });
+    await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'model.archived', entity: 'model', entity_id: modelId, after_data: { code: model.code, reason } });
     return c.json({ ok: true, archived: true, message: 'المنتج مرتبط بحركات مخزون أو مبيعات، فتمت أرشفته وإخفاؤه من المتجر بدل الحذف النهائي.' });
+  };
+  const { error: variantError } = await auth.db.from('variants').delete().eq('model_id', modelId);
+  if (variantError) return archive('linked_history');
+  const { error: imageError } = await auth.db.from('model_images').delete().eq('model_id', modelId);
+  if (imageError) {
+    if (variantRows?.length) await auth.db.from('variants').insert(variantRows);
+    return c.json(jsonError('DELETE_FAILED', 422, 'تعذر حذف المنتج. أعد المحاولة أو أبلغ مدير النظام.'), 422);
   }
-  await auth.db.from('model_images').delete().eq('model_id', modelId);
   const { error: modelError } = await auth.db.from('models').delete().eq('id', modelId).eq('company_id', auth.profile.company_id);
-  if (modelError) return c.json(jsonError('DELETE_FAILED', 422, 'تعذر حذف المنتج. أعد المحاولة أو أبلغ مدير النظام.'), 422);
+  if (modelError) {
+    // Put the product back exactly as it was, then archive it: the caller asked for it gone, and a half-deleted product
+    // is worse than one that is hidden.
+    if (variantRows?.length) await auth.db.from('variants').insert(variantRows);
+    if (images?.length) await auth.db.from('model_images').insert(images);
+    return archive('delete_refused');
+  }
   if (c.env.PRODUCT_MEDIA && Array.isArray(images)) {
     for (const image of images) {
       const key = String(image?.storage_key || '');
@@ -411,9 +499,39 @@ app.delete('/v1/admin/models/:modelId', async c => {
 // ---------------------------------------------------------------------------------------------
 // Product import: fetch a public product page, return a normalised DRAFT, then record provenance on finalize.
 // ---------------------------------------------------------------------------------------------
+// The URL check reads the name, not what the name resolves to: a public-looking host that answers 127.0.0.1 or
+// 169.254.169.254 would walk straight past it. Every hop is resolved through Cloudflare's DNS-over-HTTPS first, and a
+// name that answers with a private, loopback, link-local or carrier-grade address is refused before it is fetched.
+const PRIVATE_V4 = [/^0\./, /^10\./, /^127\./, /^169\.254\./, /^172\.(1[6-9]|2\d|3[01])\./, /^192\.168\./, /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, /^192\.0\.0\./, /^198\.(18|19)\./, /^22[3-9]\./, /^2[3-5]\d\./];
+function privateV6(address: string): boolean {
+  const value = address.toLowerCase();
+  if (value === '::' || value === '::1') return true;
+  if (/^f[cd][0-9a-f]{2}:/.test(value)) return true;
+  if (/^fe[89ab][0-9a-f]:/.test(value)) return true;
+  if (value.startsWith('::ffff:')) return PRIVATE_V4.some((pattern) => pattern.test(value.slice(7)));
+  return false;
+}
+async function assertPublicDns(url: URL): Promise<void> {
+  for (const type of ['A', 'AAAA'] as const) {
+    let answer: any;
+    try {
+      const response = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(url.hostname)}&type=${type}`, { headers: { accept: 'application/dns-json' }, signal: AbortSignal.timeout(4000) });
+      if (!response.ok) throw new Error('DNS_LOOKUP_FAILED');
+      answer = await response.json();
+    } catch { throw new Error('DNS_LOOKUP_FAILED'); }
+    const wanted = type === 'A' ? 1 : 28;
+    for (const record of (answer?.Answer || []) as any[]) {
+      if (Number(record?.type) !== wanted) continue;
+      const address = String(record?.data || '');
+      if (type === 'A' ? PRIVATE_V4.some((pattern) => pattern.test(address)) : privateV6(address)) throw new Error('PRIVATE_ADDRESS');
+    }
+  }
+}
+
 async function safeFetch(rawUrl: string, opts: { maxBytes: number; accept: string; timeoutMs?: number }) {
   let url = assertSafeImportUrl(rawUrl);
   for (let hop = 0; hop < 4; hop++) {
+    await assertPublicDns(url);
     const res = await fetch(url.toString(), { redirect: 'manual', headers: { Accept: opts.accept, 'User-Agent': 'BIGGEST-Product-Importer/1.0 (+admin initiated)' }, signal: AbortSignal.timeout(opts.timeoutMs ?? 8000) });
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get('location');
@@ -500,6 +618,7 @@ app.post('/v1/admin/import/finalize', async c => {
     try {
       assertSafeImportUrl(imageUrl);
       if (input.imagesMode === 'link') {
+        if (!linkedImageAllowed(c.env, assertSafeImportUrl(imageUrl))) throw new Error('LINK_HOST_NOT_ALLOWED');
         const { error } = await auth.db.from('model_images').insert({ model_id: input.modelId, storage_key: imageUrl, alt: String(model.name).slice(0, 160), sort_order: order++, origin: 'external_link', source_url: imageUrl });
         if (error) throw error; stored.push(imageUrl); continue;
       }
@@ -706,11 +825,15 @@ app.post('/v1/admin/storefront/purge', async c => {
   return c.json({ ok: true, purged }, 200);
 });
 
+const MEDIA_SCOPES = ['brand', 'homepage', 'seo', 'catalog', 'branches'];
+
 app.post('/v1/admin/storefront/media', async c => {
   const body = (await c.req.parseBody().catch(() => ({}))) as Record<string, string | File>;
   const file = body.file;
   const settingKey = String(body.settingKey || '');
-  if (!['brand', 'homepage', 'seo'].includes(settingKey)) return c.json(jsonError('INVALID_MEDIA_SCOPE', 400), 400);
+  // 'catalog' and 'branches' are the scopes the console uploads category covers and branch photos under; they were
+  // missing from this list, so those two uploads were refused with INVALID_MEDIA_SCOPE every time.
+  if (!MEDIA_SCOPES.includes(settingKey)) return c.json(jsonError('INVALID_MEDIA_SCOPE', 400), 400);
   const auth = await authorizedStorefrontEditor(c, settingKey);
   if ('error' in auth) return authFailure(c, auth.error);
   const publicBase = publicMediaBase(c.env.R2_PUBLIC_URL);
@@ -738,6 +861,40 @@ app.post('/v1/admin/storefront/media', async c => {
   } catch (error) {
     logMediaFailure(c, 'storefront_upload', error);
     return c.json(jsonError('STOREFRONT_MEDIA_UPLOAD_FAILED', 503, 'تعذر رفع الصورة إلى التخزين. حاول مرة أخرى.'), 503);
+  }
+});
+
+// Removing a storefront picture that was replaced. The object lives in the bucket under
+// <company>/storefront/<scope>/<name>, so the key itself says which company and which permission it belongs to: a key
+// from another company, another prefix or a traversing name is refused before the bucket is touched, and a picture the
+// console still points at is refused too, because deleting it would blank the shop rather than tidy it.
+app.delete('/v1/admin/storefront/media', async c => {
+  const key = String(c.req.query('key') || '').trim();
+  const match = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/storefront\/([a-z_]+)\/([A-Za-z0-9-]{8,64})\.(jpg|png|webp)$/.exec(key);
+  if (!match) return c.json(jsonError('INVALID_MEDIA_KEY', 400, 'مفتاح الصورة غير صالح.'), 400);
+  const [, companyId, scope] = match;
+  if (!MEDIA_SCOPES.includes(scope)) return c.json(jsonError('INVALID_MEDIA_KEY', 400, 'مفتاح الصورة غير صالح.'), 400);
+  const auth = await authorizedStorefrontEditor(c, scope);
+  if ('error' in auth) return authFailure(c, auth.error);
+  if (companyId !== auth.profile.company_id) return c.json(jsonError('FORBIDDEN', 403, 'هذه الصورة ليست من صور متجرك.'), 403);
+  if (!c.env.PRODUCT_MEDIA) return c.json(jsonError('STOREFRONT_MEDIA_NOT_CONFIGURED', 503, 'تخزين صور المتجر غير مهيأ.'), 503);
+  const publicBase = publicMediaBase(c.env.R2_PUBLIC_URL);
+  const url = publicBase ? `${publicBase}/${key}` : '';
+  const [{ data: categories }, { data: settings }] = await Promise.all([
+    auth.db.from('categories').select('id,cover_image_url').eq('company_id', auth.profile.company_id).eq('cover_image_url', url).limit(1),
+    auth.db.from('storefront_settings').select('setting_key,value').eq('company_id', auth.profile.company_id),
+  ]);
+  const usedBySetting = (settings || []).find(row => JSON.stringify(row.value || {}).includes(key));
+  if ((categories || []).length || usedBySetting) {
+    return c.json(jsonError('MEDIA_IN_USE', 409, 'الصورة لسه مستخدمة في المتجر. استبدلها في مكانها الأول ثم احذفها.'), 409);
+  }
+  try {
+    await c.env.PRODUCT_MEDIA.delete(key);
+    await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'storefront.media_deleted', entity: 'storefront_media', entity_id: key, before_data: { storageKey: key, scope } });
+    return c.json({ ok: true, deleted: true, storageKey: key });
+  } catch (error) {
+    logMediaFailure(c, 'storefront_media_delete', error);
+    return c.json(jsonError('STOREFRONT_MEDIA_DELETE_FAILED', 503, 'تعذر حذف الصورة من التخزين. حاول مرة أخرى.'), 503);
   }
 });
 
@@ -909,12 +1066,17 @@ app.get('/v1/admin/staff/accounts', async c => {
     .eq('company_id', auth.profile.company_id)
     .order('full_name');
   if (listError) return c.json(jsonError('STAFF_LIST_FAILED', 422, listError.message), 422);
+  // One read per account this company owns. The screen used to page through every login in the project - up to 5,000
+  // users, most of them belonging to somebody else - every time an admin opened it.
   const auth_users = new Map<string, { email: string; confirmed: string | null; lastSignIn: string | null }>();
-  for (let page = 1; page <= 25; page += 1) {
-    const { data, error: pageError } = await auth.db.auth.admin.listUsers({ page, perPage: 200 });
-    if (pageError) break;
-    for (const u of data.users) auth_users.set(u.id, { email: u.email || '', confirmed: u.email_confirmed_at || null, lastSignIn: u.last_sign_in_at || null });
-    if (data.users.length < 200) break;
+  const wanted = (profiles || []).slice(0, 500).map(p => p.id);
+  for (let i = 0; i < wanted.length; i += 10) {
+    const batch = wanted.slice(i, i + 10);
+    const answers = await Promise.all(batch.map(async id => {
+      const { data, error } = await auth.db.auth.admin.getUserById(id);
+      return [id, error || !data?.user ? null : { email: data.user.email || '', confirmed: data.user.email_confirmed_at || null, lastSignIn: data.user.last_sign_in_at || null }] as const;
+    }));
+    for (const [id, value] of answers) if (value) auth_users.set(id, value);
   }
   const rows = (profiles || [])
     .filter(p => (auth.profile.role === 'super_admin' || p.role !== 'server_operator')
@@ -1372,22 +1534,12 @@ app.get('/v1/store/availability', async c => {
   let db: ReturnType<typeof dbFor>;
   try { db = dbFor(c.env); } catch { return c.json(jsonError('SUPABASE_NOT_CONFIGURED', 503, 'SUPABASE_URL أو المفتاح السري غير مضبوط في .dev.vars.'), 503); }
   const companyId = company.id;
-  const { data: policy, error: policyError } = await db.from('inventory_policy')
-    .select('mode,included_locations,safety_stock').eq('company_id', companyId).maybeSingle();
-  if (policyError || !policy) return c.json(jsonError('INVENTORY_POLICY_NOT_CONFIGURED', 503, 'سياسة مخزون المتجر غير مهيأة.'), 503);
-  let locationIds: string[] = [];
-  let locationQuery = db.from('locations').select('id').eq('company_id', companyId).eq('active', true);
-  if (policy.mode === 1) locationQuery = locationQuery.eq('kind', 'main_warehouse');
-  if (policy.mode === 2) locationQuery = locationQuery.in('id', (policy.included_locations || []).filter((id: unknown) => typeof id === 'string'));
-  if (policy.mode === 5) locationQuery = locationQuery.eq('kind', 'branch');
-  if (policy.mode === 4) {
-    const selected = c.env.STORE_LOCATION_ID || policy.included_locations?.[0];
-    if (!selected) return c.json(jsonError('STORE_LOCATION_NOT_CONFIGURED', 503, 'لم يتم تحديد الموقع الذي يمد المتجر بالمخزون.'), 503);
-    locationQuery = locationQuery.eq('id', selected);
-  }
-  const { data: locations, error: locationsError } = await locationQuery;
-  if (locationsError) return c.json(jsonError('INVENTORY_LOCATIONS_UNAVAILABLE', 503, 'تعذر التحقق من مواقع المخزون.'), 503);
-  locationIds = [...new Set((locations || []).map((location: any) => location.id))];
+  // The same rule the catalogue uses for "what the shop sells": one copy of it, so a mode added there is answered
+  // here too instead of quietly disagreeing.
+  const scope = await resolveStoreScope(db, companyId, c.env);
+  if ('error' in scope) return c.json(jsonError(scope.error.code, scope.error.status as any, scope.error.message), scope.error.status as any);
+  const policy = scope.policy;
+  const locationIds = scope.locationIds;
   if (!locationIds.length) return c.json(jsonError('INVENTORY_LOCATIONS_NOT_CONFIGURED', 503, 'لا توجد مواقع مخزون نشطة مرتبطة بسياسة المتجر.'), 503);
   const { data: balances, error: balancesError } = await db.from('stock_balances')
     .select('variant_id,available_quantity').eq('company_id', companyId)
@@ -1399,7 +1551,7 @@ app.get('/v1/store/availability', async c => {
 });
 
 app.post('/v1/store/orders', async c => {
-  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const ip = clientIp(c);
   if (!(await hitRateLimit(`store:${ip}`, 5, 60_000))) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. برجاء الانتظار قليلًا.'), 429);
   const idempotencyKey = c.req.header('Idempotency-Key');
   if (!idempotencyKey || !/^[0-9a-f-]{36}$/i.test(idempotencyKey)) return c.json(jsonError('IDEMPOTENCY_KEY_REQUIRED', 400), 400);
@@ -1407,14 +1559,14 @@ app.post('/v1/store/orders', async c => {
   if ('error' in orderCompany) return c.json(jsonError(orderCompany.error, 503, orderCompany.message), 503);
   const schema = z.object({
     customer: z.object({ name: z.string().trim().min(2).max(100), phone: z.string().min(8).max(30), address: z.string().trim().min(5).max(500), governorate: z.string().max(80).optional().default('') }),
-    items: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(10), priceMinor: z.number().int().nonnegative().optional() })).min(1).max(Number(c.env.STORE_MAX_ORDER_ITEMS || 15)),
+    items: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(10), priceMinor: z.number().int().nonnegative().optional() })).min(1).max(maxOrderItems(c.env)),
     source: z.string().max(80).optional().default('direct'), campaign: z.string().max(120).optional(), website: z.string().max(0).optional(),
   }).strict();
   const parsed = schema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json(jsonError('INVALID_ORDER', 400, 'راجع بيانات الطلب والكميات.'), 400);
   if (parsed.data.website) return c.json(jsonError('ORDER_REJECTED', 400), 400);
   const phone = normalizeEgyptPhone(parsed.data.customer.phone);
-  if (normalizeDigits(phone).length < 11 || normalizeDigits(phone).length > 13) return c.json(jsonError('INVALID_PHONE', 400, 'رقم الهاتف غير صحيح.'), 400);
+  if (!isEgyptMobile(phone)) return c.json(jsonError('INVALID_PHONE', 400, 'رقم الهاتف غير صحيح.'), 400);
   const db = dbFor(c.env);
   const items = parsed.data.items.map(item => ({ variantId: item.variantId, quantity: item.quantity }));
   // The price the customer was shown, per line. create_store_order compares it with the catalogue row it is about to
@@ -1427,7 +1579,7 @@ app.post('/v1/store/orders', async c => {
     p_customer_name: parsed.data.customer.name,
     p_phone_normalized: phone,
     p_address: parsed.data.customer.address,
-    p_governorate: parsed.data.customer.governorate,
+    p_governorate: normalizeGovernorate(parsed.data.customer.governorate),
     p_items: items,
     p_idempotency_key: idempotencyKey,
     p_source: parsed.data.source,
@@ -1484,10 +1636,11 @@ app.post('/v1/store/orders', async c => {
   return c.json({ ok: true, orderId: order.id, orderNo: order.order_no, totalMinor: Number(order.total_minor), status: order.status, whatsappUrl }, 201);
 });
 
-// Guest order tracking: possession of both the order number and the normalized
-// customer phone is required. The endpoint returns no address or other PII.
+// Guest order tracking: possession of both the order number and the normalized customer phone is required, and the
+// answer carries no address or other PII. This is the only implementation: the storefront kept a second copy of the
+// same reads in a Next route, which needed the Supabase secret on a second host and drifted from this one.
 app.post('/v1/store/order-status', async c => {
-  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const ip = clientIp(c);
   if (!(await hitRateLimit(`order-track:${ip}`, 8, 60_000))) return c.json(jsonError('RATE_LIMITED', 429, 'محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.'), 429);
   const trackCompany = await resolveStoreCompany(c.env);
   if ('error' in trackCompany) return c.json(jsonError(trackCompany.error, 503, trackCompany.message), 503);
@@ -1495,17 +1648,52 @@ app.post('/v1/store/order-status', async c => {
   const parsed = schema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json(jsonError('INVALID_TRACKING_REQUEST', 400, 'أدخل رقم الطلب ورقم الموبايل بشكل صحيح.'), 400);
   const phone = normalizeEgyptPhone(parsed.data.phone);
-  if (normalizeDigits(phone).length < 11 || normalizeDigits(phone).length > 13) return c.json(jsonError('INVALID_PHONE', 400, 'رقم الموبايل غير صحيح.'), 400);
+  if (!isEgyptMobile(phone)) return c.json(jsonError('INVALID_PHONE', 400, 'رقم الموبايل غير صحيح.'), 400);
   const db = dbFor(c.env);
   const { data, error } = await db.from('online_orders')
-    .select('id,order_no,status,total_minor,created_at,reserved_until,customers!inner(phone_normalized)')
+    .select('id,order_no,status,payment_status,shipping_status,total_minor,created_at,reserved_until,customers!inner(phone_normalized)')
     .eq('company_id', trackCompany.id)
     .eq('order_no', parsed.data.orderNo.trim().toUpperCase())
     .eq('customers.phone_normalized', phone)
     .maybeSingle();
   if (error) return c.json(jsonError('TRACKING_UNAVAILABLE', 503, 'تعذر الوصول إلى بيانات الطلب الآن.'), 503);
   if (!data) return c.json(jsonError('ORDER_NOT_FOUND', 404, 'لم يتم العثور على طلب يطابق رقم الطلب ورقم الموبايل.'), 404);
-  return c.json({ ok: true, orderNo: data.order_no, status: data.status, totalMinor: Number(data.total_minor), createdAt: data.created_at, reservedUntil: data.reserved_until });
+  // The lines the customer ordered, and whether the shop is still holding them: the pieces go back on sale the moment a
+  // hold lapses, so a customer looking at «قيد الانتظار» with no word about it is the call this answer is here to stop.
+  const [linesResult, holdsResult] = await Promise.all([
+    db.from('online_order_lines').select('quantity,unit_price_minor,variants(size,color_name,sku,models(name,code))').eq('order_id', data.id),
+    db.from('stock_reservations').select('expires_at,quantity').eq('order_id', data.id).eq('status', 'active'),
+  ]);
+  if (linesResult.error) console.error('[tracking] lines unavailable', linesResult.error.message);
+  const items = ((linesResult.data || []) as any[]).map(line => ({
+    name: line.variants?.models?.name || 'قطعة',
+    code: line.variants?.models?.code || line.variants?.sku || '',
+    color: line.variants?.color_name || '',
+    size: line.variants?.size || '',
+    quantity: Number(line.quantity || 0),
+    unitPriceMinor: Number(line.unit_price_minor || 0),
+  }));
+  // A hold stored as 'infinity' parses to an invalid date, which would have read as "no hold" for every order.
+  const liveHolds = ((holdsResult.data || []) as any[]).filter(hold => {
+    const raw = String(hold?.expires_at ?? '');
+    if (raw.startsWith('infinity') || raw.startsWith('9999')) return true;
+    const at = new Date(raw).getTime();
+    return Number.isFinite(at) ? at > Date.now() : true;
+  });
+  const waiting = ['pending', 'confirmed', 'preparing'].includes(String(data.status));
+  return c.json({
+    ok: true,
+    orderNo: data.order_no,
+    status: data.status,
+    paymentStatus: data.payment_status,
+    shippingStatus: data.shipping_status,
+    totalMinor: Number(data.total_minor),
+    createdAt: data.created_at,
+    reservedUntil: data.reserved_until,
+    hold: !waiting ? 'none' : liveHolds.length ? 'live' : 'ended',
+    needsReReserve: waiting && liveHolds.length === 0,
+    items,
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1809,9 +1997,11 @@ const scheduled = async (_event: unknown, env: Env): Promise<void> => {
   const db = dbFor(env);
   const expiry = await db.rpc('expire_store_visit_events');
   if (expiry.error) console.error('store insight retention failed', expiry.error.code);
-  const { data: companies, error } = await db.from('branches').select('company_id').eq('active', true);
+  // The companies are read from companies, not from branches: a company whose branches are all closed still has held
+  // returns to give up on, and reading branches skipped it entirely.
+  const { data: companies, error } = await db.from('companies').select('id');
   if (error) { console.error('held-return expiry: cannot read companies', error.message); return; }
-  const ids = Array.from(new Set((companies ?? []).map((r: { company_id: string }) => r.company_id)));
+  const ids = Array.from(new Set((companies ?? []).map((r: { id: string }) => r.id)));
   for (const company of ids) {
     const { data, error: rpcError } = await db.rpc('expire_held_returns_for', { p_company: company });
     if (rpcError) console.error('held-return expiry failed', company, rpcError.message);

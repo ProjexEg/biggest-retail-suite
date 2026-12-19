@@ -5,6 +5,31 @@ import { NextResponse, type NextRequest } from 'next/server';
 // their own hash-based policy written at build time; the home page is ISR, so its document is cached and
 // a per-request nonce could never match it, which is why it is deliberately left out of both.
 export function middleware(request: NextRequest) {
+  const devEvalHome = process.env.NODE_ENV === 'production' ? '' : " 'unsafe-eval'";
+  // The home page is the one document a nonce cannot protect. It is regenerated in the background, and its HTML carries
+  // an inline flight script whose content (and a cache token inside it) changes with every render, so neither a hash
+  // taken at build time nor a nonce issued per request can ever match it. It gets its own policy instead: scripts stay
+  // limited to this origin and the one third party the shop loads, which stops an injected external script, and the
+  // inline allowance is the price of keeping the page cached.
+  if (request.nextUrl.pathname === '/') {
+    const homeCsp = [
+      "default-src 'self'",
+      `script-src 'self' 'unsafe-inline' https://connect.facebook.net${devEvalHome}`,
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      `img-src 'self' data: blob: https://pub-d2261e5d24b44836b200c522409791d7.r2.dev ${process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://xegpvzfdrcreufgkuzzg.supabase.co'}`,
+      "font-src 'self' data: https://fonts.gstatic.com",
+      `connect-src 'self' ${process.env.NEXT_PUBLIC_API_URL || 'https://retail-suite-api.biggest.workers.dev'} ${process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://xegpvzfdrcreufgkuzzg.supabase.co'} https://www.facebook.com https://connect.facebook.net`,
+      "frame-src https://www.facebook.com",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'self'",
+      'upgrade-insecure-requests',
+    ].join('; ');
+    const home = NextResponse.next();
+    home.headers.set('content-security-policy', homeCsp);
+    return home;
+  }
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const api = process.env.NEXT_PUBLIC_API_URL || 'https://retail-suite-api.biggest.workers.dev';
   const supabase = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://xegpvzfdrcreufgkuzzg.supabase.co';
@@ -38,8 +63,11 @@ export const config = {
   // /collections itself is prerendered and carries build-time hashes; only its sub-pages are dynamic, so
   // the nonce policy must not be attached to the index (two policies would fight and block the chunks).
   // The dynamic store routes plus the eight light pages that render per request for the nonce.
+  // /offers, /collections and /checkout render per request like the rest of these, and they were the only dynamic
+  // pages left out: they answered with no Content-Security-Policy at all.
   matcher: [
-    '/shop/:path*', '/products/:path*', '/search/:path*', '/collections/:slug+',
+    '/', '/shop/:path*', '/products/:path*', '/search/:path*', '/collections', '/collections/:slug+',
+    '/offers', '/checkout',
     '/about', '/contact', '/size-guide', '/cart', '/branches', '/shipping-returns', '/account', '/wishlist',
   ],
 };

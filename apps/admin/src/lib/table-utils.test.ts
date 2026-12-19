@@ -36,6 +36,8 @@ test('a pasted row is cut to a search term, not carried into the query', () => {
   const term = safeSearch(pasted);
   assert.ok(term.length <= 80, 'the term is cut at eighty characters');
   assert.ok(term.startsWith('SKU-0001 منتج رقم 1'));
+});
+
 test('a wildcard or a quote in the typed term cannot widen or end the filter', () => {
   assert.equal(safeSearch('هودي_قطن'), 'هودي قطن');
   assert.equal(safeSearch('say "hi"'), 'say hi');

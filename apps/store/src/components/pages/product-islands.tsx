@@ -3,7 +3,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Heart, Minus, Plus } from 'lucide-react';
-import { useCatalog } from '@/lib/use-catalog';
+import { getPublicApiBase } from '@/lib/store-env';
 import { money, moneyNumber, currencyLabelOf, discountPercent, savingMinor, formatNumber } from '@/lib/catalog';
 import styles from '@/components/offers.module.css';
 import { useStore } from '@/components/store-provider';
@@ -20,10 +20,36 @@ export function ProductMedia({ images, name, badge }: { images: string[]; name: 
 }
 
 // Everything that changes with the chosen colour, size or quantity. It keeps the live availability
-// refresh the page always had: the catalog is re-read once on mount, for this product only.
+// refresh the page always had, but asks only about this product's own sizes: the page used to download the
+// whole catalogue in the browser to re-read one piece. /v1/store/availability answers for up to twenty
+// variants a call, so a product with more sizes is asked about in as many calls as it needs.
 export function ProductBuyBox({ product, live: initialLive }: { product: Product; live: boolean }) {
-  const { products, live } = useCatalog({ products: [product], categories: [], live: initialLive });
-  const fresh = products.find(p => p.id === product.id) || product;
+  const [fresh, setFresh] = useState<Product>(product);
+  const [live, setLive] = useState(initialLive);
+  useEffect(() => {
+    const base = getPublicApiBase();
+    const ids = (product.variants || []).map(variant => variant.id).filter(Boolean);
+    if (!base || !ids.length) return;
+    const controller = new AbortController();
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 20) chunks.push(ids.slice(i, i + 20));
+    Promise.all(chunks.map(chunk => fetch(`${base}/v1/store/availability?variant=${chunk.join(',')}`, {
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
+      headers: { accept: 'application/json' },
+    }).then(async response => {
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !Array.isArray(body.items)) throw new Error(`AVAILABILITY_HTTP_${response.status}`);
+      return body.items as { variantId: string; available: number }[];
+    })))
+      .then(groups => {
+        const stock = new Map<string, number>();
+        for (const items of groups) for (const item of items) stock.set(item.variantId, Number(item.available) || 0);
+        setFresh(previous => ({ ...previous, variants: (previous.variants || []).map(variant => stock.has(variant.id) ? { ...variant, available: stock.get(variant.id) } : variant) }));
+        setLive(true);
+      })
+      .catch(reason => { if (!controller.signal.aborted) { console.error('[store] availability unavailable', reason); setLive(false); } });
+    return () => controller.abort();
+  }, [product.id]);
   const variants = fresh.variants || [];
   const [variantId, setVariantId] = useState('');
   const [quantity, setQuantity] = useState(1);
@@ -51,7 +77,7 @@ export function ProductBuyBox({ product, live: initialLive }: { product: Product
     const s = String(size || '').trim().toUpperCase();
     const xl = /^(\d*)XL$/.exec(s);
     if (xl) return 100 + (xl[1] ? Number(xl[1]) : 1);
-    const letter: Record<string, number> = { 'XXS': 90, 'XS': 91, 'S': 92, 'M': 93, 'L': 94 };
+    const letter: Record<string, number> = { 'XXS': 90, 'XS': 91, 'S': 92, 'M': 93, 'L': 94, 'XXL': 102, 'XXXL': 103, 'XXXXL': 104 };
     if (s in letter) return letter[s];
     const n = Number(s);
     if (!Number.isNaN(n) && s !== '') return n;

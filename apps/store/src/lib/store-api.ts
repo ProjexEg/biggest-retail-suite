@@ -19,10 +19,15 @@ async function loadPublicData(path: string) {
 
 // A listing page asks the API for the page it shows: the first paint must not carry the whole catalogue.
 // Product lookup still uses the full catalogue, because it has to find any piece by slug.
-export async function getServerStoreData(slice?: { page: number; size: number }, filters?: { category?: string; fit?: string; color?: string; q?: string; offers?: boolean; sort?: string }): Promise<{ products: Product[]; categories: StoreCategory[]; config: StorefrontConfig; branches: StoreBranch[]; returnsWindowDays: number; live: boolean; total?: number; pages?: number }> {
+export async function getServerStoreData(slice?: { page: number; size: number; newOnly?: boolean; category?: string }, filters?: { category?: string; fit?: string; color?: string; q?: string; offers?: boolean; sort?: string }): Promise<{ products: Product[]; categories: StoreCategory[]; config: StorefrontConfig; branches: StoreBranch[]; returnsWindowDays: number; live: boolean; total?: number; pages?: number }> {
   void releaseExpiredReservations();
   const params = new URLSearchParams();
   if (slice) { params.set('page', String(slice.page)); params.set('size', String(slice.size)); }
+  // "وصل حديثًا" is a filtered view of the same catalogue, so the API filters it: a page-one slice of everything is
+  // the wrong list for it, and the count it prints before the browser catches up is wrong with it. A category asked
+  // for in the slice is the same request as one asked for in the filters.
+  if (slice?.newOnly) params.set('new', '1');
+  if (slice?.category) params.set('category', slice.category);
   if (filters?.category) params.set('category', filters.category);
   if (filters?.fit) params.set('fit', filters.fit);
   if (filters?.color) params.set('color', filters.color);
