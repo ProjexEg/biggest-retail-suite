@@ -1,0 +1,212 @@
+-- 0271: a return is one document — the branch's hours, the branch's own invoice, the paid share, and the same
+-- answer for the same request.
+--
+-- What happened, in plain words: 0235 rewrote post_sale_return from a base older than 0152, and in doing so it
+-- dropped four guards that had been added on top of that base:
+--   * 0156's branch working hours (OUTSIDE_BRANCH_HOURS) — a return could be rung outside the window the admin set;
+--   * 0082/0156's branch ownership (FORBIDDEN_BRANCH) — a branch account could return another branch's invoice;
+--   * 0078/0080's per-line refund and idempotency — 0235 refunded `sum(unit_price_minor)` of the variant times the
+--     quantity, so a variant on two lines refunded more than was paid, and a repeated request with the same document
+--     number was refused instead of answered with the return that already exists.
+-- It also lost the return-window check inside the function (0190 still catches it with a trigger on public.returns,
+-- but a database that has the sales_returns family writes there and the trigger never fires).
+--
+-- This migration is the union, not a choice: 0156's guards and refund arithmetic, plus what 0235 got right —
+-- the sold-and-not-yet-returned check (RETURN_EXCEEDS_SOLD), the refund booked into the branch cashbox, the
+-- console's own branch location, and support for both return table families on a database that has them.
+--
+-- Money rules, stated plainly:
+--   * the refund is the share the customer actually paid for the returned units: the invoice's own line prices,
+--     scaled by paid_minor / gross, taken from the front of the invoice lines, and capped by the money still paid;
+--   * a refund with no active cashbox is refused (CASHBOX_NOT_CONFIGURED) rather than posted with the money
+--     unrecorded — the same rule 0114 applies to a refund that arrives from the till;
+--   * the same document number twice answers with the same return (a retry, a reload, a double click), and a number
+--     that belongs to another return is refused with RETURN_DOCUMENT_NO_EXISTS.
+--
+-- The error codes stay the ones the live body answers with (SALE_NOT_FOUND, SALE_IS_VOID, SHIFT_REQUIRED,
+-- RETURN_EXCEEDS_SOLD, VARIANT_NOT_ON_SALE, INVALID_QUANTITY), so nothing that reads them has to change.
+--
+-- Safe to run more than once: one create or replace, no table is altered, and the sales_returns family is only
+-- touched when the database has it.
+
+create or replace function public.post_sale_return(p_sale uuid, p_document_no text default null, p_reason text default null, p_lines jsonb default null)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+declare
+  s public.sales%rowtype;
+  c uuid := public.current_company_id();
+  rid uuid;
+  ln record;
+  ln_sale record;
+  sold int;
+  returned int;
+  refund bigint := 0;
+  location_id uuid;
+  v_doc text;
+  v_box uuid;
+  v_gross bigint;
+  v_ratio numeric;
+  v_taken int;
+  v_avail int;
+  v_use int;
+  v_skip int;
+  v_line_refund numeric;
+  v_refund_line bigint;
+  v_existing uuid;
+  v_refunded bigint;
+  v_paid_left bigint;
+  v_has_sales_returns boolean := to_regclass('public.sales_returns') is not null
+                             and to_regclass('public.sales_return_lines') is not null;
+begin
+  if c is null then raise exception 'FORBIDDEN'; end if;
+  -- The permission gate comes before the sale is read: otherwise a caller with no right to return anything could
+  -- tell a real sale id from a fake one by the error he gets, and would lock a row he cannot touch.
+  if not public.has_permission('sales.return') then raise exception 'FORBIDDEN'; end if;
+  select * into s from public.sales where id = p_sale and company_id = c for update;
+  if not found then raise exception 'SALE_NOT_FOUND'; end if;
+  -- A voided invoice is not revenue and its goods are already back on the shelf.
+  if s.status = 'void' then raise exception 'SALE_IS_VOID'; end if;
+  -- The company's return window, which sits on the settings screen.
+  if s.occurred_at < now() - make_interval(days => greatest(0, public.setting_number('returns.window_days', 14)::int)) then
+    raise exception 'RETURN_WINDOW_EXPIRED';
+  end if;
+  -- A branch account returns its own branch's invoices; the office returns any. The role is read through coalesce
+  -- because a signed-in account with no active profile has a null role, and `null not in (...)` is null, not true:
+  -- without this the guard would let exactly the account it must stop through (0222's rule, test 74 checks it).
+  if s.branch_id is distinct from (select branch_id from public.profiles where id = auth.uid())
+     and coalesce(public.current_app_role()::text,'') not in ('super_admin','admin') then
+    raise exception 'FORBIDDEN_BRANCH';
+  end if;
+  -- A refund takes money out of a drawer. The guard is the branch's own working window when the admin set one; a
+  -- branch with no window keeps the older rule and needs an open shift, so nothing opens silently for a branch
+  -- nobody configured. The clock is Cairo's, not the server's.
+  if s.paid_minor > 0 then
+    if exists (select 1 from public.branches b
+                where b.id = s.branch_id and b.shift_start_time is not null and b.shift_end_time is not null) then
+      if not exists (
+        select 1 from public.branches b
+        where b.id = s.branch_id
+          and (case when b.shift_start_time <= b.shift_end_time
+                    then (now() at time zone 'Africa/Cairo')::time between b.shift_start_time and b.shift_end_time
+                    else ((now() at time zone 'Africa/Cairo')::time >= b.shift_start_time
+                       or (now() at time zone 'Africa/Cairo')::time <= b.shift_end_time)
+               end)
+      ) then
+        raise exception 'OUTSIDE_BRANCH_HOURS';
+      end if;
+    elsif not exists (select 1 from public.cash_shifts cs
+                       where cs.branch_id = s.branch_id and cs.closed_at is null) then
+      raise exception 'SHIFT_REQUIRED';
+    end if;
+  end if;
+  -- The same request sent twice must not post a second return: the number the caller minted identifies the request.
+  if nullif(btrim(coalesce(p_document_no,'')),'') is not null then
+    select r.id into v_existing from public.returns r
+     where r.branch_id = s.branch_id and r.document_no = upper(btrim(p_document_no));
+    if v_existing is not null then
+      if exists (select 1 from public.returns r where r.id = v_existing and r.original_sale_id = p_sale) then
+        return v_existing;
+      end if;
+      raise exception 'RETURN_DOCUMENT_NO_EXISTS';
+    end if;
+    if v_has_sales_returns then
+      execute 'select sr.id from public.sales_returns sr where sr.branch_id = $1 and sr.document_no = $2'
+        into v_existing using s.branch_id, upper(btrim(p_document_no));
+      if v_existing is not null then
+        execute 'select count(*) from public.sales_returns sr where sr.id = $1 and sr.sale_id = $2'
+          into v_use using v_existing, p_sale;
+        if v_use > 0 then return v_existing; end if;
+        raise exception 'RETURN_DOCUMENT_NO_EXISTS';
+      end if;
+    end if;
+  end if;
+  v_doc := coalesce(nullif(upper(btrim(coalesce(p_document_no,''))),''), public.next_document_no('RETURN'));
+  location_id := public.console_branch_location(s.branch_id);
+  if location_id is null then raise exception 'BRANCH_LOCATION_MISSING'; end if;
+  if v_has_sales_returns then
+    execute 'insert into public.sales_returns(company_id, sale_id, branch_id, document_no, reason, created_by)
+             values ($1,$2,$3,$4,$5,$6) returning id'
+      into rid using c, s.id, s.branch_id, v_doc, coalesce(p_reason,''), auth.uid();
+  else
+    insert into public.returns(original_sale_id, branch_id, document_no, reason)
+    values (s.id, s.branch_id, v_doc, coalesce(p_reason,''))
+    returning id into rid;
+  end if;
+  -- Money already paid back on this sale, and what is left of the money the customer actually handed over.
+  select coalesce(sum(rl.refund_minor),0) into v_refunded
+    from public.return_lines rl join public.returns r on r.id = rl.return_id
+   where r.original_sale_id = p_sale;
+  v_paid_left := greatest(s.paid_minor - v_refunded, 0);
+  select coalesce(sum(l.quantity * l.unit_price_minor),0) into v_gross
+    from public.sale_lines l where l.sale_id = p_sale;
+  -- Never more than the line's own value: a sale that collected more than its lines (a tip, a rounding) must not
+  -- turn that extra into a refund for goods coming back.
+  v_ratio := case when v_gross > 0 then least(1::numeric, s.paid_minor::numeric / v_gross) else 1 end;
+  for ln in select (x->>'variantId')::uuid variant_id, (x->>'quantity')::int quantity
+              from jsonb_array_elements(coalesce(p_lines,'[]'::jsonb)) x loop
+    if ln.variant_id is null or ln.quantity is null or ln.quantity < 1 then
+      raise exception 'INVALID_QUANTITY';
+    end if;
+    select coalesce(sum(quantity),0) into sold
+      from public.sale_lines where sale_id = p_sale and variant_id = ln.variant_id;
+    if sold = 0 then raise exception 'VARIANT_NOT_ON_SALE'; end if;
+    -- Units already returned, from whichever return table family this database has.
+    select coalesce(sum(rq.quantity),0) into returned
+      from public.returned_qty_for_sale(p_sale) rq where rq.variant_id = ln.variant_id;
+    if returned + ln.quantity > sold then raise exception 'RETURN_EXCEEDS_SOLD'; end if;
+    -- Units are taken from the sale's own lines in order, so a variant sold twice on one invoice at two prices
+    -- refunds each unit at the price of the line it came from. `returned` units are already consumed from the front.
+    v_taken := 0;
+    v_line_refund := 0::numeric;
+    v_skip := returned;
+    for ln_sale in select l.id, l.quantity, l.unit_price_minor from public.sale_lines l
+                   where l.sale_id = p_sale and l.variant_id = ln.variant_id order by l.id loop
+      exit when v_taken >= ln.quantity;
+      v_avail := greatest(ln_sale.quantity - least(v_skip, ln_sale.quantity), 0);
+      v_skip := greatest(v_skip - ln_sale.quantity, 0);
+      v_use := least(v_avail, ln.quantity - v_taken);
+      if v_use > 0 then
+        v_line_refund := v_line_refund + (v_use::numeric * ln_sale.unit_price_minor);
+        v_taken := v_taken + v_use;
+      end if;
+    end loop;
+    if v_taken < ln.quantity then raise exception 'RETURN_EXCEEDS_SOLD'; end if;
+    -- Never more than what is left of the collected money on this sale.
+    v_refund_line := least(round(v_line_refund * v_ratio)::bigint, v_paid_left);
+    v_paid_left := v_paid_left - v_refund_line;
+    refund := refund + v_refund_line;
+    if v_has_sales_returns then
+      execute 'insert into public.sales_return_lines(return_id, variant_id, quantity) values ($1,$2,$3)'
+        using rid, ln.variant_id, ln.quantity;
+    else
+      insert into public.return_lines(return_id, variant_id, quantity, refund_minor)
+      values (rid, ln.variant_id, ln.quantity, v_refund_line);
+    end if;
+    insert into public.stock_movements(company_id, location_id, variant_id, kind, quantity_delta,
+        reference_type, reference_id, reason)
+    values (c, location_id, ln.variant_id, 'return_in', ln.quantity,
+            case when v_has_sales_returns then 'sales_return' else 'return' end, rid, p_reason);
+  end loop;
+  -- The money left the till with the customer, so the cashbox has to show it. A refund with no active cashbox is
+  -- refused rather than posted with the money unrecorded.
+  if refund > 0 then
+    select cb.id into v_box from public.cashboxes cb
+     where cb.company_id = c and cb.branch_id = s.branch_id and cb.active
+     order by cb.name limit 1;
+    if v_box is null then raise exception 'CASHBOX_NOT_CONFIGURED'; end if;
+    insert into public.cashbox_movements(cashbox_id, kind, amount_minor, reference_type, reference_id, created_by, reason)
+    values (v_box, 'refund', refund,
+            case when v_has_sales_returns then 'sales_return' else 'return' end,
+            rid, auth.uid(), 'استرداد مرتجع ' || v_doc);
+  end if;
+  insert into public.audit_logs(company_id, actor_id, branch_id, action, entity, entity_id, after_data)
+  values (c, auth.uid(), s.branch_id, 'sale.returned', 'return', rid::text,
+          jsonb_build_object('saleId', p_sale, 'refundMinor', refund, 'reason', p_reason));
+  return rid;
+end $function$;
+
+revoke all on function public.post_sale_return(uuid,text,text,jsonb) from public, anon;
+grant execute on function public.post_sale_return(uuid,text,text,jsonb) to authenticated;

@@ -113,6 +113,14 @@ function refusalReason(code: string) {
   if (code === 'SALE_NOT_FOUND') return 'فاتورة المرتجع غير موجودة على السحابة — المرتجع لم يُطبَّق، ولسه في طابور الجهاز.';
   if (code === 'SHIFT_NOT_FOUND') return 'الوردية غير موجودة على السحابة — العملية لم تُطبَّق، ولسه في طابور الجهاز.';
   if (code === 'RETURN_QUANTITY_EXCEEDED') return 'الكمية المرتجعة أكبر من المبيعة — المرتجع لم يُطبَّق.';
+  // 0271 answers a return that is more than what was sold and not yet returned with its own code (the live body's
+  // code since 0235). Without this line the till showed the raw word to the person at the counter.
+  if (code === 'RETURN_EXCEEDS_SOLD') return 'الكمية المرتجعة أكبر من المبيعة وغير المرتجعة — المرتجع لم يُطبَّق.';
+  if (code === 'VARIANT_NOT_ON_SALE') return 'الصنف مش على الفاتورة الأصلية — المرتجع لم يُطبَّق.';
+  if (code === 'OUTSIDE_BRANCH_HOURS') return 'المرتجع خارج ساعات عمل الفرع — لم يُطبَّق.';
+  if (code === 'FORBIDDEN_BRANCH') return 'الفاتورة دي لفرع تاني — المرتجع لم يُطبَّق.';
+  if (code === 'RETURN_WINDOW_EXPIRED') return 'فات الفترة المسموح بيها للاسترجاع — المرتجع لم يُطبَّق.';
+  if (code === 'SALE_IS_VOID') return 'الفاتورة ملغاة — المرتجع لم يُطبَّق.';
   if (code === 'BRANCH_LOCATION_NOT_CONFIGURED') return 'موقع الفرع غير مضبوط على السحابة — العملية لم تُطبَّق.';
   if (code === 'CASHBOX_NOT_CONFIGURED') return 'الفرع ليس له خزينة مفعّلة — المرتجع لم يُسجَّل والفلوس مرجعتش.';
   // One shift per branch per day (0147). The second till that opened its own drawer is refused by that index, and
