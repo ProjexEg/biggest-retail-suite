@@ -5,11 +5,11 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 249 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 417.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 252 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 414.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
-> **0271 بقت بتغطي تسع حاجات:** `post_sale_return` (المرتجعات كوحدة واحدة + الحارس + الفلوس) · `close_cash_shift` و`force_close_cash_shift` (فرق الخزينة على الفرع مش على الجهاز) · `seed_company_governance` (المفتاحين الميّتين) · `post_unmatched_return` (رقم المستند) · وtrigger `returns_respect_the_window` (المرتجع المعلّق). **مش مطبقة على الحية — مستنية موافقة أحمد.**
+> **0271 بقت بتغطي تسع حاجات:** `post_sale_return` (المرتجعات كوحدة واحدة + الحارس + الفلوس) · `close_cash_shift` و`force_close_cash_shift` (فرق الخزينة على الفرع مش على الجهاز) · `seed_company_governance` (المفتاحين الميّتين) · `post_unmatched_return` (رقم المستند) · وtrigger `returns_respect_the_window` (المرتجع المعلّق). **اتطبقت على الحية الساعة 11:18 م يوم 19/12 بعد موافقة أحمد، واتحقق منها في دورة التجربة على المنشور.**
 
 > تصحيح (19 ديسمبر، 12:10): الرقم اللي كان مكتوب هنا قبل كده («100 ملف اتراجع كامل / 567 فاضل») مكانش مطابق لسطور الجدول — العدّ الصح من السجل نفسه هو 30 كامل. الرقم القديم كان متوارث في الهيدر من غير ما يتحسب من الصفوف.
 
@@ -486,7 +486,7 @@
 | `docs/TILL-SETTINGS-CONTRACT.md` | 44 | ⬜ لسه |
 | `supabase/migrations/0141_a_cancelled_order_ships_nothing.sql` | 44 | ✅ اتراجع كامل — إلغاء الطلب بيصفّي `shipping_status` كمان — متجاوزة بـ0169/0171/0174/0251، وفيها ملاحظة على غياب coalesce (تحت)|
 | `supabase/migrations/0052_online_manager_orders_and_free_stock_source.sql` | 43 | ⬜ لسه |
-| `supabase/migrations/0066_confirm_requires_live_hold.sql` | 43 | ⬜ لسه |
+| `supabase/migrations/0066_confirm_requires_live_hold.sql` | 43 | ✅ اتراجع كامل — `transition_online_order`: جدول انتقالات صريح، و«تأكيد» بيتطلب حجز نشط غير منتهي (`expires_at>now()`) وإلا `ORDER_RESERVATION_EXPIRED`، وبعدها الحجز بيتثبّت على `infinity`؛ و«تنفيذ» بيتأكد إن كل سطر عنده حجز نشط وبيعمل `stock_movements` بـ`-quantity` و`consumed` لكل حجز؛ و«إلغاء» بيلغي الحجوزات. ملاحظة مش عيب: الحارس مكتوب `current_app_role() not in (...)` من غير `is null`، لكن الدور والشركة بيجوا من نفس صف `profiles` النشط، فلو الدور null تبقى `current_company_id()` null كمان والطلب مش هيتلاقى (`ORDER_NOT_FOUND`) — مفيش مسار يعدّي بحجز شركة بدون دور. |
 | `supabase/migrations/0183_a_reprint_is_recorded.sql` | 43 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0006_initial_company.sql` | 42 | ⬜ لسه |
 | `supabase/migrations/0101_the_stock_screen_reads_the_rollup.sql` | 42 | ✅ اتراجع كامل — الـview `stock_balances` + `stock_balances_diff`. **عيب أمني مقيس (تحت) — اتصلح في 0271:** فلتر شركة + سحب الصلاحية من `authenticated` |
@@ -534,7 +534,7 @@
 | `supabase/migrations/0115_a_retry_reopens_what_the_shop_refused.sql` | 34 | ✅ اتراجع كامل — منطق إعادة الفتح (`quarantined_at is null` + نفس الجهاز والفرع) عاش زي ما هو في 0118 اللي كمل عليه (زوّد بس `created_at`)، والاتنين `service_role` بس |
 | `supabase/migrations/0171_warehouse_ships_the_order.sql` | 34 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-SERVER-2.5.6.md` | 33 | ⬜ لسه |
-| `supabase/migrations/0067_relabel_lapsed_holds.sql` | 33 | ⬜ لسه |
+| `supabase/migrations/0067_relabel_lapsed_holds.sql` | 33 | ✅ اتراجع كامل — `re_reserve_online_order`: بوابة دور (سوبر/أدمن) + قفل `for update` على الطلب + رفض إلا pending/confirmed، وبعدين بيسجّل الحركات المعلّقة المنتهية `expired` قبل ما يعيد الحجز، وبيكمّل السطر اللي لسه عنده حجز نشط ساري (`expires_at > now()`). لو سطر فشل بيرفع `ORDER_LINES_UNAVAILABLE` بأكواد الـSKU، والـraise بيلغي الترانزاكشن فمفيش حجز نصّي بيفضل. الموقع البديل بياخده من آخر حجز للسطر أو من موقع `kind='online'` النشط. ملاحظة مش عيب: تسجيل «expired» بيترجع مع الـrollback لو الرفع حصل، فإعادة التسمية بتثبت بس لما إعادة الحجز تنجح — مقبول لأن الغرض منع قارئ يشوف حجزين نشطين، وده متحقق في الحالة الناجحة. |
 | `supabase/tests/01_helpers.sql` | 33 | ⬜ لسه |
 | `scripts/setup-admin-env.ps1` | 32 | ⬜ لسه |
 | `supabase/migrations/0043_restore_branch_transfer_requests.sql` | 32 | ⬜ لسه |
@@ -592,7 +592,7 @@
 | `docs/GO-LIVE-CHECKLIST.md` | 22 | ⬜ لسه |
 | `supabase/migrations/0026_service_role_grants_and_auth_repair.sql` | 22 | ⬜ لسه |
 | `supabase/migrations/0060_branch_reads_other_branch_balances.sql` | 22 | ⬜ لسه |
-| `supabase/migrations/0065_reserve_respects_hold_policy.sql` | 22 | ⬜ لسه |
+| `supabase/migrations/0065_reserve_respects_hold_policy.sql` | 22 | ✅ اتراجع كامل — `reserve_online_stock` بيقرأ `hold_mode`/`hold_minutes` من `inventory_policy` وبيدّي `infinity` في وضع `until_closed`، والمتاح = مجموع `stock_movements` − الحجوزات النشطة السارية − `safety_stock`، وبيرفض بـ`INSUFFICIENT_STOCK` لو أقل من المطلوب، وسقف 20 للكمية. ملاحظة (تصلّب مش عيب): مفيش قفل على الصفوف قبل الحساب، فحجزين متزامنين على نفس المتغير ممكن يعدّوا الاتنين لو المتاح على الحد — التنفيذ الحالي بيعتمد على التتابع. تتسجل لو الدالة اتلمست في ميجريشن جاية. |
 | `supabase/migrations/0249_the_bootstrap_has_no_main_branch.sql` | 22 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/rollbacks/0259_rollback.sql` | 22 | ⬜ لسه |
 | `apps/server-agent/scripts/apply-schema.mjs` | 21 | ⬜ لسه |
