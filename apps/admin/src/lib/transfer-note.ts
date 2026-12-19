@@ -57,7 +57,8 @@ export function transferNoteHtml(note: TransferNote, companyName = 'إذن تح�
   th { background: #f0f0f0; }
   .c { text-align: center; } .b { font-weight: 700; } .mono { font-family: Consolas, monospace; direction: ltr; }
   .check { width: 40px; }
-  .status { display: inline-block; margin-top: 4px; border: 1px solid #111; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
+  .no .date { display: block; }
+  .status { display: block; width: fit-content; margin-top: 4px; border: 1px solid #111; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
   tfoot td { font-weight: 700; background: #f7f7f7; }
   .signs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 22px; }
   .sign { border-top: 1px solid #111; padding-top: 6px; font-size: 11px; }
@@ -67,7 +68,7 @@ export function transferNoteHtml(note: TransferNote, companyName = 'إذن تح�
 </style></head><body>
   <div class="head">
     <div><h1>${esc(companyName)}</h1><div class="sub">إذن تحويل بين المواقع — يُرافق البضاعة ويُوقَّع عند الاستلام</div></div>
-    <div class="no"><span class="sub" style="white-space:nowrap">رقم التحويل</span><b>${esc(note.documentNo)}</b><span class="sub">${esc(date(note.createdAt))}</span><span class="status">الحالة: ${esc(statusAr(note.status))}</span></div>
+    <div class="no"><span class="sub" style="white-space:nowrap">رقم التحويل</span><b>${esc(note.documentNo)}</b><span class="sub date">${esc(date(note.createdAt))}</span><span class="status">الحالة: ${esc(statusAr(note.status))}</span></div>
   </div>
   <div class="parties">
     <div class="party"><span>من (الموقع المرسل)</span><b>${esc(note.from || '—')}</b></div>

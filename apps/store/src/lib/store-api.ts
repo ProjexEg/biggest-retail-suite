@@ -77,7 +77,9 @@ export function getStoreBaseUrl() {
   }
   const value = configured || 'http://localhost:3001';
   const parsed = new URL(value);
-  if (process.env.NODE_ENV === 'production' && parsed.protocol !== 'https:') {
+  // A local build (LOCAL-STACK.md) serves the store on http://localhost:3001; only a real host has to be https.
+  const loopback = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]';
+  if (process.env.NODE_ENV === 'production' && parsed.protocol !== 'https:' && !loopback) {
     throw new Error('NEXT_PUBLIC_STORE_URL must use HTTPS in production.');
   }
   return parsed.origin + parsed.pathname.replace(/\/$/, '');
