@@ -10,6 +10,7 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import cron from 'node-cron';
 import XLSX from 'xlsx';
 import { Pool } from 'pg';
+import { applyPostRestoreAcl, anonAccessCheck } from './restore-acl.js';
 import { loadConfig, saveConfig } from './config.js';
 import { apiFetch } from './http.js';
 import { signIn as operatorSignIn, refresh as operatorRefresh, logAction } from './auth.js';
@@ -429,6 +430,8 @@ async function restoreBackup(input: { file: string; targetUrl: string; confirm?:
     if (live && !input.allowLive) throw new Error('الهدف هو قاعدة التشغيل الحالية. استعد إلى قاعدة جديدة للتجربة، أو فعّل «السماح بالكتابة فوق قاعدة التشغيل» صراحةً بعد إيقاف الفروع.');
   }
   const dump = await readDump(input.file);
+  let aclResult: { applied: number; skipped: number } | undefined;
+  let anonClosed: string[] = [];
   const tool = resolvePgRestoreExecutable();
   const temporary = tempDumpPath();
   try {
@@ -461,11 +464,25 @@ async function restoreBackup(input: { file: string; targetUrl: string; confirm?:
     if (!(await grantsAnswer(input.targetUrl))) {
       throw new Error('الاسترجاع أعاد الجداول من غير صلاحيات: القراءة بحساب authenticated مرفوضة. القاعدة دي هتفتح وكل شاشة فيها «permission denied» — صلّح grants الأدوار (anon/authenticated/service_role) قبل ما تستخدمها.');
     }
+    // And the rules a dump cannot carry: which functions `anon` may not execute at all (0246). Without this a restore
+    // hands the publishable key every function the project deliberately closed.
+    {
+      const pool = new Pool({ connectionString: input.targetUrl, max: 1, connectionTimeoutMillis: 5000 });
+      try {
+        const acl = await applyPostRestoreAcl(pool);
+        const anon = await anonAccessCheck(pool);
+        if (anon.leaked.length) {
+          throw new Error(`الاسترجاع ساب ${anon.leaked.join(' و ')} قابلة للتنفيذ بمفتاح anon. القاعدة دي مفتوحة لمفتاح المتجر — متستخدمهاش قبل ما تتقفل (0246).`);
+        }
+        aclResult = { applied: acl.applied, skipped: acl.skipped.length };
+        anonClosed = anon.closed;
+      } finally { await pool.end().catch(() => undefined); }
+    }
     const probe = new Pool({ connectionString: input.targetUrl, max: 1, connectionTimeoutMillis: 5000 });
     try {
       const { rows } = await probe.query("select count(*)::int as tables from information_schema.tables where table_schema = 'public'");
       await reportToCloud({ status: 'restore_tested', file: input.file, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), verified: true });
-      return { restored: true, file: input.file, target: `${target.hostname}:${target.port || 5432}/${targetName}`, publicTables: rows[0]?.tables ?? 0, safetyBackup, grantsRestored: granted };
+      return { restored: true, file: input.file, target: `${target.hostname}:${target.port || 5432}/${targetName}`, publicTables: rows[0]?.tables ?? 0, safetyBackup, grantsRestored: granted, aclRestored: aclResult, anonBlocked: anonClosed };
     } finally { await probe.end().catch(() => undefined); }
   } finally { await fs.promises.rm(temporary, { force: true }).catch(() => undefined); }
 }
