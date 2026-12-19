@@ -74,10 +74,10 @@ window.INVOICE = (function () {
   .party { border: 1px solid #bbb; border-radius: 6px; padding: 10px 12px; min-height: 58px; } .party span { display: block; font-size: 10px; color: #555; } .party b { font-size: 14px; }
   table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #999; padding: 5px 6px; font-size: 11px; } th { background: #f0f0f0; }
   .c { text-align: center; } .b { font-weight: 700; }
-  .money { white-space: nowrap; unicode-bidi: isolate; } .mono { font-family: Consolas, monospace; direction: ltr; }
+  .money { white-space: nowrap; unicode-bidi: isolate; } .mono { font-family: Consolas, monospace; direction: ltr; unicode-bidi: isolate; }
   .was { color: #777; font-size: 9px; }
   td.c { white-space: nowrap; }
-  .totals { margin-top: 14px; margin-right: auto; margin-left: 0; width: 340px; border: 1px solid #ccc; border-radius: 6px; padding: 8px 12px; background: #fcfcfc; } .totals div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; white-space: nowrap; }
+  .totals { margin-top: 14px; margin-right: auto; margin-left: 0; width: 340px; border: 1px solid #ccc; border-radius: 6px; padding: 8px 12px; background: #fcfcfc; break-inside: avoid; page-break-inside: avoid; } .totals div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; white-space: nowrap; }
   .totals div + div { border-top: 1px dashed #ddd; }
   .totals .grand { border-top: 2px solid #111; border-bottom: 2px solid #111; font-size: 14px; font-weight: 700; padding: 8px 0; }
   .foot { margin-top: 16px; font-size: 10px; color: #444; }
