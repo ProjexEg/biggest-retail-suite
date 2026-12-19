@@ -1506,6 +1506,22 @@ async function alignShiftWithCloud(session: StaffSession | null | undefined, loc
   return cloudId;
 }
 
+/**
+ * The branch's shift for today, open or closed. The office keeps one shift per branch per day (the unique index
+ * cash_shifts_one_per_branch_day), so a till that opens a second one gets a shift the cloud will never accept: its
+ * sales are pushed against an id the office does not hold, and its close is refused as SHIFT_NOT_FOUND - the day's
+ * cash never reaches the office. Asking first is what turns that into a sentence the cashier can act on.
+ */
+async function cloudShiftToday(accessToken: string, branchId: string) {
+  try {
+    const start = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));
+    start.setHours(0, 0, 0, 0);
+    const from = start.toISOString();
+    const rows = await selectRows(`cash_shifts?select=id,opened_at,closed_at,opening_cash_minor&branch_id=eq.${q(branchId)}&opened_at=gte.${q(from)}&order=opened_at.desc&limit=1`, accessToken);
+    return (rows || [])[0] || null;
+  } catch { return null; }
+}
+
 app.post('/v1/shifts/open', async (req, res) => {
   const staff = staffOf(req)?.staff;
   const cashierId = staff?.userId || process.env.BRANCH_CASHIER_ID;
@@ -1529,6 +1545,16 @@ app.post('/v1/shifts/open', async (req, res) => {
         id: shiftIdToUse('', open), openedAt: String(open.opened_at), openingCashMinor: Number(open.opening_cash_minor || 0), adopted: true,
         message: 'الفرع عنده وردية مفتوحة على جهاز تاني — الجهاز ده بيسجل عليها نفس الوردية. اقفلها من الجهاز اللي فتحها.',
       });
+    }
+  }
+  // The branch's one shift for today may already be closed. Opening another gives the cashier a drawer the office
+  // cannot hold, so it is refused here with the hour it was closed instead of hours later at the close.
+  if (session?.accessToken && branchId) {
+    const today = await cloudShiftToday(session.accessToken, branchId);
+    if (today?.closed_at) {
+      const at = new Date(String(today.closed_at)).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
+      return res.status(409).json({ error: 'SHIFT_CLOSED_FOR_TODAY', shiftId: today.id, closedAt: today.closed_at,
+        message: `وردية النهاردة على الفرع اتقفلت الساعة ${at} — مفيش وردية تانية في نفس اليوم. البيع يتسجل من الجهاز اللي فتحها، أو افتح وردية بكرة.` });
     }
   }
   const id = crypto.randomUUID(); const openedAt = clock.nowIso();
