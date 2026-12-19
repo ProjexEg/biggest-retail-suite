@@ -12,7 +12,7 @@ const cairoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Ca
 const shift = (iso: string, days: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 const monthStart = (iso: string) => `${iso.slice(0, 8)}01`;
 
-const ORDER_LABELS: Record<string, string> = { pending: 'جديد', confirmed: 'مؤكد', preparing: 'قيد التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم', cancelled: 'ملغي' };
+const ORDER_LABELS: Record<string, string> = { pending: 'جديد', confirmed: 'مؤكد', preparing: 'قيد التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم', cancelled: 'ملغي', returned: 'مرتجع' };
 type Preset = 'today' | '7d' | '30d' | 'month' | 'custom';
 
 function SalesChart({ series }: { series: { date: string; total: number; count: number }[] }) {
@@ -95,7 +95,7 @@ export default function OverviewPanel({ db, role, canFinance: financeAllowed, on
     // without the scope named, the same card looked like a company total and read a number it cannot sell from.
     role === 'online_manager'
       ? { label: 'قطع متاحة أونلاين', value: num(stock.units), cap: `مخزون موقع المتجر الإلكتروني بعد المحجوز · ${num(stock.out_of_stock_rows)} صنف نافد · ${num(stock.low_stock_rows)} منخفض`, icon: Boxes }
-      : { label: 'قطع في المخزون (كل المواقع)', value: num(stock.units), cap: `${num(stock.out_of_stock_rows)} صنف نافد · ${num(stock.low_stock_rows)} منخفض · المخازن والفروع والمتجر، لا المتجر وحده`, icon: Boxes },
+      : { label: `قطع في المخزون (${['super_admin', 'admin', 'accountant'].includes(role) ? 'كل المواقع' : 'فرعك'})`, value: num(stock.units), cap: `${num(stock.out_of_stock_rows)} صنف نافد · ${num(stock.low_stock_rows)} منخفض · المخازن والفروع والمتجر، لا المتجر وحده`, icon: Boxes },
     { label: 'عملاء جدد', value: num(data.customers_new), cap: 'سجلوا خلال الفترة', icon: Users },
     // A Friday with no shift scheduled is not a team that failed to show up: the zero now says which one it is.
     data.attendance_today.scheduled === 0 && !Number(data.attendance_today.events || 0)
