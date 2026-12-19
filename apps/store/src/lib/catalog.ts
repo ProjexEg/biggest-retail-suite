@@ -85,6 +85,11 @@ export const formatDateTime = (value: string | number | Date) => {
 };
 export const slugify = (value: string) => value.trim().toLocaleLowerCase('ar').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
+// A piece with no usable image still has to reach the store: hiding it costs a sale the shop never hears about.
+const PLACEHOLDER_IMAGE = '/placeholder-product.svg';
+/** A real photo, not the fallback: the home page picks a category's cover from the photos that exist. */
+const hasRealPhoto = (product: Product) => product.images.some((src) => src !== PLACEHOLDER_IMAGE);
+
 export function normalizeProducts(data: unknown): Product[] {
   if (!Array.isArray(data)) return [];
   return data.map((item: any) => ({
@@ -110,7 +115,8 @@ export function normalizeProducts(data: unknown): Product[] {
       color: String(v.color || ''), colorCode: typeof v.colorCode === 'string' ? v.colorCode : undefined,
       available: Number(v.available ?? 0), priceMinor: v.priceMinor == null ? undefined : Number(v.priceMinor),
     })) : [],
-  })).filter((product: Product) => product.id && product.name && product.slug && product.images.length > 0 && product.variants.length > 0);
+  })).map((product: Product) => (product.images.length ? product : { ...product, images: [PLACEHOLDER_IMAGE] }))
+     .filter((product: Product) => product.id && product.name && product.slug && product.variants.length > 0);
 }
 
 export function normalizeCategories(data: unknown): StoreCategory[] {
@@ -213,7 +219,8 @@ export function homeCatalogSlice(products: Product[]): Product[] {
   products.filter(product => product.isNewArrival).slice(0, 4).forEach(add);
   const covered = new Set<string>();
   for (const product of products) {
-    if (!product.images.length || covered.has(product.categorySlug)) continue;
+    // The fallback picture is not a photo: a category whose only candidate has none gets no cover from it.
+    if (!hasRealPhoto(product) || covered.has(product.categorySlug)) continue;
     covered.add(product.categorySlug);
     add(product);
   }

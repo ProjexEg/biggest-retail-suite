@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800" role="img" aria-label="لا توجد صورة للمنتج">
+  <rect width="600" height="800" fill="#eef2ec"/>
+  <g fill="none" stroke="#c3cfc2" stroke-width="10" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M215 250l40-30h90l40 30 45 55-40 32-25-22v215H235V315l-25 22-40-32z"/>
+    <path d="M255 220c12 26 78 26 90 0"/>
+  </g>
+  <text x="300" y="640" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif" font-size="30" fill="#8c9a8b">لا توجد صورة للمنتج</text>
+</svg>

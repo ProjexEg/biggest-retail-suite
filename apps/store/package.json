@@ -6,7 +6,8 @@
     "dev": "node ../../scripts/sync-brand-assets.mjs && next dev -p 3001",
     "build": "node ../../scripts/sync-brand-assets.mjs && next build && node ../../scripts/csp-hashes.mjs .",
     "start": "next start -p 3001",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test src/lib/*.test.ts"
   },
   "dependencies": {
     "next": "^15.5.29",
