@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import * as clock from './clock.js';
 import { db } from './db.js';
 import { supabaseAnonKey, supabaseUrl, userAgent } from './config.js';
+import { workingBranchId } from './device.js';
 
 export type StaffIdentity = {
   userId: string; email: string; displayName: string | null; role: string; branchId: string | null; companyId: string | null;
@@ -276,7 +277,11 @@ export async function verifyOnline(email: string, password: string): Promise<{ s
     const profile = rows?.[0];
     if (!profile) return { error: 'NO_PROFILE' };
     const allowAny = await readAllowAnyAccount(session.access_token, profile.company_id);
-    const verdict = signInAllowed({ active: profile.active, profileBranch: profile.branch_id, deviceBranch: process.env.BRANCH_ID || '', allowAny });
+    // The branch this PC works from, resolved the way the rest of the app resolves it. Reading BRANCH_ID alone made a
+    // till that was set up company-wide refuse every branch account with BRANCH_NOT_SET - the machine had a branch
+    // (its context names one, and the sync registers under it), but this check could not see it, so the shop could
+    // not be signed into at all.
+    const verdict = signInAllowed({ active: profile.active, profileBranch: profile.branch_id, deviceBranch: workingBranchId(null) || '', allowAny });
     if (!verdict.ok) return { error: verdict.error };
     // No hardcoded role names: a company-wide account is allowed, a branch account must match this PC.
     // What it may do is decided by the company's permission matrix, read below.

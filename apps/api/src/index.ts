@@ -1765,7 +1765,11 @@ app.post('/v1/sync/push', async c => {
   const { data: batchRows, error: batchError } = await db.from('outbox')
     .select('id,error,quarantined_at,processed_at')
     .in('id', batchIds);
-  const refused = batchError ? [] : (batchRows || [])
+  // A read that failed is not a batch that was applied. Answering with an empty list here told the till «nothing was
+  // refused», which it reads as «everything landed» - so up to a hundred sales left its queue on the strength of a
+  // failed SELECT. The till treats 5xx as «try again», and the ingest is idempotent by event id, so a retry is safe.
+  if (batchError) return c.json(jsonError('SYNC_STATE_UNAVAILABLE', 503, 'تعذر التأكد من نتيجة الدفعة. أعد الإرسال.'), 503);
+  const refused = (batchRows || [])
     .filter(row => row.quarantined_at !== null || row.processed_at === null)
     .map(row => {
       const raw = String(row.error || 'NOT_APPLIED');

@@ -19,12 +19,12 @@
 | `apps/branch-agent/ui/index.html` | 1050 | ⬜ لسه |
 | `apps/branch-agent/ui/parity.js` | 639 | ⬜ لسه |
 | `apps/branch-agent/main.cjs` | 582 | ⬜ لسه |
-| `apps/branch-agent/src/sync.ts` | 485 | ⬜ لسه |
+| `apps/branch-agent/src/sync.ts` | 485 | ✅ اتراجع كامل — العيب اللي فيه كان في الـAPI مش هنا (اتصلح) |
 | `apps/branch-agent/scripts/smoke.cjs` | 466 | ⬜ لسه |
 | `apps/branch-agent/ui/receipt.js` | 317 | ⬜ لسه |
 | `apps/branch-agent/src/sales.ts` | 310 | ✅ اتراجع كامل — العيب الوحيد اتصلح (سقف الحصة في المرتجع) |
 | `apps/branch-agent/src/sales-return-quota.test.ts` | 96 | ✅ جديد — ٤ تيستات تحمي السقف |
-| `apps/branch-agent/src/staff-auth.ts` | 298 | ⬜ لسه |
+| `apps/branch-agent/src/staff-auth.ts` | 298 | ✅ اتراجع كامل — عيب BRANCH_NOT_SET اتصلح |
 | `apps/branch-agent/src/mirror.ts` | 296 | ⬜ لسه |
 | `apps/branch-agent/src/printer.ts` | 272 | ⬜ لسه |
 | `apps/branch-agent/src/bootstrap.ts` | 249 | ⬜ لسه |
@@ -69,7 +69,7 @@
 | `apps/branch-agent/preload.cjs` | 17 | ⬜ لسه |
 | `apps/branch-agent/src/sync-url.ts` | 17 | ⬜ لسه |
 | `apps/branch-agent/src/sync-signal.ts` | 15 | ⬜ لسه |
-| `apps/branch-agent/src/shift-identity.ts` | 13 | ⬜ لسه |
+| `apps/branch-agent/src/shift-identity.ts` | 13 | ✅ اتراجع كامل — سليم |
 | `apps/branch-agent/preload-settings.cjs` | 12 | ⬜ لسه |
 | `apps/branch-agent/cloud.config.json` | 5 | ⬜ لسه |
 | `apps/branch-agent/ui/brand-logo.js` | 4 | ⬜ لسه |
@@ -460,7 +460,7 @@
 
 | الملف | سطور | الحالة |
 |---|---:|---|
-| `apps/api/src/index.ts` | 1818 | ⬜ لسه |
+| `apps/api/src/index.ts` | 1818 | 🟡 جزئي — مسار /v1/sync/push اتراجع (عيب اتصلح)؛ الباقي لسه |
 | `apps/store/src/app/globals.css` | 526 | ⬜ لسه |
 | `apps/api/package-lock.json` | 458 | ⛔ ملف قفل مولّد — مش كود |
 | `apps/store/src/lib/catalog.ts` | 221 | ⬜ لسه |
@@ -707,6 +707,22 @@
 | `apps/admin/tsconfig.tsbuildinfo` | 1 | ⬜ لسه |
 
 ## الملاحظات المسجّلة
+
+### `apps/branch-agent/src/sync.ts`
+
+اتقرا كامل. اللي بيعمله: دفعات ١٠٠ حدث × ٢٠ دفعة في الدورة، الرفض نهائي بيتسجل rejected بعد ٥ محاولات والبقية blocked بإعادة كل ٣٠ دقيقة، والـcursor بيتقدّم في نفس ترانزاكشن تطبيق التغييرات. عقود الرد متطابقة مع الـAPI (اللي مش في refused = اتطبق)، و`sendHeartbeat` بتمسك أخطاءها فمفيش unhandled rejection.
+
+**العيب اللي طلع من وراه (في الـAPI، اتصلح):** في `POST /v1/sync/push` كان `const refused = batchError ? [] : ...`. لو قراءة جدول `outbox` فشلت (خطأ عابر)، الرد كان بيقول «مفيش حاجة اترفضت»، والتِل بيقرا ده «كله اتطبق» — **يعني لحد ١٠٠ عملية بيع تخرج من طابور الجهاز على أساس SELECT فاشل**. بقى الرد 503 `SYNC_STATE_UNAVAILABLE` والتِل بيعتبره «جرّب تاني»، والإدخال idempotent بالـevent id فالretry آمن.
+
+### `apps/branch-agent/src/shift-identity.ts`
+
+١٣ سطر، اتراجع كامل. القاعدة: لو المكتب عنده وردية الفرع النهاردة، التِل يتبنّى **id** المكتب (وقت الفتح ووقت الإغلاق) مش id بتاعه، عشان إغلاق الدرج ما يترفضش بـSHIFT_NOT_FOUND والفلوس توصل المكتب. سليم.
+
+### `apps/branch-agent/src/staff-auth.ts`
+
+اتقرا كامل. scrypt + timingSafeEqual، قفل ٥ محاولات لمدة دقيقة لكل إيميل، جلسة ١٢ ساعة مع توكنات مخزّنة سيرفر-سايد، و«الاعتماد القديم» (٣٦٥ يوم) بيسجّل إنه قديم بدل ما يقفل التِل، وصلاحيات من مصفوفة الشركة مش من اسم الدور.
+
+**عيب اتصلح:** التحقق من فرع الجهاز كان بيقرا `process.env.BRANCH_ID` بس. على تِل متظبّط «على مستوى الشركة» المتغيّر ده فاضي، فالموظف بتاع الفرع كان بيترفض بـ`BRANCH_NOT_SET` — **التِل ما ينفعش يتعمل له تسجيل دخول أصلًا** مع إن الجهاز له فرع (الـcontext بيسمّيه، والمزامنة بتسجّل تحته). بقى بيستخدم `workingBranchId(null)` زي باقي البرنامج.
 
 ### `apps/branch-agent/src/sales.ts`
 
