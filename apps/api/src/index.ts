@@ -1625,9 +1625,19 @@ app.post('/v1/sync/push', async c => {
     const invoiceNo = (e.payload as { invoiceNo?: unknown } | null)?.invoiceNo;
     return [e.id, typeof invoiceNo === 'string' ? invoiceNo : ''] as const;
   }));
+  // The sentence the cashier sees on the till, in the same answer that carries the refusal. A conflict the till is
+  // told about without a reason reads as a generic stock conflict, and the person at the counter cannot tell whether
+  // the shelf went negative, the quota ran out, or the piece was held for someone else.
   const REASON_TEXT: Record<string, string> = {
     quota_exceeded: 'بيع أكثر من الحصة المتبقية',
     quota_not_configured: 'لا توجد حصة صالحة وقت البيع',
+  };
+  const reasonText = (kind: string): string => {
+    if (REASON_TEXT[kind]) return REASON_TEXT[kind];
+    const key = String(kind || '').toLowerCase();
+    if (key.includes('negative')) return 'رصيد الفرع بالسالب بعد البيع';
+    if (key.includes('reserv')) return 'بيع صنف محجوز لطلب تاني';
+    return 'تعارض مخزون من بيع دون اتصال';
   };
   let conflicts: { invoiceNo: string; reason: string }[] = [];
   if (conflictEventIds.length > 0) {
@@ -1640,7 +1650,7 @@ app.post('/v1/sync/push', async c => {
       for (const row of conflictRows || []) {
         if (seen.has(row.event_id)) continue;
         seen.add(row.event_id);
-        conflicts.push({ invoiceNo: invoiceByEvent.get(row.event_id) || '', reason: REASON_TEXT[row.kind] || 'تعارض مخزون من بيع دون اتصال' });
+        conflicts.push({ invoiceNo: invoiceByEvent.get(row.event_id) || '', reason: reasonText(row.kind) });
       }
     }
   }

@@ -695,6 +695,21 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
 }
 
 /* ------------------------------------------- Offline-sale conflicts + backups */
+/** What the office is looking at, in words. The cell used to be a yes/no on quota_exceeded, so every other kind of
+ *  conflict - a branch balance going negative, a piece sold while it was held for someone - was labelled «بدون حصة
+ *  صالحة», which is a different problem and points at the wrong fix. */
+const CONFLICT_KIND_LABEL: Record<string, string> = {
+  quota_exceeded: 'تجاوز الحصة',
+  quota_not_configured: 'بدون حصة صالحة',
+};
+function conflictKindLabel(kind: string): string {
+  if (CONFLICT_KIND_LABEL[kind]) return CONFLICT_KIND_LABEL[kind];
+  const key = String(kind || '').toLowerCase();
+  if (key.includes('negative')) return 'رصيد الفرع بالسالب';
+  if (key.includes('reserv')) return 'بيع صنف محجوز';
+  return 'تعارض مخزون';
+}
+
 export function SyncConflictsPanel({ db, role }: { db: any; role: string }) {
   const [rows, setRows] = useState<any[]>([]);
   const [error, setError] = useState('');
@@ -708,8 +723,8 @@ export function SyncConflictsPanel({ db, role }: { db: any; role: string }) {
     <>
       <Panel title="تعارضات مخزون من مبيعات دون اتصال" sub="البيع الذي تم فعلًا أمام العميل يُسجَّل دائمًا. وعند بيع أكثر من الحصة أو بدون حصة صالحة يظهر الفرق هنا لتصحّحه (جرد/تسوية أو حصة جديدة) ثم توثّق القرار.">
         {error && <div className="inline-error" role="alert">{error}</div>}
-        <div className="table-scroll srv-table"><table className="pro-table"><thead><tr><th>الفرع</th><th>الصنف</th><th>الكمية الزائدة</th><th>النوع</th><th>التفاصيل</th><th>التاريخ</th><th /></tr></thead><tbody>
-          {rows.map((r) => <tr key={r.id}><td data-label="الفرع">{r.branch_name}</td><td data-label="الصنف">{r.model_name} <span className="code-text">{r.sku}</span><br /><small>{r.color_name} · {r.size}</small></td><td data-label="الكمية الزائدة"><b>{r.quantity}</b></td><td data-label="النوع">{r.kind === 'quota_exceeded' ? 'تجاوز الحصة' : 'بدون حصة صالحة'}</td><td data-label="التفاصيل">{dash(r.detail)}</td><td data-label="التاريخ">{when(r.created_at)}</td><td><button type="button" className="table-action" onClick={() => { setOpen(r); setNote(''); }}>تم التصحيح</button></td></tr>)}
+        <div className="table-scroll srv-table"><table className="pro-table"><thead><tr><th>الفرع</th><th>الصنف</th><th>الكمية</th><th>النوع</th><th>التفاصيل</th><th>التاريخ</th><th /></tr></thead><tbody>
+          {rows.map((r) => <tr key={r.id}><td data-label="الفرع">{r.branch_name}</td><td data-label="الصنف">{r.model_name} <span className="code-text">{r.sku}</span><br /><small>{r.color_name} · {r.size}</small></td><td data-label="الكمية"><b>{r.quantity}</b></td><td data-label="النوع">{conflictKindLabel(r.kind)}</td><td data-label="التفاصيل">{dash(r.detail)}</td><td data-label="التاريخ">{when(r.created_at)}</td><td><button type="button" className="table-action" onClick={() => { setOpen(r); setNote(''); }}>تم التصحيح</button></td></tr>)}
         </tbody></table>{rows.length === 0 && <div className="empty-row"><b>لا توجد تعارضات مفتوحة</b></div>}</div>
       </Panel>
       {open && (
