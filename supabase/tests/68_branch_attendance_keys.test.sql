@@ -1,8 +1,8 @@
 -- 68: a branch account holds the attendance keys the live company gives it - and not the ones it keeps closed.
 --
--- The keys are written by 0252, which is why this file asserts the four and the two it must leave alone, rather than
--- the whole matrix: the rest of the matrix is the company's to change, and a test that pinned all of it would fail
--- the first time somebody granted a branch a new key on purpose.
+-- The keys are written by 0252, and the whole matrix is pinned by name at the end: the live company and this tree
+-- settled on the same fourteen keys for a branch, and a test that lets the list drift stops being evidence that
+-- they still match.
 
 select t.logout();
 
@@ -17,9 +17,14 @@ select t.ok((select coalesce(bool_or(allowed), false) = false from public.role_p
               where role = 'branch' and permission = 'orders.manage'),
   'a branch does not hold orders.manage');
 
--- The whole matrix a branch ends with: the ten it always had, plus the four attendance keys from 0252.
-select t.ok((select count(*) from public.role_permissions where role = 'branch' and allowed) = 14,
-  'a branch ends with fourteen keys');
+-- The whole matrix a branch ends with, named one by one: the ten it always had, plus the four attendance keys
+-- from 0252. Pinned by name because the live company and this tree have to answer the same question the same way.
+select t.ok((select array_agg(permission order by permission) from public.role_permissions
+              where role = 'branch' and allowed)
+            = array['attendance.dispute_decide','attendance.generate_absences','attendance.leave_decide',
+                    'attendance.manage','branches.view','catalog.view','customers.create','customers.manage',
+                    'reports.view','sales.create','sales.return','sales.view','shifts.review','stock.transfer'],
+  'a branch ends with exactly these fourteen keys, and nothing else');
 
 select t.ok((select coalesce(bool_or(allowed), false) = false from public.role_permissions
               where role = 'branch' and permission = 'attendance.view_all'),
