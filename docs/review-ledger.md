@@ -32,16 +32,16 @@
 | `apps/branch-agent/ui/prints.js` | 190 | ✅ اتراجع كامل — سليم (A4 واحد لكل المستندات، كل قيمة مهرّبة) |
 | `apps/branch-agent/src/media.ts` | 174 | ✅ اتراجع كامل — سليم (سقف وإخلاء LRU، مساحة القرص، حدود الحجم) |
 | `apps/branch-agent/src/bootstrap.test.ts` | 155 | ⬜ لسه |
-| `apps/branch-agent/src/device.ts` | 144 | ⬜ لسه |
+| `apps/branch-agent/src/device.ts` | 144 | ✅ اتراجع كامل — سليم (هوية الجهاز بتتسقط لو الداتابيز اتنقلت لجهاز تاني أو الفرع اتغيّر) |
 | `apps/branch-agent/ui/settings.html` | 142 | ⬜ لسه |
 | `apps/branch-agent/settings.cjs` | 134 | ⬜ لسه |
 | `apps/branch-agent/ui/invoice.js` | 134 | ⬜ لسه |
 | `apps/branch-agent/data/RetailSuite/Branch/branch.sqlite` | 124 | ⬜ لسه |
-| `apps/branch-agent/src/backup.ts` | 122 | ⬜ لسه |
-| `apps/branch-agent/src/heartbeat.ts` | 111 | ⬜ لسه |
+| `apps/branch-agent/src/backup.ts` | 122 | ✅ اتراجع كامل — سليم (نسخة + تصدير الـoutbox، تشفير اختياري، تقليم بالعمر مع الاحتفاظ بآخر ٣) |
+| `apps/branch-agent/src/heartbeat.ts` | 111 | ✅ اتراجع كامل — سليم (بيقول الإعدادات اللي بيتطبقها ومصدرها، والتوكن المرفوض بيتسقط عشان يتسجل من جديد) |
 | `apps/branch-agent/src/provision.ts` | 107 | ⬜ لسه |
 | `apps/branch-agent/ui/labels.js` | 104 | ⬜ لسه |
-| `apps/branch-agent/src/oplog.ts` | 89 | ⬜ لسه |
+| `apps/branch-agent/src/oplog.ts` | 89 | ✅ اتراجع كامل — سليم (بيتكتب وبيتflush قبل العملية، ودوران الملف) |
 | `apps/branch-agent/src/staff-auth.test.ts` | 88 | ⬜ لسه |
 | `apps/branch-agent/standalone/main.cjs` | 80 | ⬜ لسه |
 | `apps/branch-agent/backup.cjs` | 79 | ⬜ لسه |
