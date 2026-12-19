@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 671 سطر في السجل / 670 ملف في الشجرة — اتراجع كامل: 163 ملف · جزئي: 3 ملفات · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 501 ملف.**
+**الإجمالي: 671 سطر في السجل / 670 ملف في الشجرة — اتراجع كامل: 169 ملف · جزئي: 3 ملفات · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 495 ملف.**
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -115,11 +115,18 @@
 
 ## قاعدة البيانات والميجريشنز والسكربتات
 
-370 ملف / 32,892 سطر — اتراجع كامل: 105 ميجريشن (0153–0260، القائمة تحت).
+370 ملف / 32,892 سطر — اتراجع كامل: 111 ميجريشن (0146–0260، القائمة تحت).
 
 | الملف | سطور | الحالة |
 |---|---:|---|
-**ميجريشنز اتراجعت كاملة (الأحدث الأول):** 0167، 0168، 0169، 0170 (الملفين)، 0171، 0172، 0173، 0174، 0175، 0176، 0177، 0178، 0179، 0182، 0183، 0184، 0185، 0186، 0187، 0188، 0189، 0190، 0191، 0192، 0193، 0194، 0195، 0196، 0197، 0198، 0199، 0200، 0201، 0202، 0203، 0204، 0205، 0206، 0207، 0208، 0209، 0210، 0211، 0212، 0213، 0214، 0215، 0216، 0217، 0218، 0219، 0220، 0221، 0222، 0223، 0224، 0225، 0226، 0227، 0228، 0229، 0230، 0231، 0232، 0233، 0234، 0235، 0236، 0239، 0240، 0241، 0244، 0247، 0248، 0249، 0250، 0251، 0252، 0253، 0254، 0255، 0256، 0257، 0258، 0259، 0260، وكمان 0153، 0154، 0155، 0156 — كلهم سليمين.
+**ميجريشنز اتراجعت كاملة (الأحدث الأول):** 0167، 0168، 0169، 0170 (الملفين)، 0171، 0172، 0173، 0174، 0175، 0176، 0177، 0178، 0179، 0182، 0183، 0184، 0185، 0186، 0187، 0188، 0189، 0190، 0191، 0192، 0193، 0194، 0195، 0196، 0197، 0198، 0199، 0200، 0201، 0202، 0203، 0204، 0205، 0206، 0207، 0208، 0209، 0210، 0211، 0212، 0213، 0214، 0215، 0216، 0217، 0218، 0219، 0220، 0221، 0222، 0223، 0224، 0225، 0226، 0227، 0228، 0229، 0230، 0231، 0232، 0233، 0234، 0235، 0236، 0239، 0240، 0241، 0244، 0247، 0248، 0249، 0250، 0251، 0252، 0253، 0254، 0255، 0256، 0257، 0258، 0259، 0260، وكمان 0146، 0147، 0148، 0149، 0151، 0152، 0153، 0154، 0155، 0156 — كلهم سليمين.
+
+- **0152 (`post_sale_return` — 50 سطر، نسخة قديمة):** بتكتب في `sales_returns`/`sales_return_lines` **ومن غير أي استرداد** (مفيش `refund_minor` ولا حركة خزنة). **مش الحية:** 0156 آخر تعريف، وبيبني على عيلة `returns`/`return_lines` اللي بتسترد المدفوع فعلًا. الجدولين التانيين مش موجودين في الشجرة أصلًا (مفيش `create table` ليهم في أي ميجريشن)، و0235 بتتعامل معاهم بـ`to_regclass` لو موجودين على قاعدة قديمة. يعني: بناء جديد = المسار القديم مش موجود، وإنتاج فيه الجداول = 0235 بتغطيه.
+- **0151 (7 سطور):** `grant select on sales_unified to authenticated, service_role` بعد ما 0149 أعادت إنشاء الـview وضاعت الجرانتس. سليمة. ملاحظة: بين 0149 و0222 الـview كان بلا `security_invoker` (أي بيتخطى RLS)، و0222 سدّتها بـ`alter view public.sales_unified set (security_invoker = on)` — فالفترة دي انتهت.
+- **0149 (37 سطر):** شال `sales.training` وأعاد بناء `sales_unified` من غيره (الـview بيسلكت العمود فاتعمل drop/recreate). مفيش قارئ فضل للعمود (0150 نضّفت أجسام الدوال). التل لسه عنده عمود `training` محلي في SQLite دايمًا `0` وحاجز «فاتورة تدريبية» مش بيتفعّل أبدًا — بقايا مش عيب.
+- **0148 (35 سطر):** مسح حسابات QA (كل `%@biggest-qa.test` ما عدا `qa.manager.alex`). بيسجّل صف audit قبل المسح فيه عدد الحضور والـaudit والشفتات، وبيفتح `attendance_no_update` جوه نفس الترانزاكشن ويرجّعه في نفس الميجريشن (DDL ترانزاكشنال، فأي فشل بيرجّع الحاجز مسلّح). ترتيب المسح صح: cashbox_movements → cash_shifts → transfer_lines (للمش مكتمل) → transfers → audit_logs → profiles → auth.users. على بناء جديد كله no-op.
+- **0147 (70 سطر):** `branches.shift_start_time/shift_end_time` + `cash_shifts.shift_started_late` + فهرس فريد `(branch_id, (opened_at at time zone 'Africa/Cairo')::date)` = وردية واحدة في اليوم، وده اللي 0156 بيقرا عليه بعد كده. `console_open_cash_shift`: الشرط بالدور بالاسم (`super_admin/admin/branch`) مش بمفتاح صلاحية، الفرعاوي يفتح لفرعه بس، قفل advisory على الكاشير + فحص وردية مفتوحة + فحص وردية النهاردة، والكاشير ما بيفتحش من الكونسول (بيفتح من التل). آخر تعريف للدالة هنا (0134 → 0145 → 0147). ملاحظة: حساب «متأخر» بيقارن `time` بس، فبداية 23:50 + 30 دقيقة بتتقري 00:20 في نفس اليوم — حالة طرفية مش مؤثرة.
+- **0146 (15 سطر):** قيدين `check (role::text <> 'branch_manager')` على `profiles` و`role_permissions` بدل إعادة بناء الـenum. **عيب حقيقي كان في 0153:** سيدر `seed_company_governance` بيلف على `enum_range(null::app_role)` ويكتب صف لكل دور — بما فيهم `branch_manager` — فأي شركة جديدة كان سيدها هيفشل بالقيد من 0146 لحد 0161، و0161 زوّد `continue when r::text = 'branch_manager'` (والجسم الحالي في 0266 فيه نفس الـskip). السلوك النهائي سليم؛ العيب كان في نافذة 0146–0161.
 
 - **0156 (`post_sale_return` — 124 سطر، اتراجع كامل):** الحراسة بقت نافذة الفرع: لو `branches.shift_start_time/shift_end_time` موجودين (من 0147، ومفيش drop بعدها) فالساعة بتتحسب في `Africa/Cairo` ولازم تكون جوّه النافذة وإلا `OUTSIDE_BRANCH_HOURS`، والنافذة اللي تعدّي نص الليل بتتقري صح (`start > end` → `>= start or <= end`)؛ ولو مفيش نافذة، القاعدة القديمة بتفضل: `SHIFT_REQUIRED` بدون وردية مفتوحة. 0156 هي **آخر تعريف** للدالة (0117 → 0124 → 0131 → 0142 → 0150 → 0156)، فالشجرة = الحية. المرتجع بيدفع حصة المدفوع: `v_ratio = paid_minor / gross` مضروبة في سعر السطر اللي الوحدة طلعت منه (الوحدات بتتاخد من أول سطور الفاتورة، والسطر اللي اتستنفد بيتخطى)، وبعدين كل سطر بيتحدّ بأقصى المتبقي من المدفوع (`v_paid_left`) — فمجموع المرتجعات عمره ما يعدّي اللي اتدفع فعلًا.
 - **0156 — ملاحظتين مسجّلين (مش عيب في السلوك):** (١) فحص الصلاحية مكتوب **مرتين** بنفس النص (`has_permission('sales.return')`، سطر 26 وسطر 31) — تكرار ميت، مالوش أي أثر، وشيله محتاج رقم ميجريشن جديد فما اتعملش. (٢) فحص الكمية الزايدة (`returned+ln.quantity>sold`) بيتنفذ بعد `insert into return_lines` — آمن لأن نفس الترانزاكشن، والرفع بيرجّع كل حاجة، وكمان `RETURN_QUANTITY_EXCEEDED` بيطلع قبلها من سطر 101 في حالة الزيادة العادية. (٣) شرط الفرع في سطر 41 بيسمح لصاحب الفرع أو `super_admin/admin` بس — يعني محاسب على مستوى الشركة (بروفايله بلا فرع) ما يقدرش يسجّل مرتجع؛ ده متسق مع مصفوفة 0153/0161 (`sales.return` للمحاسب = false).
@@ -345,7 +352,7 @@
 | `supabase/migrations/0166_code_queries_ignore_dashes_and_arabic_digits.sql` | 71 | ✅ اتراجع كامل — النسخة الحالية من `search_model_ids` (آخر تعريف في الشجرة). `ar_search_norm` بتوحّد الحروف العربية المتشابهة وبتقلب الأرقام العربية-الهندية لاتينية، و`ar_code_norm` بتشيل الشرطة والمسافات والـunderscore. لو الاستعلام شكله كود (`^[a-z]{1,4}[0-9]{1,6}$`) بيقارن الكود بالبادئة بس ومش بيلمس الأسماء، ولو اسم بيستخدم تشابه لكل كلمة (عتبة 0.42 للكلمة و0.35 للاسم كامل) وحد أقصى 200 نتيجة. SECURITY DEFINER بس مقيّدة بـ`current_company_id()` وممنوحة لـ`authenticated` بس (مسحوبة من anon) |
 | `docs/STOREFRONT-CONTENT-MANAGEMENT.md` | 70 | ⬜ لسه |
 | `supabase/migrations/0001_core.sql` | 70 | ⬜ لسه |
-| `supabase/migrations/0147_one_shift_a_day.sql` | 70 | ⬜ لسه |
+| `supabase/migrations/0147_one_shift_a_day.sql` | 70 | ✅ اتراجع كامل — نافذة الفرع + وردية واحدة في اليوم + `console_open_cash_shift` — سليمة |
 | `supabase/migrations/0211_the_backup_guard_actually_runs.sql` | 70 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0137_the_heartbeat_is_the_shape_the_till_sends.sql` | 69 | ⬜ لسه |
 | `supabase/migrations/0247_a_branch_reads_its_own_shelf.sql` | 68 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -389,7 +396,7 @@
 | `supabase/migrations/0174_the_ship_step_speaks_the_same_code.sql` | 51 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0212_the_online_money_destination_has_a_screen.sql` | 51 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/70_second_till_shift.test.sql` | 51 | ⬜ لسه |
-| `supabase/migrations/0152_returns_need_the_permission.sql` | 50 | ⬜ لسه |
+| `supabase/migrations/0152_returns_need_the_permission.sql` | 50 | ✅ اتراجع كامل — نسخة قديمة من `post_sale_return` على جداول `sales_returns` — مش الحية (0156) — التفاصيل تحت |
 | `docs/CHANGELOG-2.9.md` | 49 | ⬜ لسه |
 | `docs/SETTINGS-CATALOGUE.md` | 49 | ⬜ لسه |
 | `supabase/migrations/0127_the_attendance_accumulation_setting_is_read.sql` | 49 | ⬜ لسه |
@@ -445,14 +452,14 @@
 | `supabase/migrations/0040_branch_data_isolation.sql` | 37 | ⬜ لسه |
 | `supabase/migrations/0048_server_operator_no_pgcrypto.sql` | 37 | ⬜ لسه |
 | `supabase/migrations/0072_cashbox_balances_show_closed.sql` | 37 | ⬜ لسه |
-| `supabase/migrations/0149_drop_training.sql` | 37 | ⬜ لسه |
+| `supabase/migrations/0149_drop_training.sql` | 37 | ✅ اتراجع كامل — شيل `sales.training` وإعادة بناء `sales_unified` — سليمة |
 | `supabase/migrations/0191_an_account_cannot_promote_itself.sql` | 37 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0075_shift_records_expected_cash.sql` | 36 | ⬜ لسه |
 | `supabase/migrations/0139_a_cashbox_reaches_the_branch.sql` | 36 | ⬜ لسه |
 | `supabase/migrations/0205_a_draft_transfer_can_be_deleted.sql` | 36 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0015_authenticated_rls_table_grants.sql` | 35 | ⬜ لسه |
 | `supabase/migrations/0058_product_image_order.sql` | 35 | ⬜ لسه |
-| `supabase/migrations/0148_remove_qa_accounts.sql` | 35 | ⬜ لسه |
+| `supabase/migrations/0148_remove_qa_accounts.sql` | 35 | ✅ اتراجع كامل — مسح حسابات QA مع سجل audit وفتح الحاجز للترانزاكشن بس — سليمة |
 | `supabase/seed/testdata12-leaves-and-holidays.sql` | 35 | ⬜ لسه |
 | `scripts/create-demo-users.mjs` | 34 | ⬜ لسه |
 | `supabase/migrations/0020_biggest_unpublish_placeholder_policies.sql` | 34 | ⬜ لسه |
@@ -544,7 +551,7 @@
 | `scripts/postgres-binaries.sha256` | 15 | ⬜ لسه |
 | `scripts/start-local-stack.ps1` | 15 | ⬜ لسه |
 | `supabase/migrations/0018_biggest_catalog_permissions_and_safe_publish.sql` | 15 | ⬜ لسه |
-| `supabase/migrations/0146_retire_branch_manager_label.sql` | 15 | ⬜ لسه |
+| `supabase/migrations/0146_retire_branch_manager_label.sql` | 15 | ✅ اتراجع كامل — قيدين يمنعوا تخزين `branch_manager` — كشف عيب في سيدر 0153 اتصلح في 0161 (تحت) |
 | `supabase/migrations/0170_branches_view_permission.sql` | 15 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-2.9.2.md` | 14 | ⬜ لسه |
 | `scripts/build-sql-bundle.mjs` | 14 | ⬜ لسه |
@@ -568,7 +575,7 @@
 | `docs/DESIGN-SYSTEM.md` | 7 | ⬜ لسه |
 | `docs/PRODUCT-MODULES.md` | 7 | ⬜ لسه |
 | `packages/domain/src/index.ts` | 7 | ⬜ لسه |
-| `supabase/migrations/0151_restore_sales_unified_grants.sql` | 7 | ⬜ لسه |
+| `supabase/migrations/0151_restore_sales_unified_grants.sql` | 7 | ✅ اتراجع كامل — جرانتس الـview بعد إعادة إنشائه في 0149 — سليمة |
 | `packages/domain/src/attendance.ts` | 6 | ⬜ لسه |
 | `scripts/build-branch-windows.ps1` | 6 | ⬜ لسه |
 | `supabase/migrations/0129_the_store_reservation_minutes_duplicate_comes_off_the_screen.sql` | 6 | ⬜ لسه |
