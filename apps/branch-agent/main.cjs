@@ -71,6 +71,13 @@ function isAllowedLocalPath(pathname, method) {
   if (method === 'GET') return [
     /^\/v1\/summary$/,
     /^\/v1\/catalog\/search(?:\?.*)?$/,
+    // The catalogue screen («المنتجات والصور»): the list it draws and the one product its editor opens. Without these
+    // two the whole screen answered LOCAL_ROUTE_NOT_ALLOWED in the installed program - the local service served them
+    // all along, and only the bridge refused them.
+    /^\/v1\/catalog\/models(?:\?[^#]*)?$/,
+    /^\/v1\/catalog\/models\/[0-9a-f-]{36}$/i,
+    // What this till actually enforces and where it came from; the receipt's return-window line reads it.
+    /^\/v1\/settings\/state$/,
     /^\/v1\/customers\/search(?:\?.*)?$/,
     /^\/v1\/sales(?:\?[^#]*)?$/,
     /^\/v1\/sales\/[0-9a-f-]{36}\/receipt$/i,
@@ -110,10 +117,17 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/auth\/(?:login|logout)$/,
     /^\/v1\/cloud\/(?:transfers|warehouse-request|mirror)$/,
     /^\/v1\/backup\/snapshot$/,
-    /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/(?:receive|refuse|approve|dispatch)$/i,
+    // `return` was missing here while the screen offered the button: a shipment that never arrived could not be sent
+    // back from the installed program.
+    /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/(?:receive|refuse|approve|dispatch|return)$/i,
     /^\/v1\/cloud\/shifts\/[0-9a-f-]{36}\/(?:review|force-close)$/i,
     /^\/v1\/cloud\/orders\/[0-9a-f-]{36}\/status$/i,
     /^\/v1\/cloud\/permission-requests$/,
+    // The catalogue editor: a new product, a save, a size's own price, a delete, a picture order.
+    /^\/v1\/catalog\/models$/,
+    /^\/v1\/catalog\/models\/[0-9a-f-]{36}\/(?:save|delete)$/i,
+    /^\/v1\/catalog\/models\/[0-9a-f-]{36}\/images\/order$/i,
+    /^\/v1\/catalog\/size-price$/,
     /^\/v1\/labels\/printer$/,
     /^\/v1\/labels\/printed$/,
     /^\/v1\/prints\/record$/,

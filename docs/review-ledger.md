@@ -18,7 +18,7 @@
 | `apps/branch-agent/ui/office.js` | 1968 | 🟡 جزئي — كل مسارات الكتابة (٦ أزرار) اتراجعت واتصلحت: بقت تقرا السطر بعد النداء؛ قراءة الشاشات الباقية لسه |
 | `apps/branch-agent/ui/index.html` | 1050 | ⬜ لسه |
 | `apps/branch-agent/ui/parity.js` | 639 | ✅ اتراجع كامل — ٤ مسارات كتابة اتصلحت (إنشاء/تعديل/حذف منتج، استلام، مرتجع مورد، جرد) بقت تقرا الصف/الرف بعد النداء |
-| `apps/branch-agent/main.cjs` | 582 | ⬜ لسه |
+| `apps/branch-agent/main.cjs` | 582 | ✅ اتراجع كامل — **عيب كبير اتصلح**: قايمة المسارات المسموحة (allow-list) مكانت فيهاش مسارات الكتالوج خالص (شاشة «المنتجات والصور» كانت ميتة في البرنامج المثبّت) ولا `return` التحويل ولا `/v1/settings/state`. حماية جديدة: `local-allowlist.test.ts` بيمنع تكرارها |
 | `apps/branch-agent/src/sync.ts` | 485 | ✅ اتراجع كامل — العيب اللي فيه كان في الـAPI مش هنا (اتصلح) |
 | `apps/branch-agent/scripts/smoke.cjs` | 466 | ⬜ لسه |
 | `apps/branch-agent/ui/receipt.js` | 317 | ⬜ لسه |
@@ -76,6 +76,18 @@
 | `apps/branch-agent/assets/fonts/fonts.css` | 3 | ⬜ لسه |
 | `apps/branch-agent/ui/vendor/jsbarcode.all.min.js` | 2 | ⬜ لسه |
 | `apps/branch-agent/tsconfig.json` | 1 | ⬜ لسه |
+
+### `main.cjs` — القايمة اللي كانت بتقفل شاشات كاملة
+
+الـElectron bridge بيرفض أي مسار مش في `isAllowedLocalPath` بـ`LOCAL_ROUTE_NOT_ALLOWED`، والسيرفر المحلي بيخدم المسارات دي عادي — فالمسار الناقص = زرار ميت في البرنامج المثبّت وتيستات السيرفر كلها خضراء.
+
+اللي كان ناقص واتضاف:
+- `GET /v1/catalog/models` و`GET /v1/catalog/models/:id` — شاشة «المنتجات والصور» كلها كانت بترجع «المسار المطلوب غير مسموح».
+- `POST /v1/catalog/models` و`/save` و`/delete` و`/size-price` و`/images/order` — محرر المنتج والأسعار.
+- `POST /v1/cloud/transfers/:id/return` — «إرجاع للمرسل» في شاشة التحويلات.
+- `GET /v1/settings/state` — سطر مدة الاستبدال على الإيصال كان بيسقط لـ14 يوم دايمًا.
+
+الحماية: `src/local-allowlist.test.ts` بيقرا القايمة من `main.cjs` وبيستخرج كل نداء محلي من كل الشاشات (مع تفكيك `'/v1/sales/'+id+'/receipt'` والـtemplate literals) ويفشل لو أي مسار مش مسموح. وتيست تاني بيتأكد إن كل جدول بيقراه `fetchMirror` مسموح.
 
 ### `office.js` — كل زرار بيغيّر حاجة بقى يقرا السطر بعده
 
