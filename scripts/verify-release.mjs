@@ -207,6 +207,43 @@ if (!branchRunner.includes("['run', 'build']") || !branchRunner.includes("['exec
 const serverAgent = await readFile(path.join(root, 'apps/server-agent/src/index.ts'), 'utf8').catch(() => '');
 if (!serverAgent.includes('resolvePgDumpExecutable') || !serverAgent.includes("error.code === 'ENOENT'")) failures.push('Server Agent must detect pg_dump and handle ENOENT.');
 
+// A call the code makes and the migrations never create is a screen that dies on a fresh install, not on the machine
+// where someone had already applied it by hand. store_catalog_page was applied to the live database and missing from
+// the tree for a while: the shop drew zero products from a clean checkout and nothing here said a word. So every RPC
+// the code names, and every table or view it reads by name, has to exist in supabase/migrations.
+{
+  const createdFunctions = new Set();
+  const createdRelations = new Set();
+  for (const name of migrationFiles) {
+    const text = await readFile(path.join(migrationDir, name), 'utf8');
+    for (const m of text.matchAll(/create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?"?([a-z0-9_]+)"?/gi)) createdFunctions.add(m[1].toLowerCase());
+    for (const m of text.matchAll(/create\s+(?:or\s+replace\s+)?(?:table|view|materialized\s+view)\s+(?:if\s+not\s+exists\s+)?(?:public\.)?"?([a-z0-9_]+)"?/gi)) createdRelations.add(m[1].toLowerCase());
+    for (const m of text.matchAll(/alter\s+table\s+(?:if\s+exists\s+)?(?:public\.)?"?([a-z0-9_]+)"?/gi)) createdRelations.add(m[1].toLowerCase());
+  }
+  const rpcCalls = new Map();
+  const relationReads = new Map();
+  for (const file of files.filter((file) => /\.(ts|tsx|mjs|js)$/.test(file))) {
+    const text = await readFile(file, 'utf8');
+    for (const m of text.matchAll(/\.rpc\(\s*['"]([a-z0-9_]+)['"]/gi)) {
+      const name = m[1].toLowerCase();
+      if (!rpcCalls.has(name)) rpcCalls.set(name, rel(file));
+    }
+    // Buffer.from('BRS1') and friends are not tables: only a client call counts.
+    const builtIns = new Set(['Buffer', 'Array', 'Uint8Array', 'Int8Array', 'Object', 'Blob', 'Set', 'Map', 'DataView', 'Promise', 'Number', 'String']);
+    for (const m of text.matchAll(/([A-Za-z_$][\w$]*)?\.from\(\s*['"]([a-z0-9_]+)['"]/gi)) {
+      if (m[1] && builtIns.has(m[1])) continue;
+      const name = m[2].toLowerCase();
+      if (!relationReads.has(name)) relationReads.set(name, rel(file));
+    }
+  }
+  for (const [name, where] of rpcCalls) {
+    if (!createdFunctions.has(name)) failures.push(`دالة بيناديها الكود ومش موجودة في أي migration: ${name} (${where})`);
+  }
+  for (const [name, where] of relationReads) {
+    if (!createdRelations.has(name)) failures.push(`جدول/عرض بيقرأه الكود ومش موجود في أي migration: ${name} (${where})`);
+  }
+}
+
 for (const required of [
   'assets/brand/brand-mark.png',
   'assets/brand/logo-black.png',
