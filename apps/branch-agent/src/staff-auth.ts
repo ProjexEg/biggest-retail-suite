@@ -124,6 +124,11 @@ export function openSession(staff: StaffIdentity, tokens?: Tokens) {
   const token = crypto.randomBytes(32).toString('hex');
   const id = crypto.randomUUID();
   const now = clock.now();
+  // A row per sign-in, each carrying the account's access and refresh token. Nothing ever deleted them, so a till that
+  // had been running for months held every session it had ever opened - with the tokens - in its own database file.
+  // Revoked and expired rows go, and each account keeps its two newest.
+  db.prepare("delete from staff_sessions where revoked_at is not null or expires_at <= ?").run(new Date(now.getTime() - 86_400_000).toISOString());
+  db.prepare(`delete from staff_sessions where user_id=? and id not in (select id from staff_sessions where user_id=? order by created_at desc limit 2)`).run(staff.userId, staff.userId);
   db.prepare(`insert into staff_sessions(id,user_id,email,display_name,role,branch_id,company_id,permissions,token_hash,access_token,refresh_token,access_expires_at,created_at,expires_at,offline_until,revoked_at)
     values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,null)`)
     .run(id, staff.userId, staff.email, staff.displayName, staff.role, staff.branchId, staff.companyId, JSON.stringify(staff.permissions || []),

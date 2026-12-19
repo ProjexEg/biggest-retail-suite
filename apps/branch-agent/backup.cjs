@@ -25,8 +25,13 @@ const isNewer = (version, appVersion) => {
 const SETTING_KEYS = ['cloudApiUrl', 'supabaseUrl', 'supabaseAnonKey', 'branchId', 'locationId', 'deviceId', 'deviceToken', 'backupKey',
   'printerTransport', 'printerQueue', 'printerHost', 'printerPort', 'printerWidth', 'printerCut'];
 
-function checksumOf(meta, files) {
-  return crypto.createHash('sha256').update(JSON.stringify({ meta, files })).digest('hex');
+// The checksum used to cover the meta block and the files, and not the settings - so the branch id, the device token
+// and the cloud address inside a backup could be edited without the file being called tampered with, and a restore
+// would then point the till somewhere else. The settings are part of the checksum now. A backup written by an older
+// build has no settings in its sum; that sum is still accepted, because refusing every backup already in a shop's
+// drawer is worse than the hole it leaves in files we can recognise as old.
+function checksumOf(meta, files, settings) {
+  return crypto.createHash('sha256').update(JSON.stringify(settings === undefined ? { meta, files } : { meta, files, settings })).digest('hex');
 }
 
 function metaOf(envelope) {
@@ -48,7 +53,7 @@ function buildEnvelope({ snapshotPath, settings, counts, appVersion, now = new D
   };
   const chosen = {};
   for (const key of SETTING_KEYS) chosen[key] = settings[key];
-  return { ...meta, settings: chosen, files, checksum: checksumOf(meta, files) };
+  return { ...meta, settings: chosen, files, checksum: checksumOf(meta, files, chosen), checksumVersion: 2 };
 }
 
 /** Read and validate a backup file. Throws an Arabic message for anything it will not accept. */
@@ -61,7 +66,10 @@ function readBackup(filePath, { appVersion, currentBranchId } = {}) {
   catch { throw new Error('الملف ده مش نسخة احتياطية صالحة — محتواه مش مقروء.'); }
   if (parsed?.format !== BACKUP_FORMAT) throw new Error('الملف ده مش نسخة احتياطية من برنامج الفرع.');
   if (!parsed.files?.['branch.sqlite']) throw new Error('الملف مفيهوش قاعدة بيانات.');
-  if (checksumOf(metaOf(parsed), parsed.files) !== parsed.checksum) throw new Error('الملف تالف أو متعدَّل — رفضت تحميله.');
+  const sum = String(parsed.checksum || '');
+  const current = checksumOf(metaOf(parsed), parsed.files, parsed.settings || {});
+  const legacy = Number(parsed.checksumVersion || 1) < 2 ? checksumOf(metaOf(parsed), parsed.files) : '';
+  if (sum !== current && sum !== legacy) throw new Error('الملف تالف أو متعدَّل — رفضت تحميله.');
   if (isNewer(parsed.appVersion, appVersion)) throw new Error(`النسخة دي من برنامج أحدث (${parsed.appVersion}) — حدّث البرنامج الأول.`);
   const backupBranch = parsed.branch?.id || null;
   if (backupBranch && currentBranchId && backupBranch !== currentBranchId) throw new Error('النسخة دي لفرع تاني — مش هتتحمّل على الجهاز ده.');

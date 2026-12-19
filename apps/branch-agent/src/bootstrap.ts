@@ -83,9 +83,24 @@ function upsertPage(deps: BootstrapDeps, entity: BootstrapEntity, items: any[], 
       st.run(v.id, v.model_id, v.sku, v.size, v.color_name, v.barcode || null, v.active ? 1 : 0, Number.isFinite(sizePrice as number) ? sizePrice : null);
     }
   } else if (entity === 'customers') {
-    const st = db.prepare(`insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)
+    // Two keys can collide: the row id, and the normalized phone. The upsert only knew about the phone, so the office
+    // correcting a customer's number (same id, new phone) hit the primary key instead - and a failing row fails the
+    // whole bootstrap, so that till never finished its first download. The id is looked at first; the phone upsert is
+    // only for a customer this till has not seen.
+    const byId = db.prepare('update customers set name=?, phone_normalized=?, phone_last4=?, updated_at=max(updated_at,?) where id=?');
+    const byPhone = db.prepare(`insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)
       on conflict(phone_normalized) do update set name=case when excluded.updated_at>=customers.updated_at then excluded.name else customers.name end,updated_at=max(customers.updated_at,excluded.updated_at)`);
-    for (const c of items) st.run(c.id, c.name, c.phone_normalized, c.phone_last4, c.updated_at || new Date().toISOString());
+    for (const c of items) {
+      const at = c.updated_at || new Date().toISOString();
+      try {
+        if (byId.run(c.name, c.phone_normalized, c.phone_last4, at, c.id).changes) continue;
+        byPhone.run(c.id, c.name, c.phone_normalized, c.phone_last4, at);
+      } catch (error) {
+        // One customer whose phone now belongs to another row must not stop the download: the rest of the catalogue and
+        // every other customer still has to arrive, and the office sees the row it has to fix.
+        console.warn('[bootstrap] customer skipped', c.id, (error as Error).message);
+      }
+    }
   } else if (entity === 'cashboxes') {
     const st = db.prepare(`insert into cashboxes(id,name,branch_id,active,updated_at) values(?,?,?,?,?)
       on conflict(id) do update set name=excluded.name,branch_id=excluded.branch_id,active=excluded.active,updated_at=excluded.updated_at`);

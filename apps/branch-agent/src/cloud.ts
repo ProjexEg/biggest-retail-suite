@@ -38,12 +38,29 @@ async function call(path: string, accessToken: string, init: RequestInit = {}) {
   try { body = text ? JSON.parse(text) : null; } catch { body = text; }
   if (!response.ok) {
     const code = String(body?.message || body?.error_description || body?.code || body?.error || `HTTP_${response.status}`);
-    throw new CloudError(code.split('\n')[0].slice(0, 200), response.status, code);
+    const raw = code.split('\n')[0].slice(0, 200);
+    throw new CloudError(arabicCloudError(raw, response.status), response.status, raw);
   }
   return body;
 }
 
 /** A table read: the path is everything after /rest/v1/. */
+/** PostgREST and Supabase answer in English, and their words reached the cashier: «permission denied for table sales»
+ *  tells the person at the counter nothing they can act on. Anything the server already wrote in Arabic - every
+ *  database function in this project does - is passed through untouched, and the raw text still rides along as the
+ *  code for the office. */
+function arabicCloudError(raw: string, status: number): string {
+  if (/[؀-ۿ]/.test(raw)) return raw;
+  const text = raw.toLowerCase();
+  if (text.includes('jwt expired') || text.includes('invalid jwt') || text.includes('invalid claim')) return 'انتهت صلاحية الجلسة — سجّل الدخول من جديد.';
+  if (text.includes('permission denied') || status === 403) return 'الحساب ده مش مسموح له بالعملية دي.';
+  if (text.includes('duplicate key')) return 'السجل موجود بالفعل.';
+  if (text.includes('invalid input syntax') || text.includes('invalid request')) return 'بيانات غير صحيحة وصلت للسيرفر.';
+  if (status === 404) return 'مفيش رد من السيرفر على الطلب ده.';
+  if (status >= 500) return 'السيرفر مش قادر يخدم الطلب دلوقتي — جرّب تاني.';
+  return raw;
+}
+
 export function selectRows(path: string, accessToken: string) {
   return call(`/rest/v1/${path}`, accessToken, { method: 'GET' });
 }
