@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 215 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 451.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 217 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 449.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -350,7 +350,7 @@
 | `supabase/migrations/0250_the_warehouse_receives_a_delivery.sql` | 162 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0132_a_held_return_gives_up_and_says_so.sql` | 155 | ✅ اتراجع كامل — `expire_held_returns` + عدّ المرتجعات المعلّقة في الإحصاءات — سليمة|
 | `supabase/migrations/0059_store_order_size_in_error.sql` | 145 | ⬜ لسه |
-| `supabase/migrations/0102_the_console_documents_carry_the_key_the_form_sent.sql` | 145 | ⬜ لسه |
+| `supabase/migrations/0102_the_console_documents_carry_the_key_the_form_sent.sql` | 145 | ✅ اتراجع كامل — تلات دوال كونسول (استلام/إرجاع مورد/جرد). الجسم الحي لكل واحدة لسه فيه `client_key` وفحص التكرار ✅ (اتأكدت من `pg_proc`)، والصلاحيات `authenticated` بس، والدوال القديمة السبعة-باراميتر اتشالت بـ`drop function` |
 | `supabase/migrations/0239_the_console_reads_the_indexes_it_has.sql` | 145 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0011_store_inventory_policy.sql` | 142 | ⬜ لسه |
 | `supabase/migrations/0007_store_orders_and_security.sql` | 141 | ⬜ لسه |
@@ -489,7 +489,7 @@
 | `supabase/migrations/0066_confirm_requires_live_hold.sql` | 43 | ⬜ لسه |
 | `supabase/migrations/0183_a_reprint_is_recorded.sql` | 43 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0006_initial_company.sql` | 42 | ⬜ لسه |
-| `supabase/migrations/0101_the_stock_screen_reads_the_rollup.sql` | 42 | ⬜ لسه |
+| `supabase/migrations/0101_the_stock_screen_reads_the_rollup.sql` | 42 | ✅ اتراجع كامل — الـview `stock_balances` + `stock_balances_diff`. **عيب أمني مقيس (تحت):** الدالة definer وممنوحة لـ`authenticated` وبتقرا صفوف كل الشركات |
 | `supabase/migrations/0125_the_offline_limit_governs_the_quota.sql` | 42 | ✅ اتراجع كامل — سقف الكمية الأوفلاين بيحكم الحصة + شيل مفتاح الرواتب — **الشيل اترجع في السيدر (بند تحت)**|
 | `supabase/migrations/0130_a_setting_reaches_the_branch.sql` | 42 | ✅ اتراجع كامل — الإعدادات وتعريفاتها بقت على change_log (متجاوزة بـ0139 اللي زوّد الخزائن)|
 | `supabase/migrations/0157_catalog_image_upload_limit.sql` | 42 | ✅ اتراجع كامل — حد حجم صورة الكتالوج إعداد **خاص بالشركة**: الجدول مقفول (RLS + سحب من الكل) والقراءة عن طريق `get_catalog_upload_limit_internal` (service_role بس، افتراضي ٦ ميجا)، والتعديل لسوبر أدمن بس بحد ١–١٠ و`for update` على صف الشركة عشان التعديلات ما تتزاحمش وسطر تدقيق واحد لكل تغيير. الدوال `search_path=''` وكل المراجع مؤهّلة بـ`public.` |
@@ -910,6 +910,8 @@
 | `apps/admin/tsconfig.tsbuildinfo` | 1 | ⬜ لسه |
 
 ## الملاحظات المسجّلة
+
+- **0101 — عيب أمني مقيس: تسريب أرصدة بين الشركات.** `stock_balances_diff()` (0101) و`stock_rollup_diff()` الاتنين `security definer` وممنوحين لـ`authenticated` ومفيهمش فلتر شركة، فبيروا صفوف كل الشركات لأي مستخدم مسجّل. **الدليل المقيس:** شركة تانية بموقع/صنف/رصيد، وبعدين نداء الدالة كـadmin الشركة الأولى → صف واحد رجع، وهو بتاع الشركة التانية. `run_system_checks` سليمة (فيها فلتر)، والدالتين التانيين في نفس القايمة trigger functions. مفيش أي حاجة في `apps/` أو `supabase/tests/` أو `scripts/` بتناديهم. **الإصلاح المقترح:** `company_id = current_company_id() or auth.uid() is null` في الاتنين. **مستني قرار الأب** (ضمّه لـ0271 ولا رقم جديد).
 
 - **0113 — عيب حقيقي (فلوس): مرتجع نقدي للإلغاء بيتكتب في خزنة متوقفة.** `void_sale_core` بتختار الخزنة بـ`where branch_id = … order by name limit 1` **من غير `active`**، فبتاخد أول خزنة بالاسم سواء شغالة أو لأ. وكل مسار فلوس تاني في المشروع (مرتجعات 0114/0228، و`post_sale_return` في 0271) بيشترط خزنة مفعّلة ويرمي `CASHBOX_NOT_CONFIGURED` لو مفيش. **الدليل المقيس** (على السكيما كاملة بعد 0270): فرع عنده خزنة شغالة «الخزينة الرئيسية» وخزنة متوقفة «A - درج قديم متوقف»، فاتورة 5,000 نقدي، `void_sale_core` → `cashRefundMinor: 5000` والحركة اتكتبت على **الخزنة المتوقفة**. يعني الدرج اللي الفلوس خرجت منه بيقرا زيادة 5,000، وخزنة مقفولة بتظهر عليها استرداد، ومفيش أي خطأ أو تحذير. **الإصلاح المقترح:** `and cbx.active` + `CASHBOX_NOT_CONFIGURED` لما مفيش خزنة شغالة — نفس اللي المرتجعات بتعمله. **مستني قرار الأب** (ضمّه لـ0271 ولا رقم جديد).
 
