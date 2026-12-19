@@ -939,3 +939,13 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
   .metric-card>b{font-size:19px;line-height:1.25;overflow-wrap:anywhere}
   .metric-card>small{overflow-wrap:anywhere}
 }
+
+/* Tablet: drop the secondary columns (6th onward) instead of squeezing eight columns into a 768px screen.
+   Phones keep every column because the table becomes stacked cards there. */
+@media(min-width:761px) and (max-width:1050px){
+  .srv-table .col-secondary{display:none}
+}
+/* Touch targets: row actions and sort headers stay at least 32px so they can be tapped */
+.srv-table td button,.srv-table th button{min-width:32px;min-height:32px;display:inline-flex;align-items:center;justify-content:center}
+/* Chart axis labels were 9px, below the 12px floor */
+.ov-chart-box svg text{font-size:12px}
