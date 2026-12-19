@@ -18,6 +18,11 @@ begin
     ('customers.manage','super_admin,admin,branch,cashier'),
     ('customers.export','super_admin'),
     ('attendance.manage','super_admin,admin,branch'),
+    -- 0252 gives a branch these three on a database that already exists; the seeder has to give a company created
+    -- later the same keys, or the two paths disagree.
+    ('attendance.leave_decide','super_admin,admin,branch'),
+    ('attendance.dispute_decide','super_admin,admin,branch'),
+    ('attendance.generate_absences','super_admin,admin,branch'),
     ('attendance.view_all','super_admin,admin,accountant'),
     ('finance.manage','super_admin,admin,accountant'),
     ('reports.view','super_admin,admin,branch,accountant'),
