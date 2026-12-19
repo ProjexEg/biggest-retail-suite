@@ -1197,7 +1197,9 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
   // server answers with the document it already wrote instead of writing a second one.
   const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
   const [keys, setKeys] = useState({ d: newKey(), r: newKey(), c: newKey() });
-  const [d, setD] = useState({ branch: '', doc: '', supplier: '', lines: [] as { variant: string; qty: string; cost: string }[] });
+  // The delivery names the place it lands on, not a branch: the central warehouse receives supplier deliveries too,
+  // and it is not a branch. The branch, when there is one, is read from that place in the database.
+  const [d, setD] = useState({ place: '', doc: '', supplier: '', lines: [] as { variant: string; qty: string; cost: string }[] });
   const [r, setR] = useState({ branch: '', variant: '', qty: '', reason: '', doc: '', supplier: '', receiptDoc: '', onHand: null as number | null, deliveries: [] as { documentNo: string; remaining: number; supplierName: string | null }[] });
   const [c, setC] = useState({ branch: '', reason: '', lines: [] as { variant: string; counted: string; expected: number | null }[] });
 
@@ -1264,7 +1266,7 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
 
   async function postDelivery() {
     reset();
-    if (!d.branch) return setErr('اختر الفرع.');
+    if (!d.place) return setErr('اختر المكان المستلم — فرعًا أو المخزن.');
     // «إضافة سطر» leaves an empty row behind. It is not a line the clerk meant to send, so it is dropped instead of
     // being reported as a missing item - a blank row blocking the whole delivery was the complaint, and the row a
     // person half-filled is still refused with its own message below.
@@ -1276,7 +1278,7 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
     if (lines.some((l) => l.cost === '' || Number(l.cost) < 0)) return setErr('كل سطر يحتاج تكلفة وحدة. اكتب 0 صراحةً لو التوريد بلا تكلفة.');
     setBusy(true);
     const res = await db.rpc('console_post_delivery', {
-      p_branch: d.branch, p_document_no: d.doc || null, p_supplier: d.supplier || null, p_occurred_at: new Date().toISOString(),
+      p_branch: null, p_location: d.place, p_document_no: d.doc || null, p_supplier: d.supplier || null, p_occurred_at: new Date().toISOString(),
       p_lines: lines.map((l) => ({ variantId: l.variant, quantity: Number(l.qty), unitCostMinor: Math.round((Number(l.cost) || 0) * 100) })),
       p_client_key: keys.d,
     });
@@ -1285,7 +1287,7 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
     setOk(res.data?.applied === false
       ? `هذا التوريد مُسجَّل بالفعل (${res.data?.documentNo || ''}) ولم يُضف مرة ثانية.`
       : `تم ترحيل التوريد ${res.data?.documentNo || ''} بإجمالي ${money(res.data?.totalCostMinor)}.`);
-    setD({ branch: d.branch, doc: '', supplier: d.supplier, lines: [] });
+    setD({ place: d.place, doc: '', supplier: d.supplier, lines: [] });
     setKeys((k) => ({ ...k, d: newKey() }));
     setRefresh((n) => n + 1);
   }
@@ -1356,6 +1358,15 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
   }
 
   const tabs: [typeof tab, string][] = [['receipts', 'توريد من مورد'], ['intake', 'استلام بدون مورد'], ['returns', 'مرتجعات الموردين'], ['counts', 'الجرد']];
+  // Every shelf that can receive goods: the branches and the central warehouse, never the online store.
+  const placePick = (value: string, onPick: (v: string) => void) => (
+    <label className="form-field"><span>المكان المستلم</span>
+      <select value={value} onChange={(e) => onPick(e.target.value)} required>
+        <option value="">اختر المكان</option>
+        {allLocs.filter((l) => l.kind !== 'online').map((l) => <option key={l.id} value={l.id}>{l.name}{l.kind === 'main_warehouse' ? ' (المخزن)' : ''}</option>)}
+      </select>
+    </label>
+  );
   const branchPick = (value: string, onPick: (v: string) => void) => (
     <label className="form-field"><span>الفرع</span>
       <select value={value} onChange={(e) => onPick(e.target.value)} required>
@@ -1379,7 +1390,7 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
 
     {tab === 'receipts' && <PcBox title="توريد جديد" sub="المورد ورقم المستند وسطور بالكمية وتكلفة الوحدة. الإجمالي يُحسب قبل الترحيل، والتكلفة المرجحة يُحسبها النظام بعد الترحيل.">
       <div className="form-grid stack-12">
-        {branchPick(d.branch, (v) => setD({ ...d, branch: v }))}
+        {placePick(d.place, (v) => setD({ ...d, place: v }))}
         <label className="form-field"><span>المورد</span><input value={d.supplier} onChange={(e) => setD({ ...d, supplier: e.target.value })} list="pc-suppliers" placeholder="اسم المورد" />
           <datalist id="pc-suppliers">{suppliers.map((s) => <option key={s.id} value={s.name} />)}</datalist></label>
         <label className="form-field"><span>رقم المستند</span><input value={d.doc} onChange={(e) => setD({ ...d, doc: e.target.value })} placeholder="اتركه فارغًا ليُولَّد تلقائيًا" /></label>
@@ -1470,13 +1481,14 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
     {tab === 'intake' && <IntakeTable db={db} companyId={companyId} locations={allLocs} refreshKey={refresh} role="admin" />}
 
     {tab === 'receipts' && <ServerTable db={db} table="purchase_receipts" base={[['company_id', 'eq', companyId]]} refreshKey={refresh}
-      select="id,document_no,supplier_name,occurred_at,total_cost_minor,cashier_name,source,purchase_receipt_lines(quantity,unit_cost_minor,cost_after_minor,till_cost_after_minor,on_hand_before,on_hand_after)"
+      select="id,document_no,supplier_name,occurred_at,total_cost_minor,cashier_name,source,branches(name),locations(name),purchase_receipt_lines(quantity,unit_cost_minor,cost_after_minor,till_cost_after_minor,on_hand_before,on_hand_after)"
       searchColumns={['document_no', 'supplier_name']} searchPlaceholder="رقم المستند أو المورد…" defaultSort={{ column: 'occurred_at', asc: false }}
       exportName="purchases" canExport emptyTitle="لا توجد توريدات مسجلة" emptyHint="كل توريد يرسله الفرع أو يُسجَّل هنا يظهر في هذا الجدول."
       columns={[
         { key: 'd', header: 'المستند', sort: 'document_no', render: (r: any) => r.document_no, exportValue: (r: any) => r.document_no },
         { key: 's', header: 'المورد', sort: 'supplier_name', render: (r: any) => r.supplier_name || '—', exportValue: (r: any) => r.supplier_name || '' },
         { key: 'src', header: 'المصدر', render: (r: any) => (r.source === 'console' ? 'المكتب' : 'الفرع'), exportValue: (r: any) => (r.source === 'console' ? 'المكتب' : 'الفرع') },
+        { key: 'where', header: 'المكان', render: (r: any) => r.branches?.name || (r.locations?.name ? `${r.locations.name} (المخزن)` : '—'), exportValue: (r: any) => r.branches?.name || r.locations?.name || '' },
         { key: 'l', header: 'الأصناف', render: (r: any) => { const ls = r.purchase_receipt_lines || []; const q = ls.reduce((n: number, x: any) => n + (x.quantity || 0), 0); return `${ls.length} سطر · ${q} قطعة`; },
           exportValue: (r: any) => (r.purchase_receipt_lines || []).reduce((n: number, x: any) => n + (x.quantity || 0), 0) },
         { key: 'c', header: 'تكلفة الوحدة بعد التوريد', render: (r: any) => (r.purchase_receipt_lines || []).map((x: any, i: number) => {
