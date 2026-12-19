@@ -3,7 +3,7 @@ import { entitiesFor, runBootstrap, readProgress } from './bootstrap.js';
 import { apiUrl, lanUrl, syncBaseUrl, syncTarget, userAgent } from './config.js';
 import { onSyncSignal } from './sync-signal.js';
 import { refusalOutcomes } from './refusal.js';
-import { loadDeviceIdentity } from './device.js';
+import { loadDeviceIdentity, workingBranchId } from './device.js';
 import { noteServerTime } from './clock.js';
 import { sendHeartbeat } from './heartbeat.js';
 import { pushPathFor, syncPathFor } from './sync-url.js';
@@ -343,8 +343,14 @@ export function applyChanges(changes: any[], locationId: string) {
       // The feed is the whole company's, and a quota belongs to ONE branch. Applying another branch's row here wrote
       // its remaining quantity onto this till's shelf: a variant this branch never received became sellable with the
       // other branch's number, and the sale then reached the cloud against a location that never held it.
-      const ownBranch = String((db.prepare("select value from meta where key='branch_id'").get() as any)?.value || process.env.BRANCH_ID || '');
-      if (p.branch_id && ownBranch && String(p.branch_id) !== ownBranch) continue;
+      //
+      // The branch is resolved the way the rest of the app resolves it (the sign-in's branch, then the cached
+      // context, then the provisioned identity) - reading meta.branch_id alone left the guard switched off on a
+      // till that was set up company-wide, which is exactly when the wrong row used to land. A till that still
+      // cannot name its branch skips the quota instead of applying one: a quota is stock it may sell, and skipping
+      // leaves the shelf as it was.
+      const ownBranch = workingBranchId(null);
+      if (!ownBranch || !p.branch_id || String(p.branch_id) !== ownBranch) continue;
       if (change.operation === 'DELETE' || (p.valid_until && new Date(p.valid_until).getTime()<=Date.now())) stock.run(p.variant_id,locationId,0,0);
       else { const remaining=Math.max(0,Number(p.allocated||0)-Number(p.consumed||0)-(unsynced.get(p.variant_id)||0)); stock.run(p.variant_id,locationId,remaining,remaining); }
     } else if (change.entity === 'cashboxes') {
