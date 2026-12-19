@@ -411,7 +411,12 @@ window.OFFICE = (function () {
   // may ask for a permission, that is what the screen is for.
   // The till's own screens, each on the permission the company's matrix gives it. Purchasing, the online orders and
   // the branch list are not here: they belong to the office's screens, and he asked for a till that is only the till.
-  const VIEW_PERMISSIONS = { sell: 'sales', stock: 'stock', transfers: 'stock', purchasing: 'stock', sales: 'sales', returns: 'sales', attendance: 'attendance' };
+  // attendance hangs on nothing: this screen records the signed-in person's own clock-in and clock-out, and the
+  // service's /v1/attendance asks for a session, not a key. It was gated on an «attendance» key that no role has -
+  // the matrix only carries the office's management keys (attendance.manage, .view_all, .leave_decide ...), so a
+  // branch account was locked out of its own attendance from every screen. Managing other people's attendance
+  // stays in the office, behind those keys.
+  const VIEW_PERMISSIONS = { sell: 'sales', stock: 'stock', transfers: 'stock', purchasing: 'stock', sales: 'sales', returns: 'sales', attendance: null };
   /** A warehouse account is not a cashier with things hidden: it works in the warehouse. The counter screens
    *  (sell, shifts) are not its job, and its stock screen is already its own location's stock, so it lands on
    *  stock instead of on a selling screen it cannot use. */

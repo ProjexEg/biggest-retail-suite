@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const failures = [];
-const ignored = new Set(['node_modules', '.git', '.next', 'dist', '.turbo', 'coverage']);
+// .wrangler is what wrangler writes while it bundles the API worker: generated code, not ours to review.
+const ignored = new Set(['node_modules', '.git', '.next', 'dist', '.turbo', 'coverage', '.wrangler']);
 async function walk(dir) {
   const result = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
