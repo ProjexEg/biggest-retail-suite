@@ -183,7 +183,11 @@ if (!apiSource.includes("'/v1/store/catalog', '/v1/storefront/public'")) failure
 const robotsSource = await readFile(path.join(root, 'apps/store/src/app/robots.ts'), 'utf8').catch(() => '');
 if (robotsSource.includes("'/cart'") || robotsSource.includes("'/checkout'") || robotsSource.includes("'/account'")) failures.push('Do not disallow noindex pages in robots.txt; let crawlers read their noindex metadata.');
 if (!apiSource.includes("authorizedStorefrontEditor(c, 'branches')")) failures.push('Branch updates must enforce the branches content grant.');
-if (!/\.eq\('audience',\s*'men'\)/.test(apiSource) || !/\.eq\('fit_segment',\s*'big_tall'\)/.test(apiSource)) failures.push('Store catalog API must expose men + big_tall products only.');
+// The catalogue is one page from the database now: store_catalog_page (0242) decides which models are on it and which
+// sizes and colours the filter panel offers, and the men + big_tall rule lives inside that function. This side must go
+// through it rather than reading models on its own, and the table's own constraints still hold the two values.
+const catalogFromDbPage = /\.rpc\(\s*['"]store_catalog_page['"]/.test(apiSource);
+if (!catalogFromDbPage && (!/\.eq\('audience',\s*'men'\)/.test(apiSource) || !/\.eq\('fit_segment',\s*'big_tall'\)/.test(apiSource))) failures.push('Store catalog API must expose men + big_tall products only.');
 const storeEnv = await readFile(path.join(root, 'apps/store/src/lib/store-env.ts'), 'utf8').catch(() => '');
 const clientCatalog = await readFile(path.join(root, 'apps/store/src/lib/use-catalog.ts'), 'utf8').catch(() => '');
 if (!storeEnv.includes('getPublicApiBase') || !clientCatalog.includes("from './store-env'")) failures.push('Client catalog must import only the small public API URL helper, not the server data module.');

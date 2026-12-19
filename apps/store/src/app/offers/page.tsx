@@ -27,7 +27,7 @@ export default async function OffersPage() {
   // The middleware mints a fresh CSP nonce per document, so the document is rendered per request and only the data
   // fetch is cached. A discount the office sets is on this page within the catalogue's own revalidation window.
   await connection();
-  const { products, live } = await getServerStoreData();
+  const { products, live } = await getServerStoreData({ page: 1, size: 60 }, { offers: true });
   const offers = products
     .map(product => ({ product, off: discountPercent(product.priceMinor, product.compareAtMinor), saving: savingMinor(product.priceMinor, product.compareAtMinor) }))
     .filter(item => item.off > 0)

@@ -3,10 +3,10 @@ import { useEffect, useState } from 'react';
 import { normalizeCategories, normalizeProducts, Product, StoreCategory } from './catalog';
 import { getPublicApiBase } from './store-env';
 
-type InitialCatalog = { products?: Product[]; categories?: StoreCategory[]; live?: boolean; total?: number; pages?: number };
+type InitialCatalog = { products?: Product[]; categories?: StoreCategory[]; live?: boolean; total?: number; pages?: number; sizes?: string[]; colors?: string[] };
 // The filters travel to the API so the whole catalogue is searched, not the page already in the browser. An empty
 // object is the unfiltered catalogue and keeps the plain page/size request.
-export type CatalogFilters = { fit?: string; category?: string; color?: string; q?: string; min?: number; max?: number };
+export type CatalogFilters = { fit?: string; category?: string; color?: string; q?: string; min?: number; max?: number; sort?: string; offers?: boolean; newOnly?: boolean };
 export function useCatalog(initial?: InitialCatalog, slice?: { page: number; size: number }, options?: { fetchOnMount?: boolean; filters?: CatalogFilters }) {
   const [products, setProducts] = useState<Product[]>(initial?.products || []);
   const [categories, setCategories] = useState<StoreCategory[]>(initial?.categories || []);
@@ -16,6 +16,9 @@ export function useCatalog(initial?: InitialCatalog, slice?: { page: number; siz
   // The server already knows the catalogue total for the page it rendered; keep it so the first paint shows it.
   const [total, setTotal] = useState<number | null>(initial?.total ?? initial?.products?.length ?? null);
   const [pages, setPages] = useState<number | null>(initial?.pages ?? null);
+  // The filter panel offers what the filtered set actually contains, which only the database knows now.
+  const [sizes, setSizes] = useState<string[]>(initial?.sizes || []);
+  const [colors, setColors] = useState<string[]>(initial?.colors || []);
   const [attempt,setAttempt] = useState(0);
   const retry = () => setAttempt(n => n + 1);
   useEffect(() => {
@@ -36,6 +39,9 @@ export function useCatalog(initial?: InitialCatalog, slice?: { page: number; siz
     if (f.q) params.set('q', f.q);
     if (f.min) params.set('min', String(f.min));
     if (f.max) params.set('max', String(f.max));
+    if (f.sort) params.set('sort', f.sort);
+    if (f.offers) params.set('offers', '1');
+    if (f.newOnly) params.set('new', '1');
     const query = params.toString() ? `?${params.toString()}` : '';
     fetch(`${base}/v1/store/catalog${query}`, { signal: AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]), headers: { accept: 'application/json' } })
       .then(async response => {
@@ -44,12 +50,14 @@ export function useCatalog(initial?: InitialCatalog, slice?: { page: number; siz
         setProducts(normalizeProducts(body.products));
         setTotal(typeof body.total === 'number' ? body.total : null);
         setPages(typeof body.pages === 'number' ? body.pages : null);
+        setSizes(Array.isArray(body.sizes) ? body.sizes : []);
+        setColors(Array.isArray(body.colors) ? body.colors : []);
         setCategories(normalizeCategories(body.categories));
         setLive(true); setError('');
       })
       .catch(reason => { if (!controller.signal.aborted && !initial?.live) { console.error('[store] catalog unavailable',reason); setError('تعذر تحميل المنتجات. تحقق من اتصال الإنترنت وأعد المحاولة.'); } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [initial?.live, attempt, slice?.page, slice?.size, options?.fetchOnMount, options?.filters?.fit, options?.filters?.category, options?.filters?.color, options?.filters?.q, options?.filters?.min, options?.filters?.max]);
-  return { products, categories, live, loading, error, retry, total, pages };
+  }, [initial?.live, attempt, slice?.page, slice?.size, options?.fetchOnMount, options?.filters?.fit, options?.filters?.category, options?.filters?.color, options?.filters?.q, options?.filters?.min, options?.filters?.max, options?.filters?.sort, options?.filters?.offers, options?.filters?.newOnly]);
+  return { products, categories, live, loading, error, retry, total, pages, sizes, colors };
 }

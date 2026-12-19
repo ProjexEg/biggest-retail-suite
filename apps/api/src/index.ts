@@ -1166,6 +1166,87 @@ async function resolveStoreScope(db: ReturnType<typeof dbFor>, companyId: string
 // instead of a second definition that reads 1 where the shop reads sold out. Change one, change both.
 const sellableOnline = (available: unknown, safety: unknown) => Math.max(0, Number(available || 0) - Math.max(0, Number(safety || 0)));
 
+// The page the shop draws is decided in the database (store_catalog_page): which models belong on it, how many there
+// are, and which sizes and colours the filter panel should offer. This side reads those models with their variants and
+// images, and reads stock for the variants on this page only - not for the whole catalogue on every request.
+type StoreFilters = { fit: string | null; category: string | null; color: string | null; q: string | null; min: number | null; max: number | null; offers: boolean; newOnly: boolean; sort: string; page: number; size: number };
+const STORE_PAGE_MAX = 60;
+const STORE_SORTS = ['featured', 'price-low', 'price-high', 'name'];
+
+function storeFilters(c: any): StoreFilters {
+  const text = (key: string) => String(c.req.query(key) || '').trim();
+  const fit = text('fit').toUpperCase();
+  const min = Number(c.req.query('min'));
+  const max = Number(c.req.query('max'));
+  const page = Number(c.req.query('page'));
+  const size = Number(c.req.query('size'));
+  const sort = text('sort').toLowerCase();
+  return {
+    fit: fit || null,
+    category: text('category') || null,
+    color: text('color') || null,
+    q: text('q').toLowerCase() || null,
+    min: Number.isFinite(min) && min > 0 ? Math.round(min) : null,
+    max: Number.isFinite(max) && max > 0 ? Math.round(max) : null,
+    offers: ['1', 'true', 'yes'].includes(text('offers').toLowerCase()),
+    newOnly: ['1', 'true', 'yes'].includes(text('new').toLowerCase()),
+    sort: STORE_SORTS.includes(sort) ? sort : 'featured',
+    page: Number.isInteger(page) && page >= 1 ? page : 1,
+    size: Number.isInteger(size) && size >= 1 ? Math.min(size, STORE_PAGE_MAX) : 24,
+  };
+}
+
+// One product out of the rows the catalogue already reads, so the product page and the grid cannot describe the same
+// piece differently.
+function storeProduct(model: any, stockByVariant: Map<string, number>, policy: any, base: string) {
+  const images = [...(model.model_images || [])].sort((a: any, b: any) => a.sort_order - b.sort_order).map((x: any) => resolveImageUrl(base, String(x.storage_key || ''))).filter(Boolean);
+  // A size with no price is not a size anybody can buy: it is hidden rather than priced by guesswork, and it comes back
+  // the moment the office sets a price.
+  const variants = (model.variants || []).filter((v: any) => v.active && v.price_minor != null).map((v: any) => ({
+    id: v.id, sku: v.sku, size: v.size, color: v.color_name, colorCode: v.color_code,
+    available: sellableOnline(stockByVariant.get(v.id) || 0, policy?.safety_stock),
+    ...(v.price_minor == null ? {} : { priceMinor: Number(v.price_minor) }),
+  })).filter((v: any) => !policy?.hide_unavailable || v.available > 0);
+  if (!variants.length || !images.length) return null;
+  // The price a customer is shown has to be a price a customer can pay: the cheapest active variant, and the model
+  // price only as the fallback for a model with no priced variant at all.
+  const priced = variants.map((v: any) => v.priceMinor).filter((n: any) => typeof n === 'number' && n > 0) as number[];
+  const priceMinor = priced.length ? Math.min(...priced) : Number(model.base_price_minor || 0);
+  return {
+    id: model.id, slug: model.slug || model.code?.toLowerCase(), code: model.code, name: model.name,
+    category: model.categories?.name || 'ملابس رجالي', categorySlug: model.categories?.slug || '',
+    categoryDescription: model.categories?.description || '', priceMinor,
+    compareAtMinor: model.compare_at_minor == null ? undefined : Number(model.compare_at_minor),
+    description: model.description || '', seoTitle: model.seo_title || undefined, seoDescription: model.seo_description || undefined,
+    featured: !!model.featured, isNewArrival: !!model.is_new_arrival, createdAt: model.created_at, updatedAt: model.updated_at || model.created_at,
+    images: images.filter(Boolean), badge: model.is_new_arrival ? 'وصل حديثًا' : undefined, variants,
+  };
+}
+
+const STORE_MODEL_COLUMNS = 'id,slug,code,name,description,base_price_minor,compare_at_minor,created_at,updated_at,featured,is_new_arrival,seo_title,seo_description,audience,fit_segment,categories(name,slug,description,cover_image_url,sort_order,active,storefront_visible,updated_at),model_images(id,storage_key,alt,sort_order),variants(id,sku,size,color_code,color_name,barcode,active,price_minor)';
+
+async function loadStoreProducts(db: ReturnType<typeof dbFor>, companyId: string, locationIds: string[], policy: any, ids: string[], env: any) {
+  if (!ids.length) return [];
+  const { data: models, error } = await db.from('models').select(STORE_MODEL_COLUMNS).in('id', ids);
+  if (error) throw error;
+  const variantIds = (models || []).flatMap((model: any) => (model.variants || []).filter((v: any) => v.active).map((v: any) => v.id));
+  const stockByVariant = new Map<string, number>();
+  if (variantIds.length && locationIds.length) {
+    // Only this page's variants: the catalogue once carried 1,071 ids in one query string and the edge refused it as
+    // "Request headers too large", so the id list is bounded by the page size rather than by the catalogue.
+    const { data: balances, error: balanceError } = await db.from('stock_balances')
+      .select('variant_id,location_id,available_quantity').eq('company_id', companyId)
+      .in('location_id', locationIds).in('variant_id', variantIds);
+    if (balanceError) throw balanceError;
+    for (const balance of balances || []) {
+      stockByVariant.set(balance.variant_id, (stockByVariant.get(balance.variant_id) || 0) + Number(balance.available_quantity || 0));
+    }
+  }
+  const base = publicMediaBase(env.R2_PUBLIC_URL);
+  const byId = new Map((models || []).map((model: any) => [model.id, model]));
+  return ids.map(id => byId.get(id)).filter(Boolean).map((model: any) => storeProduct(model, stockByVariant, policy, base)).filter(Boolean);
+}
+
 app.get('/v1/store/catalog', async c => {
   const company = await resolveStoreCompany(c.env);
   if ('error' in company) return c.json(jsonError(company.error, 503, company.message), 503);
@@ -1173,112 +1254,105 @@ app.get('/v1/store/catalog', async c => {
   try { db = dbFor(c.env); } catch { return c.json(jsonError('SUPABASE_NOT_CONFIGURED', 503, 'SUPABASE_URL أو المفتاح السري غير مضبوط في .dev.vars.'), 503); }
   const companyId = company.id;
   // The policy and the store's locations are two small reads that change only when the office edits them, and they were
-  // two of the five round trips this endpoint paid on every request. They are resolved once and held for twenty seconds,
-  // and the catalogue query starts before they are awaited instead of after.
-  const scopePromise = resolveStoreScope(db, companyId, c.env);
-  const modelsPromise = fetchAllRows(() => db.from('models')
-    .select('id,slug,code,name,description,base_price_minor,compare_at_minor,created_at,updated_at,featured,is_new_arrival,seo_title,seo_description,audience,fit_segment,categories(name,slug,description,cover_image_url,sort_order,active,storefront_visible,updated_at),model_images(id,storage_key,alt,sort_order),variants(id,sku,size,color_code,color_name,barcode,active,price_minor)')
-    .eq('company_id', companyId).eq('active', true).eq('published', true).eq('audience', 'men').eq('fit_segment', 'big_tall').order('created_at', { ascending: false }));
+  // two of the five round trips this endpoint paid on every request. They are resolved once and held for twenty seconds.
+  const scope = await resolveStoreScope(db, companyId, c.env);
+  if ('error' in scope) return c.json(jsonError(scope.error.code, scope.error.status as any, scope.error.message), scope.error.status as any);
+  const policy = scope.policy;
+  const filters = storeFilters(c);
   const categoriesPromise = fetchAllRows<any>(() => db.from('categories')
     .select('id,name,slug,description,cover_image_url,sort_order,updated_at')
     .eq('company_id', companyId).eq('active', true).eq('storefront_visible', true)
     .order('sort_order', { ascending: true }).order('name', { ascending: true }));
 
-  const scope = await scopePromise;
-  if ('error' in scope) return c.json(jsonError(scope.error.code, scope.error.status as any, scope.error.message), scope.error.status as any);
-  const policy = scope.policy;
-  let locationIds = scope.locationIds;
-  let models: any[];
+  const { data: page, error: pageError } = await db.rpc('store_catalog_page', {
+    p_company: companyId,
+    p_locations: scope.locationIds,
+    p_fit: filters.fit,
+    p_category: filters.category,
+    p_color: filters.color,
+    p_q: filters.q,
+    p_min: filters.min,
+    p_max: filters.max,
+    p_offers: filters.offers,
+    p_hide_unavailable: !!policy?.hide_unavailable,
+    p_safety: policy?.safety_stock ?? 0,
+    p_sort: filters.sort,
+    p_new: filters.newOnly,
+    p_page: filters.page,
+    p_size: filters.size,
+  });
+  if (pageError) {
+    console.error('[store] catalog page failed', withHint(pageError.message, c.env));
+    return c.json(jsonError('CATALOG_UNAVAILABLE', 500), 500);
+  }
+  const ids: string[] = Array.isArray(page?.ids) ? page.ids : [];
+  const total = Number(page?.total || 0);
+  let products: any[];
   let publicCategories: any[];
   try {
-    [models, publicCategories] = await Promise.all([modelsPromise, categoriesPromise]);
+    [products, publicCategories] = await Promise.all([loadStoreProducts(db, companyId, scope.locationIds, policy, ids, c.env), categoriesPromise]);
   } catch {
     return c.json(jsonError('CATALOG_UNAVAILABLE', 500), 500);
   }
-  const variants = (models || []).flatMap((model: any) => (model.variants || []).filter((v: any) => v.active));
-  const variantIds = variants.map((v: any) => v.id);
-  const stockByVariant = new Map<string, number>();
-  if (variantIds.length && locationIds.length) {
-    try {
-      // Never filter by variant id in the URL: the catalogue once carried 1,071 ids in one PostgREST query string,
-      // which the edge refused as "Request headers too large" and the store answered 503 INVENTORY_UNAVAILABLE.
-      // The company and its store locations are a bounded filter; the variants this page needs are matched here.
-      const wanted = new Set(variantIds);
-      const balances = await fetchAllRows<any>(() => db.from('stock_balances')
-        .select('variant_id,location_id,available_quantity').eq('company_id', companyId)
-        .in('location_id', locationIds));
-      for (const balance of balances) {
-        if (!wanted.has(balance.variant_id)) continue;
-        stockByVariant.set(balance.variant_id, (stockByVariant.get(balance.variant_id) || 0) + Number(balance.available_quantity || 0));
-      }
-    } catch {
-      return c.json(jsonError('INVENTORY_UNAVAILABLE', 503), 503);
-    }
-  }
-  const base = publicMediaBase(c.env.R2_PUBLIC_URL);
-  const result = (models || []).map((model: any) => {
-    const images = [...(model.model_images || [])].sort((a: any, b: any) => a.sort_order - b.sort_order).map((x: any) => resolveImageUrl(base, String(x.storage_key || ''))).filter(Boolean);
-    // A size with no price is not a size anybody can buy: it is hidden rather than priced by guesswork, and it comes back
-    // the moment the office sets a price. A model whose every size is unpriced loses all its variants here and drops out
-    // of the catalogue below, which is the same decision applied to the whole product.
-    const modelVariants = (model.variants || []).filter((v: any) => v.active && v.price_minor != null).map((v: any) => ({
-      id: v.id, sku: v.sku, size: v.size, color: v.color_name, colorCode: v.color_code,
-      available: sellableOnline(stockByVariant.get(v.id) || 0, policy?.safety_stock),
-      // A size with its own price carries it; every other size keeps the product price.
-      ...(v.price_minor == null ? {} : { priceMinor: Number(v.price_minor) }),
-    })).filter((v: any) => !policy?.hide_unavailable || v.available > 0);
-    // The price a customer is shown has to be a price a customer can pay. The card used to read models.base_price_minor
-    // while the cart and the order read the variant, so the shop window quoted a number nobody could buy at. The card
-    // now shows the cheapest active variant; base_price is the fallback only for a model with no priced variant at all.
-    const pricedVariants = modelVariants.map((v: any) => v.priceMinor).filter((n: any) => typeof n === 'number' && n > 0) as number[];
-    const productPrice = pricedVariants.length ? Math.min(...pricedVariants) : Number(model.base_price_minor || 0);
-    return {
-      id: model.id, slug: model.slug || model.code?.toLowerCase(), code: model.code, name: model.name, category: model.categories?.name || 'ملابس رجالي', categorySlug: model.categories?.slug || '',
-      categoryDescription: model.categories?.description || '', priceMinor: productPrice, compareAtMinor: model.compare_at_minor == null ? undefined : Number(model.compare_at_minor), description: model.description || '', seoTitle: model.seo_title || undefined, seoDescription: model.seo_description || undefined, featured: !!model.featured, isNewArrival: !!model.is_new_arrival, createdAt: model.created_at, updatedAt: model.updated_at || model.created_at, images: images.filter(Boolean),
-      badge: model.is_new_arrival ? 'وصل حديثًا' : undefined,
-      variants: modelVariants,
-    };
-  }).filter((model: any) => model.variants.length && model.images.length);
   const categories = publicCategories.map(category => ({
     slug: category.slug, name: category.name, description: category.description || '',
     imageUrl: category.cover_image_url || '', updatedAt: category.updated_at || null,
   }));
-  // Server-side paging. The whole catalogue used to arrive as one document, which is 75 KB at 28 products and about
-  // 270 KB at a hundred; the page size is what keeps that flat as the catalogue grows. Without a page parameter the
-  // response stays exactly what it was, so the store and the worker can deploy in either order.
-  // Filtering runs over the whole catalogue, not over the page the customer happens to be looking at. Narrowing the
-  // sixty cards already in the browser was the old behaviour: a customer who asked for 4XL saw whichever 4XLs fell
-  // inside that page and nothing else. The filters are additive and each one is optional.
-  const fit = String(c.req.query('fit') || '').trim().toUpperCase();
-  const categoryWanted = String(c.req.query('category') || '').trim();
-  const colorWanted = String(c.req.query('color') || '').trim();
-  const textWanted = String(c.req.query('q') || '').trim().toLowerCase();
-  const minMinor = Number(c.req.query('min'));
-  const maxMinor = Number(c.req.query('max'));
-  let filtered = result;
-  if (fit) filtered = filtered.filter((m: any) => (m.variants || []).some((v: any) => String(v.size || '').trim().toUpperCase() === fit));
-  if (categoryWanted) filtered = filtered.filter((m: any) => m.category === categoryWanted || m.categorySlug === categoryWanted);
-  if (colorWanted) filtered = filtered.filter((m: any) => (m.variants || []).some((v: any) => v.color === colorWanted));
-  if (Number.isFinite(minMinor) && minMinor > 0) filtered = filtered.filter((m: any) => Number(m.priceMinor) >= minMinor);
-  if (Number.isFinite(maxMinor) && maxMinor > 0) filtered = filtered.filter((m: any) => Number(m.priceMinor) <= maxMinor);
-  if (textWanted) filtered = filtered.filter((m: any) => [m.name, m.code, m.category].some((field: any) => String(field || '').toLowerCase().includes(textWanted)));
-  const pageParam = Number(c.req.query('page'));
-  const sizeParam = Number(c.req.query('size'));
-  const paged = Number.isInteger(pageParam) && pageParam >= 1;
-  const size = Number.isInteger(sizeParam) && sizeParam >= 1 ? Math.min(sizeParam, 60) : 24;
-  const total = filtered.length;
-  const products = paged ? filtered.slice((pageParam - 1) * size, (pageParam - 1) * size + size) : filtered;
+  // Filtering and paging both run in the database now, so the numbers the pager draws and the cards it shows come from
+  // the same answer. `sizes` and `colors` are the facets of the filtered set, which is what the filter panel offers.
   return c.json({
     version: Date.now(), products, categories, inventoryMode: policy?.mode || null, updatedAt: new Date().toISOString(),
-    ...(paged ? { page: pageParam, size, total, pages: Math.max(1, Math.ceil(total / size)) } : { total }),
+    page: filters.page, size: filters.size, total, pages: Math.max(1, Math.ceil(total / filters.size)),
+    sizes: Array.isArray(page?.sizes) ? page.sizes : [], colors: Array.isArray(page?.colors) ? page.colors : [],
   });
 });
 
-// The bag and the checkout ask this before an order is written. The catalogue a page was built from comes through a
-// 15-second edge cache, so the quantity it shows can be seconds out of date by the time the customer presses confirm.
-// This answers from the same stock_balances the catalogue reads - available_quantity, which already has live
-// reservations taken out, minus the policy's safety stock - uncached and for only the variants in the bag, so the
-// customer is told before the order is written rather than by a refusal afterwards.
+// One product, for the product page. The page used to read the whole catalogue to find one slug, which is the entire
+// document again on every product view; this answers with the piece and nothing else.
+app.get('/v1/store/product', async c => {
+  const company = await resolveStoreCompany(c.env);
+  if ('error' in company) return c.json(jsonError(company.error, 503, company.message), 503);
+  let db: ReturnType<typeof dbFor>;
+  try { db = dbFor(c.env); } catch { return c.json(jsonError('SUPABASE_NOT_CONFIGURED', 503), 503); }
+  const slug = String(c.req.query('slug') || '').trim();
+  if (!slug || slug.length > 200) return c.json(jsonError('INVALID_SLUG', 400), 400);
+  const scope = await resolveStoreScope(db, company.id, c.env);
+  if ('error' in scope) return c.json(jsonError(scope.error.code, scope.error.status as any, scope.error.message), scope.error.status as any);
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug);
+  // The slug comes from the address bar: strip the characters that would end the filter expression early.
+  const safe = slug.replace(/[,()*]/g, ' ').trim();
+  let lookup = db.from('models').select('id').eq('company_id', company.id).eq('active', true).eq('published', true);
+  lookup = isUuid ? lookup.eq('id', slug) : lookup.or(`slug.eq.${safe},code.ilike.${safe}`);
+  const { data: found, error: lookupError } = await lookup.limit(1);
+  if (lookupError) return c.json(jsonError('PRODUCT_UNAVAILABLE', 500), 500);
+  const id = (found || [])[0]?.id;
+  if (!id) return c.json(jsonError('PRODUCT_NOT_FOUND', 404), 404);
+  try {
+    const [product] = await loadStoreProducts(db, company.id, scope.locationIds, scope.policy, [id], c.env);
+    if (!product) return c.json(jsonError('PRODUCT_NOT_FOUND', 404), 404);
+    return c.json({ version: Date.now(), product, inventoryMode: scope.policy?.mode || null, updatedAt: new Date().toISOString() });
+  } catch {
+    return c.json(jsonError('PRODUCT_UNAVAILABLE', 500), 500);
+  }
+});
+
+// What the sitemap needs: one line per published piece, no variants, no stock, no images.
+app.get('/v1/store/sitemap', async c => {
+  const company = await resolveStoreCompany(c.env);
+  if ('error' in company) return c.json(jsonError(company.error, 503, company.message), 503);
+  let db: ReturnType<typeof dbFor>;
+  try { db = dbFor(c.env); } catch { return c.json(jsonError('SUPABASE_NOT_CONFIGURED', 503), 503); }
+  try {
+    const rows = await fetchAllRows<any>(() => db.from('models')
+      .select('id,slug,code,updated_at,created_at').eq('company_id', company.id)
+      .eq('active', true).eq('published', true)
+      .order('created_at', { ascending: false }));
+    return c.json({ version: Date.now(), products: rows.map((row: any) => ({ slug: row.slug || String(row.code || '').toLowerCase(), updatedAt: row.updated_at || row.created_at || null })) });
+  } catch {
+    return c.json(jsonError('SITEMAP_UNAVAILABLE', 500), 500);
+  }
+});
+
 app.get('/v1/store/availability', async c => {
   const company = await resolveStoreCompany(c.env);
   if ('error' in company) return c.json(jsonError(company.error, 503, company.message), 503);

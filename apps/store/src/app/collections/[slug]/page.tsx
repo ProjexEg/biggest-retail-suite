@@ -22,9 +22,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function CollectionPage({ params }: { params: Promise<{ slug: string }> }) {
   await connection();
   const { slug } = await params;
-  const [initial, { config }] = await Promise.all([getServerStoreData(), getServerStorefront()]);
-  const { categories } = initial;
   const wanted = normalizeSlug(slug);
+  const [initial, { config }] = await Promise.all([getServerStoreData({ page: 1, size: 60 }, { category: wanted }), getServerStorefront()]);
+  const { categories } = initial;
   const category = categories.find(item => item.slug.toLowerCase() === wanted);
   if (!initial.live) throw new Error('CATALOG_COLLECTION_LOOKUP_UNAVAILABLE');
   if (!category) notFound();

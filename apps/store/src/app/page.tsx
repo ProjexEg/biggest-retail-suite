@@ -15,7 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title, description, alternates: { canonical: '/' }, openGraph: { title, description, type: 'website', locale: 'ar_EG', siteName: brand, url: '/', images: [{ url: image, alt: brand }] }, twitter: { card: 'summary_large_image', title, description, images: [image] } };
 }
 export default async function HomePage() {
-  const initial = await getServerStoreData();
+  const initial = await getServerStoreData({ page: 1, size: 60 });
   // Only the products the home page draws go into the HTML; the rest belongs to /shop.
   return <HomePageClient initial={{ ...initial, products: homeCatalogSlice(initial.products) }}/>;
 }

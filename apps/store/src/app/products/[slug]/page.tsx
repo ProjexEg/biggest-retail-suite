@@ -3,13 +3,13 @@ import { ProductInsight } from '@/components/store-insights';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { ProductDetail } from '@/components/pages/product-detail';
-import { getServerProduct, getServerStoreData, getStoreBaseUrl } from '@/lib/store-api';
+import { getServerProduct, getServerStoreData, getServerStorefront, getStoreBaseUrl } from '@/lib/store-api';
 // The middleware generates a fresh CSP nonce per document. Only the data fetches are cached.
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const product = await getServerProduct(slug);
   if (!product) return { title: 'المنتج غير متاح', robots: { index: false, follow: true } };
-  const { config } = await getServerStoreData();
+  const { config } = await getServerStorefront();
   const brandName = config.brand?.name || 'BIGGEST';
   const title = product.seoTitle || `${product.name} | ${brandName}`;
   const description = product.seoDescription || product.description || `${product.name} من ${brandName} — ملابس رجالي بمقاسات كبيرة. شاهد المقاسات والألوان والتوفر والسعر.`;
@@ -25,13 +25,13 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
   await connection();
   const { slug } = await params;
-  const storeData = await getServerStoreData();
-  if (!storeData.live) throw new Error('CATALOG_PRODUCT_LOOKUP_UNAVAILABLE');
   let decodedSlug = slug;
   try { decodedSlug = decodeURIComponent(slug); } catch { notFound(); }
-  const product = storeData.products.find(item => item.slug === decodedSlug || item.id === decodedSlug || item.code.toLowerCase() === decodedSlug.toLowerCase());
+  // The piece the address bar named, and the storefront's own settings: the catalogue is no longer read to find one.
+  const [product, storefront, relatedPage] = await Promise.all([getServerProduct(decodedSlug), getServerStorefront(), getServerStoreData({ page: 1, size: 8 })]);
+  const { config } = storefront;
   if (!product) notFound();
-  const brandName = storeData.config.brand?.name || 'BIGGEST';
+  const brandName = config.brand?.name || 'BIGGEST';
   const base = getStoreBaseUrl();
   const baseProductUrl = `${base}/products/${encodeURIComponent(product.slug)}`;
   const structuredData = {
@@ -58,7 +58,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
       offers: {
         '@type': 'Offer',
         url: `${baseProductUrl}?variant=${encodeURIComponent(variant.id)}`,
-        priceCurrency: storeData.config.brand?.currency || 'EGP',
+        priceCurrency: config.brand?.currency || 'EGP',
         price: ((variant.priceMinor ?? product.priceMinor) / 100).toFixed(2),
         availability: (variant.available || 0) > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
         itemCondition: 'https://schema.org/NewCondition',
@@ -77,6 +77,6 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   return <>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, '\\u003c') }}/><script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbData).replace(/</g, '\\u003c') }}/>
     <ProductInsight id={product.id} slug={product.slug}/>
-    <ProductDetail product={product} live={storeData.live} returnWindowDays={storeData.returnsWindowDays} related={storeData.products.filter(item => item.id !== product.id && item.category === product.category).slice(0, 4)}/>
+    <ProductDetail product={product} live returnWindowDays={storefront.returnsWindowDays} related={relatedPage.products.filter(item => item.id !== product.id && item.category === product.category).slice(0, 4)}/>
   </>;
 }
