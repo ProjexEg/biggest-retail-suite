@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 671 سطر في السجل / 670 ملف في الشجرة — اتراجع كامل: 149 ملف · جزئي: 3 ملفات · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 515 ملف.**
+**الإجمالي: 671 سطر في السجل / 670 ملف في الشجرة — اتراجع كامل: 153 ملف · جزئي: 3 ملفات · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 511 ملف.**
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -115,7 +115,7 @@
 
 ## قاعدة البيانات والميجريشنز والسكربتات
 
-370 ملف / 32,892 سطر — اتراجع كامل: 91 ميجريشن (0167–0260، القائمة تحت).
+370 ملف / 32,892 سطر — اتراجع كامل: 95 ميجريشن (0167–0260، القائمة تحت).
 
 | الملف | سطور | الحالة |
 |---|---:|---|
@@ -336,7 +336,7 @@
 | `supabase/migrations/0105_where_an_online_orders_money_goes.sql` | 73 | ⬜ لسه |
 | `supabase/tests/62_role_matrix.test.sql` | 73 | ⬜ لسه |
 | `supabase/migrations/0206_one_receipt_design_for_every_branch.sql` | 72 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/migrations/0166_code_queries_ignore_dashes_and_arabic_digits.sql` | 71 | ⬜ لسه |
+| `supabase/migrations/0166_code_queries_ignore_dashes_and_arabic_digits.sql` | 71 | ✅ اتراجع كامل — النسخة الحالية من `search_model_ids` (آخر تعريف في الشجرة). `ar_search_norm` بتوحّد الحروف العربية المتشابهة وبتقلب الأرقام العربية-الهندية لاتينية، و`ar_code_norm` بتشيل الشرطة والمسافات والـunderscore. لو الاستعلام شكله كود (`^[a-z]{1,4}[0-9]{1,6}$`) بيقارن الكود بالبادئة بس ومش بيلمس الأسماء، ولو اسم بيستخدم تشابه لكل كلمة (عتبة 0.42 للكلمة و0.35 للاسم كامل) وحد أقصى 200 نتيجة. SECURITY DEFINER بس مقيّدة بـ`current_company_id()` وممنوحة لـ`authenticated` بس (مسحوبة من anon) |
 | `docs/STOREFRONT-CONTENT-MANAGEMENT.md` | 70 | ⬜ لسه |
 | `supabase/migrations/0001_core.sql` | 70 | ⬜ لسه |
 | `supabase/migrations/0147_one_shift_a_day.sql` | 70 | ⬜ لسه |
@@ -350,7 +350,7 @@
 | `supabase/migrations/0230_a_hold_takes_the_branch_quota_and_gives_it_back.sql` | 64 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/60_security.test.sql` | 64 | ⬜ لسه |
 | `supabase/migrations/0154_custom_permission_sets_replace.sql` | 63 | ⬜ لسه |
-| `supabase/migrations/0165_code_queries_narrow_to_the_code.sql` | 62 | ⬜ لسه |
+| `supabase/migrations/0165_code_queries_narrow_to_the_code.sql` | 62 | ✅ اتراجع كامل — نسخة وسطى انتهت صلاحيتها بـ0166: أول مرة تفصل استعلام الكود عن استعلام الاسم. موجودة للتاريخ بس، آخر تعريف للدالة هو 0166 |
 | `supabase/migrations/0204_the_change_log_keeps_what_the_tills_still_need.sql` | 62 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/67_order_shipping_flow.test.sql` | 62 | ⬜ لسه |
 | `supabase/migrations/0002_operations.sql` | 61 | ⬜ لسه |
@@ -362,13 +362,13 @@
 | `docs/CREATE-FIRST-SUPER-ADMIN.sql` | 58 | ⬜ لسه |
 | `supabase/migrations/0069_branch_scoped_stock_and_orders.sql` | 58 | ⬜ لسه |
 | `supabase/migrations/0099_the_console_speaks_the_till_word_for_a_missing_return_document.sql` | 58 | ⬜ لسه |
-| `supabase/migrations/0164_model_search_ranking.sql` | 58 | ⬜ لسه |
+| `supabase/migrations/0164_model_search_ranking.sql` | 58 | ✅ اتراجع كامل — أول نسخة من بحث الكتالوج المتسامح (pg_trgm + تشابه لكل كلمة) + فهرسين GIN على `lower(name)` و`lower(code)`. اتبدلت بـ0165 ثم 0166 |
 | `supabase/seed/testdata12-activity.sql` | 57 | ⬜ لسه |
 | `supabase/tests/30_catalog_orders.test.sql` | 57 | ⬜ لسه |
 | `supabase/migrations/0073_branch_reads_its_own_branch.sql` | 56 | ⬜ لسه |
 | `supabase/migrations/0187_a_product_can_carry_an_offer.sql` | 56 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0045_branch_self_device_registration.sql` | 55 | ⬜ لسه |
-| `supabase/migrations/0163_super_admin_can_edit_its_own_row.sql` | 55 | ⬜ لسه |
+| `supabase/migrations/0163_super_admin_can_edit_its_own_row.sql` | 55 | ✅ اتراجع كامل — `set_role_permission`: السوبر أدمن بقى يقدر يعدّل صفه هو (كان مرفوض بـSUPER_ADMIN_IS_FIXED)، مع **أرضية** بتمنع إطفاء `settings.manage`/`staff.manage`/`roles.manage` من صفه؛ صف `admin` ماحدش يلمسه غير سوبر أدمن؛ غير السوبر أدمن لازم يعدّي `assert_grantable`؛ والصلاحية لازم تكون موجودة في كتالوج الشركة (`UNKNOWN_PERMISSION`)، وكل تغيير بيتكتب في `audit_logs` بالقيمة قبل وبعد. اتأكدت إنه آخر تعريف للدالة في الشجرة (مفيش إعادة تعريف في 0167+) |
 | `docs/DEPLOYMENT.md` | 54 | ⬜ لسه |
 | `supabase/migrations/0044_branch_never_sees_warehouse.sql` | 54 | ⬜ لسه |
 | `supabase/migrations/0071_return_keeps_stock_honest.sql` | 54 | ⬜ لسه |
