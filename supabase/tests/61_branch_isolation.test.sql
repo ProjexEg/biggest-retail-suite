@@ -51,6 +51,20 @@ select t.ok(public.on_hand_at('30000000-0000-4000-8000-0000000000c1', '50000000-
 -- B5: a location outside the company is not a location.
 select t.fails($$select public.on_hand_at('30000000-0000-4000-8000-0000000000ff', '50000000-0000-4000-8000-0000000000a1')$$, 'LOCATION_NOT_FOUND', 'an unknown location is refused rather than answered with zero');
 
+-- B7: the till's sync path arrives with no session at all - the API worker and the local server hold the service key and
+-- ask nothing about a person. A check on a person must not run for them: the first version of this migration raised
+-- LOCATION_NOT_FOUND there, which stopped the offline count, the delivery and the supplier return.
+select t.logout();
+select set_config('role', 'service_role', true);
+select t.ok(public.on_hand_at('30000000-0000-4000-8000-0000000000c1', '50000000-0000-4000-8000-0000000000a1') = 35, 'the service key reads the warehouse shelf with no session');
+select t.ok((public.apply_stock_counted(
+    '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-0000000000b1', 'device-sec-1',
+    jsonb_build_object('countId', gen_random_uuid(), 'reason', 'جرد الاختبار', 'lines',
+      jsonb_build_array(jsonb_build_object('variantId', '50000000-0000-4000-8000-0000000000a1', 'expected', 5, 'counted', 5, 'delta', 0)))
+  ))->>'applied' = 'true', 'the offline count still applies with no session');
+select set_config('role', 'postgres', true);
+select t.logout();
+
 -- B6: the offline quota belongs to the branch it was given to.
 select t.login('aaaaaaaa-0000-4000-8000-000000000003');
 select t.ok((select count(*) from public.branch_offline_quotas) = 1, 'a branch reads one quota, its own');

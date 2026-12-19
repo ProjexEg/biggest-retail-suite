@@ -12,14 +12,18 @@ end $$;
 
 select t.logout();
 
--- S0: the count is the check, not a number in a comment. After this migration anon may execute the shop's two doors
--- and nothing else, however many overloads the schema grows.
+-- S0: the count is the check, not a number in a comment. After 0246 and 0248 anon may execute the shop's two doors and
+-- the read-only helpers the policies stand on - the helpers answer null or false for a visitor, and without them a
+-- policy would raise a Postgres error where it means "no rows" - and nothing else, however many overloads the schema
+-- grows.
 select t.anon();
 select t.ok((select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prokind = 'f'
     and has_function_privilege('anon', p.oid, 'execute')
-    and p.proname not in ('store_catalog_page', 'create_store_order')) = 0,
-  'anon executes nothing but the storefront doors');
+    and p.proname not in ('store_catalog_page', 'create_store_order', 'current_company_id', 'current_branch_id',
+                          'current_app_role', 'my_stock_locations', 'can_access_branch',
+                          'can_manage_storefront_grants', 'can_edit_storefront_setting', 'can_see_notification')) = 0,
+  'anon executes nothing but the storefront doors and the policy helpers');
 
 -- S1: anon reads no table at all. The shop's data reaches it through the API worker, never through PostgREST.
 select t.anon();
