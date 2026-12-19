@@ -52,4 +52,6 @@ insert into public.profiles(id, company_id, full_name, role) values ('bbbbbbbb-0
 select t.login('bbbbbbbb-0000-4000-8000-000000000001');
 select t.ok((select count(*) from public.models) = 0, 'RLS hides other company models');
 select t.ok((select count(*) from public.audit_logs) = 0, 'RLS hides other company audit log');
-select t.fails($$select public.post_stock_intake('30000000-0000-4000-8000-000000000001','IN-X','[{"variantId":"00000000-0000-0000-0000-000000000000","quantity":1}]'::jsonb,'x')$$, 'INVALID_LOCATION', 'cannot post stock to another company location');
+-- 0203 refuses an intake anywhere but the caller's own company warehouse, and it says so before it looks at the lines:
+-- for another company's admin this warehouse is not theirs, so the refusal is STOCK_ENTERS_AT_THE_WAREHOUSE.
+select t.fails($$select public.post_stock_intake('30000000-0000-4000-8000-000000000001','IN-X','[{"variantId":"00000000-0000-0000-0000-000000000000","quantity":1}]'::jsonb,'x')$$, 'STOCK_ENTERS_AT_THE_WAREHOUSE', 'cannot post stock to another company location');

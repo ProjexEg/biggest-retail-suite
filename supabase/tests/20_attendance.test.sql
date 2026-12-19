@@ -29,14 +29,22 @@ select t.ok((select array_agg(color order by occurred_at) from public.attendance
 select t.ok((select array_agg(points order by occurred_at) from public.attendance_events where employee_id = 'aaaaaaaa-0000-4000-8000-000000000004') = array[1,-2,-2]::numeric[], 'points: +1 / -2 / -2');
 
 -- Absence: unexcused costs the configured points, excused costs none.
+-- 0215 took attendance.manage away from the branch role: a branch corrects a punch and asks, the office decides leave
+-- and absences. So the office marks the absence, and the branch account is refused outright.
 select t.login('aaaaaaaa-0000-4000-8000-000000000003');
+select t.fails($$select public.mark_absence('aaaaaaaa-0000-4000-8000-000000000004', (select base from d) + 2, 'unexcused', 'غياب بدون إذن')$$, 'FORBIDDEN', 'a branch account cannot mark an absence (0215)');
+select t.login('aaaaaaaa-0000-4000-8000-000000000002');
 select public.mark_absence('aaaaaaaa-0000-4000-8000-000000000004', (select base from d) + 2, 'unexcused', 'غياب بدون إذن');
 select public.mark_absence('aaaaaaaa-0000-4000-8000-000000000004', (select base from d) + 3, 'excused_leave', 'إجازة معتمدة');
 select t.fails($$select public.mark_absence('aaaaaaaa-0000-4000-8000-000000000004', (select base from d) + 2, 'unexcused', 'تكرار')$$, 'ABSENCE_ALREADY_RECORDED', 'duplicate absence blocked');
-select t.fails($$select public.mark_absence('aaaaaaaa-0000-4000-8000-000000000006', (select base from d) + 2, 'unexcused', 'فرع آخر')$$, 'FORBIDDEN_BRANCH', 'branch manager limited to own branch');
-select t.ok((select absence_count from public.attendance_month_report(extract(year from (select base from d))::int, extract(month from (select base from d))::int, null, false) where employee_id = 'aaaaaaaa-0000-4000-8000-000000000004') = 1, 'report counts the unexcused absence only');
-select t.ok((select points from public.attendance_month_report(extract(year from (select base from d))::int, extract(month from (select base from d))::int) where employee_id = 'aaaaaaaa-0000-4000-8000-000000000004') = -7, 'month total = +1 -2 -2 -4 = -7');
-select t.ok((select count(*) from public.attendance_month_report(extract(year from (select base from d))::int, extract(month from (select base from d))::int)) = 3, 'branch manager report is limited to own branch (manager, cashier, stock keeper)');
+-- 0223 makes profiles self + office, and the month report is security invoker: read by a branch account it can only
+-- return that account's own row. The office reads the branch, and the branch's own view is asserted separately.
+select t.login('aaaaaaaa-0000-4000-8000-000000000002');
+select t.ok((select absence_count from public.attendance_month_report(extract(year from (select base from d))::int, extract(month from (select base from d))::int, '20000000-0000-4000-8000-000000000001', false) where employee_id = 'aaaaaaaa-0000-4000-8000-000000000004') = 1, 'report counts the unexcused absence only');
+select t.ok((select points from public.attendance_month_report(extract(year from (select base from d))::int, extract(month from (select base from d))::int, '20000000-0000-4000-8000-000000000001', false) where employee_id = 'aaaaaaaa-0000-4000-8000-000000000004') = -7, 'month total = +1 -2 -2 -4 = -7');
+select t.ok((select count(*) from public.attendance_month_report(extract(year from (select base from d))::int, extract(month from (select base from d))::int, '20000000-0000-4000-8000-000000000001', false)) = 3, 'the branch month holds manager, cashier and stock keeper');
+select t.login('aaaaaaaa-0000-4000-8000-000000000003');
+select t.ok((select count(*) from public.attendance_month_report(extract(year from (select base from d))::int, extract(month from (select base from d))::int, null, false)) = 1, 'a branch account reads only its own row (0223)');
 
 -- 3 greens + 1 red = +1 (the example from section 4.9).
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');

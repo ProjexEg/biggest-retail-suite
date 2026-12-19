@@ -28,7 +28,8 @@ begin
 end $$;
 
 -- 2 ---------------------------------------------------------------------------------------------------------------------
-create or replace view public.profiles_admin as
+drop view if exists public.profiles_admin;
+create view public.profiles_admin as
   select p.id, p.company_id, p.branch_id, p.full_name, p.role, p.custom_role_id, p.active,
          (select u.email from auth.users u where u.id = p.id) as email
   from public.profiles p

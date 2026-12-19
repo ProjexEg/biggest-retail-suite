@@ -49,7 +49,14 @@ select public.set_role_permission('stock_keeper','catalog.manage', true, null);
 select t.ok((select allowed from public.role_permissions where role = 'stock_keeper' and permission = 'catalog.manage'), 'super admin can grant a permission to a normal role');
 select t.ok((select public.has_permission('catalog.manage')), 'super admin always has permission');
 select public.set_role_permission('stock_keeper','catalog.manage', false, null);
-select t.fails($$select public.set_role_permission('super_admin','catalog.manage', false, null)$$, 'SUPER_ADMIN_IS_FIXED', 'super admin role is fixed');
+-- 0163 lets the super admin tick and untick boxes on its own row, with a floor: the three permissions that keep the
+-- shop administrable cannot be switched off. The assertion here used to expect SUPER_ADMIN_IS_FIXED for any permission,
+-- which stopped being true when 0163 landed.
+select t.fails($$select public.set_role_permission('super_admin','roles.manage', false, null)$$, 'SUPER_ADMIN_FLOOR', 'the super admin row keeps the permissions that administer the shop');
+select public.set_role_permission('super_admin','catalog.manage', false, null);
+select t.ok((select not allowed from public.role_permissions where role = 'super_admin' and permission = 'catalog.manage'), 'a super admin may untick a permission on its own row');
+select public.set_role_permission('super_admin','catalog.manage', true, null);
+select t.ok((select allowed from public.role_permissions where role = 'super_admin' and permission = 'catalog.manage'), 'and tick it back');
 select t.fails($$select public.set_role_permission('stock_keeper','nope.nope', true, null)$$, 'UNKNOWN_PERMISSION', 'unknown permission rejected');
 select t.login('aaaaaaaa-0000-4000-8000-000000000005');
 select t.ok(not public.has_permission('catalog.manage'), 'stock keeper lost catalog.manage');
@@ -96,7 +103,9 @@ select public.register_sync_device('POS-CAIRO-01','20000000-0000-4000-8000-00000
 select t.ok((select count(*) from public.sync_devices_safe where id = 'POS-CAIRO-01') = 1, 'device visible through the safe view');
 select t.ok(not exists(select 1 from information_schema.columns where table_name = 'sync_devices_safe' and column_name = 'token_hash'), 'safe view hides token hash');
 select public.revoke_sync_device('POS-CAIRO-01');
-select t.ok((select not active from public.sync_devices where id = 'POS-CAIRO-01'), 'device can be revoked');
+-- 0222 revoked direct select on sync_devices from authenticated: the console reads the device registry through the
+-- safe view, so the assertion reads it there too.
+select t.ok((select not active from public.sync_devices_safe where id = 'POS-CAIRO-01'), 'device can be revoked');
 
 -- G9: storefront edit authorisation follows the registry.
 select t.logout();

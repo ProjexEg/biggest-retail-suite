@@ -80,7 +80,10 @@ select t.logout();
 select t.login('aaaaaaaa-0000-4000-8000-000000000004');
 select t.fails($$select public.decide_attendance_leave((select id from lv), true, 'موافق')$$, 'FORBIDDEN', 'cashier cannot decide leave');
 select t.logout();
+-- 0215 took attendance.leave_decide away from the branch role: the branch asks, the office decides.
 select t.login('aaaaaaaa-0000-4000-8000-000000000003');
+select t.fails($$select public.decide_attendance_leave((select id from lv), false, null)$$, 'FORBIDDEN', 'a branch account cannot decide leave (0215)');
+select t.login('aaaaaaaa-0000-4000-8000-000000000002');
 select t.fails($$select public.decide_attendance_leave((select id from lv), false, null)$$, 'REASON_REQUIRED', 'rejection needs a reason');
 select public.decide_attendance_leave((select id from lv), true, 'موافق');
 select t.fails($$select public.decide_attendance_leave((select id from lv), true, 'مرة ثانية')$$, 'ALREADY_DECIDED', 'a leave is decided once');
@@ -110,7 +113,10 @@ insert into dp select public.dispute_attendance((select id from disputed_event_f
 select t.fails($$select public.dispute_attendance((select id from disputed_event_fixture), 'اعتراض مكرر على نفس السجل')$$, 'DISPUTE_ALREADY_PENDING', 'one pending dispute per event');
 select t.fails($$select public.decide_attendance_dispute((select id from dp), true, 2, 'قبول ذاتي')$$, 'FORBIDDEN', 'employee cannot decide own dispute');
 select t.logout();
+-- 0215 took attendance.dispute_decide away from the branch role as well: the office decides the dispute.
 select t.login('aaaaaaaa-0000-4000-8000-000000000003');
+select t.fails($$select public.decide_attendance_dispute((select id from dp), true, null, 'تمت المراجعة')$$, 'FORBIDDEN', 'a branch account cannot decide a dispute (0215)');
+select t.login('aaaaaaaa-0000-4000-8000-000000000002');
 select t.fails($$select public.decide_attendance_dispute((select id from dp), true, null, 'تمت المراجعة')$$, 'POINTS_DELTA_REQUIRED', 'accepting needs a points delta');
 select public.decide_attendance_dispute((select id from dp), true, 2, 'تمت المراجعة وثبتت المهمة');
 select t.logout();
