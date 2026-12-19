@@ -39,7 +39,7 @@ export default function CustomRolesPanel({ db, profile, notify }: { db: any; pro
     const [rolesRes, setsRes, staffRes, permsRes, mineRes] = await Promise.all([
       db.from('roles').select('id,key,name_ar,branch_scoped,active,created_at').eq('company_id', profile.company_id).order('created_at', { ascending: false }),
       db.from('role_permission_sets').select('role_id,permission,allowed'),
-      db.from('profiles').select('id,full_name,role,custom_role_id,active').eq('company_id', profile.company_id).order('full_name'),
+      db.from('profiles_admin').select('id,full_name,role,custom_role_id,active').eq('company_id', profile.company_id).order('full_name'),
       db.from('role_permissions').select('permission'),
       db.rpc('caller_permissions'),
     ]);
