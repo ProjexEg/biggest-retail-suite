@@ -858,7 +858,7 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
 .att-count.blue{background:#e9f0fa;color:#2b5a94}
 .att-count.red{background:#faecea;color:#984a43}
 .att-count.grey{background:#eef0ed;color:#6d776f}
-.att-ops-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:16px}
+.att-ops-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:14px;margin-bottom:16px}
 .att-punch-body{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 18px}
 .att-punch-item{display:grid;gap:3px}
 .att-punch-item span{font-size:12px;color:#87938b}
