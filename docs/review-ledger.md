@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 247 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 419.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 249 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 417.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -439,7 +439,7 @@
 | `docs/ROLES-AND-PERMISSIONS.md` | 59 | ⬜ لسه |
 | `supabase/migrations/0005_customer_identity.sql` | 59 | ⬜ لسه |
 | `docs/CREATE-FIRST-SUPER-ADMIN.sql` | 58 | ⬜ لسه |
-| `supabase/migrations/0069_branch_scoped_stock_and_orders.sql` | 58 | ⬜ لسه |
+| `supabase/migrations/0069_branch_scoped_stock_and_orders.sql` | 58 | ✅ اتراجع كامل — تضييق ٥ سياسات على الفرع. النسخة الحية لـ`company_isolation_stock` أحدث وأدق (stock_keeper على المخزن/الأونلاين بس، online_manager على الأونلاين بس، والفرع بـ`current_branch_id`) ✅ |
 | `supabase/migrations/0099_the_console_speaks_the_till_word_for_a_missing_return_document.sql` | 58 | ✅ اتراجع كامل — توحيد الكود على `INVALID_SUPPLIER_RETURN` مع سيب `INVALID_DOCUMENT_NUMBER` للحالة المشوّهة. الجسم الحي فيه الاتنين ✅ |
 | `supabase/migrations/0164_model_search_ranking.sql` | 58 | ✅ اتراجع كامل — أول نسخة من بحث الكتالوج المتسامح (pg_trgm + تشابه لكل كلمة) + فهرسين GIN على `lower(name)` و`lower(code)`. اتبدلت بـ0165 ثم 0166 |
 | `supabase/seed/testdata12-activity.sql` | 57 | ⬜ لسه |
@@ -597,7 +597,7 @@
 | `supabase/rollbacks/0259_rollback.sql` | 22 | ⬜ لسه |
 | `apps/server-agent/scripts/apply-schema.mjs` | 21 | ⬜ لسه |
 | `supabase/migrations/0042_transfers_branch_scope.sql` | 21 | ⬜ لسه |
-| `supabase/migrations/0068_revoke_browser_execute_on_sync_and_stock.sql` | 21 | ⬜ لسه |
+| `supabase/migrations/0068_revoke_browser_execute_on_sync_and_stock.sql` | 21 | ✅ اتراجع كامل — سحب EXECUTE من المتصفح على `ingest_outbox_batch` و`reserve_online_stock` (service_role بس على السكيما المبنية ✅) وإبقاء `refuse_stock_transfer` للمسجّل، وسحب TRUNCATE/REFERENCES/TRIGGER من anon |
 | `supabase/migrations/0248_the_policy_helpers_answer_a_visitor.sql` | 21 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0253_a_branch_sees_the_online_orders.sql` | 20 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/AUDIT-PROGRESS.md` | 19 | ⬜ لسه |
