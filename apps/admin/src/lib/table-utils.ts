@@ -48,7 +48,6 @@ export function stripArabicMarks(value: string): string {
   return value.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '');
 }
 
-/** Strip characters that have meaning inside a PostgREST `or()` / `ilike` filter. */
 /** The same fold the database applies in models.name_normalized / customers.name_normalized / profiles.full_name_normalized:
  *  harakat, tatweel and the presentation marks dropped, then أ إ آ ٱ ى ة folded to ا ا ا ا ي ه. The typed term and the
  *  stored name end up in the same shape, so «أوفر» finds «اوفر» and the other way round. */
@@ -67,7 +66,10 @@ export function foldArabic(value: string): string {
  */
 export const SEARCH_TERM_LIMIT = 80;
 export function safeSearch(value: string): string {
-  return foldArabic(value).replace(/[%,()*\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, SEARCH_TERM_LIMIT);
+  // `_` is a single-character wildcard and `"` closes the quoted value PostgREST builds from the term; both would
+  // let a typed name match rows it does not name, or end the filter early. The term is still cut at the length a
+  // pasted spreadsheet row made necessary: stripping is not a reason to carry two hundred characters to the server.
+  return foldArabic(value).replace(/[%,()*\\_"']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, SEARCH_TERM_LIMIT);
 }
 
 export function pageWindow(current: number, total: number): (number | '…')[] {

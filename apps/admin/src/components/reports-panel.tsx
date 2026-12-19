@@ -6,15 +6,15 @@ import { Panel } from './dashboard-panels';
 import { DateFilterInput } from './data-table';
 import { isOverviewResult, reportLoadMessage } from '@/lib/report-loading';
 import { fmt, fmtMoney } from '@/lib/format';
+import { csvCell } from '@/lib/table-utils';
 import ProductSalesPanel from './product-sales-panel';
 
 const money = (minor: unknown) => fmtMoney(minor);
 const num = (n: unknown) => fmt(Number(n || 0));
 const cairoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
 const shift = (iso: string, d: number) => { const x = new Date(`${iso}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };
-const cell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 function download(name: string, header: string[], rows: unknown[][]) {
-  const csv = '\ufeff' + [header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+  const csv = '\ufeff' + [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a'); a.href = url; a.download = `${name}-${cairoToday()}.csv`; a.click(); URL.revokeObjectURL(url);
 }

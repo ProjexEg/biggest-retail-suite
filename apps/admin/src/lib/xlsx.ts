@@ -6,6 +6,21 @@
 // file that opens correctly whatever their regional settings are.
 export type Cell = string | number | Date | null | undefined;
 
+/**
+ * The value of one exported cell. Numbers stay numbers and dates stay dates, but a code that merely looks numeric stays
+ * text: "0012" is a SKU, not twelve, and a sixteen-digit value would lose its tail to a float on the way into Excel.
+ */
+export function exportCell(value: unknown): Cell {
+  if (value === null || value === undefined) return '';
+  if (value instanceof Date) return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : String(value);
+  const text = String(value);
+  const bare = text.replace(/,/g, '').trim();
+  if (/^-?(0|[1-9]\d{0,14})(\.\d+)?$/.test(bare)) return Number(bare);
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) { const d = new Date(text); if (!Number.isNaN(d.getTime())) return d; }
+  return text;
+}
+
 const enc = new TextEncoder();
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c] as string));
 
@@ -18,8 +33,10 @@ function col(index: number): string {
 }
 
 /** Excel serial date: days since 1899-12-30, which is how a date cell is stored. */
-function serialDate(d: Date): number {
-  const utc = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds());
+export function serialDate(d: Date): number {
+  // The parts are read in UTC: reading them locally and rebuilding them as UTC moved every exported date by the
+  // browser's offset, so a Cairo user's 18th arrived in Excel as the 17th.
+  const utc = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds());
   return (utc - Date.UTC(1899, 11, 30)) / 86_400_000;
 }
 

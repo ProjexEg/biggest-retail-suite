@@ -18,13 +18,14 @@ export function ProductImportPanel({ db, categories, canEdit, onDone, notify }: 
   const [picked, setPicked] = useState<string[]>([]);
 
   async function token() { const { data: s } = await db.auth.getSession(); return s.session?.access_token || ''; }
-  async function post(path: string, body: unknown) {
+  async function send(path: string, method: 'POST' | 'DELETE', body?: unknown) {
     // A stalled connection must end in a message, not a spinner that never stops: 20s then the caller shows the error.
-    const res = await fetch(`${API}${path}`, { method: 'POST', signal: AbortSignal.timeout(20_000), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` }, body: JSON.stringify(body) });
+    const res = await fetch(`${API}${path}`, { method, signal: AbortSignal.timeout(20_000), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` }, body: body === undefined ? undefined : JSON.stringify(body) });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(json.message || json.error || 'تعذر تنفيذ الطلب.');
     return json;
   }
+  const post = (path: string, body: unknown) => send(path, 'POST', body);
   async function preview() {
     setBusy(true); setError(''); setData(null);
     try {
@@ -48,7 +49,17 @@ export function ProductImportPanel({ db, categories, canEdit, onDone, notify }: 
       const created = await db.rpc('create_model_with_variants', { p_code: f.code.trim(), p_name: f.name.trim(), p_price_minor: priceMinor, p_description: f.description.trim(), p_category: f.category || null, p_variants: sizes.flatMap((size) => colors.map((colorName) => ({ size, colorName }))) });
       if (created.error) throw created.error;
       const modelId = created.data?.modelId;
-      await post('/v1/admin/import/finalize', { modelId, sourceUrl: data.sourceUrl, sourceTitle: data.title.slice(0, 200), rightsBasis: f.rights, rightsNote: f.note || undefined, imagesMode: f.images, images: f.images === 'none' ? [] : picked });
+      try {
+        await post('/v1/admin/import/finalize', { modelId, sourceUrl: data.sourceUrl, sourceTitle: data.title.slice(0, 200), rightsBasis: f.rights, rightsNote: f.note || undefined, imagesMode: f.images, images: f.images === 'none' ? [] : picked });
+      } catch (finalizeError) {
+        // The model row was written and its source record was not: an unpublished draft nobody can trace back to a page
+        // or a rights basis. It is removed rather than left in the catalogue, and the message says which step failed.
+        try { await send(`/v1/admin/models/${modelId}`, 'DELETE'); }
+        catch {
+          throw new Error(`اتعملت المسودة «${f.name.trim()}» لكن سجل المصدر مااتسجلش، ومحاولة حذفها فشلت كمان — المنتج موجود في قسم الموديلات، احذفه من هناك أو أعد المحاولة.`);
+        }
+        throw new Error(`مااتعملتش المسودة: ${finalizeError instanceof Error ? finalizeError.message : 'سجل المصدر والحقوق مااتسجلش'} — والمنتج اللي اتعمل اتشال تاني. جرّب تاني.`);
+      }
       notify('تم إنشاء مسودة المنتج. راجعها وانشرها من قسم الموديلات.');
       setData(null); setUrl(''); onDone();
     } catch (e: any) { setError(e?.message || 'تعذر إنشاء المسودة.'); } finally { setBusy(false); }

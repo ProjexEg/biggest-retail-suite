@@ -11,7 +11,7 @@ import { invoiceHtml, invoiceReceiptHtml, type Invoice, type ReceiptDesign } fro
 
 const SAMPLE: Invoice = {
   invoiceNo: 'INV-000123', at: new Date().toISOString(), branch: 'فرع القاهرة', branchAddress: 'شارع الجلاء، القاهرة', branchPhone: '0100 000 0000',
-  customer: 'عميل نقدي', paymentMethod: 'نقدي', subtotalMinor: 240000, discountMinor: 20000, totalMinor: 220000, paidMinor: 220000, returnWindowDays: 14,
+  customer: 'عميل نقدي', paymentMethod: 'نقدي', cashier: 'محمد سامي', subtotalMinor: 240000, discountMinor: 20000, totalMinor: 220000, paidMinor: 220000, returnWindowDays: 14,
   lines: [
     { name: 'قميص كلاسيك ساتان', sku: '0011-02-7XL', size: '7XL', color: 'أسود', quantity: 2, unitPriceMinor: 120000 },
     { name: 'تيشيرت رقبة V', sku: '0003-03-7XL', size: '7XL', color: 'رمادي', quantity: 1, unitPriceMinor: 100000 },

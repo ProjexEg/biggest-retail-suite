@@ -36,7 +36,7 @@ function SalesChart({ series }: { series: { date: string; total: number; count: 
   );
 }
 
-export default function OverviewPanel({ db, role, onNavigate }: { db: any; role: string; onNavigate: (key: string) => void }) {
+export default function OverviewPanel({ db, role, canFinance: financeAllowed, onNavigate }: { db: any; role: string; canFinance?: boolean; onNavigate: (key: string) => void }) {
   const today = useMemo(cairoToday, []);
   const [preset, setPreset] = useState<Preset>('30d');
   const [from, setFrom] = useState(shift(today, -29));
@@ -47,8 +47,10 @@ export default function OverviewPanel({ db, role, onNavigate }: { db: any; role:
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const canPickBranch = ['super_admin', 'admin'].includes(role);
-  // same permission that gates the finance module (#/finance): sales, profit and expense figures are finance data
-  const canFinance = ['super_admin', 'admin'].includes(role);
+  // Same gate as the finance module itself, passed in by the shell that decided whether to show it: a custom role that
+  // holds finance.manage sees the finance figures here too. The role check stays as the fallback for a caller that does
+  // not pass it.
+  const canFinance = financeAllowed ?? ['super_admin', 'admin'].includes(role);
 
   useEffect(() => {
     if (!db || !canPickBranch) return;

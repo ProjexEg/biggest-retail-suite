@@ -11,7 +11,7 @@ import {
   ArrowDownToLine, Boxes, Check, ChevronDown, Clock3, Plus, RefreshCw, ShieldCheck,
   Truck, Users, Wallet, X,
 } from 'lucide-react';
-import { fmtMoney, fmtDateTime } from '@/lib/format';
+import { cairoMinutesOfDay, fmtMoney, fmtDateTime } from '@/lib/format';
 import { readBack, MISSING_ROW, UNCONFIRMED } from '@/lib/read-back';
 
  type Setter<T> = Dispatch<SetStateAction<T>>;
@@ -40,7 +40,7 @@ export function Table({ headers, rows, details, empty = 'لا توجد بيان�
       <tr>{details && <td className="srv-expand">{hasDetail && <button type="button" className={open ? 'open' : ''} aria-expanded={open} aria-label={open ? 'إخفاء التفاصيل' : 'عرض التفاصيل'} onClick={() => setOpenRow(open ? null : rowIndex)}><ChevronDown size={14}/></button>}</td>}{row.map((cell: ReactNode, cellIndex: number) => <td key={cellIndex} data-label={headers[cellIndex]}>{cell ?? '—'}</td>)}</tr>
       {hasDetail && open && <tr className="srv-detail"><td className="srv-detail-cell" colSpan={headers.length + 1}>{details[offset + rowIndex]}</td></tr>}
     </Fragment>;
-  }) : loading ? <tr><td colSpan={headers.length}><div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div></td></tr> : <tr><td colSpan={headers.length}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>{rows.length > 0 && <TablePager pager={pager}/>}</>;
+  }) : loading ? <tr><td colSpan={headers.length + (details ? 1 : 0)}><div className="empty-row skeleton-row"><span/><span/><span/><b>جارٍ التحميل…</b></div></td></tr> : <tr><td colSpan={headers.length + (details ? 1 : 0)}><div className="empty-row"><Boxes size={21}/><b>{empty}</b><small>ستظهر البيانات هنا بعد تسجيل أول عملية.</small></div></td></tr>}</tbody></table></div>{rows.length > 0 && <TablePager pager={pager}/>}</>;
 }
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="form-field"><span>{label}</span>{children}</label>;
@@ -76,7 +76,9 @@ export type IntakeForm = { location: string; variant: string; quantity: string; 
 export function Intake({ table, rows, locations, variants, form, setForm, showCreate, onClose, onSave }: {
   table?: ReactNode; rows: any[]; locations: LocationOption[]; variants: VariantOption[]; form: IntakeForm; setForm: Setter<IntakeForm>; showCreate: boolean; onClose: () => void; onSave: () => void;
 }) {
-  const Tbl = (props: any) => (table ?? <Tbl {...props} />);
+  // The caller's own table when it hands one in (a paged, server-backed one), the plain table otherwise; the fallback
+  // used to be the panel rendering itself, which recursed until the screen crashed.
+  const Tbl: any = table ? () => table : Table;
   return <>
     <Panel title="مستندات إدخال البضاعة" sub="سجل استلام البضاعة إلى مخازن الشركة مع الاحتفاظ برقم المستند والحركة"><Tbl headers={['رقم المستند','الموقع','الحالة','الأصناف','تاريخ الإنشاء']} rows={rows.map((row) => [<b className="code-text">{text(row.document_no)}</b>, text(row.locations?.name), <Status value={row.status}/>, (row.stock_intake_lines || []).reduce((sum: number, line: any) => sum + Number(line.quantity || 0), 0), date(row.created_at)])}/></Panel>
     {showCreate && <Modal title="إنشاء مستند إدخال بضاعة" onClose={onClose}><div className="form-grid">
@@ -93,7 +95,9 @@ export type StockForm = { location: string; variant: string; quantityDelta: stri
 export function Stock({ table, rows, locations, variants, form, setForm, showCreate, onClose, onSave }: {
   table?: ReactNode; rows: any[]; locations: LocationOption[]; variants: VariantOption[]; form: StockForm; setForm: Setter<StockForm>; showCreate: boolean; onClose: () => void; onSave: () => void;
 }) {
-  const Tbl = (props: any) => (table ?? <Tbl {...props} />);
+  // The caller's own table when it hands one in (a paged, server-backed one), the plain table otherwise; the fallback
+  // used to be the panel rendering itself, which recursed until the screen crashed.
+  const Tbl: any = table ? () => table : Table;
   const delta = Number(form.quantityDelta);
   const validDelta = Number.isInteger(delta) && delta !== 0 && form.reason.trim().length >= 3;
   return <>
@@ -113,7 +117,8 @@ export type TransferForm = { from: string; to: string; variant: string; quantity
 export function Transfers({ tableFactory, rows, locations, variants, role, myLocationId, form, setForm, showCreate, onClose, onApprove, onSave, onDispatch, onReceive, onRefuse, onDelete }: {
   tableFactory?: (h: { onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse: (id: string, reason: string) => void; onDelete: (id: string) => void }) => ReactNode; rows: any[]; locations: LocationOption[]; variants: VariantOption[]; role?: string; myLocationId?: string | null; form: TransferForm; setForm: Setter<TransferForm>; showCreate: boolean; onClose: () => void; onApprove: (id: string) => void; onSave: () => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse: (id: string, reason: string) => void; onDelete: (id: string) => void;
 }) {
-  const Tbl = (props: any) => (tableFactory ? tableFactory({ onApprove, onDispatch, onReceive, onRefuse, onDelete }) : <Tbl {...props} />);
+  // Same fallback as the other panels: the caller's table when it supplies one, the plain table otherwise.
+  const Tbl: any = tableFactory ? () => tableFactory({ onApprove, onDispatch, onReceive, onRefuse, onDelete }) : Table;
   // A transfer that left a branch and was never received leaves the sender short and the receiver waiting. Nothing
   // chases it today, so the screen says it out loud once it is more than three days old.
   const staleTransfers = (rows || []).filter((r: any) => ['dispatched', 'in_transit', 'preparing'].includes(String(r.status)) && r.created_at && Date.now() - new Date(r.created_at).getTime() > 3 * 86400000);
@@ -145,9 +150,27 @@ export function Transfers({ tableFactory, rows, locations, variants, role, myLoc
 
 
 
+// The database answers a refused grant with its own code; the screen names the reason instead of printing the code.
+const permissionFailure = (message: unknown): string => {
+  const code = String(message ?? '');
+  if (code.includes('CANNOT_GRANT_UNHELD_PERMISSION')) {
+    const key = code.split(':')[1] || '';
+    return `ما ينفعش تمنح «${key ? permissionLabel(key) : 'الصلاحية'}» لأنها مش من صلاحياتك أنت. اطلب من سوبر أدمن.`;
+  }
+  if (code.includes('EMPTY_PERMISSION_SET')) return 'المجموعة لازم تحتوي صلاحية واحدة على الأقل. لو الحساب مش محتاجها، شيل المجموعة كلها.';
+  if (code.includes('CANNOT_CHANGE_OWN_ROLE')) return 'ما ينفعش تعدّل صلاحيات حسابك أنت. اطلب من سوبر أدمن.';
+  if (code.includes('SUPER_ADMIN_REQUIRED')) return 'الحساب ده أعلى من صلاحيتك؛ التعديل عليه للسوبر أدمن.';
+  if (code.includes('ROLE_KEY_EXISTS')) return 'حصل تعارض في اسم المجموعة. أعد المحاولة.';
+  if (code.includes('FORBIDDEN')) return 'حسابك ما يملكش صلاحية إدارة الأدوار والصلاحيات.';
+  return 'تعذر حفظ التعديل. أعد المحاولة بعد قليل.';
+};
+
 // A person can carry a permission set of their own. When they do, that set is the whole answer - the role matrix
 // stops applying to them - so this screen shows every key with its state and where it came from, and both ticking
-// and unticking take effect.
+// and unticking take effect. Every write goes through the role functions in the database (create_custom_role,
+// set_custom_role_permissions, assign_custom_role): they refuse a permission the caller does not hold himself and
+// they write the audit trail. The screen used to insert into roles and role_permission_sets and update
+// profiles.custom_role_id itself, so an admin could hand himself a permission he was never granted.
 export function AccountPermissions({ db, companyId, employees }: { db: any; companyId: string; employees: any[] }) {
   const [who, setWho] = useState('');
   const [keys, setKeys] = useState<string[]>([]);
@@ -197,36 +220,36 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
 
   const startCustom = async () => {
     if (!person) return;
+    const permissions = Object.entries(state).filter(([, value]) => value.allowed).map(([permission]) => permission);
+    if (!permissions.length) { setNote('دور الحساب مالوش صلاحيات مسجلة، فمفيش حاجة تتحوّل لمجموعة خاصة. راجع مصفوفة صلاحيات الدور الأول.'); return; }
     setBusy(true); setNote('');
     try {
-      const key = 'custom-' + String(person.id).slice(0, 8) + '-' + Date.now().toString(36);
-      const { data: role, error } = await db.from('roles').insert({ company_id: companyId, key, name_ar: 'صلاحيات ' + person.full_name, description: 'مجموعة مخصصة لحساب واحد', branch_scoped: person.role === 'branch', active: true }).select('id').single();
+      const key = 'custom_' + String(person.id).replace(/-/g, '').slice(0, 8) + '_' + Date.now().toString(36);
+      const { data: role, error } = await db.rpc('create_custom_role', { p_key: key, p_name_ar: 'صلاحيات ' + person.full_name, p_branch_scoped: person.role === 'branch', p_permissions: permissions });
       if (error) throw error;
-      const rows = Object.entries(state).map(([permission, value]) => ({ role_id: role.id, permission, allowed: value.allowed }));
-      if (rows.length) {
-        const { error: setError } = await db.from('role_permission_sets').insert(rows);
-        if (setError) throw setError;
-      }
-      const { error: linkError } = await db.from('profiles').update({ custom_role_id: role.id }).eq('id', person.id);
-      if (linkError) throw linkError;
-      // The link is the row on the profile: a role created but never attached leaves the account on its old role while
-      // the screen says the custom set is active.
+      const { error: linkError } = await db.rpc('assign_custom_role', { p_user: person.id, p_role: role });
+      if (linkError) { setNote('اتعملت المجموعة المخصصة لكن ماتربطتش بالحساب. ' + permissionFailure(linkError.message)); return; }
+      // The link is the row on the profile: an RPC that returned no error still has to leave the account on the new
+      // role, otherwise the screen says the custom set is active while the account keeps its old one.
       const { row: linked, error: linkReadError } = await readBack(db, 'profiles', { id: person.id }, 'id,custom_role_id');
-      if (linkReadError) throw new Error(UNCONFIRMED);
-      if (!linked || linked.custom_role_id !== role.id) throw new Error('المجموعة المخصصة اتعملت لكن الحساب مش مربوط بيها. حدّث الصفحة وتحقق قبل إعادة المحاولة.');
-      setCustomRole(role.id);
+      if (linkReadError) { setNote('المجموعة المخصصة اتفعّلت، ومش قادرين نتأكد إن الحساب مربوط بيها. ' + UNCONFIRMED); return; }
+      if (!linked || String(linked.custom_role_id || '') !== String(role)) { setNote('المجموعة المخصصة اتعملت لكن الحساب مش مربوط بيها. حدّث الصفحة وتحقق قبل إعادة المحاولة.'); return; }
+      setCustomRole(String(role));
       setNote('المجموعة المخصصة اتفعّلت لهذا الحساب، والحساب مربوط بيها في الصف. من هنا، التعديلات على الصلاحيات هي اللي بتحكم صلاحياته.');
     } catch (error: any) {
-      console.error('[permissions] custom attach failed',error);setNote('تعذر تطبيق الصلاحيات الخاصة. حدّث الصفحة وتأكد من الحالة قبل المحاولة مرة أخرى.');
+      console.error('[permissions] custom attach failed',error);setNote(permissionFailure(error?.message));
     } finally { setBusy(false); }
   };
 
   const toggle = async (permission: string) => {
     if (!customRole) { setNote('فعّل مجموعة مخصصة الأول، وبعدها تقدر تعدّل الصلاحيات.'); return; }
     const current = state[permission]?.allowed ?? false;
+    const next = Object.entries(state).filter(([key, value]) => value.allowed && key !== permission).map(([key]) => key);
+    if (!current) next.push(permission);
+    if (!next.length) { setNote('المجموعة لازم تحتوي صلاحية واحدة على الأقل. لو الحساب مش محتاجها، شيل المجموعة كلها.'); return; }
     setBusy(true);
     try {
-      const { error } = await db.from('role_permission_sets').upsert({ role_id: customRole, permission, allowed: !current }, { onConflict: 'role_id,permission' });
+      const { error } = await db.rpc('set_custom_role_permissions', { p_role: customRole, p_permissions: next });
       if (error) throw error;
       // The tick is drawn from the stored row: a cell that saved nothing used to read as saved until the page reloaded.
       const { row: stored, error: readError } = await readBack(db, 'role_permission_sets', { role_id: customRole, permission }, 'permission,allowed');
@@ -234,7 +257,7 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
       if (!stored || Boolean(stored.allowed) !== !current) throw new Error(`الصلاحية ما اتغيّرتش: الصف لسه بيقول ${stored?.allowed ? 'مسموح' : 'ممنوع'}. حدّث الصفحة وتحقق.`);
       setState((prev) => ({ ...prev, [permission]: { allowed: !current, source: 'custom' } }));
     } catch (error: any) {
-      console.error('[permissions] permission update failed',error);setNote('تعذر حفظ التعديل. أعد المحاولة بعد قليل.');
+      console.error('[permissions] permission update failed',error);setNote(permissionFailure(error?.message));
     } finally { setBusy(false); }
   };
 
@@ -242,14 +265,14 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
     if (!person || !customRole) return;
     setBusy(true);
     try {
-      const { error } = await db.from('profiles').update({ custom_role_id: null }).eq('id', person.id);
+      const { error } = await db.rpc('assign_custom_role', { p_user: person.id, p_role: null });
       if (error) throw error;
       const { row: cleared, error: clearReadError } = await readBack(db, 'profiles', { id: person.id }, 'id,custom_role_id');
       if (clearReadError) throw new Error(UNCONFIRMED);
       if (!cleared || cleared.custom_role_id) throw new Error('المجموعة المخصصة لسه مربوطة بالحساب. حدّث الصفحة وتحقق قبل إعادة المحاولة.');
       setCustomRole(null); setState({}); setNote('اتشالت المجموعة المخصصة، والحساب رجع لمصفوفة دوره زي باقي الحسابات.');
     } catch (error: any) {
-      console.error('[permissions] custom detach failed',error);setNote('تعذر الرجوع لصلاحيات الدور. أعد المحاولة بعد قليل.');
+      console.error('[permissions] custom detach failed',error);setNote(permissionFailure(error?.message));
     } finally { setBusy(false); }
   };
 
@@ -289,7 +312,9 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
 
 export type ReturnForm = { saleId: string; reason: string; variant: string; quantity: string; docNo: string; lines: Record<string, string> };
 export function Returns({ table, rows, form, setForm, showCreate, sales, variants, onClose, onSave, onOpen, db, branchId }: { table?: ReactNode; rows: any[]; form: ReturnForm; setForm: Setter<ReturnForm>; showCreate: boolean; sales: any[]; variants: VariantOption[]; db: any; onClose: () => void; onSave: () => void; onOpen: () => void; branchId?: string | null }) {
-  const Tbl = (props: any) => (table ?? <Tbl {...props} />);
+  // The caller's own table when it hands one in (a paged, server-backed one), the plain table otherwise; the fallback
+  // used to be the panel rendering itself, which recursed until the screen crashed.
+  const Tbl: any = table ? () => table : Table;
   const [lines, setLines] = useState<any[]>([]);
   const [saving, setSaving] = useState(false);
   const [slow, setSlow] = useState('');
@@ -314,8 +339,9 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
     const start = String(branchWindow.start || '').slice(0, 5);
     const end = String(branchWindow.end || '').slice(0, 5);
     if (!start || !end) return true;
-    const now = new Date();
-    const minutes = now.getHours() * 60 + now.getMinutes();
+    // The window belongs to the branch, so the clock that decides it is Cairo's: a browser set to another timezone
+    // used to open a branch that was shut, or shut one that was open.
+    const minutes = cairoMinutesOfDay();
     const toMin = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
     const from = toMin(start); const to = toMin(end);
     return from <= to ? (minutes >= from && minutes <= to) : (minutes >= from || minutes <= to);
@@ -379,6 +405,9 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
     return () => { alive = false; };
   }, [showCreate, form.saleId]);
 
+  // A sale that was not fully paid refunds the share that was paid, not the ticket price: the ratio is the money paid
+  // against the goods' full value, and every refunded line carries it. It is the default the shop asked for, and the
+  // screen says it out loud so a smaller figure than the line price is not read as a mistake.
   const ratio = sale && grossMinor > 0 ? Number(sale.paid_minor) / grossMinor : 1;
   const pickedLines = lines.map((line: any) => ({ ...line, qty: Number((form as any).lines?.[line.variantId] || 0) })).filter((line: any) => line.qty > 0);
   const over = pickedLines.some((line: any) => line.qty > line.remaining);
@@ -446,6 +475,7 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
           </tr>)}{!lines.length && <tr><td colSpan={6} className="muted">{form.saleId ? 'لا يوجد متبقٍ للإرجاع في هذه الفاتورة' : 'اختر الفاتورة أولًا'}</td></tr>}</tbody>
         </table>
         <div className="model-row-actions"><button type="button" className="secondary-action" disabled={!lines.length} onClick={allLines}>الكل</button></div>
+        <p className="form-hint">«الحصة المدفوعة للقطعة» = اللي اتدفع فعلاً في الفاتورة موزّعًا على القطع. لو الفاتورة مدفوعة جزئيًا، الاسترداد بيتوزّع بنسبة المدفوع من إجمالي الفاتورة، وده الافتراضي — مش غلطة في السعر.</p>
       </div>
       {mode === 'exchange' && <div style={{marginTop: 16, borderTop: '1px solid #eee', paddingTop: 12}}>
         <b>البديل</b>
@@ -500,7 +530,7 @@ export type StaffForm = { email: string; fullName: string; password: string; rol
 export function Branches({ rows, employees, branches, currentRole, busy, showCreate, form, setForm, staffForm, setStaffForm, onClose, onSave, onInvite }: {
   rows: any[]; employees: any[]; branches: any[]; currentRole: string; busy: boolean; showCreate: boolean; form: BranchForm; setForm: Setter<BranchForm>; staffForm: StaffForm; setStaffForm: Setter<StaffForm>; onClose: () => void; onSave: () => void; onInvite: () => void;
 }) {
-  return <><Panel title="الفروع" sub="إدارة الفروع النشطة وأكوادها"><Table headers={['كود الفرع','اسم الفرع','الحالة']} rows={rows.map((row) => [<b className="code-text">{text(row.code)}</b>, row.name, <Status value={row.active ? 'active' : 'inactive'}/>, ''])}/></Panel><Panel title="الموظفون والحسابات" sub="يتم إنشاء الحسابات من الإدارة دون إرسال رسائل تفعيل"><Table headers={['اسم الموظف','الدور','الفرع','الحالة']} rows={employees.map((employee) => [employee.full_name, ROLE_NAMES[String(employee.role)] || employee.role, branches.find((branch) => branch.id === employee.branch_id)?.name || '—', <Status value={employee.active ? 'active' : 'inactive'}/>])}/></Panel>
+  return <><Panel title="الفروع" sub="إدارة الفروع النشطة وأكوادها"><Table headers={['كود الفرع','اسم الفرع','الحالة']} rows={rows.map((row) => [<b className="code-text">{text(row.code)}</b>, row.name, <Status value={row.active ? 'active' : 'inactive'}/>])}/></Panel><Panel title="الموظفون والحسابات" sub="يتم إنشاء الحسابات من الإدارة دون إرسال رسائل تفعيل"><Table headers={['اسم الموظف','الدور','الفرع','الحالة']} rows={employees.map((employee) => [employee.full_name, ROLE_NAMES[String(employee.role)] || employee.role, branches.find((branch) => branch.id === employee.branch_id)?.name || '—', <Status value={employee.active ? 'active' : 'inactive'}/>])}/></Panel>
     {showCreate && <Modal title="إدارة الفروع وحسابات الموظفين" onClose={onClose}><div className="form-grid"><Field label="كود الفرع الجديد"><input value={form.code} onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))}/></Field><Field label="اسم الفرع الجديد"><input value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}/></Field></div><button type="button" className="secondary-action" disabled={busy || !form.code.trim() || !form.name.trim()} onClick={onSave}>إنشاء الفرع <Plus size={15}/></button><hr/><h3>إنشاء حساب موظف</h3><form onSubmit={(event) => event.preventDefault()}><div className="form-grid"><Field label="الاسم الكامل"><input value={staffForm.fullName} onChange={(event) => setStaffForm((current) => ({ ...current, fullName: event.target.value }))}/></Field><Field label="البريد الإلكتروني"><input type="email" name="username" autoComplete="username" value={staffForm.email} onChange={(event) => setStaffForm((current) => ({ ...current, email: event.target.value }))}/></Field><Field label="كلمة المرور المؤقتة"><input type="password" name="new-password" autoComplete="new-password" minLength={10} value={staffForm.password} onChange={(event) => setStaffForm((current) => ({ ...current, password: event.target.value }))}/></Field><Field label="الدور"><select value={staffForm.role} onChange={(event) => setStaffForm((current) => ({ ...current, role: event.target.value }))}><option value="branch">فرع</option><option value="stock_keeper">مسؤول مخزون</option><option value="online_manager">مسؤول أونلاين</option><option value="admin">مدير نظام</option></select></Field><Field label="الفرع"><SelectOptions options={withoutOnlineBranch(branches).map((branch) => ({ id: branch.id, label: branch.name }))} value={staffForm.branchId} onChange={(branchId) => setStaffForm((current) => ({ ...current, branchId }))} placeholder="اختر الفرع"/></Field></div><p className="form-hint">الدور الأعلى من صلاحية منشئ الحساب يجب أن يُرفض من الخادم. لا يتم إنشاء سوبر أدمن من هذه الشاشة.</p><button type="button" className="primary-action" disabled={busy || !staffForm.fullName.trim() || !staffForm.email.trim() || staffForm.password.length < 10} onClick={onInvite}>إنشاء حساب الموظف <Users size={16}/></button><small className="muted">صلاحية المنشئ الحالية: {currentRole}</small></form></Modal>}
   </>;
 }
@@ -542,7 +572,9 @@ export type ExpenseForm = { branch: string; cashbox: string; category: string; a
 /** The one expense category list: the form only offers these, so reports never split a category again. */
 export const EXPENSE_CATEGORIES = ['إيجار', 'كهرباء', 'مياه', 'إنترنت واتصالات', 'صيانة', 'نظافة', 'مستلزمات تغليف', 'شحن وتوصيل', 'إعلانات', 'مرتبات إضافية', 'أخرى'];
 export function Finance({ table, rows, branches, cashboxes, form, setForm, showCreate, issue, busy, onClose, onSave }: { table?: ReactNode; rows: any[]; branches: any[]; cashboxes: any[]; form: ExpenseForm; setForm: Setter<ExpenseForm>; showCreate: boolean; issue?: string; busy: boolean; onClose: () => void; onSave: () => void }) {
-  const Tbl = (props: any) => (table ?? <Tbl {...props} />);
+  // The caller's own table when it hands one in (a paged, server-backed one), the plain table otherwise; the fallback
+  // used to be the panel rendering itself, which recursed until the screen crashed.
+  const Tbl: any = table ? () => table : Table;
   return <><Panel title="المصروفات والخزائن" sub="سجل المصروفات التشغيلية وتأثيرها على الخزينة عند تحديدها"><Tbl headers={['الفرع','التصنيف','القيمة','البيان','التاريخ']} rows={rows.map((row) => [text(row.branches?.name), row.category, money(row.amount_minor), text(row.description), date(row.created_at)])}/></Panel>
     {showCreate && <Modal title="تسجيل مصروف" onClose={onClose}><div className="form-grid"><Field label="الفرع"><SelectOptions options={branches.map((branch) => ({ id: branch.id, label: branch.name }))} value={form.branch} onChange={(branch) => setForm((current) => ({ ...current, branch }))} placeholder="بدون تحديد فرع"/></Field><Field label="الخزينة"><SelectOptions options={cashboxes.filter((box) => !form.branch || box.branch_id === form.branch).map((box) => ({ id: box.id, label: box.name }))} value={form.cashbox} onChange={(cashbox) => setForm((current) => ({ ...current, cashbox }))} placeholder="لا تخصم من خزينة"/></Field><Field label="التصنيف"><select value={form.category} onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}><option value="">اختر التصنيف</option>{EXPENSE_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}</select></Field><Field label="القيمة بالجنيه"><input type="number" min="0.01" step="0.01" value={form.amount} onChange={(event) => setForm((current) => ({ ...current, amount: event.target.value }))}/></Field><Field label="البيان"><textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}/></Field></div><p className="form-hint">{(Number(form.amount) <= 0 || !form.category.trim()) ? 'اختر التصنيف وأدخل قيمة أكبر من صفر، ثم سجّل المصروف.' : 'سيُخصم المبلغ من الخزينة المحددة إن اخترت واحدة.'}</p>{issue && <p className="inline-error" role="alert">{issue}</p>}<BusyButton type="button" className="primary-action" busy={busy} busyLabel="جارٍ تسجيل المصروف…" disabled={Number(form.amount) <= 0 || !form.category.trim()} onClick={onSave}>تسجيل المصروف <Wallet size={16}/></BusyButton></Modal>}
   </>;

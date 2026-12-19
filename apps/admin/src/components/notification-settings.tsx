@@ -43,12 +43,11 @@ export default function NotificationSettings({ db }: { db: any }) {
     setBusy(null);
   };
 
-  const groups: { name: string; items: CatalogRow[] }[] = [];
-  for (const row of rows || []) {
-    const last = groups[groups.length - 1];
-    if (last && last.name === row.group_ar) last.items.push(row);
-    else groups.push({ name: row.group_ar, items: [row] });
-  }
+  // Collected by name: the catalogue does not promise that a group's rows arrive next to each other, and the old
+  // neighbour check split one group into several panels whenever they did not.
+  const byGroup = new Map<string, CatalogRow[]>();
+  for (const row of rows || []) byGroup.set(row.group_ar, [...(byGroup.get(row.group_ar) || []), row]);
+  const groups: { name: string; items: CatalogRow[] }[] = [...byGroup].map(([name, items]) => ({ name, items }));
 
   const offCount = (rows || []).filter((row) => !row.enabled).length;
 

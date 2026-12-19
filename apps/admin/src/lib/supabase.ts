@@ -45,7 +45,7 @@ export function getSupabase(): SupabaseClient | null {
       // Every read goes to the server. A cached GET showed a voided invoice as «مرحّلة» after a reload, so the
       // browser's HTTP cache could hand back a row set the database had already moved past.
       global: {
-        headers: { 'X-Client-Info': 'biggest-admin/2.4.0' },
+        headers: { 'X-Client-Info': 'biggest-admin/2.9.0' },
         // Every request is timed here before it leaves the browser: the database answers these queries in
         // milliseconds, so a screen that takes a minute is spending it on the wire or on a request that never
         // answers. The numbers are readable from the console with `window.__biggestPerf()`.

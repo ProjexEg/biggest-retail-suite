@@ -3,6 +3,9 @@
 // The printed invoice has always used Western digits, while screens used Arabic-Indic ones, so the same
 // figure read ١٢٧ on a table and 127 on the receipt the customer was holding. Every screen now formats
 // through here: Western digits, thousands separator, currency on the same line.
+const CAIRO_TZ = 'Africa/Cairo';
+import { cairoStartOfDay } from './table-utils';
+
 const INT = new Intl.NumberFormat('en-US');
 const MONEY = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -58,13 +61,16 @@ export const fmtDate = (value: unknown, fallback = '—'): string => {
 };
 
 /**
- * A calendar day stored as a plain date (`2026-12-17`). Read at Cairo noon so a date-only value never
- * slips to the day before in a browser sitting west of Cairo.
+ * A calendar day stored as a plain date (`2026-12-17`). Read as midnight in Cairo, which is the clock the day was
+ * stored on: the old version read noon in the browser's own timezone, so a date-only value could still land on the day
+ * before or after for a browser far enough east or west of Cairo.
  */
 export const fmtDay = (value: unknown, fallback = '—'): string => {
   if (value === null || value === undefined || value === '') return fallback;
-  const date = asDate(`${String(value).slice(0, 10)}T12:00:00`);
-  return date ? dayText(date) : fallback;
+  try {
+    const date = asDate(cairoStartOfDay(String(value).slice(0, 10)));
+    return date ? dayText(date) : fallback;
+  } catch { return fallback; }
 };
 
 /** Time only, 24-hour clock: «17:05». */
@@ -77,6 +83,16 @@ export const fmtTime = (value: unknown, fallback = '—'): string => {
 
 /** The printed documents write a date exactly as the screen does, so a reprint matches what was reviewed. */
 export const fmtLongDateTime = (value: unknown, fallback = '—'): string => fmtDateTime(value, fallback);
+
+/** Today's calendar day in Cairo, as the `YYYY-MM-DD` a date input and a date column both take. A browser set to
+ *  another timezone would otherwise file today's absence, or today's attendance, on the wrong day. */
+export const cairoToday = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: CAIRO_TZ }).format(new Date());
+
+/** Minutes since midnight on Cairo's clock, which is the clock a branch's opening window is written in. */
+export const cairoMinutesOfDay = (): number => {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: CAIRO_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+  return Number(parts.slice(0, 2)) * 60 + Number(parts.slice(3, 5));
+};
 
 /** Two-digit counter for timers: 09, 14, 60. */
 export const fmtTwoDigits = (value: unknown): string => TWO_DIGITS.format(Number(value) || 0);

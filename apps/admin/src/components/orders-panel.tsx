@@ -31,7 +31,11 @@ const sourceText = (value: unknown) => {
   if (/[\u0600-\u06FF]/.test(text)) return text;
   return SOURCE_LABEL[text.toLowerCase()] || 'مصدر آخر';
 };
-const PAY_METHODS: Record<string, string> = { cash_on_delivery: 'الدفع عند الاستلام', instapay: 'إنستاباي', vodafone_cash: 'فودافون كاش', bank_transfer: 'تحويل بنكي', other: 'أخرى' };
+const PAY_METHODS: Record<string, string> = { cash_on_delivery: 'الدفع عند الاستلام', cash: 'الدفع عند الاستلام', instapay: 'إنستاباي', vodafone_cash: 'فودافون كاش', bank_transfer: 'تحويل بنكي', other: 'أخرى' };
+/** The method as the customer should read it. An order with no method at all is the store's default, cash on delivery;
+ *  a method the console does not know yet is named as it is stored, because telling the customer «الدفع عند الاستلام»
+ *  about an InstaPay order they already paid is worse than an English word. */
+const payLabel = (method: unknown) => PAY_METHODS[String(method || '')] || (method ? String(method) : PAY_METHODS.cash_on_delivery);
 
 const NEXT_STATUS: Record<string, string[]> = { pending: ['confirmed', 'cancelled'], confirmed: ['preparing', 'cancelled'], preparing: ['shipped', 'cancelled'], shipped: ['fulfilled'], fulfilled: [], cancelled: [] };
 const NEXT_PAYMENT: Record<string, string[]> = { unpaid: ['awaiting_verification', 'paid', 'failed'], awaiting_verification: ['paid', 'failed', 'unpaid'], failed: ['unpaid', 'awaiting_verification'], paid: ['refunded'], refunded: [] };
@@ -90,6 +94,7 @@ const WA_CLOSING: Record<string, string> = {
   cancelled: 'لو حابب تعمل طلب جديد أو فيه أي استفسار، إحنا موجودين في أي وقت.',
 };
 /** Latin digits for the message: Arabic-Indic numerals and bidi marks read badly inside a WhatsApp bubble. */
+const waMoney = (minor: unknown) => `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(Number(minor || 0) / 100)} ج.م`;
 /** The manual WhatsApp handoff: a ready-written confirmation the staff member sends from their own WhatsApp. */
 const orderWhatsApp = (order: any) => {
   const customer = order?.customers;
@@ -106,8 +111,8 @@ const orderWhatsApp = (order: any) => {
     `أهلاً ${customer?.name || ''}، معاك فريق BIGGEST.`,
     `بخصوص طلبك رقم ${order?.order_no}:`,
     ...items,
-    `الإجمالي: ${fmtMoney(order?.total_minor)}`,
-    `طريقة الدفع: ${PAY_METHODS[order?.payment_method] || PAY_METHODS.cash_on_delivery}`,
+    `الإجمالي: ${waMoney(order?.total_minor)}`,
+    `طريقة الدفع: ${payLabel(order?.payment_method)}`,
     place ? `التوصيل: ${place}` : '',
     WA_OPENING[String(order?.status || '')] || '',
     WA_CLOSING[String(order?.status || '')] || WA_CLOSING.pending,

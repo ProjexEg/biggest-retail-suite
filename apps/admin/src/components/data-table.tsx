@@ -7,7 +7,7 @@
 import { Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Download, RefreshCw, Search, X } from 'lucide-react';
 import { cairoNextDay, cairoStartOfDay, csvCell, pageWindow, safeSearch } from '../lib/table-utils';
-import { buildXlsx, type Cell } from '../lib/xlsx';
+import { buildXlsx, exportCell, type Cell } from '../lib/xlsx';
 import { friendlyDbError } from '../lib/errors';
 import { fmt } from '@/lib/format';
 import { parseDay, toDisplay } from '@/lib/dates';
@@ -114,6 +114,13 @@ const queryStore: { recent: Map<string, { at: number; rows: any[]; total: number
   ((globalThis as any).__biggestQueryStore ||= { recent: new Map(), inFlight: new Map() });
 const recentResults = queryStore.recent;
 const inFlight = queryStore.inFlight;
+/** Remember one answer for the few seconds it is useful, and drop the ones that have aged out: the map otherwise kept
+ *  every query the console ever ran for the life of the tab, rows and all. */
+const rememberResult = (key: string, value: { at: number; rows: any[]; total: number }) => {
+  const now = Date.now();
+  for (const [stale, entry] of recentResults) if (now - entry.at > RECENT_MS) recentResults.delete(stale);
+  recentResults.set(key, value);
+};
 
 export default function ServerTable<T extends Record<string, any>>(props: Props<T>) {
   const {
@@ -247,7 +254,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         // the page no longer exists (e.g. its last row was deleted): go back to the last valid page and let that request render
         const pageCount = Math.max(1, Math.ceil(out.total / pageSize));
         if (page > pageCount) { setTotal(out.total); setPage(pageCount); return; }
-        recentResults.set(queryKey, { at: Date.now(), rows: out.rows, total: out.total });
+        rememberResult(queryKey, { at: Date.now(), rows: out.rows, total: out.total });
         setRows(out.rows as T[]); setTotal(out.total);
       } catch (e: any) {
         if (id !== requestId.current) return;
@@ -301,16 +308,6 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
     setExporting(true); setWarning('');
     try {
       const exportable = columns.filter((c) => c.exportValue);
-      const toCell = (value: unknown): Cell => {
-        if (value === null || value === undefined) return '';
-        if (value instanceof Date) return value;
-        if (typeof value === 'number') return value;
-        const text = String(value);
-        const bare = text.replace(/,/g, '').trim();
-        if (/^-?\d+(\.\d+)?$/.test(bare)) return Number(bare);
-        if (/^\d{4}-\d{2}-\d{2}/.test(text)) { const d = new Date(text); if (!Number.isNaN(d.getTime())) return d; }
-        return text;
-      };
       const out: Cell[][] = [];
       const chunk = 1000; const ceiling = 500_000;
       for (let from = 0; ; from += chunk) {
@@ -318,7 +315,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         const res: any = await build(false).range(from, from + chunk - 1);
         if (res.error) throw new Error(res.error.message);
         const batch: T[] = res.data || [];
-        for (const row of batch) out.push(exportable.map((c) => toCell(c.exportValue!(row))));
+        for (const row of batch) out.push(exportable.map((c) => exportCell(c.exportValue!(row))));
         if (batch.length < chunk) break;
       }
       const blob = buildXlsx(exportable.map((c) => c.header), out, exportName);
@@ -406,7 +403,9 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
               const open = openDetail === rowId;
               return (
                 <Fragment key={rowId}>
-                  <tr className={`${onRowClick ? 'srv-clickable' : ''} ${rowClassName?.(row) || ''}`} onClick={onRowClick ? () => onRowClick(row) : undefined}>
+                  <tr className={`${onRowClick ? 'srv-clickable' : ''} ${rowClassName?.(row) || ''}`} onClick={onRowClick ? () => onRowClick(row) : undefined}
+                    tabIndex={onRowClick ? 0 : undefined} role={onRowClick ? 'button' : undefined}
+                    onKeyDown={onRowClick ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onRowClick(row); } } : undefined}>
                     {detail && <td className="srv-expand"><button type="button" className={open ? 'open' : ''} aria-expanded={open} aria-label={open ? 'إخفاء التفاصيل' : 'عرض التفاصيل'} onClick={(e) => { e.stopPropagation(); setOpenDetail(open ? null : rowId); }}><ChevronDown size={14} /></button></td>}
                     {bulkActions.length > 0 && <td className="srv-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={!!selected[rowId]} onChange={() => toggleOne(row)} aria-label="تحديد السجل" /></td>}
                     {shown.map((c, ci) => <td key={c.key} className={ci >= 5 ? 'col-secondary' : undefined} data-label={c.header} style={c.nowrap ? { whiteSpace: 'nowrap' } : undefined}>{c.render(row)}</td>)}

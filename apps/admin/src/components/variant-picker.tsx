@@ -9,6 +9,8 @@ import { Search, X } from 'lucide-react';
 import { safeSearch } from '../lib/table-utils';
 
 export const DbContext = createContext<{ db: any; companyId: string } | null>(null);
+/** Whether the panel is loading: a table reads it to show the skeleton instead of an empty list. */
+export const BusyContext = createContext<boolean>(false);
 
 type VariantRow = { id: string; model_id?: string; sku: string; size?: string; color_name?: string; barcode?: string | null; models?: { name?: string; code?: string } | null };
 const PAGE = 20;
@@ -24,17 +26,19 @@ export async function searchVariants(db: any, companyId: string, term: string, f
     if (error) throw new Error(error.message);
     return { rows: (data || []).slice(0, size), more: (data || []).length > size };
   }
-  // two server-side queries (own columns / model columns) — merged and de-duplicated; paging offsets apply to each
-  const [own, byModel] = await Promise.all([
-    base().or(`sku.ilike.%${q}%,barcode.ilike.%${q}%`).order('sku').order('id').range(from, from + take - 1),
-    base().or(`name.ilike.%${q}%,code.ilike.%${q}%`, { referencedTable: 'models' }).order('sku').order('id').range(from, from + take - 1),
-  ]);
-  if (own.error) throw new Error(own.error.message);
-  if (byModel.error) throw new Error(byModel.error.message);
-  const seen = new Set<string>(); const merged: VariantRow[] = [];
-  for (const row of [...(own.data || []), ...(byModel.data || [])] as VariantRow[]) if (!seen.has(row.id)) { seen.add(row.id); merged.push(row); }
-  merged.sort((a, b) => a.sku.localeCompare(b.sku));
-  return { rows: merged.slice(0, size), more: (own.data || []).length > size || (byModel.data || []).length > size || merged.length > size };
+  // The models whose name or code matches are resolved first, and the variants are then read by ONE ordered query.
+  // Two parallel queries merged per page could not page: each one's offset started somewhere else in its own result,
+  // so a row could appear on two pages or fall between them. One ordered list means an offset means the same thing
+  // to the screen and to the database.
+  const { data: models, error: modelError } = await db.from('models').select('id').eq('company_id', companyId)
+    .or(`name.ilike.%${q}%,code.ilike.%${q}%`).limit(1000);
+  if (modelError) throw new Error(modelError.message);
+  const modelIds = ((models || []) as { id: string }[]).map((row) => row.id);
+  const filter = [`sku.ilike.%${q}%`, `barcode.ilike.%${q}%`].concat(modelIds.length ? [`model_id.in.(${modelIds.join(',')})`] : []).join(',');
+  const { data, error } = await base().or(filter).order('sku').order('id').range(from, from + take - 1);
+  if (error) throw new Error(error.message);
+  const found = (data || []) as VariantRow[];
+  return { rows: found.slice(0, size), more: found.length > size };
 }
 
 export default function VariantPicker({ value, onChange, placeholder = 'ابحث بالـ SKU أو الباركود أو اسم الموديل', autoFocus = false }: { value: string; onChange: (id: string, row?: VariantRow) => void; placeholder?: string; autoFocus?: boolean }) {
@@ -134,6 +138,3 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
     </div>
   );
 }
-
-import { createContext as __cc } from 'react';
-export const BusyContext = __cc<boolean>(false);

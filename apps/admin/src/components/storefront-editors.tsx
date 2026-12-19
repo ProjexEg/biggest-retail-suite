@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import PromptModal from './prompt-modal';
 
 /**
  * Typed editors for storefront setting groups that are awkward as raw fields: theme, SEO, navigation, size guide, marketing.
@@ -122,24 +123,30 @@ export function NavigationEditor({ jsonText, onChange, disabled }: EditorProps) 
 /* ---------------------------------------------------------------- Size guide */
 export function SizeGuideEditor({ jsonText, onChange, disabled }: EditorProps) {
   const { value, invalid, set } = useValue(jsonText, onChange);
+  // The column name is asked for in the console's own dialog: a browser prompt cannot refuse a name that is empty once
+  // the spaces are stripped, and on a phone it is a strip at the top of the screen that is easy to lose.
+  const [addingColumn, setAddingColumn] = useState(false);
   if (invalid) return <Invalid />;
   const rows: Array<Record<string, string | number>> = Array.isArray(value.rows) ? value.rows : [];
   const columns = [...new Set(['size', ...rows.flatMap((r) => Object.keys(r))])];
   const setCell = (i: number, key: string, v: string) => set({ rows: rows.map((r, k) => (k === i ? { ...r, [key]: v } : r)) });
-  const addColumn = () => { const name = window.prompt('اسم العمود (مثال: chest أو length)'); if (!name) return; const key = name.trim().replace(/\s+/g, '_').slice(0, 30); if (!key) return; set({ rows: (rows.length ? rows : [{ size: '' }]).map((r) => ({ ...r, [key]: r[key] ?? '' })) }); };
+  const addColumn = (name: string) => { const key = name.trim().replace(/\s+/g, '_').slice(0, 30); if (!key) return; set({ rows: (rows.length ? rows : [{ size: '' }]).map((r) => ({ ...r, [key]: r[key] ?? '' })) }); };
   const removeColumn = (key: string) => { if (key === 'size') return; set({ rows: rows.map((r) => { const { [key]: _drop, ...rest } = r; return rest; }) }); };
-  return <div className="editor-stack">
+  return <>
+  {addingColumn && <PromptModal title="عمود جديد في جدول المقاسات" label="اسم العمود" hint="مثال: chest أو length. المسافات بتتحول لـ _ والاسم بيظهر في رأس العمود للعميل." minLength={1} maxLength={30} confirmLabel="إضافة العمود" onCancel={() => setAddingColumn(false)} onSubmit={(name) => { setAddingColumn(false); addColumn(name); }} />}
+  <div className="editor-stack">
     <div className="editor-block"><label className="field-col"><span>وحدة القياس</span><input disabled={disabled} value={String(value.unit || 'cm')} onChange={(e) => set({ unit: e.target.value })} /></label>
       <label className="field-col"><span>طريقة القياس وملاحظات للعميل</span><textarea rows={3} disabled={disabled} value={String(value.note || '')} onChange={(e) => set({ note: e.target.value })} /></label></div>
     <div className="editor-block"><div className="block-head"><b>جدول المقاسات</b>
-      <span className="row-actions"><button type="button" className="secondary-action" disabled={disabled} onClick={addColumn}>+ عمود</button>
+      <span className="row-actions"><button type="button" className="secondary-action" disabled={disabled} onClick={() => setAddingColumn(true)}>+ عمود</button>
         <button type="button" className="secondary-action" disabled={disabled} onClick={() => set({ rows: [...rows, Object.fromEntries(columns.map((c) => [c, '']))] })}>+ صف</button></span></div>
       <p className="form-hint">أدخل قياسات حقيقية أُخذت من عينات القطع فقط.</p>
       <div className="table-scroll"><table className="pro-table"><thead><tr>{columns.map((c) => <th key={c}>{c}{c !== 'size' && !disabled && <button type="button" className="mini-x" onClick={() => removeColumn(c)} aria-label={`حذف ${c}`}>✕</button>}</th>)}<th /></tr></thead>
         <tbody>{rows.length ? rows.map((r, i) => <tr key={i}>{columns.map((c) => <td key={c}><input dir="ltr" disabled={disabled} value={String(r[c] ?? '')} onChange={(e) => setCell(i, c, e.target.value)} aria-label={`${c} ${i + 1}`} /></td>)}
           <td><button type="button" disabled={disabled} className="mini-x" onClick={() => set({ rows: rows.filter((_, k) => k !== i) })} aria-label="حذف الصف">✕</button></td></tr>)
           : <tr><td colSpan={columns.length + 1}>لا توجد صفوف بعد.</td></tr>}</tbody></table></div></div>
-  </div>;
+  </div>
+  </>;
 }
 
 /* ---------------------------------------------------------------- Marketing */

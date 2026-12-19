@@ -11,7 +11,10 @@ const isAuthFailure = (error: any) => {
   if (!error) return false;
   const message = String(error.message || error.error_description || '').toLowerCase();
   const code = String(error.code || '');
-  return code === 'PGRST301' || message.includes('jwt') || message.includes('401') || message.includes('unauthorized') || message.includes('not authenticated');
+  // The status is read as a status, not as a substring of the message: "quantity 401" or a note holding 401 used to
+  // count as a refused session, refresh it, and then sign the person out of a perfectly valid one.
+  return code === 'PGRST301' || Number(error.status) === 401 || message.includes('jwt') || message.includes('unauthorized')
+    || message.includes('not authenticated') || message.includes('invalid claim') || message.includes('token is expired');
 };
 
 export async function withSessionRetry<T extends { data?: any; error?: any }>(db: any, run: () => Promise<T>): Promise<T> {

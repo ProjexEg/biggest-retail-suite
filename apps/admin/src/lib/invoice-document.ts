@@ -12,6 +12,8 @@ export type Invoice = {
   branchAddress?: string | null; branchPhone?: string | null;
   /** payment methods on the sale, e.g. نقدي or بطاقة */
   paymentMethod?: string | null;
+  /** who rang the sale, recorded on the sale itself: the receipt names the cashier, as the shop's design asks */
+  cashier?: string | null;
   subtotalMinor: number; discountMinor: number; taxMinor?: number; totalMinor: number; paidMinor: number; lines: InvoiceLine[];
   /** the office's return window in days, printed on the last line of the footer from the one admin setting */
   returnWindowDays?: number | null;
@@ -32,6 +34,11 @@ const windowLine = (inv: Invoice): string => {
   const days = Number(inv.returnWindowDays);
   return Number.isFinite(days) && days >= 0 ? `<br>الاستبدال والاسترجاع خلال ${days} يومًا من الاستلام بالفاتورة` : '';
 };
+/** The cashier line both papers print. The office can turn it off in the receipt design; an old sale that carries no
+ *  name prints nothing rather than an empty label. */
+const cashierLine = (inv: Invoice, design?: ReceiptDesign): string =>
+  design?.showCashier === false || !inv.cashier ? '' : `<span>الكاشير: <b>${esc(inv.cashier)}</b></span>`;
+
 /** The price a line had before the shop's own offer, or 0 when it was not on offer. */
 const beforePrice = (l: InvoiceLine): number => {
   const unit = Number(l.unitPriceMinor || 0);
@@ -45,14 +52,18 @@ const beforePrice = (l: InvoiceLine): number => {
  * on the day: the line prices are the ones charged, and the offer is the difference from the prices before it.
  */
 const discountTotals = (inv: Invoice) => {
-  // The block has to add up on its own, whatever the till sent. The price before anything came off is the list total:
-  // each line at the price it had before the shop's own offer, or the charged price when it had none. The discount is
-  // then what is left between that and what the customer paid, so before - discount = total by construction. The old
-  // version added the offer to the stored subtotal, which already carried the cashier's discount, and the paper
-  // contradicted itself by exactly that discount.
+  // The block has to add up on its own, whatever the till sent: before - discount + tax = total. The price before
+  // anything came off is the list total - each line at the price it had before the shop's own offer, or the charged
+  // price when it had none - and the discount is what is left between that and what the customer paid for the goods.
+  // Tax is taken out of the total first: a sale that carries tax was not discounted by the amount of that tax, so
+  // measuring the discount against the taxed total either swallowed the tax into it or, when the tax was the larger
+  // figure, dropped the discount altogether. The old version also added the offer to the stored subtotal, which
+  // already carried the cashier's discount, and the paper contradicted itself by exactly that discount.
+  const tax = Math.max(0, Number(inv.taxMinor || 0));
+  const net = Math.max(0, Number(inv.totalMinor || 0) - tax);
   const listGross = inv.lines.reduce((n, l) => n + (beforePrice(l) || Number(l.unitPriceMinor || 0)) * Number(l.quantity || 0), 0);
-  const before = Math.max(listGross, Number(inv.totalMinor || 0));
-  return { before, discount: Math.max(0, before - Number(inv.totalMinor || 0)) };
+  const before = Math.max(listGross, net);
+  return { before, discount: Math.max(0, before - net), tax };
 };
 /** The price cell: the old price struck through above the one being charged, on the lines that carried an offer. */
 const priceCell = (l: InvoiceLine): string => {
@@ -85,10 +96,10 @@ function applyDesign(html: string, design?: ReceiptDesign): string {
 }
 
 export function invoiceHtml(inv: Invoice, companyName = 'BIGGEST', design?: ReceiptDesign): string {
-  return applyDesign(invoiceHtmlBase(inv, companyName), design);
+  return applyDesign(invoiceHtmlBase(inv, companyName, design), design);
 }
 
-function invoiceHtmlBase(inv: Invoice, companyName = 'BIGGEST'): string {
+function invoiceHtmlBase(inv: Invoice, companyName = 'BIGGEST', design?: ReceiptDesign): string {
   const totals = discountTotals(inv);
   const rows = inv.lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(l.sku || '—')}</td><td>${esc(l.name || '—')}</td><td class="c">${esc(l.size || '—')}</td><td class="c">${esc(l.color || '—')}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c price">${priceCell(l)}</td><td class="c b">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(inv.invoiceNo)}</title><style>
@@ -139,12 +150,12 @@ function invoiceHtmlBase(inv: Invoice, companyName = 'BIGGEST'): string {
     <div class="no"><span class="sub">رقم الفاتورة</span><b>${esc(inv.invoiceNo)}</b><span class="sub">${esc(date(inv.at))}</span></div></div>
   <div class="parties"><div class="party"><span>الفرع</span><b>${esc(inv.branch || '—')}</b>${filled(inv.branchAddress) ? `<span class="wrap">${esc(filled(inv.branchAddress))}</span>` : ''}${filled(inv.branchPhone) ? `<span dir="ltr" class="phone">${esc(filled(inv.branchPhone))}</span>` : ''}</div>
     <div class="party"><span>العميل</span><b>${esc(inv.customer || 'عميل نقدي')}</b>${inv.phoneLast4 ? `<span>هاتف ينتهي بـ ${esc(inv.phoneLast4)}</span>` : ''}</div></div>
-  <div class="meta"><span>طريقة الدفع: <b>${esc(inv.paymentMethod || '—')}</b></span></div>
+  <div class="meta"><span>الفرع: <b>${esc(inv.branch || '—')}</b></span><span>طريقة الدفع: <b>${esc(inv.paymentMethod || '—')}</b></span>${cashierLine(inv, design)}</div>
   <table><thead><tr><th class="c">#</th><th class="c">الكود</th><th>الصنف</th><th class="c">المقاس</th><th class="c">اللون</th><th class="c">الكمية</th><th class="c">السعر</th><th class="c">الإجمالي</th></tr></thead>
   <tbody>${rows || '<tr><td colspan="8" class="c">لا توجد أصناف</td></tr>'}</tbody></table>
   <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(totals.before)}</span></div>
     <div><span>الخصم</span><span>${money(totals.discount)}</span></div>
-    ${inv.taxMinor ? `<div><span>الضريبة</span><span>${money(inv.taxMinor)}</span></div>` : ''}
+    ${totals.tax > 0 ? `<div><span>الضريبة</span><span>${money(totals.tax)}</span></div>` : ''}
     <div class="grand"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div>
     <div><span>المدفوع</span><span>${money(inv.paidMinor)}</span></div></div>
   <div class="foot">هذه الفاتورة مرحّلة ولا يمكن تعديلها. وأي تصحيح يتم بمرتجع مرتبط بها.${windowLine(inv)}</div>
@@ -152,10 +163,10 @@ function invoiceHtmlBase(inv: Invoice, companyName = 'BIGGEST'): string {
 }
 
 export function invoiceReceiptHtml(inv: Invoice, companyName = 'BIGGEST', design?: ReceiptDesign): string {
-  return applyDesign(invoiceReceiptBase(inv, companyName), design);
+  return applyDesign(invoiceReceiptBase(inv, companyName, design), design);
 }
 
-function invoiceReceiptBase(inv: Invoice, companyName = 'BIGGEST'): string {
+function invoiceReceiptBase(inv: Invoice, companyName = 'BIGGEST', design?: ReceiptDesign): string {
   const totals = discountTotals(inv);
   const rows = inv.lines.map((l) => `<tr><td class="l"><span class="mono">${esc(l.sku || '')}</span><br><span class="sm">${esc(l.name || '')}${l.size ? ` · مقاس <span dir="ltr">${esc(l.size)}</span>` : ''}${l.color ? ' · ' + esc(l.color) : ''}</span>${beforePrice(l) ? `<br><span class="sm before">قبل الخصم ${money(beforePrice(l))}</span>` : ''}</td><td class="c">${Number(l.quantity || 0)}</td><td class="c">${money(Number(l.unitPriceMinor || 0) * Number(l.quantity || 0) - Number(l.discountMinor || 0))}</td></tr>`).join('');
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(inv.invoiceNo)}</title><style>
@@ -180,9 +191,9 @@ function invoiceReceiptBase(inv: Invoice, companyName = 'BIGGEST'): string {
   <img class="brand-logo" src="${BRAND_LOGO_DATA_URI}" alt="${esc(companyName)}" width="${BRAND_LOGO_WIDTH}" height="${BRAND_LOGO_HEIGHT}"><div class="sub">${esc(inv.branch || '')}</div>
   ${filled(inv.branchAddress) ? `<div class="sub">${esc(filled(inv.branchAddress))}</div>` : ''}${filled(inv.branchPhone) ? `<div class="sub" dir="ltr">${esc(filled(inv.branchPhone))}</div>` : ''}
   <div class="no">${esc(inv.invoiceNo)}</div><div class="sub">${esc(date(inv.at))}</div>
-  ${inv.paymentMethod ? `<div class="sub">الدفع: ${esc(inv.paymentMethod)}</div>` : ''}
+  <div class="sub">الفرع: ${esc(inv.branch || '—')}</div>${inv.paymentMethod ? `<div class="sub">الدفع: ${esc(inv.paymentMethod)}</div>` : ''}${cashierLine(inv, design)}
   <table><thead><tr><th class="l">الصنف</th><th class="c">كمية</th><th class="c">قيمة</th></tr></thead><tbody>${rows}</tbody></table>
-  <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(totals.before)}</span></div><div><span>الخصم</span><span>${money(totals.discount)}</span></div>
+  <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(totals.before)}</span></div><div><span>الخصم</span><span>${money(totals.discount)}</span></div>${totals.tax > 0 ? `<div><span>الضريبة</span><span>${money(totals.tax)}</span></div>` : ''}
     <div class="grand"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div><div><span>المدفوع</span><span>${money(inv.paidMinor)}</span></div></div>
   <div class="foot">${inv.customer ? esc(inv.customer) : 'عميل نقدي'} · شكرًا لتعاملكم معنا${windowLine(inv)}</div>
   </body></html>`;

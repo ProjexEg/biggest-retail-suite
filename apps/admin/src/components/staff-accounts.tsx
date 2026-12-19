@@ -13,9 +13,11 @@ import { fmtDateTime } from '@/lib/format';
  */
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787';
+// The roles an account can hold today. Retired labels (accountant, cashier, branch_manager) are not offered or named:
+// an account that still carries one shows its stored value, which is a data problem to fix, not a role to describe.
 const ROLE_LABEL: Record<string, string> = {
   super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch: 'فرع', stock_keeper: 'مسؤول مخزون',
-  accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين', server_operator: 'مسؤول السيرفر',
+  online_manager: 'مسؤول أونلاين', server_operator: 'مسؤول السيرفر المحلي',
 };
 const ERRORS: Record<string, string> = {
   SUPER_ADMIN_REQUIRED: 'هذا الحساب لا يعدّله إلا السوبر أدمن.',
@@ -91,9 +93,9 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
         // The toast used to blame the data for every failure, including a 401 from the worker, which is why a session
         // problem read as "check the form". The status decides the message now.
         const code = String(body.error || '');
-        if (response.status === 401) { setErr('انتهت جلسة الدخول ولم يتم إنشاء الحساب. سجّل الدخول من جديد ثم أعد المحاولة.'); return false; }
-        if (response.status === 403) { setErr('حسابك لا يملك صلاحية إنشاء الحسابات. اطلب من مدير النظام منحك الصلاحية.'); return false; }
-        if (response.status >= 500) { setErr(`تعذر إنشاء الحساب بسبب خطأ في الخادم (${response.status}${code ? ` · ${code}` : ''}). لم يُنشأ الحساب — أعد المحاولة، ولو تكرر أبلغ مدير النظام.`); return false; }
+        if (response.status === 401) { setErr('انتهت جلسة الدخول ولم يتم حفظ التغيير. سجّل الدخول من جديد ثم أعد المحاولة.'); return false; }
+        if (response.status === 403) { setErr('حسابك لا يملك صلاحية تعديل بيانات الدخول. اطلب من مدير النظام منحك الصلاحية.'); return false; }
+        if (response.status >= 500) { setErr(`تعذر حفظ التغيير بسبب خطأ في الخادم (${response.status}${code ? ` · ${code}` : ''}). لم يُحفظ أي تغيير — أعد المحاولة، ولو تكرر أبلغ مدير النظام.`); return false; }
         setErr(explain(code, body.message || 'تعذر تنفيذ التغيير.'));
         return false;
       }
@@ -142,7 +144,7 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
   return <>
     <section className="data-panel">
       <div className="panel-heading"><div><b>حسابات الدخول (البريد وكلمة المرور)</b><small>البريد وكلمة المرور يُداران من نظام الدخول مباشرة. تغيير كلمة المرور ينهي كل جلسات ذلك الحساب. لا يُعرض أي كلمة مرور هنا أبدًا.</small></div></div>
-      {err && <div className="notice error" role="alert">{err}</div>}
+      {err && !selected && <div className="notice error" role="alert">{err}</div>}
       <label className="table-search" style={{ display: 'inline-flex', gap: 8, marginBottom: 12 }}>
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث بالاسم أو البريد…" />
       </label>
