@@ -28,6 +28,20 @@ window.OFFICE = (function () {
   };
   const stateOf = (key) => STATUS[key] || [key || '—', 'grey'];
   const stateHtml = (key) => { const [label, tone] = stateOf(key); return `<span class="state ${tone}">${esc(label)}</span>`; };
+  /**
+   * After a write, the row is read again before the screen says anything.
+   *
+   * The call's own answer is not the proof - the row is. `ok` says what "changed" means for this screen, and `found`
+   * turns the row as it came back into the sentence the person reads when it did not change. A screen that says «تم»
+   * over a row that still holds the old value is worse than an error: the branch acts on it and nobody looks again.
+   */
+  function afterWrite(rows, id, ok, done, attempted, found) {
+    const row = (rows || []).find((item) => item && item.id === id);
+    if (row && ok(row)) { P.message(done); return row; }
+    const state = row ? found(row) : 'السطر مش ظاهر في القايمة بعد';
+    P.message(`${attempted}، لكن ${state} — اضغط تحديث وشوف السطر.`, 'error');
+    return null;
+  }
   // Western digits with the currency on the same line, exactly like the website's documents.
   const money = (minor) => { const value = (Number(minor) || 0) / 100; return `${value.toLocaleString('en-US', { minimumFractionDigits: value % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 })} ج.م`; };
   // Inside an Arabic right-to-left cell the bidi algorithm reorders "03/11/2026, 09:55" into something
@@ -731,8 +745,11 @@ window.OFFICE = (function () {
         if (reason === null) return;
         try {
           const result = await api(`/v1/cloud/transfers/${row.id}/return`, { method: 'POST', body: JSON.stringify({ reason }) });
-          P.message(result?.queued ? 'الإرجاع محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.' : 'تم إرجاع الكمية لمخزون المرسل وإلغاء التحويل.');
-          await loadTransfers();
+          if (result?.queued) { P.message('الإرجاع محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.'); await loadTransfers(); return; }
+          // The row is read again: the quantity only went back if the transfer itself is now cancelled.
+          const rows = await loadTransfers();
+          afterWrite(rows, row.id, (after) => after.status === 'cancelled', 'تم إرجاع الكمية لمخزون المرسل وإلغاء التحويل.',
+            'الإرجاع اتبعت', (after) => `حالة التحويل لسه «${stateOf(after.status)[0]}»`);
         } catch (error) { P.message(error.message, 'error'); }
       };
     });
@@ -743,8 +760,10 @@ window.OFFICE = (function () {
         if (!confirm(`اعتماد التحويل ${row.document_no}؟`)) return;
         try {
           const result = await api(`/v1/cloud/transfers/${row.id}/approve`, { method: 'POST', body: '{}' });
-          P.message(result?.queued ? 'الاعتماد محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.' : 'تم اعتماد التحويل.');
-          await loadTransfers();
+          if (result?.queued) { P.message('الاعتماد محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.'); await loadTransfers(); return; }
+          const rows = await loadTransfers();
+          afterWrite(rows, row.id, (after) => after.status === 'approved', 'تم اعتماد التحويل.',
+            'الاعتماد اتبعت', (after) => `حالة التحويل لسه «${stateOf(after.status)[0]}»`);
         } catch (error) { P.message(error.message, 'error'); }
       };
     });
@@ -754,9 +773,12 @@ window.OFFICE = (function () {
         if (!confirm(`إرسال التحويل ${row.document_no} وتسجيله كطلع للتسليم؟`)) return;
         try {
           const result = await api(`/v1/cloud/transfers/${row.id}/dispatch`, { method: 'POST', body: '{}' });
-          P.message(result?.queued ? 'الإرسال محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.' : 'تم إرسال التحويل.');
-          await loadTransfers();
-          if (!result?.queued) showTransfer({ ...row, status: 'in_transit' });
+          if (result?.queued) { P.message('الإرسال محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.'); await loadTransfers(); return; }
+          const rows = await loadTransfers();
+          const moved = afterWrite(rows, row.id, (after) => after.status === 'in_transit', 'تم إرسال التحويل.',
+            'الإرسال اتبعت', (after) => `حالة التحويل لسه «${stateOf(after.status)[0]}»`);
+          // The sheet opens on the row as it came back, not on a copy this screen wrote for itself.
+          if (moved) showTransfer(moved);
         } catch (error) { P.message(error.message, 'error'); }
       };
     });
@@ -766,12 +788,15 @@ window.OFFICE = (function () {
         if (!confirm(`إلغاء التحويل ${row.document_no}؟`)) return;
         try {
           const result = await api(`/v1/cloud/transfers/${row.id}/refuse`, { method: 'POST', body: JSON.stringify({ reason: 'ملغي من برنامج الفرع' }) });
-          P.message(result?.queued ? 'الرفض محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.' : 'تم إلغاء التحويل.');
-          await loadTransfers();
+          if (result?.queued) { P.message('الرفض محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.'); await loadTransfers(); return; }
+          const rows = await loadTransfers();
+          afterWrite(rows, row.id, (after) => after.status === 'cancelled', 'تم إلغاء التحويل.',
+            'الرفض اتبعت', (after) => `حالة التحويل لسه «${stateOf(after.status)[0]}»`);
         }
         catch (error) { P.message(error.message, 'error'); }
       };
     });
+    return rows;
   }
 
   function showTransfer(row) {
@@ -830,10 +855,12 @@ window.OFFICE = (function () {
         const result = await api(`/v1/cloud/transfers/${row.id}/receive`, { method: 'POST', body: JSON.stringify({ lines: payload }) });
         P.closeDialog('transferDialog');
         // Offline the action is only queued: saying the stock arrived would be a lie the shop acts on.
-        P.message(result?.queued
-          ? 'الاستلام محفوظ على الجهاز وهيتسجل أول ما النت يرجع.'
-          : result.status === 'completed' ? 'تم استلام التحويل بالكامل وأُضيف لمخزون الفرع.' : 'تم تسجيل الاستلام الجزئي.');
-        await loadTransfers();
+        if (result?.queued) { P.message('الاستلام محفوظ على الجهاز وهيتسجل أول ما النت يرجع.'); await loadTransfers(); return; }
+        // The database answered with the status it wrote; the row is read again and has to hold that same status.
+        const rows = await loadTransfers();
+        afterWrite(rows, row.id, (after) => after.status === result.status,
+          result.status === 'completed' ? 'تم استلام التحويل بالكامل وأُضيف لمخزون الفرع.' : 'تم تسجيل الاستلام الجزئي.',
+          'الاستلام اتسجل', (after) => `حالة التحويل لسه «${stateOf(after.status)[0]}»`);
       } catch (error) { P.message(error.message, 'error'); }
     };
     P.openDialog('transferDialog');
@@ -1274,12 +1301,29 @@ window.OFFICE = (function () {
       <td>${date(row.occurred_at)}</td>
     </tr>`, '<tr><td colspan="7"><div class="empty"><b>لا توجد أحداث حضور</b>اضغط «إجراء جديد» لبدء اليوم.</div></td></tr>', () => loadAttendance(false).catch(() => {}));
     bindFilters('attendance', () => loadAttendance(false).catch(() => {}));
+    return rows;
   }
   async function clock(eventType) {
     try {
-      await api('/v1/attendance', { method: 'POST', body: JSON.stringify({ eventType }) });
-      P.message(eventType === 'clock_in' ? 'تم تسجيل الحضور.' : 'تم تسجيل الانصراف.');
-      await loadAttendance();
+      const result = await api('/v1/attendance', { method: 'POST', body: JSON.stringify({ eventType }) });
+      // The event is written to this device first, and this list is the branch's copy of the server's table: it shows
+      // the row only after the event has been pushed. So the proof is read from the device too - the row in the list,
+      // or the event waiting in the outbox - and a «تم» is never said over neither.
+      const rows = await loadAttendance();
+      const mine = (rows || []).filter((row) => row.employee_id === session?.staff?.userId)
+        .sort((a, b) => String(b.occurred_at || '').localeCompare(String(a.occurred_at || '')));
+      const landedInList = mine.length > 0 && mine[0].event_type === eventType;
+      let waiting = false;
+      if (!landedInList && result?.id) {
+        const outbox = await api('/v1/sync/outbox').catch(() => []);
+        waiting = (outbox || []).some((item) => {
+          try { return JSON.parse(item.payload || '{}').eventId === result.id; } catch { return false; }
+        });
+      }
+      const word = eventType === 'clock_in' ? 'الحضور' : 'الانصراف';
+      if (landedInList) P.message(`تم تسجيل ${word}.`);
+      else if (waiting) P.message(`${word} اتسجل على الجهاز وهيوصل القايمة أول ما يتزامن مع السيرفر.`);
+      else P.message(`${word} اتبعت، لكن مش لاقيه في القايمة ولا في المستني — اضغط تحديث.`, 'error');
       await refreshSummaryQuiet();
     } catch (error) { P.message(error.message, 'error'); }
   }
@@ -1328,6 +1372,7 @@ window.OFFICE = (function () {
     $('shiftsList').querySelectorAll('[data-force-close]').forEach((button) => {
       button.onclick = () => openShiftDialog('force', pageRows[Number(button.dataset.forceClose)]);
     });
+    return rows;
   }
 
   // Reviewing a closed shift or closing a forgotten one — the same two actions the site offers.
@@ -1359,8 +1404,12 @@ window.OFFICE = (function () {
           await api(`/v1/cloud/shifts/${row.id}/force-close`, { method: 'POST', body: JSON.stringify({ actualCashMinor: cash, reason: note }) });
         }
         close();
-        P.message(review ? 'تم اعتماد مراجعة الوردية.' : 'تم إغلاق الوردية إداريًا.');
-        await loadShifts();
+        // The shift is read again: a review shows on the row as reviewed_at, a forced close as closed_at.
+        const shifts = await loadShifts();
+        afterWrite(shifts, row.id, (after) => (review ? Boolean(after.reviewed_at) : Boolean(after.closed_at)),
+          review ? 'تم اعتماد مراجعة الوردية.' : 'تم إغلاق الوردية إداريًا.',
+          review ? 'المراجعة اتبعتت' : 'الإغلاق الإداري اتبعت',
+          (after) => (review ? 'الوردية لسه مش مسجلة كمراجعة' : 'الوردية لسه مفتوحة'));
       } catch (err) { error.textContent = err.message; error.style.display = 'block'; }
     };
   }
@@ -1608,6 +1657,7 @@ window.OFFICE = (function () {
       return `<tr><td><span class="code">${esc(row.order_no || '—')}</span></td><td>${esc(row.customers?.name || 'عميل')}</td><td>${units}</td><td>${window.__warehouseAccount ? '—' : money(row.total_minor)}</td>
         <td><span class="state ${tone}">${esc(label)}</span></td><td><span class="state ${payTone}">${esc(payLabel)}</span></td><td>${date(row.created_at)}</td><td>${[print, next].filter(Boolean).join(' ')}</td></tr>`;
     }, '<tr><td colspan="8"><div class="empty"><b>لا طلبات إلكترونية</b>مفيش طلبات من المتجر لحد دلوقتي.</div></td></tr>', () => loadOrders().catch(() => {}));
+    return rows;
   }
 
   /** The A4 order sheet: printed from the order the API returned, so a reprint later prints the same paper. */
@@ -1625,8 +1675,10 @@ window.OFFICE = (function () {
   async function changeOrderStatus(id, status) {
     try {
       await api(`/v1/cloud/orders/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
-      P.message('تم تحديث حالة الطلب.');
-      await loadOrders();
+      // The order is read again: the row's own status has to be the one that was asked for.
+      const rows = await loadOrders();
+      afterWrite(rows, id, (after) => after.status === status, 'تم تحديث حالة الطلب.', 'تغيير الحالة اتبعت',
+        (after) => `حالة الطلب لسه «${(ORDER_STATE[after.status] || [after.status || '—'])[0]}»`);
     } catch (error) { P.message(error.message, 'error'); }
   }
 
@@ -1644,6 +1696,7 @@ window.OFFICE = (function () {
       const [label, tone] = REQUEST_STATE[row.status] || [row.status || '—', 'grey'];
       return `<tr><td><span class="code">${esc(row.permission)}</span></td><td>${esc(row.scope || '—')}</td><td>${esc(row.reason || '—')}</td><td><span class="state ${tone}">${esc(label)}</span></td><td>${date(row.created_at)}</td><td>${row.expires_at ? date(row.expires_at) : '—'}</td></tr>`;
     }, '<tr><td colspan="6"><div class="empty"><b>لا طلبات</b>اطلب صلاحية من الفورم فوق.</div></td></tr>', () => loadRequests().catch(() => {}));
+    return mine;
   }
 
   async function sendPermissionRequest() {
@@ -1652,10 +1705,12 @@ window.OFFICE = (function () {
     if (!permission) return P.message('اختر الصلاحية المطلوبة.', 'error');
     if (reason.length < 8) return P.message('اكتب سبب الطلب (٨ حروف على الأقل).', 'error');
     try {
-      await api('/v1/cloud/permission-requests', { method: 'POST', body: JSON.stringify({ permission, scope: $('requestScope').value, reason }) });
+      const result = await api('/v1/cloud/permission-requests', { method: 'POST', body: JSON.stringify({ permission, scope: $('requestScope').value, reason }) });
       $('requestReason').value = '';
-      P.message('تم إرسال الطلب للإدارة.');
-      await loadRequests();
+      // The list is read again and the new request has to be in it, pending: the office only acts on a row that landed.
+      const mine = await loadRequests();
+      afterWrite(mine, result?.id, (after) => after.status === 'pending', 'تم إرسال الطلب للإدارة.', 'الطلب اتبعت',
+        (after) => `الطلب لسه «${(REQUEST_STATE[after.status] || [after.status || '—'])[0]}»`);
     } catch (error) { P.message(error.message, 'error'); }
   }
 
