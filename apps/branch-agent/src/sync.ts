@@ -232,7 +232,11 @@ async function pushBatch(): Promise<{ sent: number; more: boolean }> {
     // queue with the server's own reason, so the till shows it in the issues bar instead of forgetting it.
     // A refusal that no amount of waiting will fix is kept on the issues bar as 'rejected' and taken out of the
     // retry loop; everything else keeps its hourly retry, because the office may still fix what stopped it.
-    const refused = refusalOutcomes(Array.isArray(answer?.refused) ? answer.refused : []);
+    // An answer that does not say what was refused is not an answer that everything was applied. Both servers build
+    // this list (the cloud API and the shop server), so its absence means the contract drifted - and reading that as
+    // «all delivered» is how a queue empties over work that never landed. The batch stays queued and the till says so.
+    if (!Array.isArray(answer?.refused)) throw Object.assign(new Error('رد السيرفر مش بيقول إيه اللي اتطبق — الدفعة هتفضل في الطابور.'), { status: 502, code: 'SYNC_ANSWER_INCOMPLETE' });
+    const refused = refusalOutcomes(answer.refused);
     const mark = db.prepare("update outbox set status='synced',last_error=null,next_attempt_at=null where id=?");
     const keep = db.prepare("update outbox set status='blocked',last_error=?,attempts=attempts+1,next_attempt_at=? where id=?");
     const reject = db.prepare("update outbox set status='rejected',last_error=?,attempts=attempts+1,next_attempt_at=null where id=?");
