@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 279 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 387.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 283 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 383.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -379,7 +379,7 @@
 | `scripts/csp-hashes.mjs` | 101 | ⬜ لسه |
 | `supabase/migrations/0098_a_return_names_the_delivery_it_came_from.sql` | 60 | ✅ اتراجع كامل — عمودَي `purchase_receipt_id`/`receipt_document_no` + فهرس + شرط «المرتجع على الإيصال» الصافي (`v_delivered - v_returned`). الجسم الحي (من 0110) لسه فيه الفحصين `VARIANT_NOT_IN_RECEIPT` و`RETURN_EXCEEDS_DELIVERY` بنفس الحساب الصافي ✅ |
 | `docs/OPERATIONS-AND-GUARDS.md` | 100 | ⬜ لسه |
-| `supabase/migrations/0039_notification_settings.sql` | 100 | ⬜ لسه |
+| `supabase/migrations/0039_notification_settings.sql` | 100 | ✅ اتراجع كامل — جدول `notification_settings` (مفتاح مركّب company+event_kind، غياب الصف = مفعّل)، RLS + قراءة لسوبر/أدمن بس، و`notification_catalog()` بترجّع 12 عائلة إشعار مع حالتها (كل عائلة بتغطي نفسها وكل نوع بيبدأ بكده زي transfer.*). مفيش سياسة كتابة على الجدول — التعديل عبر دالة definer (اتأكدت إن الشاشة بتستخدمها). |
 | `supabase/migrations/0153_housekeeping.sql` | 99 | ✅ اتراجع كامل — تنضيف آخر أثر للتدريب + دالة تقليم change_log (اتستبدلت في 0204/0219) — التفاصيل في الملاحظات تحت |
 | `supabase/migrations/0107_the_sales_and_profit_figures_read_the_unified_view.sql` | 200 | ✅ اتراجع كامل — `admin_overview_stats` آخر نسخة 0241 والجسم الحي بيقرا `sales_unified` و`return_lines` ✅. الربح بيستخدم خصم السطر (0221)، والنطاق بيتقفل على فرع المستخدم لغير الأدمن، والمخزون على المواقع المفعّلة بس. عائلة `sales_returns` مش موجودة في أي ميجريشن (مفيش `create table` ليها)، فمفيش عدّ ناقص للمرتجعات |
 | `supabase/migrations/0198_stock_documents_name_the_accounts_own_place.sql` | 98 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -389,7 +389,7 @@
 | `supabase/migrations/0244_a_void_after_a_return_refunds_only_the_difference.sql` | 95 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0081_attendance_days_and_expense_cap.sql` | 92 | ✅ اتراجع كامل — `attendance_month_report` (يوم واحد لكل يوم شغل) + سقف المصروف. **عيب حقيقي: إصلاح عدد الأيام ضاع في 0199** (تحت) |
 | `supabase/migrations/0032_permissions_for_new_actions.sql` | 89 | ⬜ لسه |
-| `supabase/migrations/0037_collection_ratings.sql` | 89 | ⬜ لسه |
+| `supabase/migrations/0037_collection_ratings.sql` | 89 | ✅ اتراجع كامل — جدول `collection_ratings` (تقييم 1..5، تعليق حتى 280 حرف، اسم عرض، `hidden`، تقييم واحد لكل عميل/تصنيف بـunique)، وفهرسين، وRLS مفعّل: قراءة لكل موظفي الشركة، وتحديث للسوبر/أدمن بس، ومفيش سياسة إدراج (الكتابة من راوت المتجر بمفتاح الخدمة). حارس `collection_ratings_flood_guard` بيرفض أكتر من 10 تقييمات في الساعة لنفس `customer_key` وبيحدّث `updated_at`. ملاحظة صغيرة: صلاحية التحديث للأدمن مش مقصورة على عمود `hidden`، فالأدمن يقدر يعدّل التقييم نفسه — مش مؤذي لأن ده أدمن الشركة وصاحبة السجل. |
 | `supabase/migrations/0194_removing_an_offer_puts_back_the_price_it_hid.sql` | 89 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/20_attendance.test.sql` | 89 | ⬜ لسه |
 | `supabase/migrations/0232_three_doors_and_a_ledger_that_follows_its_document.sql` | 88 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -515,7 +515,7 @@
 | `supabase/migrations/0209_a_signed_in_member_can_read_their_companys_roles.sql` | 38 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0255_a_second_till_is_told_the_shift_is_open.sql` | 38 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/69_branch_contact_details.test.sql` | 38 | ⬜ لسه |
-| `supabase/migrations/0040_branch_data_isolation.sql` | 37 | ⬜ لسه |
+| `supabase/migrations/0040_branch_data_isolation.sql` | 37 | ✅ اتراجع كامل — `customers` للفرع بقت مشروطة بوجود فاتورة للعميل في فرعه، وسياسة إدخال منفصلة للشركة، و`returns` مقصوصة على فرعها (سوبر/أدمن/محاسب بيشوفوا الكل). التعليق بيسيب مخزون المتاح company-wide عن قصد عشان الفرع يطلب تحويل — وده اتغيّر بعدين في 0044 للمخزن بس، مش للفروع. |
 | `supabase/migrations/0048_server_operator_no_pgcrypto.sql` | 37 | ✅ اتراجع كامل — إعادة كتابة `issue_server_signin`/`redeem_server_signin` بمكتبات PostgreSQL المدمجة (`gen_random_uuid` + `sha256(convert_to(...))`) بعد ما اتضح إن pgcrypto مش موجود في المشروع. التوكن 128 بت من UUIDين، والاستخدام مرة واحدة عبر `used_at` مع `for update` فالتزامن مقفول، والصلاحية بين 5 و240 دقيقة. اتجاوزت نسخة 0047 اللي كانت بتستخدم `gen_random_bytes`/`digest`. |
 | `supabase/migrations/0072_cashbox_balances_show_closed.sql` | 37 | ✅ اتراجع كامل — `admin_cashbox_balances` بقت ترجّع الخزائن المقفولة كمان مع `cashbox_active`/`branch_active`. النسخة الحية (0145) لسه مفيهاش فلتر `active` في الـWHERE وبترجّع العلمين ✅ |
 | `supabase/migrations/0149_drop_training.sql` | 37 | ✅ اتراجع كامل — شيل `sales.training` وإعادة بناء `sales_unified` — سليمة |
@@ -568,7 +568,7 @@
 | `supabase/migrations/0202_a_transfer_list_is_the_transfers_you_are_part_of.sql` | 27 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-SERVER-2.5.7.md` | 26 | ⬜ لسه |
 | `scripts/rebuild-native-for-electron.mjs` | 26 | ⬜ لسه |
-| `supabase/migrations/0035_role_scoped_rls_money_and_permissions.sql` | 26 | ⬜ لسه |
+| `supabase/migrations/0035_role_scoped_rls_money_and_permissions.sql` | 26 | ✅ اتراجع كامل — قراءة جداول المال والصلاحيات بقت بأدوار: `expenses`/`cashboxes`/`cashbox_movements` (سوبر/أدمن/محاسب)، `permission_grants` (سوبر/أدمن أو صاحب الطلب)، `audit_logs` و`settings_versions` (سوبر/أدمن)، `sale_payments` (سوبر/أدمن/فرع/محاسب/كاشير). السياسات القديمة `company_isolation_*` (FOR ALL) اتشالت، والكتابة بقت ممنوعة من الجداول وواقفة على دوال definer زي ما التعليق بيقول. اتجاوزتها 0054/0056 (قصّ الفرع على المال) و0055/0056 (سياسة `audit_logs_read`) — اتقروا كسلسلة. |
 | `supabase/migrations/0064_variant_price_in_change_log.sql` | 26 | ✅ اتراجع كامل — `write_change_log` بيضيف `priceMinor` للـpayload لما الجدول `variants`، إضافة صرفة: كل المفاتيح القديمة زي ما هي فالبرنامج القديم بيكمل من غير ما يعرف الحقل. الاتجاه (`DELETE` بياخد `old`) والرجوع (`return old/new`) صح، والشركة بتتجاب من `models` للمتغيرات. |
 | `supabase/migrations/0111_a_stock_keeper_sees_their_own_branch.sql` | 26 | ✅ اتراجع كامل — سياسة `sales` على الحية هي نفس شكل 0111 بالظبط؛ وسياسة `customers` اتوسّعت بعدها (stock_keeper/online_manager مع `online_orders`) وده مش تضييع لحاجة 0111، والإدخال ليه سياسة `customers_company_insert` مستقلة فمش مقفول |
 | `supabase/migrations/0175_the_warehouse_can_read_the_order_it_ships.sql` | 26 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
