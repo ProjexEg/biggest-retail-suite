@@ -517,3 +517,10 @@ html,body{overflow-x:hidden}
   .store-logo img{max-width:100%;height:auto}
   .store-tools{min-width:0;justify-content:flex-end}
 }
+
+/* Hero fallback panel (no hero image set): was rendered with no styles, so the lines collided */
+.menswear-hero-panel{direction:ltr;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;height:100%;min-height:420px;padding:28px;background:#e5e0d5;text-align:center}
+.menswear-hero-panel span{font:600 12px 'Alexandria',sans-serif;letter-spacing:3px;color:#7a5f45}
+.menswear-hero-panel strong{display:block;font:400 clamp(40px,5.5vw,68px)/1.2 'Alexandria',sans-serif;letter-spacing:-1px;color:#20241f}
+.menswear-hero-panel small{font:12px 'Alexandria',sans-serif;letter-spacing:2.5px;color:#6b6e66}
+@media(max-width:390px){.menswear-hero-panel{min-height:240px;padding:18px;gap:9px}.menswear-hero-panel strong{font-size:34px;line-height:1.25;letter-spacing:0}.menswear-hero-panel span,.menswear-hero-panel small{font-size:12px;letter-spacing:1.8px}}
