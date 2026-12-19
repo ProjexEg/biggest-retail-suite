@@ -635,7 +635,7 @@ begin
   end loop;
   for d in 1..12 loop
     insert into public.expenses(company_id, branch_id, cashbox_id, category, amount_minor, description, document_key, created_by, created_at)
-      values (c, null, null, cat[1 + d % 10], (1500 + d * 350) * 100, 'مصروف إداري على مستوى الشركة رقم ' || d, 'expenses/demo/HQ-' || lpad(d::text, 3, '0') || '.pdf', sa, now() - make_interval(days => (d * 5) % 58 + 1));
+      values (c, null, (select id from public.cashboxes where company_id = c and name = 'الخزينة الرئيسية' limit 1), cat[1 + d % 10], (1500 + d * 350) * 100, 'مصروف إداري على مستوى الشركة رقم ' || d, 'expenses/demo/HQ-' || lpad(d::text, 3, '0') || '.pdf', sa, now() - make_interval(days => (d * 5) % 58 + 1));
   end loop;
   insert into public.cashbox_movements(cashbox_id, kind, amount_minor, reference_type, reference_id, created_by, reason, created_at)
   select e.cashbox_id, 'expense', e.amount_minor, 'expense', e.id, sa, coalesce(e.description, e.category), e.created_at
