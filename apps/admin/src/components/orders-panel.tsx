@@ -87,7 +87,6 @@ const WA_CLOSING: Record<string, string> = {
   cancelled: 'لو حابب تعمل طلب جديد أو فيه أي استفسار، إحنا موجودين في أي وقت.',
 };
 /** Latin digits for the message: Arabic-Indic numerals and bidi marks read badly inside a WhatsApp bubble. */
-const waMoney = (minor: unknown) => `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(Number(minor || 0) / 100)} ج.م`;
 /** The manual WhatsApp handoff: a ready-written confirmation the staff member sends from their own WhatsApp. */
 const orderWhatsApp = (order: any) => {
   const customer = order?.customers;
@@ -97,14 +96,14 @@ const orderWhatsApp = (order: any) => {
     const variant = line.variants || {};
     const name = variant.models?.name || 'قطعة';
     const shape = [variant.color_name, variant.size].filter(Boolean).join(' · ');
-    return `• ${name}${shape ? ` — ${shape}` : ''} × ${line.quantity} — ${waMoney(Number(line.unit_price_minor) * Number(line.quantity))}`;
+    return `• ${name}${shape ? ` — ${shape}` : ''} × ${line.quantity} — ${fmtMoney(Number(line.unit_price_minor) * Number(line.quantity))}`;
   });
   const place = [customer?.governorate, customer?.address].filter(Boolean).join(' — ');
   const text = [
     `أهلاً ${customer?.name || ''}، معاك فريق BIGGEST.`,
     `بخصوص طلبك رقم ${order?.order_no}:`,
     ...items,
-    `الإجمالي: ${waMoney(order?.total_minor)}`,
+    `الإجمالي: ${fmtMoney(order?.total_minor)}`,
     `طريقة الدفع: ${PAY_METHODS[order?.payment_method] || PAY_METHODS.cash_on_delivery}`,
     place ? `التوصيل: ${place}` : '',
     WA_OPENING[String(order?.status || '')] || '',

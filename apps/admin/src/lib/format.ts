@@ -7,6 +7,9 @@ const INT = new Intl.NumberFormat('en-US');
 const MONEY = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export const fmt = (value: unknown): string => INT.format(Number(value ?? 0) || 0);
+// Figures that carry a fraction (usage units, gigabytes): same Western digits, up to three decimals.
+const DECIMAL = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
+export const fmtDecimal = (value: unknown): string => DECIMAL.format(Number(value ?? 0) || 0);
 export const fmtMoney = (minor: unknown): string => {
   const value = (Number(minor ?? 0) || 0) / 100;
   return `${Number.isInteger(value) ? INT.format(value) : MONEY.format(value)} ج.م`;

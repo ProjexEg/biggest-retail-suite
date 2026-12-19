@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
+import { fmt } from '@/lib/format';
 
 /** The console's page sizes. Same three as the branch program, so a page reads the same in both. */
 export const PAGE_SIZES = [25, 50, 100] as const;
@@ -48,7 +49,7 @@ export function TablePager({ pager, label = 'نتيجة' }: { pager: Pager; labe
   const { total, page, pages, size, setPage, setSize } = pager;
   return (
     <div className="tpager">
-      <span className="tpager-info">{total.toLocaleString('ar-EG')} {label} · صفحة {page} من {pages}</span>
+      <span className="tpager-info">{fmt(total)} {label} · صفحة {page} من {pages}</span>
       <div className="tpager-pages">
         <button type="button" className="tpager-btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>السابق</button>
         {pageWindow(page, pages).map((n, i) => (n === '…'

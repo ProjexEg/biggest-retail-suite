@@ -949,3 +949,5 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
 .srv-table td button,.srv-table th button{min-width:32px;min-height:32px;display:inline-flex;align-items:center;justify-content:center}
 /* Chart axis labels were 9px, below the 12px floor */
 .ov-chart-box svg text{font-size:12px}
+/* No console text below 12px: the toolbar counters and panel notes inherited a smaller step. */
+.admin-shell small,.admin-shell .subtle-note,.admin-shell .loading-line,.admin-shell .panel-note{font-size:12px!important;line-height:1.6}
