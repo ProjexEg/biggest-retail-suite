@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 671 سطر في السجل / 670 ملف في الشجرة — اتراجع كامل: 58 ملف · جزئي: 3 ملفات · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 606 ملف.**
+**الإجمالي: 671 سطر في السجل / 670 ملف في الشجرة — اتراجع كامل: 149 ملف · جزئي: 3 ملفات · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 515 ملف.**
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -115,7 +115,7 @@
 
 ## قاعدة البيانات والميجريشنز والسكربتات
 
-370 ملف / 32,892 سطر — اتراجع 0.
+370 ملف / 32,892 سطر — اتراجع كامل: 91 ميجريشن (0167–0260، القائمة تحت).
 
 | الملف | سطور | الحالة |
 |---|---:|---|
@@ -221,20 +221,20 @@
 | `apps/server-agent/src/lan.ts` | 306 | ⬜ لسه |
 | `supabase/migrations/0093_purchasing_suppliers_cost_and_counts.sql` | 306 | ⬜ لسه |
 | `supabase/migrations/0131_a_refund_needs_a_shift_to_be_open.sql` | 300 | ⬜ لسه |
-| `supabase/migrations/0216_an_open_order_keeps_its_hold.sql` | 283 | ⬜ لسه |
+| `supabase/migrations/0216_an_open_order_keeps_its_hold.sql` | 283 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0138_the_drawer_the_till_moved_is_the_drawer_the_office_books.sql` | 280 | ⬜ لسه |
 | `supabase/migrations/0113_a_void_is_real_state_on_the_cloud_side.sql` | 279 | ⬜ لسه |
-| `supabase/migrations/0228_a_sale_that_outran_the_shelf_is_flagged.sql` | 279 | ⬜ لسه |
+| `supabase/migrations/0228_a_sale_that_outran_the_shelf_is_flagged.sql` | 279 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0033_sync_resilience.sql` | 273 | ⬜ لسه |
 | `supabase/migrations/0009_branch_sync_and_inventory.sql` | 266 | ⬜ لسه |
 | `scripts/verify-release.mjs` | 261 | ⬜ لسه |
-| `supabase/migrations/0188_a_sale_keeps_its_discount.sql` | 254 | ⬜ لسه |
+| `supabase/migrations/0188_a_sale_keeps_its_discount.sql` | 254 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0036_roles_and_branch_transfers.sql` | 253 | ⬜ لسه |
-| `supabase/migrations/0235_void_and_return_money_and_stock_stay_honest.sql` | 253 | ⬜ لسه |
+| `supabase/migrations/0235_void_and_return_money_and_stock_stay_honest.sql` | 253 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0008_core_operations.sql` | 249 | ⬜ لسه |
 | `supabase/migrations/0010_stock_controls_and_transfer_approval.sql` | 240 | ⬜ لسه |
 | `supabase/migrations/0050_online_manager_and_role_administration.sql` | 233 | ⬜ لسه |
-| `supabase/migrations/0213_a_transfer_action_belongs_to_the_side_that_owns_it.sql` | 220 | ⬜ لسه |
+| `supabase/migrations/0213_a_transfer_action_belongs_to_the_side_that_owns_it.sql` | 220 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/ui/index.html` | 217 | ⬜ لسه |
 | `supabase/migrations/0114_a_refund_needs_a_cashbox_to_land_in.sql` | 208 | ⬜ لسه |
 | `supabase/migrations/0122_the_dispatcher_links_a_held_return_when_its_sale_arrives.sql` | 203 | ⬜ لسه |
@@ -243,18 +243,18 @@
 | `supabase/tests/50_transfer_sides.test.sql` | 197 | ⬜ لسه |
 | `supabase/migrations/0038_document_numbering.sql` | 194 | ⬜ لسه |
 | `supabase/migrations/0017_biggest_mens_big_tall_storefront.sql` | 193 | ⬜ لسه |
-| `supabase/migrations/0227_a_double_submit_answers_with_the_order_it_made.sql` | 191 | ⬜ لسه |
+| `supabase/migrations/0227_a_double_submit_answers_with_the_order_it_made.sql` | 191 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0094_the_dispatcher_accepts_the_stock_events.sql` | 190 | ⬜ لسه |
 | `supabase/tests/40_orders_notifications_attendance.test.sql` | 189 | ⬜ لسه |
 | `supabase/migrations/0019_biggest_catalog_grant_and_content_timestamps.sql` | 188 | ⬜ لسه |
 | `supabase/migrations/0063_order_hold_policy_setting.sql` | 185 | ⬜ لسه |
-| `supabase/migrations/0217_the_console_can_say_what_each_product_sold.sql` | 184 | ⬜ لسه |
-| `supabase/migrations/0221_profit_counts_the_invoice_discount.sql` | 183 | ⬜ لسه |
-| `supabase/migrations/0222_every_door_checks_the_company_and_the_role.sql` | 183 | ⬜ لسه |
-| `supabase/migrations/0223_the_account_sees_the_rows_its_place_gives_it.sql` | 182 | ⬜ لسه |
+| `supabase/migrations/0217_the_console_can_say_what_each_product_sold.sql` | 184 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0221_profit_counts_the_invoice_discount.sql` | 183 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0222_every_door_checks_the_company_and_the_role.sql` | 183 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0223_the_account_sees_the_rows_its_place_gives_it.sql` | 182 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/src/ui.ts` | 181 | ⬜ لسه |
 | `supabase/migrations/0087_a_closed_shift_does_not_depend_on_the_device.sql` | 181 | ⬜ لسه |
-| `supabase/migrations/0246_a_function_is_private_until_a_role_is_named.sql` | 179 | ⬜ لسه |
+| `supabase/migrations/0246_a_function_is_private_until_a_role_is_named.sql` | 179 | ✅ اتراجع كامل — أمان واسع: `revoke execute on all functions in schema public from public, anon` + منع الافتراضي للأجيال الجاية، وبعدها `grant` لـ`authenticated` وإلغاء تنفيذ ٣٧ دالة داخلية بالاسم (منها `void_sale_core`, `apply_*`, `ingest_outbox_batch`, `process_branch_outbox`, `emit_notification`, `replica_*`, `write_audit`)، وفتح بابين بس للمتجر على `anon` (`store_catalog_page` و`create_store_order`). كمان `effective_permissions` بقيت محصورة على صاحب الحساب أو مدير، و`record_sale_print` و`post_unmatched_return` بقوا بيتحققوا من الشركة والفرع. **اتأكدت إن الإلغاء مش بيكسر الكونسول:** الأدمن بينادي `void_sale` (0113، ممنوحة لـauthenticated، وبتتحقق من الصلاحية وبتنادي `void_sale_core` كـdefiner). `restore-acl.ts` في server-agent بيعيد تطبيق نفس الإلغاءات بعد أي استرجاع |
 | `apps/server-agent/SERVER-OPERATOR-SPEC.md` | 176 | ⬜ لسه |
 | `supabase/migrations/0086_synced_returns_reach_the_cashbox.sql` | 176 | ⬜ لسه |
 | `supabase/migrations/0091_no_free_orders.sql` | 175 | ⬜ لسه |
@@ -265,58 +265,58 @@
 | `supabase/migrations/0079_model_validation_names_its_field.sql` | 168 | ⬜ لسه |
 | `apps/server-agent/src/config.ts` | 167 | ⬜ لسه |
 | `supabase/migrations/0104_an_order_carries_the_price_the_customer_saw.sql` | 165 | ⬜ لسه |
-| `supabase/migrations/0241_the_stock_card_reads_the_rollup.sql` | 165 | ⬜ لسه |
-| `supabase/migrations/0250_the_warehouse_receives_a_delivery.sql` | 162 | ⬜ لسه |
+| `supabase/migrations/0241_the_stock_card_reads_the_rollup.sql` | 165 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0250_the_warehouse_receives_a_delivery.sql` | 162 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0132_a_held_return_gives_up_and_says_so.sql` | 155 | ⬜ لسه |
 | `supabase/migrations/0059_store_order_size_in_error.sql` | 145 | ⬜ لسه |
 | `supabase/migrations/0102_the_console_documents_carry_the_key_the_form_sent.sql` | 145 | ⬜ لسه |
-| `supabase/migrations/0239_the_console_reads_the_indexes_it_has.sql` | 145 | ⬜ لسه |
+| `supabase/migrations/0239_the_console_reads_the_indexes_it_has.sql` | 145 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0011_store_inventory_policy.sql` | 142 | ⬜ لسه |
 | `supabase/migrations/0007_store_orders_and_security.sql` | 141 | ⬜ لسه |
 | `supabase/migrations/0024_fix_create_store_order_ambiguity.sql` | 139 | ⬜ لسه |
 | `supabase/migrations/0110_a_supplier_return_names_the_supplier_it_went_back_to.sql` | 138 | ⬜ لسه |
-| `supabase/migrations/0252_a_branch_holds_its_attendance_keys.sql` | 137 | ⬜ لسه |
+| `supabase/migrations/0252_a_branch_holds_its_attendance_keys.sql` | 137 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `scripts/verify-autostart.ps1` | 131 | ⬜ لسه |
 | `supabase/tests/10_governance.test.sql` | 128 | ⬜ لسه |
-| `supabase/migrations/0242_the_shop_window_asks_for_one_page.sql` | 127 | ⬜ لسه |
+| `supabase/migrations/0242_the_shop_window_asks_for_one_page.sql` | 127 | ✅ اتراجع كامل — `store_catalog_page`: الصفحة والعدّاد والـfacets بقوا من الداتابيز بدل ما الـAPI ينزّل الكتالوج كله. القواعد: صنف له متغير مفعّل بسعر وصورة واحدة على الأقل، والفلترة على الموديل، و`p_locations` فاضي = المتجر مش بيعرض مخزون. **تعارض مسجّل (اتبلّغ عنه):** شرط `exists model_images` (سطر ٧٨) بيستبعد أي منتج من غير صور، بينما `catalog.ts` بقى بيحط صورة بديلة للمنتجات اللي بلا صور وشارة الأدمن بتقول «هيظهر بصورة بديلة» — يعني الوعد مش بيتحقق في الشبكة. كمان الدالة SECURITY DEFINER ومفتوحة لـ`anon` بـ`p_company` حر، فممكن حد يقرا كتالوج شركة تانية (بيانات منشورة، خطر منخفض) |
 | `supabase/migrations/0156_return_guard_is_branch_hours.sql` | 124 | ⬜ لسه |
-| `supabase/migrations/0195_a_transfer_is_received_by_the_side_it_is_going_to.sql` | 120 | ⬜ لسه |
-| `supabase/migrations/0203_stock_enters_at_the_warehouse.sql` | 117 | ⬜ لسه |
+| `supabase/migrations/0195_a_transfer_is_received_by_the_side_it_is_going_to.sql` | 120 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0203_stock_enters_at_the_warehouse.sql` | 117 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/WINDOWS-DEVELOPMENT-TROUBLESHOOTING.md` | 116 | ⬜ لسه |
 | `supabase/migrations/0047_server_operator.sql` | 115 | ⬜ لسه |
-| `supabase/migrations/0208_the_overview_ignores_a_voided_expense.sql` | 115 | ⬜ لسه |
+| `supabase/migrations/0208_the_overview_ignores_a_voided_expense.sql` | 115 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0023_catalog_sources_theme_and_storefront_governance.sql` | 114 | ⬜ لسه |
 | `supabase/migrations/0096_the_office_enters_a_delivery_a_return_and_a_count.sql` | 114 | ⬜ لسه |
-| `supabase/migrations/0193_the_online_account_reads_the_online_stock.sql` | 113 | ⬜ لسه |
+| `supabase/migrations/0193_the_online_account_reads_the_online_stock.sql` | 113 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0095_a_return_document_and_a_count_against_the_cloud_shelf.sql` | 112 | ⬜ لسه |
 | `supabase/migrations/0123_the_low_stock_threshold_is_read_by_the_dashboard.sql` | 112 | ⬜ لسه |
 | `docs/SCREEN-AUDIT-2.9.1.md` | 110 | ⬜ لسه |
 | `supabase/migrations/0116_the_tills_return_names_its_supplier.sql` | 108 | ⬜ لسه |
 | `supabase/migrations/0142_a_return_is_a_permission_not_a_role_name.sql` | 106 | ⬜ لسه |
 | `apps/server-agent/src/auth.ts` | 102 | ⬜ لسه |
-| `supabase/migrations/0190_the_return_window_is_the_rows_rule.sql` | 102 | ⬜ لسه |
+| `supabase/migrations/0190_the_return_window_is_the_rows_rule.sql` | 102 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `scripts/csp-hashes.mjs` | 101 | ⬜ لسه |
 | `supabase/migrations/0098_a_return_names_the_delivery_it_came_from.sql` | 101 | ⬜ لسه |
 | `docs/OPERATIONS-AND-GUARDS.md` | 100 | ⬜ لسه |
 | `supabase/migrations/0039_notification_settings.sql` | 100 | ⬜ لسه |
 | `supabase/migrations/0153_housekeeping.sql` | 99 | ⬜ لسه |
 | `supabase/migrations/0107_the_sales_and_profit_figures_read_the_unified_view.sql` | 98 | ⬜ لسه |
-| `supabase/migrations/0198_stock_documents_name_the_accounts_own_place.sql` | 98 | ⬜ لسه |
+| `supabase/migrations/0198_stock_documents_name_the_accounts_own_place.sql` | 98 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/ADMIN-SUPABASE-SETUP.md` | 97 | ⬜ لسه |
 | `scripts/verify-windows-upgrade.ps1` | 96 | ⬜ لسه |
 | `supabase/migrations/0080_returns_are_idempotent_and_refund_collected.sql` | 95 | ⬜ لسه |
-| `supabase/migrations/0244_a_void_after_a_return_refunds_only_the_difference.sql` | 95 | ⬜ لسه |
+| `supabase/migrations/0244_a_void_after_a_return_refunds_only_the_difference.sql` | 95 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0081_attendance_days_and_expense_cap.sql` | 92 | ⬜ لسه |
 | `supabase/migrations/0032_permissions_for_new_actions.sql` | 89 | ⬜ لسه |
 | `supabase/migrations/0037_collection_ratings.sql` | 89 | ⬜ لسه |
-| `supabase/migrations/0194_removing_an_offer_puts_back_the_price_it_hid.sql` | 89 | ⬜ لسه |
+| `supabase/migrations/0194_removing_an_offer_puts_back_the_price_it_hid.sql` | 89 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/20_attendance.test.sql` | 89 | ⬜ لسه |
-| `supabase/migrations/0232_three_doors_and_a_ledger_that_follows_its_document.sql` | 88 | ⬜ لسه |
-| `supabase/migrations/0240_a_child_row_asks_about_its_own_parent.sql` | 88 | ⬜ لسه |
-| `supabase/migrations/0243_voiding_an_invoice_returns_the_stock_it_still_holds.sql` | 88 | ⬜ لسه |
+| `supabase/migrations/0232_three_doors_and_a_ledger_that_follows_its_document.sql` | 88 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0240_a_child_row_asks_about_its_own_parent.sql` | 88 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0243_voiding_an_invoice_returns_the_stock_it_still_holds.sql` | 88 | ✅ اتراجع كامل — إصلاح `void_sale_core`: كان بينادي `sl.variant_id` من جوه subquery والعمود الصح `net.variant_id`، فكل إلغاء فاتورة كان بيرمي `missing FROM-clause entry for table sl`. المنطق: قفل الفاتورة، رفض إلغاء مكرر، إرجاع صافي الكمية (المبيع − المرتجع) كحركة `sale_void`، وصافي الكاش (المدفوع − المسترد) كحركة `refund` على أول خزينة للفرع، وسطر تدقيق بكل الأرقام. **ملاحظة:** الفاتورة مش بتسجل الخزينة اللي استلمت الكاش (مفيش `cashbox_id` على `sales`)، فالاسترداد بيروح لأول خزينة بالاسم — قيد في المخطط مش في الدالة |
 | `supabase/migrations/0124_the_return_window_is_enforced.sql` | 86 | ⬜ لسه |
 | `supabase/migrations/0159_replica_change_log.sql` | 86 | ⬜ لسه |
-| `supabase/migrations/0199_attendance_is_read_where_the_person_stands.sql` | 86 | ⬜ لسه |
+| `supabase/migrations/0199_attendance_is_read_where_the_person_stands.sql` | 86 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/66_warehouse_receipt.test.sql` | 85 | ⬜ لسه |
 | `supabase/migrations/0013_first_admin_bootstrap.sql` | 84 | ⬜ لسه |
 | `supabase/migrations/0158_store_visit_insights.sql` | 84 | ⬜ لسه |
@@ -324,7 +324,7 @@
 | `supabase/migrations/0117_a_return_cannot_be_rung_against_a_voided_invoice.sql` | 82 | ⬜ لسه |
 | `supabase/migrations/0120_a_return_whose_sale_has_not_arrived_is_held_by_its_invoice_number.sql` | 82 | ⬜ لسه |
 | `supabase/migrations/0161_seed_governance_active_roles.sql` | 81 | ⬜ لسه |
-| `supabase/migrations/0219_change_log_keeps_fourteen_days.sql` | 81 | ⬜ لسه |
+| `supabase/migrations/0219_change_log_keeps_fourteen_days.sql` | 81 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0082_return_checks_role_before_the_sale.sql` | 78 | ⬜ لسه |
 | `supabase/migrations/0134_a_shift_can_be_opened_and_the_expiry_can_run_alone.sql` | 77 | ⬜ لسه |
 | `supabase/tests/61_branch_isolation.test.sql` | 77 | ⬜ لسه |
@@ -333,28 +333,28 @@
 | `supabase/tests/73_a_shipment_comes_back_whole.test.sql` | 74 | ⬜ لسه |
 | `supabase/migrations/0105_where_an_online_orders_money_goes.sql` | 73 | ⬜ لسه |
 | `supabase/tests/62_role_matrix.test.sql` | 73 | ⬜ لسه |
-| `supabase/migrations/0206_one_receipt_design_for_every_branch.sql` | 72 | ⬜ لسه |
+| `supabase/migrations/0206_one_receipt_design_for_every_branch.sql` | 72 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0166_code_queries_ignore_dashes_and_arabic_digits.sql` | 71 | ⬜ لسه |
 | `docs/STOREFRONT-CONTENT-MANAGEMENT.md` | 70 | ⬜ لسه |
 | `supabase/migrations/0001_core.sql` | 70 | ⬜ لسه |
 | `supabase/migrations/0147_one_shift_a_day.sql` | 70 | ⬜ لسه |
-| `supabase/migrations/0211_the_backup_guard_actually_runs.sql` | 70 | ⬜ لسه |
+| `supabase/migrations/0211_the_backup_guard_actually_runs.sql` | 70 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0137_the_heartbeat_is_the_shape_the_till_sends.sql` | 69 | ⬜ لسه |
-| `supabase/migrations/0247_a_branch_reads_its_own_shelf.sql` | 68 | ⬜ لسه |
-| `supabase/migrations/0251_the_shipping_line_follows_the_order.sql` | 68 | ⬜ لسه |
+| `supabase/migrations/0247_a_branch_reads_its_own_shelf.sql` | 68 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0251_the_shipping_line_follows_the_order.sql` | 68 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/scripts/proof-backup.mjs` | 65 | ⬜ لسه |
 | `scripts/test-db.mjs` | 64 | ⬜ لسه |
 | `supabase/migrations/0078_return_refunds_the_paid_share.sql` | 64 | ⬜ لسه |
-| `supabase/migrations/0230_a_hold_takes_the_branch_quota_and_gives_it_back.sql` | 64 | ⬜ لسه |
+| `supabase/migrations/0230_a_hold_takes_the_branch_quota_and_gives_it_back.sql` | 64 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/60_security.test.sql` | 64 | ⬜ لسه |
 | `supabase/migrations/0154_custom_permission_sets_replace.sql` | 63 | ⬜ لسه |
 | `supabase/migrations/0165_code_queries_narrow_to_the_code.sql` | 62 | ⬜ لسه |
-| `supabase/migrations/0204_the_change_log_keeps_what_the_tills_still_need.sql` | 62 | ⬜ لسه |
+| `supabase/migrations/0204_the_change_log_keeps_what_the_tills_still_need.sql` | 62 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/67_order_shipping_flow.test.sql` | 62 | ⬜ لسه |
 | `supabase/migrations/0002_operations.sql` | 61 | ⬜ لسه |
 | `supabase/migrations/0030_report_functions.sql` | 61 | ⬜ لسه |
 | `docs/MIGRATIONS.md` | 60 | ⬜ لسه |
-| `supabase/migrations/0245_a_purchase_receipt_belongs_to_its_branch.sql` | 60 | ⬜ لسه |
+| `supabase/migrations/0245_a_purchase_receipt_belongs_to_its_branch.sql` | 60 | ✅ اتراجع كامل — RLS على `purchase_receipts` و`purchase_receipt_lines`: الفرع بيشوف إيصالاته بس، والأدوار الإدارية (super_admin/admin/accountant/stock_keeper) بتشوف الكل. الإصلاح المهم: `receipt_id` جوه الـEXISTS بقى مؤهّل بـ`public.purchase_receipt_lines.receipt_id`، لأن غير مؤهّل كان بيتحل لعمود الجدول نفسه فكل سطر كان مخفي عن كل الأدوار (عمود «الأصناف» بيقرا ٠) |
 | `docs/ROLES-AND-PERMISSIONS.md` | 59 | ⬜ لسه |
 | `supabase/migrations/0005_customer_identity.sql` | 59 | ⬜ لسه |
 | `docs/CREATE-FIRST-SUPER-ADMIN.sql` | 58 | ⬜ لسه |
@@ -364,22 +364,22 @@
 | `supabase/seed/testdata12-activity.sql` | 57 | ⬜ لسه |
 | `supabase/tests/30_catalog_orders.test.sql` | 57 | ⬜ لسه |
 | `supabase/migrations/0073_branch_reads_its_own_branch.sql` | 56 | ⬜ لسه |
-| `supabase/migrations/0187_a_product_can_carry_an_offer.sql` | 56 | ⬜ لسه |
+| `supabase/migrations/0187_a_product_can_carry_an_offer.sql` | 56 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0045_branch_self_device_registration.sql` | 55 | ⬜ لسه |
 | `supabase/migrations/0163_super_admin_can_edit_its_own_row.sql` | 55 | ⬜ لسه |
 | `docs/DEPLOYMENT.md` | 54 | ⬜ لسه |
 | `supabase/migrations/0044_branch_never_sees_warehouse.sql` | 54 | ⬜ لسه |
 | `supabase/migrations/0071_return_keeps_stock_honest.sql` | 54 | ⬜ لسه |
-| `supabase/migrations/0236_the_delivery_counter_counts_its_own_documents.sql` | 54 | ⬜ لسه |
+| `supabase/migrations/0236_the_delivery_counter_counts_its_own_documents.sql` | 54 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/00_supabase_stub.sql` | 54 | ⬜ لسه |
 | `supabase/migrations/0028_customer_duplicates.sql` | 53 | ⬜ لسه |
 | `supabase/migrations/0057_cache_branch_lookup_in_policies.sql` | 53 | ⬜ لسه |
 | `supabase/tests/65_purchase_receipt_lines.test.sql` | 53 | ⬜ لسه |
 | `supabase/migrations/0074_return_takes_money_from_cashbox.sql` | 52 | ⬜ لسه |
-| `supabase/migrations/0215_the_branch_role_is_the_branch.sql` | 52 | ⬜ لسه |
+| `supabase/migrations/0215_the_branch_role_is_the_branch.sql` | 52 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0076_offline_quota_scope.sql` | 51 | ⬜ لسه |
-| `supabase/migrations/0174_the_ship_step_speaks_the_same_code.sql` | 51 | ⬜ لسه |
-| `supabase/migrations/0212_the_online_money_destination_has_a_screen.sql` | 51 | ⬜ لسه |
+| `supabase/migrations/0174_the_ship_step_speaks_the_same_code.sql` | 51 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0212_the_online_money_destination_has_a_screen.sql` | 51 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/70_second_till_shift.test.sql` | 51 | ⬜ لسه |
 | `supabase/migrations/0152_returns_need_the_permission.sql` | 50 | ⬜ لسه |
 | `docs/CHANGELOG-2.9.md` | 49 | ⬜ لسه |
@@ -389,59 +389,59 @@
 | `supabase/tests/64_sessions.test.sql` | 49 | ⬜ لسه |
 | `supabase/tests/68_branch_attendance_keys.test.sql` | 49 | ⬜ لسه |
 | `supabase/migrations/0092_a_role_can_gain_a_permission_it_never_had.sql` | 48 | ⬜ لسه |
-| `supabase/migrations/0185_everything_that_prints_can_print_again.sql` | 48 | ⬜ لسه |
-| `supabase/migrations/0229_a_transfer_takes_the_offline_quota_with_it.sql` | 48 | ⬜ لسه |
-| `supabase/migrations/0260_return_a_transfer_to_its_sender.sql` | 48 | ⬜ لسه |
+| `supabase/migrations/0185_everything_that_prints_can_print_again.sql` | 48 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0229_a_transfer_takes_the_offline_quota_with_it.sql` | 48 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0260_return_a_transfer_to_its_sender.sql` | 48 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0128_a_print_cap_needs_a_print_counter.sql` | 47 | ⬜ لسه |
 | `apps/server-agent/electron-builder.yml` | 46 | ⬜ لسه |
 | `supabase/migrations/0103_an_expense_carries_the_key_the_form_sent.sql` | 46 | ⬜ لسه |
 | `supabase/migrations/0109_a_delivery_without_a_document_number_gets_one.sql` | 46 | ⬜ لسه |
 | `supabase/migrations/0126_the_attendance_thresholds_are_read.sql` | 46 | ⬜ لسه |
-| `supabase/migrations/0220_any_account_can_sign_in_to_the_branch_program.sql` | 46 | ⬜ لسه |
-| `supabase/migrations/0259_a_stock_count_belongs_to_its_branch.sql` | 46 | ⬜ لسه |
+| `supabase/migrations/0220_any_account_can_sign_in_to_the_branch_program.sql` | 46 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0259_a_stock_count_belongs_to_its_branch.sql` | 46 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/src/envelope.ts` | 45 | ⬜ لسه |
 | `supabase/migrations/0108_a_double_tap_answers_with_the_expense_it_already_wrote.sql` | 45 | ⬜ لسه |
-| `supabase/migrations/0231_the_rest_of_the_permission_matrix.sql` | 45 | ⬜ لسه |
+| `supabase/migrations/0231_the_rest_of_the_permission_matrix.sql` | 45 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/TILL-SETTINGS-CONTRACT.md` | 44 | ⬜ لسه |
 | `supabase/migrations/0141_a_cancelled_order_ships_nothing.sql` | 44 | ⬜ لسه |
 | `supabase/migrations/0052_online_manager_orders_and_free_stock_source.sql` | 43 | ⬜ لسه |
 | `supabase/migrations/0066_confirm_requires_live_hold.sql` | 43 | ⬜ لسه |
-| `supabase/migrations/0183_a_reprint_is_recorded.sql` | 43 | ⬜ لسه |
+| `supabase/migrations/0183_a_reprint_is_recorded.sql` | 43 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0006_initial_company.sql` | 42 | ⬜ لسه |
 | `supabase/migrations/0101_the_stock_screen_reads_the_rollup.sql` | 42 | ⬜ لسه |
 | `supabase/migrations/0125_the_offline_limit_governs_the_quota.sql` | 42 | ⬜ لسه |
 | `supabase/migrations/0130_a_setting_reaches_the_branch.sql` | 42 | ⬜ لسه |
 | `supabase/migrations/0157_catalog_image_upload_limit.sql` | 42 | ⬜ لسه |
-| `supabase/migrations/0179_a_pending_request_is_not_a_grant.sql` | 42 | ⬜ لسه |
-| `supabase/migrations/0201_a_request_names_the_source_a_send_names_the_destination.sql` | 42 | ⬜ لسه |
+| `supabase/migrations/0179_a_pending_request_is_not_a_grant.sql` | 42 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0201_a_request_names_the_source_a_send_names_the_destination.sql` | 42 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0004_sync_processing.sql` | 41 | ⬜ لسه |
 | `supabase/migrations/0070_return_online_order.sql` | 41 | ⬜ لسه |
-| `supabase/migrations/0169_online_manager_moves_orders.sql` | 41 | ⬜ لسه |
-| `supabase/migrations/0184_a_branch_reprints_only_its_own.sql` | 41 | ⬜ لسه |
-| `supabase/migrations/0207_an_expense_can_be_voided.sql` | 41 | ⬜ لسه |
+| `supabase/migrations/0169_online_manager_moves_orders.sql` | 41 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0184_a_branch_reprints_only_its_own.sql` | 41 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0207_an_expense_can_be_voided.sql` | 41 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/seed/demo-auth-repair.sql` | 41 | ⬜ لسه |
 | `supabase/tests/71_the_count_policies_point_at_the_right_row.test.sql` | 41 | ⬜ لسه |
 | `docs/CHANGELOG-2.9.1.md` | 40 | ⬜ لسه |
 | `supabase/migrations/0140_every_sellable_size_has_a_price.sql` | 40 | ⬜ لسه |
-| `supabase/migrations/0168_transfer_own_side_is_the_accounts.sql` | 39 | ⬜ لسه |
+| `supabase/migrations/0168_transfer_own_side_is_the_accounts.sql` | 39 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/seed/testdata12-models-and-stock.sql` | 39 | ⬜ لسه |
 | `supabase/migrations/0097_supplier_returns_grouped_by_their_document.sql` | 38 | ⬜ لسه |
 | `supabase/migrations/0118_the_order_the_events_happened_in.sql` | 38 | ⬜ لسه |
 | `supabase/migrations/0143_self_attendance_only.sql` | 38 | ⬜ لسه |
-| `supabase/migrations/0167_image_order_uses_the_storefront_catalog_gate.sql` | 38 | ⬜ لسه |
-| `supabase/migrations/0177_the_label_design_can_be_granted.sql` | 38 | ⬜ لسه |
-| `supabase/migrations/0197_a_transfer_leaves_from_the_accounts_own_place.sql` | 38 | ⬜ لسه |
-| `supabase/migrations/0209_a_signed_in_member_can_read_their_companys_roles.sql` | 38 | ⬜ لسه |
-| `supabase/migrations/0255_a_second_till_is_told_the_shift_is_open.sql` | 38 | ⬜ لسه |
+| `supabase/migrations/0167_image_order_uses_the_storefront_catalog_gate.sql` | 38 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0177_the_label_design_can_be_granted.sql` | 38 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0197_a_transfer_leaves_from_the_accounts_own_place.sql` | 38 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0209_a_signed_in_member_can_read_their_companys_roles.sql` | 38 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0255_a_second_till_is_told_the_shift_is_open.sql` | 38 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/69_branch_contact_details.test.sql` | 38 | ⬜ لسه |
 | `supabase/migrations/0040_branch_data_isolation.sql` | 37 | ⬜ لسه |
 | `supabase/migrations/0048_server_operator_no_pgcrypto.sql` | 37 | ⬜ لسه |
 | `supabase/migrations/0072_cashbox_balances_show_closed.sql` | 37 | ⬜ لسه |
 | `supabase/migrations/0149_drop_training.sql` | 37 | ⬜ لسه |
-| `supabase/migrations/0191_an_account_cannot_promote_itself.sql` | 37 | ⬜ لسه |
+| `supabase/migrations/0191_an_account_cannot_promote_itself.sql` | 37 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0075_shift_records_expected_cash.sql` | 36 | ⬜ لسه |
 | `supabase/migrations/0139_a_cashbox_reaches_the_branch.sql` | 36 | ⬜ لسه |
-| `supabase/migrations/0205_a_draft_transfer_can_be_deleted.sql` | 36 | ⬜ لسه |
+| `supabase/migrations/0205_a_draft_transfer_can_be_deleted.sql` | 36 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0015_authenticated_rls_table_grants.sql` | 35 | ⬜ لسه |
 | `supabase/migrations/0058_product_image_order.sql` | 35 | ⬜ لسه |
 | `supabase/migrations/0148_remove_qa_accounts.sql` | 35 | ⬜ لسه |
@@ -451,7 +451,7 @@
 | `supabase/migrations/0054_branch_role_absorbs_cashier_and_accountant.sql` | 34 | ⬜ لسه |
 | `supabase/migrations/0106_a_sale_is_one_thing_whether_rung_or_fulfilled.sql` | 34 | ⬜ لسه |
 | `supabase/migrations/0115_a_retry_reopens_what_the_shop_refused.sql` | 34 | ⬜ لسه |
-| `supabase/migrations/0171_warehouse_ships_the_order.sql` | 34 | ⬜ لسه |
+| `supabase/migrations/0171_warehouse_ships_the_order.sql` | 34 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-SERVER-2.5.6.md` | 33 | ⬜ لسه |
 | `supabase/migrations/0067_relabel_lapsed_holds.sql` | 33 | ⬜ لسه |
 | `supabase/tests/01_helpers.sql` | 33 | ⬜ لسه |
@@ -460,47 +460,47 @@
 | `supabase/migrations/0084_expected_cash_takes_refunds_and_expenses.sql` | 32 | ⬜ لسه |
 | `supabase/migrations/0136_a_device_says_what_it_knows.sql` | 32 | ⬜ لسه |
 | `supabase/migrations/0155_custom_set_respects_active.sql` | 32 | ⬜ لسه |
-| `supabase/migrations/0258_supplier_returns_belong_to_their_branch.sql` | 32 | ⬜ لسه |
+| `supabase/migrations/0258_supplier_returns_belong_to_their_branch.sql` | 32 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/63_escalation.test.sql` | 32 | ⬜ لسه |
-| `supabase/migrations/0226_reservations_are_taken_one_at_a_time.sql` | 31 | ⬜ لسه |
+| `supabase/migrations/0226_reservations_are_taken_one_at_a_time.sql` | 31 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/package.json` | 30 | ⬜ لسه |
 | `docs/WINDOWS-WISHLIST-AND-SERVER-HEALTH.md` | 30 | ⬜ لسه |
 | `supabase/migrations/0061_set_variant_price.sql` | 30 | ⬜ لسه |
 | `supabase/migrations/0085_sale_lines_keep_the_name_they_were_sold_under.sql` | 30 | ⬜ لسه |
 | `supabase/migrations/0119_the_offices_supplier_list_reaches_the_branch.sql` | 30 | ⬜ لسه |
-| `supabase/migrations/0210_the_catalogue_page_has_the_indexes_it_reads.sql` | 30 | ⬜ لسه |
-| `supabase/migrations/0218_seven_columns_nobody_reads_leave.sql` | 30 | ⬜ لسه |
-| `supabase/migrations/0225_profiles_admin.sql` | 30 | ⬜ لسه |
-| `supabase/migrations/0254_a_branch_carries_its_address_and_phone.sql` | 30 | ⬜ لسه |
+| `supabase/migrations/0210_the_catalogue_page_has_the_indexes_it_reads.sql` | 30 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0218_seven_columns_nobody_reads_leave.sql` | 30 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0225_profiles_admin.sql` | 30 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0254_a_branch_carries_its_address_and_phone.sql` | 30 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `packages/domain/src/sku.ts` | 29 | ⬜ لسه |
 | `scripts/sync-brand-assets.mjs` | 29 | ⬜ لسه |
 | `supabase/migrations/0062_size_price_ranges.sql` | 29 | ⬜ لسه |
-| `supabase/migrations/0176_the_label_design_lives_in_the_database.sql` | 29 | ⬜ لسه |
+| `supabase/migrations/0176_the_label_design_lives_in_the_database.sql` | 29 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0031_cashbox_ledger.sql` | 28 | ⬜ لسه |
 | `supabase/migrations/0041_availability_includes_warehouse.sql` | 28 | ⬜ لسه |
-| `supabase/migrations/0257_the_lines_of_a_stock_count_are_visible.sql` | 28 | ⬜ لسه |
+| `supabase/migrations/0257_the_lines_of_a_stock_count_are_visible.sql` | 28 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-SERVER-2.5.8.md` | 27 | ⬜ لسه |
 | `supabase/migrations/0046_fast_inventory_balances.sql` | 27 | ⬜ لسه |
 | `supabase/migrations/0056_accounting_belongs_to_admin_not_branch.sql` | 27 | ⬜ لسه |
 | `supabase/migrations/0077_expense_role_scope.sql` | 27 | ⬜ لسه |
 | `supabase/migrations/0088_the_anonymous_role_executes_no_function.sql` | 27 | ⬜ لسه |
-| `supabase/migrations/0202_a_transfer_list_is_the_transfers_you_are_part_of.sql` | 27 | ⬜ لسه |
+| `supabase/migrations/0202_a_transfer_list_is_the_transfers_you_are_part_of.sql` | 27 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-SERVER-2.5.7.md` | 26 | ⬜ لسه |
 | `scripts/rebuild-native-for-electron.mjs` | 26 | ⬜ لسه |
 | `supabase/migrations/0035_role_scoped_rls_money_and_permissions.sql` | 26 | ⬜ لسه |
 | `supabase/migrations/0064_variant_price_in_change_log.sql` | 26 | ⬜ لسه |
 | `supabase/migrations/0111_a_stock_keeper_sees_their_own_branch.sql` | 26 | ⬜ لسه |
-| `supabase/migrations/0175_the_warehouse_can_read_the_order_it_ships.sql` | 26 | ⬜ لسه |
-| `supabase/migrations/0196_the_stock_keeper_can_see_the_online_pool.sql` | 26 | ⬜ لسه |
-| `supabase/migrations/0214_a_draft_belongs_to_the_side_that_wrote_it.sql` | 26 | ⬜ لسه |
+| `supabase/migrations/0175_the_warehouse_can_read_the_order_it_ships.sql` | 26 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0196_the_stock_keeper_can_see_the_online_pool.sql` | 26 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0214_a_draft_belongs_to_the_side_that_wrote_it.sql` | 26 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/ARCHITECTURE.md` | 25 | ⬜ لسه |
 | `scripts/embed-brand-logo.mjs` | 25 | ⬜ لسه |
 | `supabase/migrations/0160_availability_by_location.sql` | 25 | ⬜ لسه |
 | `docs/CHANGELOG-2.9.3.md` | 24 | ⬜ لسه |
 | `docs/store-insights-provider-usage.md` | 24 | ⬜ لسه |
 | `supabase/migrations/0135_a_price_cannot_sit_below_its_own_sizes.sql` | 24 | ⬜ لسه |
-| `supabase/migrations/0170_permission_scope_comes_from_the_account.sql` | 24 | ⬜ لسه |
-| `supabase/migrations/0192_the_online_account_reads_the_online_stock.sql` | 24 | ⬜ لسه |
+| `supabase/migrations/0170_permission_scope_comes_from_the_account.sql` | 24 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0192_the_online_account_reads_the_online_stock.sql` | 24 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0003_rls_hardening.sql` | 23 | ⬜ لسه |
 | `supabase/migrations/0029_order_payment_guard_by_role.sql` | 23 | ⬜ لسه |
 | `supabase/migrations/0090_names_search_without_their_arabic_marks.sql` | 23 | ⬜ لسه |
@@ -512,40 +512,40 @@
 | `supabase/migrations/0026_service_role_grants_and_auth_repair.sql` | 22 | ⬜ لسه |
 | `supabase/migrations/0060_branch_reads_other_branch_balances.sql` | 22 | ⬜ لسه |
 | `supabase/migrations/0065_reserve_respects_hold_policy.sql` | 22 | ⬜ لسه |
-| `supabase/migrations/0249_the_bootstrap_has_no_main_branch.sql` | 22 | ⬜ لسه |
+| `supabase/migrations/0249_the_bootstrap_has_no_main_branch.sql` | 22 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/rollbacks/0259_rollback.sql` | 22 | ⬜ لسه |
 | `apps/server-agent/scripts/apply-schema.mjs` | 21 | ⬜ لسه |
 | `supabase/migrations/0042_transfers_branch_scope.sql` | 21 | ⬜ لسه |
 | `supabase/migrations/0068_revoke_browser_execute_on_sync_and_stock.sql` | 21 | ⬜ لسه |
-| `supabase/migrations/0248_the_policy_helpers_answer_a_visitor.sql` | 21 | ⬜ لسه |
-| `supabase/migrations/0253_a_branch_sees_the_online_orders.sql` | 20 | ⬜ لسه |
+| `supabase/migrations/0248_the_policy_helpers_answer_a_visitor.sql` | 21 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0253_a_branch_sees_the_online_orders.sql` | 20 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/AUDIT-PROGRESS.md` | 19 | ⬜ لسه |
 | `supabase/migrations/0121_a_held_return_links_when_its_sale_arrives.sql` | 19 | ⬜ لسه |
-| `supabase/migrations/0178_the_label_design_records_who_changed_it.sql` | 19 | ⬜ لسه |
-| `supabase/migrations/0182_a_grant_can_be_ended_before_its_clock.sql` | 19 | ⬜ لسه |
-| `supabase/migrations/0256_the_shift_guard_sees_every_branch.sql` | 19 | ⬜ لسه |
+| `supabase/migrations/0178_the_label_design_records_who_changed_it.sql` | 19 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0182_a_grant_can_be_ended_before_its_clock.sql` | 19 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0256_the_shift_guard_sees_every_branch.sql` | 19 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/08_location_availability.test.sql` | 19 | ⬜ لسه |
 | `supabase/migrations/0112_the_accountant_reads_the_shifts_and_the_audit_trail.sql` | 18 | ⬜ لسه |
 | `supabase/rollbacks/0257_rollback.sql` | 18 | ⬜ لسه |
 | `supabase/seed/testdata12-rollback.sql` | 18 | ⬜ لسه |
 | `scripts/settings-catalogue.mjs` | 17 | ⬜ لسه |
 | `supabase/migrations/0083_every_sale_leaves_an_audit_row.sql` | 17 | ⬜ لسه |
-| `supabase/migrations/0224_profiles_directory.sql` | 17 | ⬜ لسه |
+| `supabase/migrations/0224_profiles_directory.sql` | 17 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/rollbacks/0260_rollback.sql` | 17 | ⬜ لسه |
 | `supabase/migrations/0053_revoke_sessions_counts_real_sessions.sql` | 16 | ⬜ لسه |
 | `scripts/postgres-binaries.sha256` | 15 | ⬜ لسه |
 | `scripts/start-local-stack.ps1` | 15 | ⬜ لسه |
 | `supabase/migrations/0018_biggest_catalog_permissions_and_safe_publish.sql` | 15 | ⬜ لسه |
 | `supabase/migrations/0146_retire_branch_manager_label.sql` | 15 | ⬜ لسه |
-| `supabase/migrations/0170_branches_view_permission.sql` | 15 | ⬜ لسه |
+| `supabase/migrations/0170_branches_view_permission.sql` | 15 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-2.9.2.md` | 14 | ⬜ لسه |
 | `scripts/build-sql-bundle.mjs` | 14 | ⬜ لسه |
 | `supabase/tests/README.md` | 14 | ⬜ لسه |
 | `packages/domain/package.json` | 13 | ⬜ لسه |
 | `supabase/migrations/0055_audit_read_for_branch_role.sql` | 13 | ⬜ لسه |
-| `supabase/migrations/0200_roles_can_be_read_by_the_console.sql` | 13 | ⬜ لسه |
+| `supabase/migrations/0200_roles_can_be_read_by_the_console.sql` | 13 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/assets/installer.nsh` | 12 | ⬜ لسه |
-| `supabase/migrations/0233_the_warehouse_buys_and_needs_the_cost.sql` | 12 | ⬜ لسه |
+| `supabase/migrations/0233_the_warehouse_buys_and_needs_the_cost.sql` | 12 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/reset-project.sql` | 12 | ⬜ لسه |
 | `supabase/rollbacks/0258_rollback.sql` | 12 | ⬜ لسه |
 | `packages/domain/src/phone.ts` | 11 | ⬜ لسه |
@@ -553,10 +553,10 @@
 | `supabase/migrations/0046a_app_role_values.sql` | 10 | ⬜ لسه |
 | `supabase/config.toml` | 9 | ⬜ لسه |
 | `supabase/migrations/0025_backup_runs_rls.sql` | 9 | ⬜ لسه |
-| `supabase/migrations/0186_a_fresh_build_drops_the_overloads_production_no_longer_has.sql` | 9 | ⬜ لسه |
-| `supabase/migrations/0189_the_discount_function_answers_the_console_only.sql` | 9 | ⬜ لسه |
+| `supabase/migrations/0186_a_fresh_build_drops_the_overloads_production_no_longer_has.sql` | 9 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0189_the_discount_function_answers_the_console_only.sql` | 9 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0016_manual_super_admin_provisioning.sql` | 8 | ⬜ لسه |
-| `supabase/migrations/0234_dropping_two_tables_nothing_reads.sql` | 8 | ⬜ لسه |
+| `supabase/migrations/0234_dropping_two_tables_nothing_reads.sql` | 8 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/DESIGN-SYSTEM.md` | 7 | ⬜ لسه |
 | `docs/PRODUCT-MODULES.md` | 7 | ⬜ لسه |
 | `packages/domain/src/index.ts` | 7 | ⬜ لسه |
@@ -565,8 +565,8 @@
 | `scripts/build-branch-windows.ps1` | 6 | ⬜ لسه |
 | `supabase/migrations/0129_the_store_reservation_minutes_duplicate_comes_off_the_screen.sql` | 6 | ⬜ لسه |
 | `supabase/migrations/0144_branch_role_value.sql` | 6 | ⬜ لسه |
-| `supabase/migrations/0172_warehouse_can_see_online_orders.sql` | 6 | ⬜ لسه |
-| `supabase/migrations/0173_social_verifies_payment.sql` | 6 | ⬜ لسه |
+| `supabase/migrations/0172_warehouse_can_see_online_orders.sql` | 6 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
+| `supabase/migrations/0173_social_verifies_payment.sql` | 6 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `packages/domain/src/inventory.ts` | 4 | ⬜ لسه |
 | `supabase/seed/testdata12-leaves-rollback.sql` | 4 | ⬜ لسه |
 | `packages/domain/src/domain.test.ts` | 3 | ⬜ لسه |
