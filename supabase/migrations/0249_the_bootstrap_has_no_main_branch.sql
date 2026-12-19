@@ -1,4 +1,4 @@
--- 0248: the bootstrap opens a branch called MAIN, and there is no main branch.
+-- 0249: the bootstrap opens a branch called MAIN, and there is no main branch.
 --
 -- 0006 gives a fresh installation one branch, «الفرع الرئيسي», so that the first invoice has somewhere to go. The shop
 -- does not work that way: the model is branches plus one main warehouse, and the real installation closed that branch
