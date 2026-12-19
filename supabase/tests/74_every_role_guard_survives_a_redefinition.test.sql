@@ -75,7 +75,8 @@ begin
        'post_unmatched_return','post_sale_return','record_attendance','return_online_order',
        'set_collection_rating_hidden','set_model_discount','set_size_price','set_size_prices','set_variant_price',
        'issue_server_signin','notification_catalog','generate_attendance_absences',
-       'decide_attendance_dispute','decide_attendance_leave','dispute_attendance'])
+       'decide_attendance_dispute','decide_attendance_leave','dispute_attendance',
+       'return_stock_transfer','guard_server_operator_profile','log_server_action'])
      and position('current_app_role()' in p.prosrc) > 0
      and position('coalesce(public.current_app_role()::text' in p.prosrc) = 0;
   perform t.ok(cardinality(bad) = 0, 'every function that reads the role reads it through coalesce: ' || array_to_string(bad, ', '));
