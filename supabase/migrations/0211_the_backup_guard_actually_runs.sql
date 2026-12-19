@@ -7,7 +7,17 @@
 -- It fires immediately on an empty table, and that is correct: today nothing is copying this database anywhere, and the
 -- person who owns it should be told so rather than shown a green screen.
 
-create extension if not exists pg_cron;
+-- The extension is optional here, exactly as in 0162 and 0204: Supabase offers pg_cron, a plain PostgreSQL
+-- (the shop server's own database, a throw-away test cluster) does not, and on those the create must not abort the
+-- whole migration chain. Where it cannot be created the function still exists and the schedule block below is skipped.
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    execute 'create extension if not exists pg_cron';
+  end if;
+exception when others then
+  raise notice 'pg_cron not enabled: %', sqlerrm;
+end $$;
 
 -- backup_runs carries no company column: it is one server's backup history, not a per-company ledger. So the check is
 -- global, and the alert goes to every company's admins - the database it protects is the one they all share.
@@ -49,4 +59,12 @@ end $$;
 revoke all on function public.check_backup_freshness() from public, anon, authenticated;
 
 -- Every hour at a quarter past, so it is not competing with the top-of-hour jobs.
-select cron.schedule('backup-freshness-check', '15 * * * *', $$select public.check_backup_freshness()$$);
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.unschedule(jobid) from cron.job where jobname = 'backup-freshness-check';
+    perform cron.schedule('backup-freshness-check', '15 * * * *', 'select public.check_backup_freshness()');
+  end if;
+exception when others then
+  raise notice 'backup-freshness-check not scheduled: %', sqlerrm;
+end $$;
