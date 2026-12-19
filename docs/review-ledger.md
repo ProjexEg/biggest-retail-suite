@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 257 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 409.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 259 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 407.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -318,7 +318,7 @@
 | `supabase/migrations/0271_a_return_is_one_document_hours_branch_and_paid_share.sql` | 212 | ✅ اتراجع كامل — **كتبته أنا في الدورة دي** (اتحاد 0156 + 0235): ساعات الفرع، ملكية الفرع، حساب الاسترداد بالسطر، التكرار، وخطأ صريح للوكيشن. وكمان فلتر الخزينة في `close_cash_shift` و`force_close_cash_shift` (بقى على الفرع مش الجهاز). رول‑باك `rollbacks/0271_rollback.sql` وتيستات `77` (١١ تأكيد) و`78` (٣) |
 | `supabase/migrations/0114_a_refund_needs_a_cashbox_to_land_in.sql` | 208 | ✅ اتراجع كامل — اتقارن توكن بتوكن مع 0113 (بعد شيل الكومنتات): 171 سطر كود في الاتنين، والتلات فروق هي الموصوفة بالظبط (`link_unmatched_returns`، و`CASHBOX_NOT_CONFIGURED` بدل التخطي الصامت). الجسم ده لسه الأساس اللي 0228 بنى عليه و0268 عدّلت عليه بـ`replace` — واتأكدت من السكيما المبنية إن التلاتة موجودين. الصلاحية `service_role` بس |
 | `supabase/migrations/0122_the_dispatcher_links_a_held_return_when_its_sale_arrives.sql` | 203 | ✅ اتراجع كامل — إعادة تطبيق جسم 0114 عشان ترتيب التطبيق ما ياكلش حارس `CASHBOX_NOT_CONFIGURED` — متجاوزة بـ0228|
-| `supabase/migrations/0060_order_holds_until_confirmed_or_cancelled.sql` | 197 | ⬜ لسه |
+| `supabase/migrations/0060_order_holds_until_confirmed_or_cancelled.sql` | 197 | ✅ اتراجع كامل — الحجز بقى بلا انتهاء (`infinity`): `create_store_order` بيكتب الحجز كده، و`reserve_online_stock` كمان، و`transition_online_order` عند «تأكيد» بيتأكد إن فيه حجز نشط ويثبّته على `infinity` بدل ما يرجّع المؤقت، وعند «إلغاء» بيلغيه، وعند «تنفيذ» بيحوّله لحركة مخزون `online_sale` بـ`consumed`. نفس جسم `create_store_order` اللي اتقرا في 0061/0063 بالحرف. اتجاوزته بعد كده 0063 (سياسة الحجز) و0065 (سقف/انتهاء) و0066 (فحص انتهاء الحجز عند التأكيد) و0226 و0227. |
 | `supabase/migrations/0162_replica_retention.sql` | 197 | ✅ اتراجع كامل — استبقاء سجل النسخة المتماثلة: الجدول بيتقلّم **تحت** أقدم موضع أكّدته فرع لسه حيّ. الأرضية = الأقل بين (أقدم صف جوّه نافذة السماح ٧ أيام) و(أقدم watermark لعميل متصل خلال ١٤ يوم)، فالhistory الحديث بيفضل حتى لو الكل متزامن. الفرع الساكت أكتر من ١٤ يوم بيتعلّم `requires_resnapshot` ومش بيمنع التقليم. فيه سقف حجم (٢ مليون صف) بيرفع الأرضية ويعلّم اللي تحتها. الحذف بدفعات ١٠ آلاف عشان ما يمسكش قفل طويل، والموضع اللي اتقلّم بيتسجل في `replica_retention.pruned_below_txid` بشكل رتيب (greatest). الجدولين والـ٤ دوال: RLS + سحب الصلاحيات من public/anon/authenticated/service_role (السيرفر بيدخل باتصال Postgres مباشر). pg_cron بيتسجل كل نص ساعة لو موجود، ومحاط بـexception فما بيفشّلش الميجريشن لو مش متاح. **اتأكدت إن 0246 اللي جاي بعدها بيسحب تنفيذ `replica_*` من authenticated كمان** فمفيش ارتداد للصلاحيات |
 | `supabase/tests/50_transfer_sides.test.sql` | 197 | ⬜ لسه |
 | `supabase/migrations/0038_document_numbering.sql` | 194 | ⬜ لسه |
@@ -591,7 +591,7 @@
 | `docs/CHANGELOG-2.9.4.md` | 22 | ⬜ لسه |
 | `docs/GO-LIVE-CHECKLIST.md` | 22 | ⬜ لسه |
 | `supabase/migrations/0026_service_role_grants_and_auth_repair.sql` | 22 | ⬜ لسه |
-| `supabase/migrations/0060_branch_reads_other_branch_balances.sql` | 22 | ⬜ لسه |
+| `supabase/migrations/0060_branch_reads_other_branch_balances.sql` | 22 | ✅ اتراجع كامل — سياسة `company_isolation_stock` على `stock_movements` (SELECT بس): السوبر/الأدمن/المحاسب/مسؤول المخزون بيقروا الشركة كلها، والباقي مواقع فرعه، و`branch_manager`/`cashier` كمان أي موقع `kind='branch'` نشط جوّه نفس الشركة (عشان يطلبوا من فرع تاني)، والمخزن الرئيسي وموقع الأونلاين ممنوعين عليهم. اتأكدت إن `stock_balances` و`sales_unified` فيوهات بـ`security_invoker` فالـRLS بيطبّق عليها فعلاً — يعني مفيش تسريب من الفيو. |
 | `supabase/migrations/0065_reserve_respects_hold_policy.sql` | 22 | ✅ اتراجع كامل — `reserve_online_stock` بيقرأ `hold_mode`/`hold_minutes` من `inventory_policy` وبيدّي `infinity` في وضع `until_closed`، والمتاح = مجموع `stock_movements` − الحجوزات النشطة السارية − `safety_stock`، وبيرفض بـ`INSUFFICIENT_STOCK` لو أقل من المطلوب، وسقف 20 للكمية. ملاحظة (تصلّب مش عيب): مفيش قفل على الصفوف قبل الحساب، فحجزين متزامنين على نفس المتغير ممكن يعدّوا الاتنين لو المتاح على الحد — التنفيذ الحالي بيعتمد على التتابع. تتسجل لو الدالة اتلمست في ميجريشن جاية. |
 | `supabase/migrations/0249_the_bootstrap_has_no_main_branch.sql` | 22 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/rollbacks/0259_rollback.sql` | 22 | ⬜ لسه |
