@@ -82,7 +82,7 @@ export default function DeviceSettingsPanel({ db }: { db: any }) {
                 <td>{when(r.last_sync_at)}</td>
                 <td>{when(r.last_bootstrap_at)}{r.from_bootstrap ? ' (من التحميل الكامل)' : ''}</td>
                 <td>{keyCount(r)}</td>
-                <td><span className={state.cls}>{state.label}</span><div style={{ fontSize: 11, opacity: 0.7 }}>بلّغ {when(r.received_at)}{r.app_version ? ` · ${r.app_version}` : ''}</div></td>
+                <td><span className={state.cls}>{state.label}</span><div style={{ fontSize: 12, opacity: 0.7 }}>بلّغ {when(r.received_at)}{r.app_version ? ` · ${r.app_version}` : ''}</div></td>
                 <td><button type="button" className="table-action" onClick={() => setOpen(open === r.device_id ? null : r.device_id)}>{open === r.device_id ? 'إغلاق' : 'التفاصيل'}</button></td>
               </tr>
             );
