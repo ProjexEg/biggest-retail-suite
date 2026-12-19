@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 233 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 433.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 236 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 430.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -387,7 +387,7 @@
 | `scripts/verify-windows-upgrade.ps1` | 96 | ⬜ لسه |
 | `supabase/migrations/0080_returns_are_idempotent_and_refund_collected.sql` | 95 | ⬜ لسه |
 | `supabase/migrations/0244_a_void_after_a_return_refunds_only_the_difference.sql` | 95 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/migrations/0081_attendance_days_and_expense_cap.sql` | 92 | ⬜ لسه |
+| `supabase/migrations/0081_attendance_days_and_expense_cap.sql` | 92 | ✅ اتراجع كامل — `attendance_month_report` (يوم واحد لكل يوم شغل) + سقف المصروف. **عيب حقيقي: إصلاح عدد الأيام ضاع في 0199** (تحت) |
 | `supabase/migrations/0032_permissions_for_new_actions.sql` | 89 | ⬜ لسه |
 | `supabase/migrations/0037_collection_ratings.sql` | 89 | ⬜ لسه |
 | `supabase/migrations/0194_removing_an_offer_puts_back_the_price_it_hid.sql` | 89 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -406,7 +406,7 @@
 | `supabase/migrations/0120_a_return_whose_sale_has_not_arrived_is_held_by_its_invoice_number.sql` | 82 | ✅ اتراجع كامل — `post_unmatched_return` — الجسم الحي من 0246 وفيه فحص شركة/فرع؛ **ثغرة رقم المستند اتصلحت في 0271، والمسار كان ميّت بسبب trigger 0190 واتصلح برضه في 0271 (تحت)** |
 | `supabase/migrations/0161_seed_governance_active_roles.sql` | 81 | ✅ اتراجع كامل — `seed_company_governance` idempotent (كل الإدخالات `on conflict do nothing`): مصفوفة صلاحيات ٢٠ مفتاح لكل دور (بيتخطى الليبل القديم `branch_manager`)، و١٣ إجراء حساس بمستواه، و١١ إعداد افتراضي بحدوده، و١١ feature flag. بيشيل التلاتة بتوع الحضور (`leave_decide`/`dispute_decide`/`generate_absences`) اللي 0252 بتديهم لشركة موجودة، عشان الشركة الجديدة تاخد نفس المفاتيح |
 | `supabase/migrations/0219_change_log_keeps_fourteen_days.sql` | 81 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/migrations/0082_return_checks_role_before_the_sale.sql` | 78 | ⬜ لسه |
+| `supabase/migrations/0082_return_checks_role_before_the_sale.sql` | 78 | ✅ اتراجع كامل — `post_sale_return` بحارس الدور قبل قراءة الفاتورة + idempotency برقم المستند + `RETURN_DOCUMENT_NO_EXISTS` + `BRANCH_LOCATION_MISSING` + نسبة الاسترداد للسطر. كلهم عاشوا في 0235 و0271 ✅ |
 | `supabase/migrations/0134_a_shift_can_be_opened_and_the_expiry_can_run_alone.sql` | 77 | ✅ اتراجع كامل — `console_open_cash_shift` + `expire_held_returns_for` لـservice_role — الاتنين متجاوزين بعدها (0147/0145)|
 | `supabase/tests/61_branch_isolation.test.sql` | 77 | ⬜ لسه |
 | `apps/server-agent/assets/installer-autostart.nsh` | 76 | ⬜ لسه |
@@ -610,7 +610,7 @@
 | `supabase/rollbacks/0257_rollback.sql` | 18 | ⬜ لسه |
 | `supabase/seed/testdata12-rollback.sql` | 18 | ⬜ لسه |
 | `scripts/settings-catalogue.mjs` | 17 | ⬜ لسه |
-| `supabase/migrations/0083_every_sale_leaves_an_audit_row.sql` | 17 | ⬜ لسه |
+| `supabase/migrations/0083_every_sale_leaves_an_audit_row.sql` | 17 | ✅ اتراجع كامل — trigger `audit_sale_insert` على `sales`. **انحدار موثّق ومعالج:** الـtrigger كان بيقرا `new.training` بعد ما 0149 شالت العمود — 0150 أعاد بناء الدالة من غيره. الجسم الحي نضيف والـtrigger واحد ✅ |
 | `supabase/migrations/0224_profiles_directory.sql` | 17 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/rollbacks/0260_rollback.sql` | 17 | ⬜ لسه |
 | `supabase/migrations/0053_revoke_sessions_counts_real_sessions.sql` | 16 | ⬜ لسه |
@@ -910,6 +910,8 @@
 | `apps/admin/tsconfig.tsbuildinfo` | 1 | ⬜ لسه |
 
 ## الملاحظات المسجّلة
+
+- **0081/0199 — عيب مقيس: تقرير الحضور بيعدّ اليوم مرتين.** 0081 خلّى `attendance_month_report` يعدّ **يوم شغل واحد** لكل موظف (distinct على يوم الشيفت، وأسوأ لون في اليوم). 0199 أعادت بناء الدالة (عشان تضيف تقييد الفرع/الدور بـ`me`) و**شالت العدّ باليوم**: بترجع تعدّ كل بصمة لوحدها. **الدليل المقيس** (سكيما كاملة + fixtures، ترانزاكشن واترجعت): بصمة دخول وخروج في نفس اليوم، الاتنين `green` → `green_count = 2` بدل 1 (النقاط 2.00 صح، لأنها لكل حدث بالقصد). **الإصلاح جاهز للكتابة:** إعادة `attendance_month_report` بـdistinct على (employee_id، يوم الشيفت) زي 0081 + الحفاظ على تقييد 0199. **مستني رقم من الأب** (أو ضمّه لـ0271).
 
 - **جرد كل دوال `security definer` الممنوحة لـ`authenticated` (١٥١ دالة على السكيما المبنية، ١٤٠ منهم trigger functions مش مسار نداء للمستخدم).** الـ١١ القابلة للنداء اللي مفيهاش فلتر شركة صريح:
   | الدالة | الحالة |
