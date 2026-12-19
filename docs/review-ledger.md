@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 213 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 453.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 215 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 451.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -344,7 +344,7 @@
 | `apps/server-agent/src/localschema.ts` | 169 | ⬜ لسه |
 | `supabase/migrations/0079_model_validation_names_its_field.sql` | 168 | ⬜ لسه |
 | `apps/server-agent/src/config.ts` | 167 | ⬜ لسه |
-| `supabase/migrations/0104_an_order_carries_the_price_the_customer_saw.sql` | 165 | ⬜ لسه |
+| `supabase/migrations/0104_an_order_carries_the_price_the_customer_saw.sql` | 165 | ✅ اتراجع كامل — `create_store_order`. الجسم الحي فيه كل حراسات 0104 (فحص السعر `PRICE_CHANGED`، `ORDER_TOTAL_INVALID`، `STORE_LOCATION_NOT_ALLOWED`، قفل الـadvisory، `INSUFFICIENT_STOCK`) واتبنى عليه 0227 (الضغطة المزدوجة) و0246 (الصلاحية). مفتاح التكرار له فهرس unique على الطاولة، والسعر دايمًا بيتقرا من الداتابيز مش من العميل، والطلب المجاني مرفوض |
 | `supabase/migrations/0241_the_stock_card_reads_the_rollup.sql` | 165 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0270_a_company_alone_is_not_a_permission.sql` | 157 | ✅ اتراجع كامل — ٢٩ جدول: القراءة زي ما هي، والكتابة بقت بمفتاح صلاحية — والفحص على قاعدة مبنية أثبت إن أسعار التكلفة لسه محجوبة والكونسول مش بيخسر أي كتابة — التفاصيل تحت|
 | `supabase/migrations/0250_the_warehouse_receives_a_delivery.sql` | 162 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -475,7 +475,7 @@
 | `supabase/migrations/0260_return_a_transfer_to_its_sender.sql` | 48 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0128_a_print_cap_needs_a_print_counter.sql` | 47 | ✅ اتراجع كامل — `sale_prints` + `record_sale_print`، والكونسول بيحترم `allowed:false` — الجسم الحي من 0246 ببوابة أدوار/فروع|
 | `apps/server-agent/electron-builder.yml` | 46 | ⬜ لسه |
-| `supabase/migrations/0103_an_expense_carries_the_key_the_form_sent.sql` | 46 | ⬜ لسه |
+| `supabase/migrations/0103_an_expense_carries_the_key_the_form_sent.sql` | 45 | ✅ اتراجع كامل — عمود `client_key` + فهرس unique جزئي + `create_expense` (نسخة 0108 هي الأخيرة، وفيها معالج `unique_violation` اللي 0103 ما كانش فيه). الخزنة بتتفلتر على `active` ✅، وفحص الرصيد موجود، والصلاحية `authenticated` بس |
 | `supabase/migrations/0109_a_delivery_without_a_document_number_gets_one.sql` | 46 | ✅ اتراجع كامل — `next_document_no`؛ الجسم الحي (من 0266) لسه فيه `SUP` وبيتأكد من `supplier_returns.document_no` كمان (زوّدها ميجريشن بعد كده)، والصلاحية `service_role` بس. مفيش قيد unique على `supplier_returns.document_no` (فهرس عادي)، فالتصادم مش بيكسر حاجة |
 | `supabase/migrations/0126_the_attendance_thresholds_are_read.sql` | 46 | ✅ اتراجع كامل — حدّي الإنذار والتقرير بقوا مقروئين في تقرير الحضور (drop+create لأن أعمدة الإرجاع زادت) — سليمة|
 | `supabase/migrations/0220_any_account_can_sign_in_to_the_branch_program.sql` | 46 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
