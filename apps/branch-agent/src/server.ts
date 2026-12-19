@@ -846,7 +846,7 @@ app.get('/v1/summary', (_req, res) => {
   const today = db.prepare("select count(*) invoices, coalesce(sum(total_minor),0) total_minor from sales where occurred_at>=? and status<>'void'").get(start) as any;
   // A voided invoice is not a sale, but the shop still wants to know it happened: counted, never summed.
   const voidsToday = db.prepare("select count(*) n, coalesce(sum(total_minor),0) total_minor from sales where occurred_at>=? and status='void'").get(start) as any;
-  const pending = db.prepare("select count(*) n from outbox where status in ('pending','failed','blocked')").get() as any;
+  const pending = db.prepare("select count(*) n from outbox where status in ('pending','failed','blocked','rejected')").get() as any;
   const failed = db.prepare("select count(*) n from outbox where status='failed'").get() as any;
   const blocked = db.prepare("select count(*) n from outbox where status='blocked'").get() as any;
   const shift = db.prepare('select id,opened_at,opening_cash_minor from shifts where closed_at is null order by opened_at desc limit 1').get() || null;
@@ -1665,7 +1665,9 @@ function localCounts() {
   };
 }
 
-app.get('/v1/sync/outbox', (_req, res) => res.json(db.prepare("select * from outbox where status in ('pending','failed') order by created_at limit 100").all()));
+// Every event that has not been acknowledged, blocked and rejected included: a list that hides the ones the server
+// refused reads as "nothing is stuck" while those are exactly the ones somebody has to look at.
+app.get('/v1/sync/outbox', (_req, res) => res.json(db.prepare("select * from outbox where status in ('pending','failed','blocked','rejected') order by created_at limit 100").all()));
 
 
 // --- ESC/POS printing -------------------------------------------------------------------

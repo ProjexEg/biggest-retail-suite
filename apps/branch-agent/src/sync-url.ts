@@ -10,3 +10,8 @@ export type SyncTargetName = 'cloud' | 'lan' | 'auto';
 export function syncPathFor(base: string, target: SyncTargetName, suffix: string): string {
   return target === 'lan' ? `${base}/v1/lan${suffix}` : `${base}/v1${suffix}`;
 }
+
+/** Where the push goes. Same rule as the pull: the cloud under /v1, the shop server under /v1/lan. */
+export function pushPathFor(base: string, target: SyncTargetName): string {
+  return syncPathFor(base, target, '/sync/push');
+}

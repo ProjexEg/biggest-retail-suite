@@ -5,7 +5,7 @@ import { onSyncSignal } from './sync-signal.js';
 import { loadDeviceIdentity } from './device.js';
 import { noteServerTime } from './clock.js';
 import { sendHeartbeat } from './heartbeat.js';
-import { syncPathFor } from './sync-url.js';
+import { pushPathFor, syncPathFor } from './sync-url.js';
 
 // The API address ships inside the installer (cloud.config.json), so a fresh install syncs with no setup.
 // Read on every cycle, not once at import: the PC registers itself at first sign-in, after the
@@ -25,9 +25,12 @@ const syncPath = (suffix: string) => syncPathFor(syncBaseUrl(), syncTarget(), su
  * auto: the internet first, then the shop server - so a branch with a dead internet line but a working
  * LAN keeps reporting until the line comes back, and one with neither simply queues as it does now.
  */
-function pushTargets(): Array<{ base: string; prefix: string }> {
-  const cloud = { base: apiUrl(), prefix: '' };
-  const lan = { base: lanUrl(), prefix: '/v1/lan' };
+function pushTargets(): Array<{ base: string; kind: 'cloud' | 'lan' }> {
+  // The cloud serves the sync contract under /v1 (see sync-url.ts). The push used to be built as `${base}/sync/push`,
+  // which the API answers 404 NOT_FOUND: the sale stayed on the PC, went to `failed` and then `blocked`, and the till
+  // never pulled either because that throw came before the pull. One rule for both calls now.
+  const cloud = { base: apiUrl(), kind: 'cloud' as const };
+  const lan = { base: lanUrl(), kind: 'lan' as const };
   if (syncTarget() === 'lan') return lan.base ? [lan] : [];
   if (syncTarget() === 'auto') return [cloud, ...(lan.base ? [lan] : [])].filter((t) => t.base);
   return cloud.base ? [cloud] : [];
@@ -154,8 +157,8 @@ function recordFailedEvents(events: any[], error: Error) {
 const PUSH_BATCH = 100;
 const PUSH_BATCHES_PER_CYCLE = 20;
 
-async function pushBatchTo(target: { base: string; prefix: string }, events: any[]): Promise<any> {
-  const answer: any = await jsonRequest(`${target.base}${target.prefix}/sync/push`, {
+async function pushBatchTo(target: { base: string; kind: 'cloud' | 'lan' }, events: any[]): Promise<any> {
+  const answer: any = await jsonRequest(pushPathFor(target.base, target.kind), {
     method: 'POST',
     body: JSON.stringify({ deviceId: identity().deviceId, branchId: identity().branchId, events: events.map((e) => {
       const payload = JSON.parse(e.payload);
@@ -177,6 +180,14 @@ export function recordFlags(answer: any): number {
   const flags = Array.isArray(answer?.flags) ? answer.flags : [];
   const mark = db.prepare('insert into sale_flags(invoice_no,reason,flagged_at) values(?,?,?) on conflict(invoice_no) do update set reason=excluded.reason,flagged_at=excluded.flagged_at');
   let recorded = 0;
+  // The cloud names the invoice itself (`conflicts`), the shop server names the event that raised it (`flags`).
+  // Reading only one of the two shapes left a sale the cloud had flagged with nothing on the till's screen.
+  for (const conflict of (Array.isArray(answer?.conflicts) ? answer.conflicts : [])) {
+    const invoice = String(conflict?.invoiceNo || '').trim();
+    if (!invoice) continue;
+    mark.run(invoice, String(conflict?.reason || 'الفاتورة اتعلّمت عند المزامنة — راجعها مع الإدارة.').slice(0, 200), new Date().toISOString());
+    recorded += 1;
+  }
   for (const flag of flags) {
     const eventId = String(flag?.eventId || flag?.event_id || flag?.id || '').trim();
     if (!eventId) continue;
@@ -327,6 +338,11 @@ export function applyChanges(changes: any[], locationId: string) {
         variant.run(p.id,p.model_id,p.sku,p.size,p.color_name,p.barcode||null,p.active?1:0,Number.isFinite(sizePrice as number) ? sizePrice : null);
       }
     } else if (change.entity === 'branch_offline_quotas') {
+      // The feed is the whole company's, and a quota belongs to ONE branch. Applying another branch's row here wrote
+      // its remaining quantity onto this till's shelf: a variant this branch never received became sellable with the
+      // other branch's number, and the sale then reached the cloud against a location that never held it.
+      const ownBranch = String((db.prepare("select value from meta where key='branch_id'").get() as any)?.value || process.env.BRANCH_ID || '');
+      if (p.branch_id && ownBranch && String(p.branch_id) !== ownBranch) continue;
       if (change.operation === 'DELETE' || (p.valid_until && new Date(p.valid_until).getTime()<=Date.now())) stock.run(p.variant_id,locationId,0,0);
       else { const remaining=Math.max(0,Number(p.allocated||0)-Number(p.consumed||0)-(unsynced.get(p.variant_id)||0)); stock.run(p.variant_id,locationId,remaining,remaining); }
     } else if (change.entity === 'cashboxes') {

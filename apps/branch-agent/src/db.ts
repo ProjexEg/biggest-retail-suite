@@ -192,8 +192,10 @@ export function writePendingCountFile(): void {
   try {
     // Two queues hold unsent work: `outbox` carries the till's own events (sales, returns, shifts) and `cloud_outbox`
     // the transfers and requests queued against the website. Counting one of them told a shop "nothing pending" while
-    // its invoices were still on the PC, and the uninstaller then offered to delete them.
-    const row = db.prepare("select (select count(*) from outbox where status in ('pending','failed')) + (select count(*) from cloud_outbox where status='pending') n").get() as any;
+    // its invoices were still on the PC, and the uninstaller then offered to delete them. Every status but `synced`
+    // counts: an event that keeps failing is `blocked`, one the server refused outright is `rejected`, and both are
+    // still work that has not reached the cloud.
+    const row = db.prepare("select (select count(*) from outbox where status in ('pending','failed','blocked','rejected')) + (select count(*) from cloud_outbox where status='pending') n").get() as any;
     fs.writeFileSync(pendingCountPath, String(Number(row?.n) || 0));
   } catch { /* no number is better than a wrong one */ }
 }

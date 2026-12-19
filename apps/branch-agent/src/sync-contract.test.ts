@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LAN_BOOTSTRAP_ENTITIES, CLOUD_BOOTSTRAP_ENTITIES, entitiesFor } from './bootstrap.js';
-import { syncPathFor } from './sync-url.js';
+import { pushPathFor, syncPathFor } from './sync-url.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
@@ -51,6 +51,23 @@ test('settings are asked for under a name each server actually serves', () => {
   assert.ok(!CLOUD_BOOTSTRAP_ENTITIES.includes('settings'));
   assert.ok(CLOUD_BOOTSTRAP_ENTITIES.includes('settings_versions'));
   assert.ok(CLOUD_BOOTSTRAP_ENTITIES.includes('setting_definitions'));
+});
+
+test('the push is asked for at a path each server actually serves', () => {
+  // Same defect on the other half of the cycle: the push was built as base + /sync/push, which the API answers 404.
+  // Every event the till recorded was refused, went to failed and then blocked, and because the push runs before the
+  // pull the throw stopped the pull too - so a branch with this build sent nothing and heard nothing.
+  assert.equal(pushPathFor('https://api.example', 'cloud'), 'https://api.example/v1/sync/push');
+  assert.equal(pushPathFor('http://192.168.1.10:4318', 'lan'), 'http://192.168.1.10:4318/v1/lan/sync/push');
+  assert.equal(pushPathFor('https://api.example', 'auto'), 'https://api.example/v1/sync/push');
+  // The routes the servers themselves declare, read out of their source, so a rename on either side fails here.
+  const api = fs.readFileSync(path.join(repo, 'apps/api/src/index.ts'), 'utf8');
+  assert.ok(api.includes("app.post('/v1/sync/push'"), 'the API no longer serves POST /v1/sync/push');
+  const lanServer = path.join(repo, 'apps/server-agent/src');
+  if (fs.existsSync(lanServer)) {
+    const source = fs.readdirSync(lanServer).filter((f) => f.endsWith('.ts')).map((f) => fs.readFileSync(path.join(lanServer, f), 'utf8')).join('\n');
+    assert.ok(source.includes('/v1/lan/sync/push'), 'the LAN server no longer serves /v1/lan/sync/push');
+  }
 });
 
 test('the pull is asked for at a path each server actually serves', () => {
