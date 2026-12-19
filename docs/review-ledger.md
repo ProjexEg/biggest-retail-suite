@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 225 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 441.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 228 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 438.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -337,7 +337,7 @@
 | `supabase/migrations/0246_a_function_is_private_until_a_role_is_named.sql` | 179 | ✅ اتراجع كامل — أمان واسع: `revoke execute on all functions in schema public from public, anon` + منع الافتراضي للأجيال الجاية، وبعدها `grant` لـ`authenticated` وإلغاء تنفيذ ٣٧ دالة داخلية بالاسم (منها `void_sale_core`, `apply_*`, `ingest_outbox_batch`, `process_branch_outbox`, `emit_notification`, `replica_*`, `write_audit`)، وفتح بابين بس للمتجر على `anon` (`store_catalog_page` و`create_store_order`). كمان `effective_permissions` بقيت محصورة على صاحب الحساب أو مدير، و`record_sale_print` و`post_unmatched_return` بقوا بيتحققوا من الشركة والفرع. **اتأكدت إن الإلغاء مش بيكسر الكونسول:** الأدمن بينادي `void_sale` (0113، ممنوحة لـauthenticated، وبتتحقق من الصلاحية وبتنادي `void_sale_core` كـdefiner). `restore-acl.ts` في server-agent بيعيد تطبيق نفس الإلغاءات بعد أي استرجاع |
 | `apps/server-agent/SERVER-OPERATOR-SPEC.md` | 176 | ⬜ لسه |
 | `supabase/migrations/0086_synced_returns_reach_the_cashbox.sql` | 176 | ⬜ لسه |
-| `supabase/migrations/0091_no_free_orders.sql` | 175 | ⬜ لسه |
+| `supabase/migrations/0091_no_free_orders.sql` | 175 | ✅ اتراجع كامل — `set_variant_price` (رفض الصفر) + `create_store_order` (رفض الإجمالي غير الموجب). الاتنين عاشوا: الجسم الحي لسه فيه `INVALID_PRICE` و`can_edit_storefront_setting`، و`ORDER_TOTAL_INVALID` موجود في النسخة الحية ✅ |
 | `supabase/migrations/0051_store_stock_source_branches.sql` | 174 | ⬜ لسه |
 | `supabase/migrations/0061_size_prices.sql` | 171 | ⬜ لسه |
 | `supabase/migrations/0012_atomic_product_catalog.sql` | 170 | ⬜ لسه |
@@ -469,7 +469,7 @@
 | `supabase/migrations/0133_online_orders_get_a_branch_shaped_home.sql` | 49 | ✅ اتراجع كامل — فرع `online` لكل شركة + `online_orders.branch_id` + trigger + إعادة بناء `sales_unified`|
 | `supabase/tests/64_sessions.test.sql` | 49 | ⬜ لسه |
 | `supabase/tests/68_branch_attendance_keys.test.sql` | 49 | ⬜ لسه |
-| `supabase/migrations/0092_a_role_can_gain_a_permission_it_never_had.sql` | 48 | ⬜ لسه |
+| `supabase/migrations/0092_a_role_can_gain_a_permission_it_never_had.sql` | 48 | ✅ اتراجع كامل — `set_role_permission` (آخر نسخة 0163). الجسم الحي لسه فيه فحص الكتالوج `UNKNOWN_PERMISSION` + `assert_grantable` + الـupsert، و`super_admin` مقفول والـadmin محتاج super_admin ✅ |
 | `supabase/migrations/0185_everything_that_prints_can_print_again.sql` | 48 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0229_a_transfer_takes_the_offline_quota_with_it.sql` | 48 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0260_return_a_transfer_to_its_sender.sql` | 48 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -584,7 +584,7 @@
 | `supabase/migrations/0192_the_online_account_reads_the_online_stock.sql` | 24 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0003_rls_hardening.sql` | 23 | ⬜ لسه |
 | `supabase/migrations/0029_order_payment_guard_by_role.sql` | 23 | ⬜ لسه |
-| `supabase/migrations/0090_names_search_without_their_arabic_marks.sql` | 23 | ⬜ لسه |
+| `supabase/migrations/0090_names_search_without_their_arabic_marks.sql` | 23 | ✅ اتراجع كامل — `fold_arabic` immutable + تلات أعمدة generated + تلات فهارس trigram. كلهم موجودين على السكيما المبنية، والأدمن عنده نفس الطيّة في `apps/admin/src/lib/table-utils.ts` وبتبحث على العمود المطوي |
 | `supabase/tests/05_fixtures.sql` | 23 | ⬜ لسه |
 | `supabase/tests/72_a_shipment_can_come_back.test.sql` | 23 | ⬜ لسه |
 | `apps/server-agent/src/http.ts` | 22 | ⬜ لسه |
