@@ -116,7 +116,24 @@ let embeddedFailure = null;
 let pgRestartDelay = 3000;
 
 function readConfig() {
-  try { return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch { return {}; }
+  let raw;
+  try {
+    raw = fs.readFileSync(CONFIG_FILE, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return {};      // a first start
+    bootstrapLog(`config read failed: ${error.message}`);
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
+    return parsed;
+  } catch (error) {
+    // A settings file that does not parse still holds the backup key and the embedded database password. Writing
+    // an "empty" config over it destroys both, and every backup on this machine stops opening. Leave it alone.
+    bootstrapLog(`config file is unreadable (${error.message}); it will not be written over`);
+    return null;
+  }
 }
 function writeConfig(next) {
   try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); fs.writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2), { mode: 0o600 }); } catch (error) { bootstrapLog(`config write failed: ${error.message}`); }
@@ -135,6 +152,7 @@ function embeddedDbUrl(stored, port) {
 
 function ensureEmbeddedDatabase() {
   const stored = readConfig();
+  if (!stored) return;                           // unreadable settings: the screen reports it, nothing is overwritten
   if (stored.embeddedDatabase === false) return;
   if (stored.localDatabaseUrl && !String(stored.localDatabaseUrl).includes('127.0.0.1:') ) return; // his own database
   const bin = bundledPgBin();
@@ -197,7 +215,7 @@ function startPgProcess(exePath, pgData, port) {
     embeddedFailure = ELEVATED_DB_MESSAGE;
     logLine('embedded PostgreSQL not started: the program is running elevated, which PostgreSQL refuses');
     // The service is a separate process and the screen is served by it, so the reason travels in the config file.
-    try { const current = readConfig(); current.embeddedError = ELEVATED_DB_MESSAGE; writeConfig(current); } catch { /* the dialog and the log still say it */ }
+    try { const current = readConfig(); if (current) { current.embeddedError = ELEVATED_DB_MESSAGE; writeConfig(current); } } catch { /* the dialog and the log still say it */ }
     if (!BACKGROUND) { try { dialog.showMessageBox({ type: 'warning', title: 'شغّل البرنامج بشكل عادي', message: ELEVATED_DB_MESSAGE }); } catch { /* no window yet */ } }
     return;
   }
