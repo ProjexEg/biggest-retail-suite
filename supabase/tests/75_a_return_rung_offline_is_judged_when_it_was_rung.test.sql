@@ -9,9 +9,9 @@
 
 do $$
 declare
-  v_company uuid := '10000000-0000-4000-8000-000000000001';
-  v_branch uuid := '20000000-0000-4000-8000-000000000001';
-  v_cashier uuid := 'aaaaaaaa-0000-4000-8000-000000000004';
+  v_company uuid;
+  v_branch uuid;
+  v_cashier uuid := gen_random_uuid();
   v_location uuid;
   v_model uuid := 'cc000000-0000-4000-8000-000000000001';
   v_variant uuid := 'cc000000-0000-4000-8000-000000000002';
@@ -25,9 +25,19 @@ declare
   v_rung timestamptz := now() - interval '2 days';
   v_row record;
 begin
-  select id into v_location from public.locations
-   where branch_id = v_branch and kind = 'branch' and active order by name limit 1;
-  perform t.ok(v_location is not null, 'the fixture branch has a location');
+  -- Read the branch and its location from the data: a test pinned to one uuid only runs on the database it was written
+  -- on. MAIN is a closed tombstone on production, so a fixed id there would fail on a healthy system.
+  select b.company_id, b.id, l.id into v_company, v_branch, v_location
+    from public.locations l
+    join public.branches b on b.id = l.branch_id
+   where l.kind = 'branch' and l.active and b.active
+   order by b.company_id, b.name, l.name
+   limit 1;
+  perform t.ok(v_branch is not null and v_location is not null, 'a live branch with a live location exists to run this on');
+
+  insert into auth.users(id, email) values (v_cashier, 'ret-window-' || v_cashier || '@test.local');
+  insert into public.profiles(id, company_id, branch_id, full_name, role)
+  values (v_cashier, v_company, v_branch, 'كاشير مهلة المرتجع', 'cashier');
 
   insert into public.models(id, company_id, code, name, base_price_minor, active)
   values (v_model, v_company, 'RET-WINDOW-1', 'موديل مهلة المرتجع', 10000, true);
