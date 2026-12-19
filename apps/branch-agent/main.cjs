@@ -195,8 +195,11 @@ ipcMain.handle('print:document', async (event, payload) => {
   try {
     await printWindow.loadFile(file);
     const pageSize = payload?.format === 'receipt' ? { width: 80000, height: 297000 } : 'A4';
+    // A4 goes straight to the printer. The print dialog put a second window in front of the cashier for every invoice,
+    // and «مطبعش» in the shop usually meant that window was still open behind the till screen. The roll keeps its own
+    // path, so this is the office paper only.
     const done = await new Promise((resolve) => {
-      printWindow.webContents.print({ silent: false, printBackground: true, pageSize }, (success, reason) => resolve({ success, reason }));
+      printWindow.webContents.print({ silent: true, printBackground: true, pageSize }, (success, reason) => resolve({ success, reason }));
     });
     return { ok: done.success !== false, reason: done.reason || null };
   } catch (error) {

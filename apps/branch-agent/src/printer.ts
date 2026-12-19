@@ -138,7 +138,14 @@ export function buildReceiptJob(bitmap: Bitmap, cfg: PrinterConfig, options: { q
   const parts: Buffer[] = [Buffer.from([ESC, 0x40])];
   parts.push(Buffer.from([GS, 0x76, 0x30, 0x00, bytesPerRow & 0xff, (bytesPerRow >> 8) & 0xff, bitmap.height & 0xff, (bitmap.height >> 8) & 0xff]));
   parts.push(data);
-  if (options.qr) parts.push(...qrCommands(options.qr));
+  if (options.qr) {
+    // The roll image ends on its last dot line, so without a feed the QR printed touching the footer. One line of
+    // paper between them, and the QR centred: it used to sit against the left edge of a centred receipt.
+    parts.push(Buffer.from([ESC, 0x64, 0x01]));
+    parts.push(Buffer.from([ESC, 0x61, 0x01]));
+    parts.push(...qrCommands(options.qr));
+    parts.push(Buffer.from([ESC, 0x61, 0x00]));
+  }
   parts.push(Buffer.from([ESC, 0x64, 0x04]));
   if (cfg.cut) parts.push(Buffer.from([GS, 0x56, 0x42, 0x00]));
   return Buffer.concat(parts);
@@ -212,7 +219,15 @@ export function sendJob(bytes: Buffer, cfg: PrinterConfig): Promise<{ transport:
         resolve({ transport: 'tcp ' + cfg.host + ':' + cfg.port, bytes: bytes.length, confirmed: Boolean(status), printerStatus: status ? status.raw : null });
       });
     }));
-    socket.on('error', (error) => fail(Object.assign(new Error('تعذر الوصول للطابعة (PRINTER_UNREACHABLE). اتأكد من عنوانها ومن الشبكة.'), { code: 'PRINTER_UNREACHABLE', detail: error.message })));
+    socket.on('error', (error) => {
+      // A printer that took part of the job and then vanished - the cable pulled, the printer switched off mid-receipt -
+      // used to be reported as "unreachable, check the address and the network", which sends the cashier to the wrong
+      // thing and hides that half a receipt may be in the printer. Bytes already written means the job was cut off.
+      if (socket.bytesWritten > 0) {
+        return fail(Object.assign(new Error('الطابعة قطعت الاستقبال قبل نهاية الإيصال (PRINTER_CUT_OFF). الإيصال لم يكتمل — أعد الطباعة.'), { code: 'PRINTER_CUT_OFF', detail: error.message }));
+      }
+      fail(Object.assign(new Error('تعذر الوصول للطابعة (PRINTER_UNREACHABLE). اتأكد من عنوانها ومن الشبكة.'), { code: 'PRINTER_UNREACHABLE', detail: error.message }));
+    });
     socket.on('close', () => { if (!flushed) fail(Object.assign(new Error('الطابعة قطعت الاتصال قبل استلام الإيصال كله (PRINTER_CUT_OFF). الإيصال لم يكتمل — أعد الطباعة.'), { code: 'PRINTER_CUT_OFF' })); });
   });
 }

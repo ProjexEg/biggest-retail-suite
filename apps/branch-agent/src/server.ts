@@ -1769,7 +1769,9 @@ app.get('/v1/labels/products', (req, res) => {
 app.get('/v1/labels/sizes', (req, res) => {
   const product = String(req.query.product || '').trim();
   if (!product) return res.json([]);
-  const rows = db.prepare(`select v.id, v.sku, v.size, v.color, v.barcode, p.price_minor
+  // The size's own price when the office set one, exactly the figure the till charges: the label used to print the
+  // product's base price, so a size priced on its own carried a label that disagreed with the receipt for that piece.
+  const rows = db.prepare(`select v.id, v.sku, v.size, v.color, v.barcode, coalesce(v.price_minor, p.price_minor) price_minor
     from variants v join products p on p.id = v.product_id
     where v.product_id = ? and v.active = 1 order by v.size, v.sku`).all(product);
   res.json(rows);

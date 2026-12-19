@@ -7,7 +7,16 @@ window.INVOICE = (function () {
     const text = value.toLocaleString('en-US', { minimumFractionDigits: value % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
     return `<span class="money" dir="rtl">${text} ج.م</span>`;
   };
-  const date = (v) => (v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—');
+  // The same date the roll and the till's other papers print: Latin digits, day first, twelve hours with ص/م. The long
+  // ar-EG form gave Arabic-Indic digits («١٨ ديسمبر ٢٠٢٦ في ٧:٤٢ م») on the A4 sheet beside a receipt reading
+  // «18/12/2026 · 7:42 م» — two clocks and two numeral systems on one sale.
+  const date = (v) => {
+    const d = new Date(String(v || ''));
+    if (!v || Number.isNaN(d.getTime())) return '—';
+    const p = (n) => String(n).padStart(2, '0');
+    const h = d.getHours();
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} · ${((h + 11) % 12) + 1}:${p(d.getMinutes())} ${h < 12 ? 'ص' : 'م'}`;
+  };
 
   // The one logo the shop already prints on the receipt, embedded as a data URI: the paper is written to a temporary
   // folder with no assets beside it, so a file path would come out blank on a real printout and in a print-to-PDF.

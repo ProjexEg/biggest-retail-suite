@@ -16,13 +16,17 @@ function applyDesign(t,d){
   // print nothing; a key that is absent means the built-in layout keeps its own line.
   const has=(names)=>names.some((n)=>Object.prototype.hasOwnProperty.call(d,n));
   const pick=(names)=>{for(const n of names)if(d[n]!==undefined&&d[n]!==null)return d[n];return undefined;};
+  // A blank field is the console's way of saying "no line of my own", not an order to delete the shop's line: the
+  // designer on the website only ever adds a line when one is typed, so a design saved with the optional fields empty
+  // must keep the built-in header and the thank-you. Reading a blank as "print nothing" made the branch roll lose the
+  // footer the console's own preview still showed, and left a receipt with no brand at all when the logo was off.
   if(has(['header','topLine','lineAboveMark','aboveMark','headerLine','line1'])){
-    const v=pick(['header','topLine','lineAboveMark','aboveMark','headerLine','line1']);
-    out.header=String(v==null?'':v).trim()?[String(v).trim()]:[];
+    const text=String(pick(['header','topLine','lineAboveMark','aboveMark','headerLine','line1'])??'').trim();
+    if(text)out.header=[text];
   }
   if(has(['footer','bottomLine','lineUnderTotal','underTotal','footerLine','line2'])){
-    const v=pick(['footer','bottomLine','lineUnderTotal','underTotal','footerLine','line2']);
-    out.footer=String(v==null?'':v).trim()?[String(v).trim()]:[];
+    const text=String(pick(['footer','bottomLine','lineUnderTotal','underTotal','footerLine','line2'])??'').trim();
+    if(text)out.footer=[text];
   }
   const mark=pick(['logo','showMark','printMark','showLogo']);
   if(typeof mark==='boolean')out.showMark=mark;
@@ -88,7 +92,7 @@ const listOf=line=>Number(line.list_price_minor??line.listPriceMinor??line.unit_
 const chargedOf=line=>Number(line.unit_price_minor??line.unitPriceMinor??0);
 const beforeUnit=line=>compareAt(line)||listOf(line);
 const totalsOf=lines=>lines.reduce((sum,line)=>{const q=Number(line.quantity||0);return {before:sum.before+beforeUnit(line)*q,charged:sum.charged+chargedOf(line)*q};},{before:0,charged:0});
-const HH={brand:50,branch:32,meta:24,row:30,item:32,note:24,line:28,rule:20,total:50,foot:28};
+const HH={brand:50,branch:32,meta:24,row:30,item:32,note:24,line:28,linemeta:24,lineprice:28,rule:20,total:50,foot:28};
 const isAr=s=>/[\u0600-\u06FF]/.test(String(s));
 // The logo carries the wordmark, so a footer line that is nothing but the brand name is dropped: the paper says it once.
 const brandOf=t=>String((t&&t.header&&t.header[0])||'BIGGEST').trim();
@@ -133,7 +137,19 @@ function itemMeta(x){
 function put(c,s,x,y){const t=isolate(s);c.direction=isAr(s)?'rtl':'ltr';c.fillText(t,x,y);}
 function wrap(c,text,maxWidth){const words=String(text||'').split(/\s+/);const out=[];let line='';for(const w of words){const next=line?line+' '+w:w;if(c.measureText(next).width<=maxWidth||!line){line=next;}else{out.push(line);line=w;}}if(line)out.push(line);return out.length?out:[''];}
 function draw(L,W,M,t){const FT=weights(t);const measure=document.createElement('canvas').getContext('2d');measure.font=FT.heavy+' 18px "Segoe UI",Tahoma,Arial';
-const fitted=[];for(const o of L){if(o.t==='item'){for(const part of wrap(measure,o.x,W-2*M))fitted.push({t:'item',x:part});}else fitted.push(o);}
+const fitted=[];
+for(const o of L){
+ if(o.t==='item'){for(const part of wrap(measure,o.x,W-2*M))fitted.push({t:'item',x:part});continue;}
+ // The meta (code, size, colour) and the amount share one row, and on 58mm paper the two runs are wider than the paper:
+ // they used to be drawn over each other, so the code and the price printed on top of one another. When they do not
+ // fit, the meta keeps its row and the amount gets the next one, both still against the design's side margin.
+ if(o.t==='line'&&o.m&&o.p){
+  measure.font='500 14px "Segoe UI",Tahoma,Arial';const mw=measure.measureText(isolate(o.m)).width;
+  measure.font='600 15px "Segoe UI",Tahoma,Arial';const pw=measure.measureText(isolate(o.p)).width;
+  if(mw+pw+16>W-2*M){fitted.push({t:'linemeta',x:o.m});fitted.push({t:'lineprice',x:o.p});continue;}
+ }
+ fitted.push(o);
+}
 L=fitted;
 const H=L.reduce((s,o)=>s+(o.h||HH[o.t]||0),0)+28;
 const S=2;const cv=document.createElement('canvas');cv.width=W*S;cv.height=H*S;const c=cv.getContext('2d');c.scale(S,S);c.imageSmoothingEnabled=false;
@@ -148,6 +164,8 @@ for(const o of L){const h=o.h||HH[o.t];const cy=Math.round(y+h/2);
  else if(o.t==='item'){c.textAlign='right';c.font=FT.heavy+' 18px "Segoe UI",Tahoma,Arial';put(c,o.x,W-M,cy);}
  else if(o.t==='note'){c.textAlign='right';c.font='400 13px "Segoe UI",Tahoma,Arial';put(c,o.x,W-M,cy);}
  else if(o.t==='line'){c.textAlign='right';c.font='500 14px "Segoe UI",Tahoma,Arial';put(c,o.m,W-M,cy);c.textAlign='left';c.font='500 14px "Segoe UI",Tahoma,Arial';put(c,o.q,M+96,cy);c.font='600 15px "Segoe UI",Tahoma,Arial';put(c,o.p,M,cy);}
+ else if(o.t==='linemeta'){c.textAlign='right';c.font='500 14px "Segoe UI",Tahoma,Arial';put(c,o.x,W-M,cy);}
+ else if(o.t==='lineprice'){c.textAlign='left';c.font='600 15px "Segoe UI",Tahoma,Arial';put(c,o.x,M,cy);}
  else if(o.t==='rule'){c.beginPath();if(o.d){c.setLineDash([4,4]);}else{c.setLineDash([]);}c.moveTo(M,y+6);c.lineTo(W-M,y+6);c.lineWidth=1;c.strokeStyle='#000';c.stroke();c.setLineDash([]);}
  else if(o.t==='total'){c.textAlign='right';c.font='600 20px "Segoe UI",Tahoma,Arial';put(c,o.k,W-M,cy);c.textAlign='left';c.font='600 24px "Segoe UI",Tahoma,Arial';put(c,o.v,M,cy);}
  else if(o.t==='foot'){c.textAlign='center';c.font='500 15px "Segoe UI",Tahoma,Arial';put(c,o.x,W/2,cy);}
@@ -237,6 +255,40 @@ async function renderReturn(ret,reprint,width){
   const d=draw(L,W,M,t);return pack(d.cv,W,d.H);
 }
 
+// A transfer permit on the roll: the same paper as the A4 إذن تحويل, for a branch whose only printer is the till's.
+// The goods travel with this slip, so it carries the number, who sent it, who receives it and a line for each piece.
+const TR_STATUS={draft:'مسودة',approved:'معتمد',preparing:'قيد التجهيز',in_transit:'في الطريق',partially_received:'استلام جزئي',completed:'مكتمل',cancelled:'ملغي',refused:'مرفوض'};
+async function renderPermit(row,reprint,width){
+  const t=await load();const W=(width===384?384:576);const M=marginDots(t,W);
+  const L=[];const a=o=>L.push(o);
+  const im=await logoImg();
+  const useLogo=(t.showLogo!==false)&&(t.showMark!==false)&&!!im;
+  if(useLogo)a({t:'logo',im:im,w:(W===384?110:150),h:(W===384?72:99)});
+  if(!useLogo)a({t:'brand',x:brandOf(t)});
+  a({t:'meta',x:'إذن تحويل مخزون'});
+  if(reprint)a({t:'meta',x:LB.copy||''});
+  a({t:'rule'});
+  a({t:'row',k:'رقم الإذن',v:String(row.document_no||''),b:1});
+  a({t:'row',k:LB.date,v:fmtDateTime(row.created_at)});
+  a({t:'row',k:'من',v:String(row.from?.name||'—')});
+  a({t:'row',k:'إلى',v:String(row.to?.name||'—')});
+  a({t:'row',k:'الحالة',v:TR_STATUS[row.status]||String(row.status||'—')});
+  a({t:'rule',d:0});
+  let pieces=0;
+  for(const x of (row.transfer_lines||[])){
+    const q=Number(x.quantity_sent||0);pieces+=q;
+    a({t:'item',x:x.variants?.models?.name||'—'});
+    // Sent and received on one row, so the receiver ticks what actually arrived against what the sender says.
+    a({t:'line',m:itemMeta({sku:x.variants?.sku,size:x.variants?.size,color:x.variants?.color_name}),q:'',p:'مُرسل '+q+' · مُستلم '+Number(x.quantity_received||0)});
+  }
+  a({t:'rule'});
+  a({t:'total',k:'إجمالي القطع',v:String(pieces)});
+  if(row.note)a({t:'meta',x:String(row.note)});
+  a({t:'rule',d:0});
+  a({t:'foot',x:'توقيع المسلِّم ....................'});
+  a({t:'foot',x:'توقيع المستلم ....................'});
+  const d=draw(L,W,M,t);return pack(d.cv,W,d.H);
+}
 async function renderReport(rep,width){const t=await load();const W=(width===384?384:576);const M=marginDots(t,W);
 const L=[];const a=o=>L.push(o);const b=rep.branch||{};
 // The same head as a sale receipt: the logo, and no brand name printed beside it.
@@ -261,5 +313,5 @@ for(const m of mv){const label=m.kind==='drop'?LB.drop:m.kind==='payout'?LB.payo
 a({t:'rule'});
 a({t:'total',k:LB.variance,v:signed(rep.varianceMinor)});
 const d=draw(L,W,M,t);return pack(d.cv,W,d.H);}
-return {render:render,renderReturn:renderReturn,renderReport:renderReport,load:load,defaults:DEF};
+return {render:render,renderReturn:renderReturn,renderReport:renderReport,renderPermit:renderPermit,load:load,defaults:DEF};
 })();

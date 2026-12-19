@@ -754,7 +754,7 @@ window.OFFICE = (function () {
   function showTransfer(row) {
     const lines = (row.transfer_lines || []).map((line) => `<tr><td>${esc(line.variants?.models?.name || '—')}</td><td><span class="code">${esc(line.variants?.sku || '')}</span></td><td>${esc(line.variants?.size || '')}</td><td>${esc(line.variants?.color_name || '')}</td><td>${Number(line.quantity_sent || 0)}</td><td>${Number(line.quantity_received || 0)}</td></tr>`).join('');
     $('transferTitle').textContent = `التحويل ${row.document_no}`;
-    const permitButton = `<div class="row-actions" style="margin-top:12px"><button class="btn primary" id="printPermitBtn">طباعة إذن A4</button></div>`;
+    const permitButton = `<div class="row-actions" style="margin-top:12px"><button class="btn primary" id="printPermitBtn">طباعة إذن A4</button><button class="btn" id="printPermitRollBtn">طباعة حرارية</button></div>`;
     $('transferBody').innerHTML = `
       <div class="notice">${stateHtml(row.status)} · من ${esc(row.from?.name || '—')} إلى ${esc(row.to?.name || '—')} · ${date(row.created_at)}</div>
       <div class="table-wrap" style="max-height:none"><table class="grid"><thead><tr><th>الصنف</th><th>الكود</th><th>المقاس</th><th>اللون</th><th>مُرسل</th><th>مُستلم</th></tr></thead><tbody>${lines || '<tr><td colspan="6">لا أسطر</td></tr>'}</tbody></table></div>
@@ -775,6 +775,18 @@ window.OFFICE = (function () {
       if (!result?.ok) { P.message('تعذر إرسال إذن التحويل للطابعة.', 'error'); return; }
       await recordPrint('permit', row.document_no, 'إذن تحويل', { transferId: row.id }, 'a4');
       P.message(`تم إرسال إذن التحويل ${row.document_no} للطابعة.`);
+    };
+    // The permit on the roll: a branch whose only printer is the till's still has to hand the driver a paper.
+    $('printPermitRollBtn').onclick = async () => {
+      let status = null;
+      try { status = await api('/v1/print/status'); } catch { status = null; }
+      if (!status?.configured) { P.message('مفيش طابعة حرارية متظبطة على الجهاز ده — اطبع A4، أو ظبّط الطابعة من الإعدادات.', 'error'); return; }
+      try {
+        const bitmap = await window.RECEIPT.renderPermit(row, false, status.width || 576);
+        await api('/v1/print/bitmap', { method: 'POST', body: JSON.stringify({ invoiceNo: row.document_no, reprint: false, bitmap }) });
+        await recordPrint('permit', row.document_no, 'إذن تحويل', { transferId: row.id }, 'escpos', false);
+        P.message(`تم إرسال إذن التحويل ${row.document_no} للطابعة الحرارية.`);
+      } catch (error) { P.message('تعذرت الطباعة على الطابعة: ' + error.message, 'error'); }
     };
     P.openDialog('transferDialog');
   }
@@ -1051,24 +1063,52 @@ window.OFFICE = (function () {
     };
   }
 
+  /** The till's own record of the sale: the only place the branch's address, its phone and the cashier's name are kept
+   *  for a sale this machine rang. A sale that only ever lived in the cloud has none, and the paper falls back. */
+  async function localReceipt(saleId, invoiceNo) {
+    try { return await request(`/v1/sales/${saleId}/receipt`); }
+    catch { return localSale(invoiceNo); }
+  }
+  /** Whether a receipt for this invoice has already come out of this till: the copy mark belongs on the second paper,
+   *  not on the first one printed for a sale whose printer was off at the counter. */
+  async function receiptPrintedBefore(invoiceNo) {
+    try { const rows = await api('/v1/prints/recent?kind=receipt&limit=200'); return (rows || []).some((row) => row.ref === invoiceNo); }
+    catch { return false; }
+  }
+
   async function printReceipt(sale, invoice) {
     let status = null;
     try { status = await api('/v1/print/status'); } catch { status = null; }
     if (status?.configured) {
       try {
-        const model = {
-          invoice_no: sale.invoice_no, occurred_at: sale.occurred_at, total_minor: sale.total_minor,
-          customer: sale.customers ? { name: sale.customers.name } : null,
-          branch: { name: invoice.branch || '' },
-          lines: invoice.lines.map((line) => ({ name: line.name, sku: line.sku, size: line.size, color: line.color, quantity: line.quantity,
-            unit_price_minor: line.unitPriceMinor, discount_minor: line.discountMinor, list_price_minor: line.listPriceMinor,
-            compare_at_minor: line.compareAtMinor })),
-          payments: sale.sale_payments?.length ? sale.sale_payments : [{ method: 'cash', amount_minor: sale.paid_minor }],
-        };
-        const bitmap = await window.RECEIPT.render(model, true, status.width || 576);
-        await api('/v1/print/bitmap', { method: 'POST', body: JSON.stringify({ invoiceNo: sale.invoice_no, reprint: true, bitmap }) });
-        await recordPrint('receipt', sale.invoice_no, 'إيصال', { saleId: sale.id }, 'escpos', true);
-        P.message('تم إرسال الإيصال للطابعة.');
+        // The paper has to be the paper the counter prints: the branch's address and phone and the cashier's name come
+        // from the till's own record, so a receipt reprinted from the invoices screen is the same receipt and not a
+        // shorter one. The copy mark follows the print log, not the button that was pressed.
+        const full = await localReceipt(sale.id, sale.invoice_no);
+        const printedBefore = await receiptPrintedBefore(sale.invoice_no);
+        const model = full
+          ? {
+            invoice_no: full.invoice_no, occurred_at: full.occurred_at, total_minor: full.total_minor,
+            customer: full.customer ? { name: full.customer.name } : null,
+            branch: full.branch || { name: invoice.branch || '' },
+            lines: (full.lines || []).map((line) => ({ name: line.name, sku: line.sku, size: line.size, color: line.color, quantity: line.quantity,
+              unit_price_minor: line.unit_price_minor, discount_minor: line.discount_minor, list_price_minor: line.list_price_minor,
+              compare_at_minor: line.compare_at_minor })),
+            payments: (full.payments && full.payments.length) ? full.payments : (sale.sale_payments?.length ? sale.sale_payments : [{ method: 'cash', amount_minor: sale.paid_minor }]),
+          }
+          : {
+            invoice_no: sale.invoice_no, occurred_at: sale.occurred_at, total_minor: sale.total_minor,
+            customer: sale.customers ? { name: sale.customers.name } : null,
+            branch: { name: invoice.branch || '' },
+            lines: invoice.lines.map((line) => ({ name: line.name, sku: line.sku, size: line.size, color: line.color, quantity: line.quantity,
+              unit_price_minor: line.unitPriceMinor, discount_minor: line.discountMinor, list_price_minor: line.listPriceMinor,
+              compare_at_minor: line.compareAtMinor })),
+            payments: sale.sale_payments?.length ? sale.sale_payments : [{ method: 'cash', amount_minor: sale.paid_minor }],
+          };
+        const bitmap = await window.RECEIPT.render(model, printedBefore, status.width || 576);
+        await api('/v1/print/bitmap', { method: 'POST', body: JSON.stringify({ invoiceNo: sale.invoice_no, reprint: printedBefore, bitmap }) });
+        await recordPrint('receipt', sale.invoice_no, 'إيصال', { saleId: sale.id }, 'escpos', printedBefore);
+        P.message(printedBefore ? 'تم إرسال نسخة من الإيصال للطابعة.' : 'تم إرسال الإيصال للطابعة.');
         return true;
       } catch (error) { P.message('تعذرت الطباعة على الطابعة: ' + error.message, 'error'); return false; }
     }
@@ -1635,6 +1675,17 @@ window.OFFICE = (function () {
       } else if (entry.kind === 'receipt') {
         const sale = await saleForReprint(params.saleId, entry.ref);
         if (await printReceipt(sale, toInvoice(sale))) P.message(`أُعيد طباعة إيصال ${sale.invoice_no}.`);
+      } else if (entry.kind === 'permit' && entry.channel === 'escpos' && window.RECEIPT.renderPermit) {
+        const rows = (await fetchMirror('transfers')).rows || [];
+        const row = rows.find((item) => item.id === params.transferId);
+        if (!row) throw new Error('التحويل مش موجود في نسخة الفرع.');
+        let status = null;
+        try { status = await api('/v1/print/status'); } catch { status = null; }
+        if (!status?.configured) throw new Error('مفيش طابعة حرارية متظبطة على الجهاز ده.');
+        const bitmap = await window.RECEIPT.renderPermit(row, true, status.width || 576);
+        await api('/v1/print/bitmap', { method: 'POST', body: JSON.stringify({ invoiceNo: row.document_no, reprint: true, bitmap }) });
+        await recordPrint('permit', row.document_no, 'إذن تحويل', { transferId: row.id }, 'escpos', true);
+        P.message(`أُعيد طباعة إذن التحويل ${row.document_no} على الطابعة الحرارية.`);
       } else if (entry.kind === 'permit') {
         const rows = (await fetchMirror('transfers')).rows || [];
         const row = rows.find((item) => item.id === params.transferId);
@@ -1644,6 +1695,12 @@ window.OFFICE = (function () {
         await recordPrint('permit', row.document_no, 'إذن تحويل', { transferId: row.id }, 'a4', true);
         P.message(`أُعيد طباعة إذن التحويل ${row.document_no}.`);
       } else if (entry.kind === 'return') {
+        // A return receipt that came off the roll goes back to the roll; the A4 slip is the one the website prints.
+        // Reprinting the other paper gave a different document under the same number.
+        if (entry.channel === 'escpos' && params.returnId && window.printReturn) {
+          if (await window.printReturn(params.returnId, true)) P.message(`أُعيد طباعة إيصال المرتجع ${entry.ref}.`);
+          return;
+        }
         const rows = (await fetchMirror('returns')).rows || [];
         const row = rows.find((item) => item.id === params.returnId);
         if (!row) throw new Error('المرتجع مش موجود في نسخة الفرع.');

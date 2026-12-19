@@ -2,7 +2,14 @@
    branch can tick each line against what actually arrived. Same typography as the invoice. */
 window.PERMIT = (function () {
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const date = (v) => (v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—');
+  // Same date as the invoice and the roll: Latin digits, day first, twelve hours with ص/م (see invoice.js).
+  const date = (v) => {
+    const d = new Date(String(v || ''));
+    if (!v || Number.isNaN(d.getTime())) return '—';
+    const p = (n) => String(n).padStart(2, '0');
+    const h = d.getHours();
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} · ${((h + 11) % 12) + 1}:${p(d.getMinutes())} ${h < 12 ? 'ص' : 'م'}`;
+  };
   const num = (v) => Number(v || 0).toLocaleString('en-US');
   // Same embedded logo as the invoice, so every A4 sheet from the till is one shop's paper.
   const LOGO = (typeof window !== 'undefined' && window.BRAND_LOGO) || '';

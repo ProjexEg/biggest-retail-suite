@@ -137,7 +137,7 @@ function invoiceHtmlBase(inv: Invoice, companyName = 'BIGGEST'): string {
     <div class="no"><span class="sub">رقم الفاتورة</span><b>${esc(inv.invoiceNo)}</b><span class="sub">${esc(date(inv.at))}</span></div></div>
   <div class="parties"><div class="party"><span>الفرع</span><b>${esc(inv.branch || '—')}</b>${inv.branchAddress ? `<span class="wrap">${esc(inv.branchAddress)}</span>` : ''}${inv.branchPhone ? `<span dir="ltr" class="phone">${esc(inv.branchPhone)}</span>` : ''}</div>
     <div class="party"><span>العميل</span><b>${esc(inv.customer || 'عميل نقدي')}</b>${inv.phoneLast4 ? `<span>هاتف ينتهي بـ ${esc(inv.phoneLast4)}</span>` : ''}</div></div>
-  <div class="meta"><span>الفرع: <b>${esc(inv.branch || '—')}</b></span><span>طريقة الدفع: <b>${esc(inv.paymentMethod || '—')}</b></span></div>
+  <div class="meta"><span>طريقة الدفع: <b>${esc(inv.paymentMethod || '—')}</b></span></div>
   <table><thead><tr><th class="c">#</th><th class="c">الكود</th><th>الصنف</th><th class="c">المقاس</th><th class="c">اللون</th><th class="c">الكمية</th><th class="c">السعر</th><th class="c">الإجمالي</th></tr></thead>
   <tbody>${rows || '<tr><td colspan="8" class="c">لا توجد أصناف</td></tr>'}</tbody></table>
   <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(totals.before)}</span></div>
@@ -178,7 +178,7 @@ function invoiceReceiptBase(inv: Invoice, companyName = 'BIGGEST'): string {
   <img class="brand-logo" src="${BRAND_LOGO_DATA_URI}" alt="${esc(companyName)}" width="${BRAND_LOGO_WIDTH}" height="${BRAND_LOGO_HEIGHT}"><div class="sub">${esc(inv.branch || '')}</div>
   ${inv.branchAddress ? `<div class="sub">${esc(inv.branchAddress)}</div>` : ''}${inv.branchPhone ? `<div class="sub" dir="ltr">${esc(inv.branchPhone)}</div>` : ''}
   <div class="no">${esc(inv.invoiceNo)}</div><div class="sub">${esc(date(inv.at))}</div>
-  <div class="sub">الفرع: ${esc(inv.branch || '—')}</div>${inv.paymentMethod ? `<div class="sub">الدفع: ${esc(inv.paymentMethod)}</div>` : ''}
+  ${inv.paymentMethod ? `<div class="sub">الدفع: ${esc(inv.paymentMethod)}</div>` : ''}
   <table><thead><tr><th class="l">الصنف</th><th class="c">كمية</th><th class="c">قيمة</th></tr></thead><tbody>${rows}</tbody></table>
   <div class="totals"><div><span>الإجمالي قبل الخصم</span><span>${money(totals.before)}</span></div><div><span>الخصم</span><span>${money(totals.discount)}</span></div>
     <div class="grand"><span>الإجمالي</span><span>${money(inv.totalMinor)}</span></div><div><span>المدفوع</span><span>${money(inv.paidMinor)}</span></div></div>
