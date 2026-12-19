@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "lint": "tsc --noEmit",
+    "test": "tsx --test src/*.test.ts",
     "package:win": "pnpm build && electron-builder --win nsis --config electron-builder.yml --publish never"
   },
   "dependencies": {
