@@ -546,7 +546,7 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 
 .auth-checking{display:none}html[data-session="1"] .auth-pre{display:none}html[data-session="1"] .auth-checking{display:flex;flex-direction:column;gap:14px;align-items:center;color:#6d7a71;font-size:12px}
 
-.clamp-cell{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;max-width:38ch;line-height:1.7;word-break:break-word;text-align:right}.kv dd{overflow-wrap:anywhere}
+.clamp-cell{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;max-width:38ch;line-height:1.7;word-break:break-word;text-align:right}.kv dd{overflow-wrap:anywhere}
 
 /* --- Phone ergonomics: measured at 320px on the live console. Text that carries meaning was below
    WCAG AA on the dark sidebar (1.76:1 to 2.82:1) and seventeen controls were under the 44px thumb
