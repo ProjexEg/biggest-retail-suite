@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 264 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 402.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 269 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 397.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -312,7 +312,7 @@
 | `supabase/migrations/0235_void_and_return_money_and_stock_stay_honest.sql` | 253 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0008_core_operations.sql` | 249 | ⬜ لسه |
 | `supabase/migrations/0010_stock_controls_and_transfer_approval.sql` | 240 | ⬜ لسه |
-| `supabase/migrations/0050_online_manager_and_role_administration.sql` | 233 | ⬜ لسه |
+| `supabase/migrations/0050_online_manager_and_role_administration.sql` | 233 | ✅ اتراجع كامل — دور `online_manager` (صفوف صلاحيات كاملة لكل مفتاح: orders.manage/orders.verify_payment/storefront.manage/reports.view)، سياسة `customers` بتضم الدور الجديد، `can_edit_storefront_setting_for` (سوبر/أدمن، أو صلاحية + إجراء «مجاني»، أو منحة غير مسحوبة)، و`caller_permissions`/`assert_grantable` (مينفعش تمنح `server.%` ولا مفتاح مش موجود ولا مفتاح مش معاك)، و`create/set/delete_custom_role` (حراسات + `ROLE_IN_USE` + audit)، و`assign_custom_role` (ممنوع تغيير دور نفسك، وممنوع تلمس سوبر/أدمن إلا سوبر)، و`set_role_permission` (سوبر أدمن ثابت، صف الأدمن لسوبر فقط، والتفعيل يتطلب إنك شايل المفتاح)، و`update_staff_profile` (حماية آخر سوبر أدمن، وممنوع تغيير دور/إيقاف نفسك)، و`revoke_user_sessions` لـservice_role بس. **عيب مرصود ومُثبت (محتاج رقم ميجريشن):** `update_staff_profile` بيطلب `require_sensitive('staff.admin_manage')` **بس لما الدور يتغيّر** (سطر 207: `p_role is distinct from v_target.role`). فمشرف (admin) عادي يقدر يوقف مشرف تاني (أو ينقله فرع) من غير أي منحة ومن غير سوبر أدمن — وده يخالف اللي الميجريشن نفسها بتقوله (سطر 10: «an admin cannot touch an admin»). التيست: `t.login(admin)` ثم `update_staff_profile(المشرف التاني, 'admin', active=false)` نجحت والإيقاف اتسجّل. تريجر 0191 مش بيسدّها: بيتأكد بس إن اللي بيعدّل مشرف/سوبر أدمن، مش إنه سوبر أدمن. الإصلاح المقترح: طلب المنحة لما الهدف يكون أدمن أو الدور الجديد أدمن، بغض النظر عن تغيّر الدور — سطر واحد. |
 | `supabase/migrations/0213_a_transfer_action_belongs_to_the_side_that_owns_it.sql` | 220 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/ui/index.html` | 217 | ⬜ لسه |
 | `supabase/migrations/0271_a_return_is_one_document_hours_branch_and_paid_share.sql` | 212 | ✅ اتراجع كامل — **كتبته أنا في الدورة دي** (اتحاد 0156 + 0235): ساعات الفرع، ملكية الفرع، حساب الاسترداد بالسطر، التكرار، وخطأ صريح للوكيشن. وكمان فلتر الخزينة في `close_cash_shift` و`force_close_cash_shift` (بقى على الفرع مش الجهاز). رول‑باك `rollbacks/0271_rollback.sql` وتيستات `77` (١١ تأكيد) و`78` (٣) |
@@ -338,7 +338,7 @@
 | `apps/server-agent/SERVER-OPERATOR-SPEC.md` | 176 | ⬜ لسه |
 | `supabase/migrations/0086_synced_returns_reach_the_cashbox.sql` | 176 | ✅ اتراجع كامل — الـdispatcher مع حركة خزنة للمرتجع المتزامن. اتقارن توكن بتوكن مع 0087: **سطر كود واحد** اتغيّر (شيل `device_id=p_device` من مطابقة `shift.closed`) — بالظبط زي ما هيدر 0087 بيقول ✅ |
 | `supabase/migrations/0091_no_free_orders.sql` | 175 | ✅ اتراجع كامل — `set_variant_price` (رفض الصفر) + `create_store_order` (رفض الإجمالي غير الموجب). الاتنين عاشوا: الجسم الحي لسه فيه `INVALID_PRICE` و`can_edit_storefront_setting`، و`ORDER_TOTAL_INVALID` موجود في النسخة الحية ✅ |
-| `supabase/migrations/0051_store_stock_source_branches.sql` | 174 | ⬜ لسه |
+| `supabase/migrations/0051_store_stock_source_branches.sql` | 174 | ✅ اتراجع كامل — وضع المخزون الخامس (فروع مجتمعة، `kind='branch'` النشطة بس) + قيد `mode between 1 and 5`، و`set_inventory_policy` (دور + settings.manage + `require_sensitive('inventory.policy_change')` + تحقق الوضع/السلامة/المواقع الموجودة والنشطة في نفس الشركة + قفل الصف + نسخة بتزيد + audit قبل/بعد)، و`create_store_order` بيقرأ الوضع 5 ويوزّع الحجز على مواقع الفروع. النسخة دي لسه بسعر الموديل وبحجز 20 دقيقة (اتجاوزتها 0059/0060/0061/0063/0227). |
 | `supabase/migrations/0061_size_prices.sql` | 171 | ✅ اتراجع كامل — عمود `variants.price_minor` (nullable + قيد 0..1,000,000,000)، و`set_size_price` (نفس حراسات 0062 لكن لمقاس واحد وكل ألوانه مع بعض، مع `SIZE_NOT_FOUND` لو مفيش صف)، وإعادة تعريف `create_store_order` اللي بياخد السعر بـ`coalesce(v.price_minor, m.base_price_minor)` ويكتبه على السطر ويحسب الإجمالي منه. الحجز في النسخة دي `'infinity'` (قبل سياسة الحجز في 0063)، والباقي زي 0063 بالحرف. |
 | `supabase/migrations/0012_atomic_product_catalog.sql` | 170 | ⬜ لسه |
 | `apps/server-agent/src/localschema.ts` | 169 | ⬜ لسه |
@@ -485,7 +485,7 @@
 | `supabase/migrations/0231_the_rest_of_the_permission_matrix.sql` | 45 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/TILL-SETTINGS-CONTRACT.md` | 44 | ⬜ لسه |
 | `supabase/migrations/0141_a_cancelled_order_ships_nothing.sql` | 44 | ✅ اتراجع كامل — إلغاء الطلب بيصفّي `shipping_status` كمان — متجاوزة بـ0169/0171/0174/0251، وفيها ملاحظة على غياب coalesce (تحت)|
-| `supabase/migrations/0052_online_manager_orders_and_free_stock_source.sql` | 43 | ⬜ لسه |
+| `supabase/migrations/0052_online_manager_orders_and_free_stock_source.sql` | 43 | ✅ اتراجع كامل — `transition_online_order` بيضم `online_manager` لدورات تغيير حالة الطلب (والفرع بره زي ما هو)، و`inventory.policy_change` بقى إجراء «مجاني» للأدمن. ملاحظة (اتسجلت قبل كده في 0066): الحارس مكتوب `current_app_role() not in (...)` من غير `is null`، لكن الشركة بتتجاب من نفس صف البروفايل فمفيش مسار يعدّي. النسخة دي لسه بتعيد تسليح 48 ساعة عند التأكيد (اتجاوزتها 0060 و0066). |
 | `supabase/migrations/0066_confirm_requires_live_hold.sql` | 43 | ✅ اتراجع كامل — `transition_online_order`: جدول انتقالات صريح، و«تأكيد» بيتطلب حجز نشط غير منتهي (`expires_at>now()`) وإلا `ORDER_RESERVATION_EXPIRED`، وبعدها الحجز بيتثبّت على `infinity`؛ و«تنفيذ» بيتأكد إن كل سطر عنده حجز نشط وبيعمل `stock_movements` بـ`-quantity` و`consumed` لكل حجز؛ و«إلغاء» بيلغي الحجوزات. ملاحظة مش عيب: الحارس مكتوب `current_app_role() not in (...)` من غير `is null`، لكن الدور والشركة بيجوا من نفس صف `profiles` النشط، فلو الدور null تبقى `current_company_id()` null كمان والطلب مش هيتلاقى (`ORDER_NOT_FOUND`) — مفيش مسار يعدّي بحجز شركة بدون دور. |
 | `supabase/migrations/0183_a_reprint_is_recorded.sql` | 43 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0006_initial_company.sql` | 42 | ⬜ لسه |
@@ -529,7 +529,7 @@
 | `supabase/seed/testdata12-leaves-and-holidays.sql` | 35 | ⬜ لسه |
 | `scripts/create-demo-users.mjs` | 34 | ⬜ لسه |
 | `supabase/migrations/0020_biggest_unpublish_placeholder_policies.sql` | 34 | ⬜ لسه |
-| `supabase/migrations/0054_branch_role_absorbs_cashier_and_accountant.sql` | 34 | ⬜ لسه |
+| `supabase/migrations/0054_branch_role_absorbs_cashier_and_accountant.sql` | 34 | ✅ اتراجع كامل — دور الفرع خد أربع صلاحيات (`finance.manage`, `audit.view`, `attendance.view_all`, `orders.verify_payment`) وسياسات المال بقت مقصوصة على الفرع لصاحب البروفايل. اتجاوزتها 0056 اللي رجّعت الحالة القديمة (الأدمن/المحاسب بس)، والاتنين اتقروا كسلسلة. |
 | `supabase/migrations/0106_a_sale_is_one_thing_whether_rung_or_fulfilled.sql` | 34 | ✅ اتراجع كامل — الـviewين `sales_unified` و`sales_unified_lines`. الجسم الحي مختلف عن 0106 (ميجريشن بعدها شالت `training` بعد ما اتشال من `sales` في 0150، وضافت `branch_id` لطلبات الأونلاين). مفيش ازدواج: مفيش أي مسار بيكتب صف في `sales` لطلب أونلاين، فالاتنين مش بيتحسبوا مرتين |
 | `supabase/migrations/0115_a_retry_reopens_what_the_shop_refused.sql` | 34 | ✅ اتراجع كامل — منطق إعادة الفتح (`quarantined_at is null` + نفس الجهاز والفرع) عاش زي ما هو في 0118 اللي كمل عليه (زوّد بس `created_at`)، والاتنين `service_role` بس |
 | `supabase/migrations/0171_warehouse_ships_the_order.sql` | 34 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -613,7 +613,7 @@
 | `supabase/migrations/0083_every_sale_leaves_an_audit_row.sql` | 17 | ✅ اتراجع كامل — trigger `audit_sale_insert` على `sales`. **انحدار موثّق ومعالج:** الـtrigger كان بيقرا `new.training` بعد ما 0149 شالت العمود — 0150 أعاد بناء الدالة من غيره. الجسم الحي نضيف والـtrigger واحد ✅ |
 | `supabase/migrations/0224_profiles_directory.sql` | 17 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/rollbacks/0260_rollback.sql` | 17 | ⬜ لسه |
-| `supabase/migrations/0053_revoke_sessions_counts_real_sessions.sql` | 16 | ⬜ لسه |
+| `supabase/migrations/0053_revoke_sessions_counts_real_sessions.sql` | 16 | ✅ اتراجع كامل — `revoke_user_sessions` بيمسح `auth.refresh_tokens` و`auth.sessions` ويرجّع الأكبر، وEXECUTE لـservice_role بس (مسحوب من public/anon/authenticated). اتجاوزتها 0050 اللي رجّعت نسخة أبسط (refresh_tokens بس) وبعدها 0053 اللي رجّعت العدّ الصح — آخر تعريف هو ده. |
 | `scripts/postgres-binaries.sha256` | 15 | ⬜ لسه |
 | `scripts/start-local-stack.ps1` | 15 | ⬜ لسه |
 | `supabase/migrations/0018_biggest_catalog_permissions_and_safe_publish.sql` | 15 | ⬜ لسه |
