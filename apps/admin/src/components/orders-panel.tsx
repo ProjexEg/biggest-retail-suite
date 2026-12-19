@@ -275,8 +275,29 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
             {canMove && (NEXT_STATUS[order.status] || []).length > 0 && (
               <section className="drawer-section"><h3>حالة الطلب</h3>
                 {(NEXT_STATUS[order.status] || []).includes('cancelled') && <label className="form-field"><span>سبب الإلغاء (مطلوب عند الإلغاء)</span><input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="مثال: العميل ألغى عبر واتساب" /></label>}
-                <div className="drawer-actions">{(NEXT_STATUS[order.status] || []).filter((to) => canMove || to === 'shipped').filter((to) => !(isWarehouse && to !== 'shipped')).map((to) => <button key={to} type="button" disabled={busy} className={to === 'cancelled' ? 'table-action danger' : 'primary-action compact'} onClick={() => move(to)}>{ACTION_LABEL[to]}</button>)}</div>
+                <div className="drawer-actions">{(NEXT_STATUS[order.status] || []).filter((to) => to !== 'shipped' && to !== 'fulfilled').filter((to) => canMove || to === 'shipped').filter((to) => !(isWarehouse && to !== 'shipped')).map((to) => <button key={to} type="button" disabled={busy} className={to === 'cancelled' ? 'table-action danger' : 'primary-action compact'} onClick={() => move(to)}>{ACTION_LABEL[to]}</button>)}</div>
                 {order.payment_status === 'paid' && (NEXT_STATUS[order.status] || []).includes('cancelled') && <p className="form-hint"><AlertTriangle size={12} /> الطلب مدفوع: لا يمكن إلغاؤه قبل تسجيل الاسترداد.</p>}
+              </section>
+            )}
+
+            {/* The two steps that take an order out of the door. They are always drawn, so nobody reads a step that is
+                not open yet as a step that does not exist: the one that is not allowed is disabled and says what comes
+                first. The shipping line above follows these moves (0251). */}
+            {(canMove || isWarehouse) && !['cancelled','fulfilled','returned'].includes(String(order.status)) && (
+              <section className="drawer-section"><h3>الشحن والتسليم</h3>
+                <p className="form-hint">الشحن: {SHIPPING_STATUS[order.shipping_status] || order.shipping_status} · الطلب: {ORDER_STATUS[order.status] || order.status}</p>
+                <div className="drawer-actions">
+                  {(['shipped','fulfilled'] as const).map((to) => {
+                    const next = (NEXT_STATUS[order.status] || []).includes(to);
+                    const allowed = next && (canMove || (isWarehouse && to === 'shipped'));
+                    return <button key={to} type="button" disabled={busy || !allowed} className={to === 'fulfilled' ? 'secondary-action' : 'primary-action compact'} onClick={() => move(to)}>{ACTION_LABEL[to]}</button>;
+                  })}
+                </div>
+                {!canMove && !isWarehouse && <p className="form-hint">الشحن من صلاحية مسؤول المتجر أو المخزنجي.</p>}
+                {!((NEXT_STATUS[order.status] || []).includes('shipped') || (NEXT_STATUS[order.status] || []).includes('fulfilled')) && (
+                  <p className="form-hint">«تم الشحن» يتفتح بعد «بدء التجهيز»، و«تم التسليم» بعد الشحن. لو الزرار مقفول، اعمل الخطوة اللي قبله من قسم «حالة الطلب».</p>
+                )}
+                {order.status === 'shipped' && order.payment_status !== 'paid' && <p className="form-hint"><AlertTriangle size={12} /> الدفع لسه مش مؤكد — التسليم هيسألك تأكيد قبل ما يخصم المخزون.</p>}
               </section>
             )}
 

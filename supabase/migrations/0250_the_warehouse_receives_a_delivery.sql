@@ -44,10 +44,12 @@ begin
   if v_receipt is null then raise exception 'INVALID_RECEIPT_ID'; end if;
   if v_doc = '' then raise exception 'INVALID_DOCUMENT_NUMBER'; end if;
   if jsonb_typeof(p_payload->'lines') <> 'array' or jsonb_array_length(p_payload->'lines') < 1 then raise exception 'INVALID_LINES'; end if;
+  -- A receipt written before this migration has no location_id: for a branch receipt that means "the branch's own
+  -- shelf", so the same key still answers "already recorded" instead of dying on the unique index.
   if exists (select 1 from public.purchase_receipts
               where receipt_id = v_receipt
                 and branch_id is not distinct from p_branch
-                and location_id is not distinct from v_place) then
+                and (location_id is not distinct from v_place or (location_id is null and p_branch is not null))) then
     return jsonb_build_object('applied', false, 'reason', 'duplicate');
   end if;
   if v_supplier_name is not null then
@@ -126,16 +128,21 @@ begin
   end if;
   if jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) < 1 then raise exception 'INVALID_LINES'; end if;
   -- The same key twice is the same document: answer with the one that exists instead of writing a second.
+  -- Older receipts carry no location_id; for a branch receipt that is the branch's shelf, so a resend of a document
+  -- booked before this migration is recognised as the same document rather than failing on the unique index.
   if exists (select 1 from public.purchase_receipts
-              where receipt_id = v_key and branch_id is not distinct from v_branch and location_id is not distinct from loc) then
+              where receipt_id = v_key and branch_id is not distinct from v_branch
+                and (location_id is not distinct from loc or (location_id is null and v_branch is not null))) then
     select id, document_no into rid, doc from public.purchase_receipts
-     where receipt_id = v_key and branch_id is not distinct from v_branch and location_id is not distinct from loc;
+     where receipt_id = v_key and branch_id is not distinct from v_branch
+       and (location_id is not distinct from loc or (location_id is null and v_branch is not null));
     return jsonb_build_object('applied', false, 'reason', 'duplicate', 'receipt', rid, 'documentNo', doc);
   end if;
   doc := coalesce(nullif(btrim(coalesce(p_document_no,'')),''), public.next_document_no('SUP'));
   -- A document number already used in this branch (or on this shelf) is a refusal a person can read, not a unique-index message.
   if exists (select 1 from public.purchase_receipts
-              where document_no = doc and branch_id is not distinct from v_branch and location_id is not distinct from loc) then
+              where document_no = doc and branch_id is not distinct from v_branch
+                and (location_id is not distinct from loc or (location_id is null and v_branch is not null))) then
     raise exception 'DUPLICATE_DOCUMENT_NUMBER';
   end if;
   res := public.apply_stock_received(c, v_branch, loc, null, jsonb_build_object(

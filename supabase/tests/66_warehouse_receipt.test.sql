@@ -62,6 +62,21 @@ select t.fails($$select public.console_post_delivery(null, 'T-WH-2', 'مورد �
      null, '70000000-0000-4000-8000-0000000000f3'::uuid, '30000000-0000-4000-8000-0000000000ff'::uuid)$$,
   'INVALID_LOCATION', 'a place that is not this company is refused');
 
+-- A receipt booked before 0250 carries no location_id. A resend of that document must be recognised as the same
+-- document, not die on the unique index with a raw database error.
+select t.logout();
+insert into public.purchase_receipts(id, company_id, branch_id, receipt_id, document_no, supplier_name, occurred_at, total_cost_minor, location_id)
+values ('70000000-0000-4000-8000-0000000000a2', '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001',
+        '70000000-0000-4000-8000-0000000000f4', 'T-OLD-1', 'مورد قديم', now(), 0, null)
+on conflict do nothing;
+
+select t.login('aaaaaaaa-0000-4000-8000-000000000001');
+select t.ok(
+  (public.console_post_delivery('20000000-0000-4000-8000-000000000001', 'T-OLD-1', 'مورد قديم', now(),
+     jsonb_build_array(jsonb_build_object('variantId', '50000000-0000-4000-8000-0000000000e1', 'quantity', 1, 'unitCostMinor', 2500)),
+     null, '70000000-0000-4000-8000-0000000000f4'::uuid))->>'applied' = 'false',
+  'a resend of a receipt booked before 0250 is recognised as the same document');
+
 -- A branch account sees none of it: the warehouse is not a branch.
 select t.login('aaaaaaaa-0000-4000-8000-000000000003');
 select t.ok((select count(*) from public.purchase_receipts where document_no = 'T-WH-1') = 0,
