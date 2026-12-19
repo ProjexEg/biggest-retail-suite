@@ -29,3 +29,6 @@ coverage
 apps/branch-agent/data/
 # wrangler dev keeps its local emulation state here; it is machine state, never source.
 **/.wrangler/
+
+# The local stack's own state (logs and pids) is not part of the repo.
+.local-stack/
