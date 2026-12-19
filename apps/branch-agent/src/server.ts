@@ -198,10 +198,22 @@ app.get('/v1/auth/session', async (req, res) => {
 });
 
 // --- The website's own data, read with the signed-in person's token ---------------------
+// The database raises refusals as bare codes, and a code was reaching the counter as the sentence
+// («INVALID_RECEIVED_QUANTITY»), which the person receiving stock cannot act on.
+const CLOUD_CODE_TEXT: Record<string, string> = {
+  INVALID_RECEIVED_QUANTITY: 'الكمية المستلمة أكبر من الكمية المرسلة — راجع العدّ وأعد الاستلام.',
+  TRANSFER_MUST_BE_APPROVED_FIRST: 'التحويل لسه ما اتوافقش عليه — لازم يتعتمد قبل الإرسال.',
+  TRANSFER_SIDE_NOT_YOURS: 'التحويل ده مش تابع لفرعك.',
+  TRANSFER_FROM_OWN_BRANCH: 'التحويل من نفس الفرع — اختار فرع تاني.',
+  TRANSFER_NOT_FOUND: 'التحويل مش موجود — حدّث الشاشة.',
+  INVALID_TRANSFER_STATE: 'التحويل في حالة مش بتسمح بالخطوة دي — حدّث الشاشة وشوف حالته.',
+};
+// Whatever the database raises, the counter reads a sentence: a bare code is not something a cashier can act on.
+const cloudSentence = (code: string, message: string) => (message && message !== code ? message : CLOUD_CODE_TEXT[code] || `السحابة رفضت العملية (${code}) — راجع البيانات وأعد المحاولة.`);
 function cloudFailure(res: express.Response, error: unknown) {
   if (error instanceof CloudError) {
     const offline = error.status >= 500 || error.code === 'CLOUD_NOT_CONFIGURED' || /fetch failed|timed out|network/i.test(error.code);
-    return res.status(offline ? 503 : error.status).json({ error: offline ? 'CLOUD_UNREACHABLE' : error.code, message: offline ? 'تعذر الوصول للخادم. اتأكد من الإنترنت.' : error.message });
+    return res.status(offline ? 503 : error.status).json({ error: offline ? 'CLOUD_UNREACHABLE' : error.code, message: offline ? 'تعذر الوصول للخادم. اتأكد من الإنترنت.' : cloudSentence(error.code, error.message) });
   }
   // A failure that is really "no internet" must not reach the operator as the runtime's English "fetch failed".
   const offline = error instanceof Error && /fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|network|timed out/i.test(error.message);
@@ -547,6 +559,27 @@ for (const [action, rpcName] of [['approve', 'approve_stock_transfer'], ['dispat
     }
   });
 }
+
+// A shipment that never arrives: the outstanding quantity goes back to the shelf it left (0260). The sender calls it
+// when the goods come back, the receiver when they never turned up; the part already received stays where it is.
+app.post('/v1/cloud/transfers/:id/return', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  const id = String(req.params.id || '');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'INVALID_TRANSFER' });
+  const reason = String(req.body?.reason || '').slice(0, 300) || null;
+  try {
+    await rpc('return_stock_transfer', { p_transfer: id, p_reason: reason }, session.accessToken);
+    await refreshMirror(session, { force: true });
+    res.json({ ok: true, action: 'return', queued: false });
+  } catch (error) {
+    const offline = !(error instanceof CloudError) || error.status >= 500 || /fetch failed|timed out|network|CLOUD_/i.test(error.code);
+    if (offline) {
+      queueTransferAction('return', id, { reason: reason || undefined });
+      return res.status(202).json({ queued: true, message: 'الإرجاع محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.' });
+    }
+    cloudFailure(res, error);
+  }
+});
 
 app.post('/v1/cloud/transfers/:id/receive', async (req, res) => {
   const session = requireCloud(req, res); if (!session) return;

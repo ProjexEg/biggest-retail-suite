@@ -652,6 +652,8 @@ window.OFFICE = (function () {
       // The sending branch approves the request and then dispatches it; the till used to only receive.
       const canApprove = can('stock') && row.from?.id === mine && row.status === 'draft';
       const canDispatch = can('stock') && row.from?.id === mine && ['approved', 'preparing'].includes(row.status);
+      // A shipment that never arrives has to come back: the outstanding quantity returns to the shelf it left (0260).
+      const canReturn = can('stock') && ['in_transit', 'partially_received'].includes(row.status) && (row.to?.id === mine || row.from?.id === mine);
       return `<tr>
         <td><b class="code">${esc(row.document_no)}</b></td>
         <td>${esc(row.from?.name || '—')}</td>
@@ -664,6 +666,7 @@ window.OFFICE = (function () {
           ${canDispatch ? `<button class="btn small primary" data-dispatch="${index}">إرسال</button>` : ''}
           ${canReceive ? `<button class="btn small primary" data-receive="${index}">فحص واستلام</button>` : ''}
           ${canRefuse ? `<button class="btn small danger" data-refuse="${index}">رفض</button>` : ''}
+          ${canReturn ? `<button class="btn small danger" data-return-to-sender="${index}">إرجاع للمرسل</button>` : ''}
           <button class="btn small" data-view-transfer="${index}">تفاصيل</button>
         </td>
       </tr>`;
@@ -677,7 +680,7 @@ window.OFFICE = (function () {
       // too, and showing them as "a request for 0 items" hid what the cashier had already done.
       const QUEUED_ACTIONS = {
         'transfer.approve': 'اعتماد تحويل', 'transfer.dispatch': 'إرسال تحويل',
-        'transfer.receive': 'استلام تحويل', 'transfer.refuse': 'رفض تحويل',
+        'transfer.receive': 'استلام تحويل', 'transfer.refuse': 'رفض تحويل', 'transfer.return': 'إرجاع تحويل للمرسل',
       };
       const action = QUEUED_ACTIONS[item.kind];
       const subject = action
@@ -721,6 +724,18 @@ window.OFFICE = (function () {
     paintPager('transfersList', combined.length, () => loadTransfers().catch(() => {}));
     $('transfersList').querySelectorAll('[data-view-transfer]').forEach((button) => { button.onclick = () => showTransfer(visible[Number(button.dataset.viewTransfer)]); });
     $('transfersList').querySelectorAll('[data-receive]').forEach((button) => { button.onclick = () => openReceiveDialog(visible[Number(button.dataset.receive)]); });
+    $('transfersList').querySelectorAll('[data-return-to-sender]').forEach((button) => {
+      button.onclick = async () => {
+        const row = visible[Number(button.dataset.returnToSender)];
+        const reason = prompt(`إرجاع ${row.document_no} للمرسل: الكمية اللي ما وصلتش ترجع لمخزون الفرع المرسل. اكتب السبب (اختياري):`, '');
+        if (reason === null) return;
+        try {
+          const result = await api(`/v1/cloud/transfers/${row.id}/return`, { method: 'POST', body: JSON.stringify({ reason }) });
+          P.message(result?.queued ? 'الإرجاع محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.' : 'تم إرجاع الكمية لمخزون المرسل وإلغاء التحويل.');
+          await loadTransfers();
+        } catch (error) { P.message(error.message, 'error'); }
+      };
+    });
     bindFilters('transfers', () => loadTransfers().catch(() => {}));
     $('transfersList').querySelectorAll('[data-approve]').forEach((button) => {
       button.onclick = async () => {

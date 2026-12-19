@@ -143,6 +143,7 @@ async function replayQueued(session: StaffSession): Promise<{ sent: number; reje
       if (item.kind === 'transfer.request.warehouse') await rpc('request_from_warehouse', { p_variant: payload.variantId, p_quantity: payload.quantity }, session.accessToken);
       else if (item.kind === 'transfer.approve') await rpc('approve_stock_transfer', { p_transfer: payload.transferId }, session.accessToken);
       else if (item.kind === 'transfer.dispatch') await rpc('dispatch_stock_transfer', { p_transfer: payload.transferId }, session.accessToken);
+      else if (item.kind === 'transfer.return') await rpc('return_stock_transfer', { p_transfer: payload.transferId, p_reason: payload.reason || null }, session.accessToken);
       else if (item.kind === 'transfer.receive') await rpc('receive_stock_transfer', { p_transfer: payload.transferId, p_lines: payload.lines }, session.accessToken);
       else if (item.kind === 'transfer.refuse') await rpc('refuse_stock_transfer', { p_transfer: payload.transferId, p_reason: payload.reason || null }, session.accessToken);
       else await rpc('create_stock_transfer', {
@@ -251,7 +252,7 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
  * refusing are here too - a branch that cannot record what arrived has to open a paper book, which is
  * exactly what this program exists to replace.
  */
-export function queueTransferAction(action: 'approve' | 'dispatch' | 'receive' | 'refuse', transferId: string, extra: { lines?: Array<{ variantId: string; quantity: number }>; reason?: string } = {}) {
+export function queueTransferAction(action: 'approve' | 'dispatch' | 'receive' | 'refuse' | 'return', transferId: string, extra: { lines?: Array<{ variantId: string; quantity: number }>; reason?: string } = {}) {
   const id = crypto.randomUUID();
   db.prepare("insert into cloud_outbox(id,kind,payload,created_at) values(?,?,?,?)")
     .run(id, `transfer.${action}`, JSON.stringify({ transferId, ...extra }), new Date().toISOString());
