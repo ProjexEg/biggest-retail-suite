@@ -21,3 +21,27 @@ Each row: the screen, what was done, what the screen showed, the independent num
 - The online-orders card shows `11,790 EGP` with the caption `163 طلب · المدفوع المؤكد 70,460 EGP`. The 11,790 is the revenue of the **7 fulfilled** orders (the part inside net sales); the 163 is every order in the window regardless of status. Both numbers are right, but read together they invite the wrong conclusion (163 orders earning 72 EGP each). Worth rewording the caption; nothing is wrong with the arithmetic.
 - The returns list orders documents with the same timestamp differently from `order by created_at desc` (ties), so page 1 shows a different tie order. Cosmetic.
 - `المدفوع المؤكد 70,460` counts orders with `payment_status = 'paid'` in the window without excluding cancelled ones. On today's data no paid order is cancelled (0), so the number is right; on other data it could include a cancelled order that was paid and refunded.
+
+## Batch 2 — cashier shifts (screen: ورديات الكاشير)
+
+Recomputed the expected drawer for the five most recent closed shifts from the base tables, with the rule 0271 now
+uses: opening cash + the branch's cash sales in the window + cash in - cash out (refunds, expenses, transfers out).
+
+| Shift | Opening | Stored expected | Recomputed | Difference | Reading |
+|-------|---------|-----------------|------------|------------|---------|
+| Cairo 19/12 03:09-03:16 | 500 | -42,135 | -42,135 | 0 | 42,635 of expenses and refunds were booked into the Cairo cashbox inside those seven minutes and no cash sale was rung; the arithmetic is right, the negative drawer comes from the fixture data |
+| Tanta 17/12 17:40-17:40 | 0 | 0 | 0 | 0 | - |
+| Tanta 08/12 09:55-22:05 | 2,000 | 5,770 | 5,770 | 0 | - |
+| Alexandria 08/12 09:55-22:05 | 2,000 | 8,153 | 7,303 | 850 | the stored expected leaves out 850 of movements that carry a `created_at` inside the window, and the row's variance is 0 |
+| Cairo 08/12 09:55-22:05 | 2,000 | 7,495 | 6,675 | 820 | same shape, 820 |
+
+The two 08/12 rows carry a stored expected and a stored actual that are equal, so their variance reads 0, and the
+movements inside their window were never counted. Either those rows were written by the seed with a hand-computed
+expected, or a movement was booked with a `created_at` inside an already-closed window. The screen cannot tell the
+difference, and neither could this check; it needs the seed or the movement writer, not a change to the close.
+
+Notes, not defects:
+- The shifts screen took more than ten seconds to load and showed the slow-query notice before the rows arrived. Worth
+  timing; nothing was wrong with the rows once they came.
+- `close_cash_shift` in the local database `p270` still carries the old `device_id` filter, so that database predates
+  0271. Local comparisons must re-apply 0271 and 0272 first.
