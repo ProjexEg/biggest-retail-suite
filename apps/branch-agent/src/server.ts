@@ -178,6 +178,21 @@ function mayTakeReturn(staff: { permissions?: string[] }): boolean {
   return held.includes('sales.return');
 }
 
+/**
+ * May this account ring a sale? 0215 created `sales.create` for exactly this question ("until now 'who may sell'
+ * was a role name inside the server, so the matrix could not answer it at all") and nothing ever read it: the
+ * selling route only required an open shift, so an account the office gave no selling key still rang invoices.
+ *
+ * A matrix that never arrived fails open, the way the discount cap does: refusing a sale because a setting never
+ * synced leaves the cashier stuck in front of a customer, which is worse than a key that was withheld. A matrix
+ * that DID arrive is enforced exactly - an account without `sales.create` is told which key it is missing.
+ */
+function mayRingSale(staff: { permissions?: string[] }): boolean {
+  const held = staff.permissions;
+  if (!Array.isArray(held) || held.length === 0) return true;
+  return held.includes('sales.create');
+}
+
 // The newest session seen on this PC, so the replay timer has a token to work with.
 let lastActiveSession: StaffSession | null = null;
 const rememberSession = (session: StaffSession | undefined) => { if (session?.accessToken) lastActiveSession = session; };
@@ -1278,6 +1293,9 @@ app.post('/v1/sales', (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_SALE', message: validationMessage(parsed.error, 'بيانات الفاتورة غير مكتملة أو غير صحيحة.'), details: parsed.error.flatten() });
   if (!db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_REQUIRED', message: 'يجب فتح وردية قبل تسجيل البيع.' });
   const staff = staffOf(req)?.staff;
+  if (staff && !mayRingSale(staff)) {
+    return res.status(403).json({ error: 'FORBIDDEN', key: 'sales.create', message: 'الحساب ده مالوش صلاحية تسجيل بيع (sales.create) — سجّل الدخول بحساب كاشير أو اطلب الصلاحية من المكتب.' });
+  }
   const cashier = staff ? { id: staff.userId, name: staff.displayName || undefined } : undefined;
   oplog.begin('sale', parsed.data.invoiceNo, { lines: parsed.data.lines.length, paidMinor: parsed.data.paidMinor, cashier: cashier?.name || null });
   try {
@@ -1515,8 +1533,10 @@ app.post('/v1/shifts/close', async (req, res) => {
     where kind='refund' and (shift_id=? or (shift_id is null and created_at>=?))`).get(shift.id, shift.opened_at) as any;
   const localExpenses = db.prepare(`select coalesce(sum(amount_minor),0) total from cash_movements
     where kind in ('expense','drop','payout') and (shift_id=? or (shift_id is null and created_at>=?))`).get(shift.id, shift.opened_at) as any;
-  // Expenses recorded in the console arrive here as mirrored rows; they left the same drawer.
-  const mirroredExpenses = db.prepare("select coalesce(sum(json_extract(payload,'$.amountMinor')),0) total from cloud_rows where table_name='expenses' and coalesce(json_extract(payload,'$.occurredAt'),json_extract(payload,'$.createdAt'),'')>=?").get(shift.opened_at) as any;
+  // Expenses recorded in the console arrive here as mirrored rows; they left the same drawer. The column names are
+  // the ones the mirror stores (amount_minor, created_at): reading camelCase here summed nothing, so the money the
+  // office spent from this drawer was never taken off the expected cash and the cashier closed short by it.
+  const mirroredExpenses = db.prepare("select coalesce(sum(json_extract(payload,'$.amount_minor')),0) total from cloud_rows where table_name='expenses' and coalesce(json_extract(payload,'$.created_at'),'')>=?").get(shift.opened_at) as any;
   const expensesTotal = Number(localExpenses.total) + Number(mirroredExpenses.total);
   const topups = db.prepare(`select coalesce(sum(amount_minor),0) total from cash_movements
     where kind='topup' and (shift_id=? or (shift_id is null and created_at>=?))`).get(shift.id, shift.opened_at) as any;

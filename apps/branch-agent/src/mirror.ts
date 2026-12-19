@@ -23,7 +23,7 @@ create table if not exists mirror_state(key text primary key, value text not nul
 const state = (key: string) => (db.prepare('select value from mirror_state where key=?').get(key) as any)?.value as string | undefined;
 const setState = (key: string, value: string) => db.prepare('insert into mirror_state(key,value) values(?,?) on conflict(key) do update set value=excluded.value').run(key, value);
 
-type MirrorTable = 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees' | 'schedule' | 'points';
+type MirrorTable = 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees' | 'schedule' | 'points' | 'expenses';
 
 /** Today's rota: which shift each person is on, so the attendance card can show its window. */
 export function scheduleQuery(weekday: number) {
@@ -44,6 +44,19 @@ export function balancesQuery(locationId: string, withSizePrice = true) {
   const scope = locationId ? `&location_id=eq.${locationId}` : '';
   return `stock_balances?select=location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants(id,sku,size,color_name,barcode,${sizePrice}models(id,code,name,base_price_minor))${scope}&order=on_hand.asc&limit=2000`;
 }
+/**
+ * The branch's own expenses, so closing the drawer subtracts the money that left it.
+ *
+ * The close has always had a clause for "expenses recorded in the console", and nothing ever wrote those rows: the
+ * expenses screen reads them live, so offline the sum was zero. A shop that records an expense in the console during
+ * the day then closed short by that amount - a variance the cashier could not explain and the office could not see.
+ */
+export function expensesQuery(branchId: string) {
+  const base = 'expenses?select=id,branch_id,amount_minor,description,created_at';
+  const scope = branchId ? `&branch_id=eq.${branchId}` : '';
+  return `${base}${scope}&order=created_at.desc&limit=500`;
+}
+
 /** A website whose schema has no per-size price yet answers 400 on that column; the product price still works. */
 const missingSizePrice = (error: unknown) => /price_minor/i.test(error instanceof Error ? error.message : String(error));
 function ownLocation(): string {
@@ -62,6 +75,7 @@ export const QUERIES: Record<MirrorTable, string> = {
   employees: '', // built per branch at refresh time: employeesQuery(branchId)
   schedule: '', // built per day at refresh time: scheduleQuery(weekday)
   points: '', // read through the attendance_month_report function, not a select
+  expenses: '', // built per branch at refresh time: expensesQuery(branchId)
 };
 
 // A screen that only ever sees the newest 200 rows is not the same screen as the website: the branch's
@@ -216,6 +230,7 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
         const query = table === 'balances' ? balancesQuery(session.staff.branchId ? locationId : '')
           : table === 'employees' ? employeesQuery(branchId)
           : table === 'schedule' ? scheduleQuery(weekday)
+          : table === 'expenses' ? expensesQuery(branchId)
           : QUERIES[table];
         let rows: any;
         try {
