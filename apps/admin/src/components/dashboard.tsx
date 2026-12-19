@@ -131,22 +131,31 @@ type NavChild = { key: ModuleKey; label: string; roles: string[] };
  * Only screens with an existing permission key are listed; anything absent here is never opened by a
  * custom role, which is deliberate - a permission that nobody defined should not open a door.
  */
-const MODULE_PERMISSION:Partial<Record<ModuleKey,string>>={
-  reports:'reports.view',
-  sales:'sales.view',
-  returns:'sales.return',
-  orders:'orders.manage',
-  storefront:'storefront.manage',
-  customers:'customers.manage',
-  models:'catalog.manage',
-  stock:'stock.transfer',
-  transfers:'stock.transfer',
-  audit:'audit.view',
-  settings:'settings.manage',
-  branches:'branches.view',
-  team_admin:'staff.manage',
-  attendance:'attendance.manage',
-  attendance_ops:'attendance.manage',
+// Which permissions open which screen. A screen opens when the account holds any one of its keys: a branch reads the
+// catalogue with catalog.view and the office edits it with catalog.manage, and both belong on «المنتجات والصور».
+// A screen with no key here is decided by its role list, so a module nobody has defined a permission for is not
+// silently closed to everyone.
+const MODULE_PERMISSION:Partial<Record<ModuleKey,string[]>>={
+  reports:['reports.view'],
+  sales:['sales.view','sales.create'],
+  returns:['sales.return'],
+  orders:['orders.manage'],
+  storefront:['storefront.manage'],
+  customers:['customers.manage','customers.create'],
+  models:['catalog.view','catalog.manage'],
+  stock:['stock.transfer','stock.intake','stock.adjust'],
+  transfers:['stock.transfer'],
+  purchasing:['stock.intake','stock.adjust'],
+  intake:['stock.intake'],
+  audit:['audit.view'],
+  settings:['settings.manage'],
+  branches:['branches.view'],
+  team_admin:['staff.manage'],
+  attendance:['attendance.manage','attendance.view_all'],
+  attendance_ops:['attendance.manage','attendance.leave_decide','attendance.dispute_decide'],
+  shifts:['shifts.review'],
+  finance:['finance.manage'],
+  prints:['sales.view'],
 };
 type NavItem2 = NavItem & { children?: NavChild[] };
 const nav: NavItem2[] = [
@@ -503,15 +512,26 @@ export default function Dashboard(){
   // them - `branches.view` missing from the matrix took the screen off the sidebar of the person whose job it is, and
   // with it the child entry where accounts are created and passwords reset. A grant still opens it for anyone else.
   const canSeeBranches=['super_admin','admin'].includes(sessionRole)||perms.includes('branches.view');
-  // A screen a custom role may open: the screen is mapped to the permission that guards it, and that
-  // permission must have been granted by the custom role itself. With no custom role the list is empty and
-  // this adds nothing, so every account sees exactly the screens its core role shows today.
+  // The menu follows the company's matrix, for every account and not only a custom role: a screen opens when the
+  // account holds one of its keys. That is what puts «التقارير» and «العملاء» in front of a branch that is allowed
+  // both, and keeps «الحضور» out of the way of an account whose matrix has no attendance key. The role list is only
+  // the fallback for a screen with no key at all, and a permission read that has not answered yet never empties the
+  // sidebar: until it lands, the role decides.
+  const officeAccount = sessionRole==='super_admin';
   const maySeeByPermission=(item:{key:string})=>{
     const needed=MODULE_PERMISSION[item.key as ModuleKey];
-    return !!needed && customPerms.includes(needed);
+    if (!needed) return false;
+    return needed.some(key=>perms.includes(key)||customPerms.includes(key));
   };
-  const childrenOf=(item:NavItem2)=>(item.children||[]).filter(child=>child.roles.includes(sessionRole)||maySeeByPermission(child));
-  const allowed=nav.filter(item=>(item.key!=='branches'||canSeeBranches)&&(item.roles.includes(sessionRole)||childrenOf(item).length>0||maySeeByPermission(item)))
+  const canSee=(item:{key:string;roles:string[]}) => {
+    if (officeAccount) return true;
+    const needed=MODULE_PERMISSION[item.key as ModuleKey];
+    if (!needed) return item.roles.includes(sessionRole);
+    if (!perms.length && !customPerms.length) return item.roles.includes(sessionRole);
+    return maySeeByPermission(item);
+  };
+  const childrenOf=(item:NavItem2)=>(item.children||[]).filter(child=>canSee(child));
+  const allowed=nav.filter(item=>(item.key!=='branches'||canSeeBranches)&&(canSee(item)||childrenOf(item).length>0))
     .map(item=>({ ...item, children: childrenOf(item) }));
   const flatKeys:ModuleKey[]=allowed.flatMap(item=>[item.key,...(item.children||[]).map(child=>child.key)]);
   // The four faces of the stock page are real destinations even though only one of them is a sidebar entry, so they
