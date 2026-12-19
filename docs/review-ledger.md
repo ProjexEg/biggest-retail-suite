@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 285 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 381.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 288 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 378.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -388,7 +388,7 @@
 | `supabase/migrations/0080_returns_are_idempotent_and_refund_collected.sql` | 95 | ✅ اتراجع كامل — فهرس unique على `(branch_id, document_no)` + trigger `returns_document_no_taken` + idempotency برقم المستند. على السكيما المبنية: الفهرس والـtrigger موجودين، والحصة المدفوعة موجودة في الجسم الحي ✅ |
 | `supabase/migrations/0244_a_void_after_a_return_refunds_only_the_difference.sql` | 95 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0081_attendance_days_and_expense_cap.sql` | 92 | ✅ اتراجع كامل — `attendance_month_report` (يوم واحد لكل يوم شغل) + سقف المصروف. **عيب حقيقي: إصلاح عدد الأيام ضاع في 0199** (تحت) |
-| `supabase/migrations/0032_permissions_for_new_actions.sql` | 89 | ⬜ لسه |
+| `supabase/migrations/0032_permissions_for_new_actions.sql` | 89 | ✅ اتراجع كامل — صفوف صلاحيات `orders.manage`/`orders.verify_payment`/`customers.merge` لكل الأدوار، و`set_order_payment_status` (جدول انتقالات دفع + إثبات مطلوب لـpaid/refunded + منع الدفع على طلب ملغي + audit)، و`merge_customers` (قفل الصفين، منع الدمج لنفس العميل، سبب إلزامي، تحويل الطلبات والأسماء المستعارة والوسوم، وaudit)، و`re_reserve_online_order` (النسخة الأولى: **حارس بالصلاحية** `has_permission('orders.manage')`). **عيب مرصود ومُثبت (محتاج رقم ميجريشن):** 0067 أعادت كتابة `re_reserve_online_order` وحارسها بقى قائمة أدوار ثابتة `current_app_role() in ('super_admin','admin')` بدل الصلاحية، فضاع `orders.manage`. النتيجة: **مسؤول الأونلاين** (شايل `orders.manage` افتراضيًا من 0050، والزرار ظاهر له في `orders-panel.tsx:261` لأن `canMove` بتضمه) لما يضغط «إعادة حجز المخزون» بياخد `FORBIDDEN`. التيست على القاعدة المحلية: بروفايل `online_manager` + `has_permission('orders.manage')=true` + طلب بحجز منتهي → `ERROR: FORBIDDEN`. ونفس الحالة لأي دور مخصص شايل `orders.manage`. الإصلاح المقترح: ترجيع `has_permission('orders.manage')` في الحارس (سطر واحد)، وده كمان يتصلّح في 0273 اللي ورثت نفس الحارس. |
 | `supabase/migrations/0037_collection_ratings.sql` | 89 | ✅ اتراجع كامل — جدول `collection_ratings` (تقييم 1..5، تعليق حتى 280 حرف، اسم عرض، `hidden`، تقييم واحد لكل عميل/تصنيف بـunique)، وفهرسين، وRLS مفعّل: قراءة لكل موظفي الشركة، وتحديث للسوبر/أدمن بس، ومفيش سياسة إدراج (الكتابة من راوت المتجر بمفتاح الخدمة). حارس `collection_ratings_flood_guard` بيرفض أكتر من 10 تقييمات في الساعة لنفس `customer_key` وبيحدّث `updated_at`. ملاحظة صغيرة: صلاحية التحديث للأدمن مش مقصورة على عمود `hidden`، فالأدمن يقدر يعدّل التقييم نفسه — مش مؤذي لأن ده أدمن الشركة وصاحبة السجل. |
 | `supabase/migrations/0194_removing_an_offer_puts_back_the_price_it_hid.sql` | 89 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/20_attendance.test.sql` | 89 | ⬜ لسه |
@@ -433,7 +433,7 @@
 | `supabase/migrations/0204_the_change_log_keeps_what_the_tills_still_need.sql` | 62 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/67_order_shipping_flow.test.sql` | 62 | ⬜ لسه |
 | `supabase/migrations/0002_operations.sql` | 61 | ⬜ لسه |
-| `supabase/migrations/0030_report_functions.sql` | 61 | ⬜ لسه |
+| `supabase/migrations/0030_report_functions.sql` | 61 | ✅ اتراجع كامل — `admin_attendance_report` (security invoker فالـRLS شغالة، بيفرض فرع صاحب البروفايل لأي دور مش سوبر/أدمن/محاسب، بيرفض نطاق أكبر من 400 يوم، وبينادي أيام الحضور بـ`count(distinct (occurred_at at time zone 'Africa/Cairo')::date) filter (where event_type='clock_in')` — يعني نفس قاعدة «اليوم مرة واحدة» اللي 0272 رجّعها لتقرير الشهر)، و`admin_expense_report` (أدوار محددة + فرض فرع `branch_manager`، تجميع بالتصنيف على `expenses`). الاتنين اتعرّفوا من جديد في 0145 مع تبديل اسم دور الفرع، فمفيش مشكلة `branch_manager`/`branch` هنا. |
 | `docs/MIGRATIONS.md` | 60 | ⬜ لسه |
 | `supabase/migrations/0245_a_purchase_receipt_belongs_to_its_branch.sql` | 60 | ✅ اتراجع كامل — RLS على `purchase_receipts` و`purchase_receipt_lines`: الفرع بيشوف إيصالاته بس، والأدوار الإدارية (super_admin/admin/accountant/stock_keeper) بتشوف الكل. الإصلاح المهم: `receipt_id` جوه الـEXISTS بقى مؤهّل بـ`public.purchase_receipt_lines.receipt_id`، لأن غير مؤهّل كان بيتحل لعمود الجدول نفسه فكل سطر كان مخفي عن كل الأدوار (عمود «الأصناف» بيقرا ٠) |
 | `docs/ROLES-AND-PERMISSIONS.md` | 59 | ⬜ لسه |
@@ -557,7 +557,7 @@
 | `scripts/sync-brand-assets.mjs` | 29 | ⬜ لسه |
 | `supabase/migrations/0062_size_price_ranges.sql` | 29 | ✅ اتراجع كامل — `set_size_prices`: بوابة دور (سوبر/أدمن) + `can_edit_storefront_setting(...,'catalog')` + سقف سعر (0..1,000,000,000 قرش) + ملكية الموديل للشركة قبل التحديث، والـnull بيمسح السعر ويرجع لسعر الموديل. بيسجل `before` بالـsku/المقاس/السعر و`after` بالمقاسات والعدد. ملاحظة مش عيب: مفيش `for update` على المتغيرات، فتعديلين متزامنين على نفس المقاس بيتسابقوا — آخر واحد بيفوز، والـaudit بيسجل الاتنين. |
 | `supabase/migrations/0176_the_label_design_lives_in_the_database.sql` | 29 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/migrations/0031_cashbox_ledger.sql` | 28 | ⬜ لسه |
+| `supabase/migrations/0031_cashbox_ledger.sql` | 28 | ✅ اتراجع كامل — منح select على `cashboxes`/`cashbox_movements` لـauthenticated (الـRLS هي الحاكم)، و`admin_cashbox_balances` بتحسب الرصيد بعلامة النوع (`opening`/`sale`/`income`/`transfer_in`/`closing_adjustment` موجب والباقي سالب) وعدد الحركات وآخر حركة، مع فرض فرع `branch_manager`. اتعرّفت من جديد في 0072 (بتشمل الخزائن على فروع مقفولة) وفي 0145 — والنسخة الحية اتأكدت منها في دورة التجربة (خمس خزائن مطابقة للقرش). |
 | `supabase/migrations/0041_availability_includes_warehouse.sql` | 28 | ✅ اتراجع كامل — `branch_availability` بقت تشمل `main_warehouse` مع مواقع الفروع، وبترجّع `location_id`/`location_kind` عشان زرار الطلب ما يحتاجش قراءة `locations`. اتجاوزتها 0044 (اللي خبّت المخزن عن الفروع) — والاتنين اتقروا كسلسلة. |
 | `supabase/migrations/0257_the_lines_of_a_stock_count_are_visible.sql` | 28 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-SERVER-2.5.8.md` | 27 | ⬜ لسه |
