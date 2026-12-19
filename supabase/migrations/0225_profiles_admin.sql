@@ -9,8 +9,7 @@
 -- that was never there. A definer view can read the login table; the caller cannot, and the filter below is what keeps
 -- this view to the caller's own company.
 
-create or replace view public.profiles_admin
-with (security_invoker = false) as
+create or replace view public.profiles_admin as
 select p.id,
        p.full_name,
        p.role,
@@ -22,6 +21,7 @@ select p.id,
   from public.profiles p
  where p.company_id = public.current_company_id()
    and public.current_app_role() in ('super_admin'::public.app_role, 'admin'::public.app_role);
+alter view public.profiles_admin set (security_invoker = off);
 
 comment on view public.profiles_admin is
   'Company staff with sign-in email and custom role, for super_admin and admin only. The company and role filters are the row rule.';
