@@ -784,6 +784,20 @@ function drawCntLines(){
 }
 $('stockBtn').onclick=()=>openStock('receive');
 document.querySelectorAll('[data-stock-tab]').forEach(b=>b.onclick=()=>{stockTab=b.dataset.stockTab;drawStock()});
+/** The shelf is read again after a stock document: the quantity the document says it left behind has to be the
+ *  quantity the shelf holds. `want` comes from the document's own answer, so this compares the server's two views of
+ *  the same fact. A «تم» over a shelf that did not move is the one thing this dialog must never say. */
+async function shelfMismatch(lines){
+  for(const line of lines||[]){
+    if(!Number.isFinite(Number(line.want)))continue;
+    const rows=await request('/v1/stock/shelf?q='+encodeURIComponent(line.sku||'')).catch(()=>null);
+    if(!rows)continue;
+    const found=(rows||[]).find(row=>row.variant_id===line.variantId);
+    if(!found)return (line.sku||'الصنف')+' مش في كشف المخزون بعد';
+    if(Number(found.on_hand)!==Number(line.want))return (line.sku||'الصنف')+': المخزون '+Number(found.on_hand)+' مش '+Number(line.want);
+  }
+  return null;
+}
 $('stockSave').onclick=async()=>{
   try{
     if(stockTab==='receive'){
@@ -791,7 +805,10 @@ $('stockSave').onclick=async()=>{
       if(doc.length<3)return message('رقم مستند الاستلام مطلوب.','error');
       if(!rcvLines.length)return message('ضيف صنف واحد على الأقل.','error');
       const r=await request('/v1/stock/receipt',{method:'POST',body:JSON.stringify({documentNo:doc,supplier:supplier||undefined,lines:rcvLines.map(l=>({variantId:l.variantId,quantity:l.quantity,unitCostMinor:l.unitCostMinor}))})});
-      message('تم تسجيل الاستلام '+r.documentNo+' — '+r.lines.length+' صنف.'); rcvLines=[]; $('stockDialog').classList.remove('open'); await refreshSummary();
+      const mismatch=await shelfMismatch(r.lines.map(l=>({sku:l.sku,variantId:l.variantId,want:l.onHandAfter})));
+      rcvLines=[]; $('stockDialog').classList.remove('open'); await refreshSummary();
+      if(mismatch)message('الاستلام '+r.documentNo+' اتسجل، لكن '+mismatch+' — اضغط تحديث وراجع المخزون.','error');
+      else message('تم تسجيل الاستلام '+r.documentNo+' — '+r.lines.length+' صنف.');
     } else if(stockTab==='return'){
       const doc=$('retDoc').value.trim(); const reason=$('retReason').value.trim();
       if(doc.length<3)return message('رقم مستند الإرجاع مطلوب.','error');
@@ -800,13 +817,20 @@ $('stockSave').onclick=async()=>{
       const over=retLines.find(l=>l.quantity>l.onHand); if(over)return message('الكمية أكبر من المتاح في '+over.name+' — المتاح '+over.onHand+'.','error');
       const supplier=$('retSupplier').value.trim();
       const r=await request('/v1/stock/supplier-return',{method:'POST',body:JSON.stringify({documentNo:doc,reason,supplierName:supplier||undefined,lines:retLines.map(l=>({variantId:l.variantId,quantity:l.quantity}))})});
-      message('تم تسجيل الإرجاع '+r.documentNo+' — '+r.lines.length+' صنف.'); retLines=[]; $('stockDialog').classList.remove('open'); await refreshSummary();
+      const mismatch=await shelfMismatch(r.lines.map((l,i)=>({sku:retLines[i]&&retLines[i].sku,variantId:l.variantId,want:l.onHandAfter})));
+      retLines=[]; $('stockDialog').classList.remove('open'); await refreshSummary();
+      if(mismatch)message('الإرجاع '+r.documentNo+' اتسجل، لكن '+mismatch+' — اضغط تحديث وراجع المخزون.','error');
+      else message('تم تسجيل الإرجاع '+r.documentNo+' — '+r.lines.length+' صنف.');
     } else {
       const changed=countLines.filter(l=>l.counted!==l.expected);
       if(!countLines.length)return message('ضيف صنف واحد على الأقل للجرد.','error');
       const reason=$('cntReason').value.trim(); if(reason.length<2)return message('سبب الجرد مطلوب.','error');
       const r=await request('/v1/stock/count',{method:'POST',body:JSON.stringify({reason:reason.trim(),lines:countLines.map(l=>({variantId:l.variantId,countedQuantity:l.counted}))})});
-      message('تم تسجيل الجرد — '+r.lines.filter(l=>l.delta!==0).length+' صنف بفرق.'); countLines=[]; $('stockDialog').classList.remove('open'); await refreshSummary();
+      const mismatch=await shelfMismatch(r.lines.map((l,i)=>({sku:countLines[i]&&countLines[i].sku,variantId:l.variantId,want:l.counted})));
+      const differences=r.lines.filter(l=>l.delta!==0).length;
+      countLines=[]; $('stockDialog').classList.remove('open'); await refreshSummary();
+      if(mismatch)message('الجرد اتسجل، لكن '+mismatch+' — اضغط تحديث وراجع المخزون.','error');
+      else message('تم تسجيل الجرد — '+differences+' صنف بفرق.');
     }
   }catch(e){$('stockHint').textContent=e.message;message(e.message,'error')}
 };

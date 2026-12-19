@@ -16,12 +16,12 @@
 | `apps/branch-agent/ui/vendor/qrcode-generator.js` | 2297 | ⛔ مكتبة خارجية — مش مراجعة سطر بسطر، بتتراجع كصندوق أسود (بتولّد QR محليًا) |
 | `apps/branch-agent/src/server.ts` | 2142 | ✅ اتراجع كامل — عيبين اتصلحوا (مصاريف الوردية، وصلاحية `sales.create`) وملاحظتين مسجلين تحت |
 | `apps/branch-agent/ui/office.js` | 1968 | 🟡 جزئي — كل مسارات الكتابة (٦ أزرار) اتراجعت واتصلحت: بقت تقرا السطر بعد النداء؛ قراءة الشاشات الباقية لسه |
-| `apps/branch-agent/ui/index.html` | 1050 | ⬜ لسه |
+| `apps/branch-agent/ui/index.html` | 1050 | 🟡 جزئي — مسارات الكتابة كلها اتراجعت: الاستلام/المرتجع/الجرد بقوا يقروا الرف بعد المستند؛ باقي الشاشة (الرسم والاختصارات) لسه |
 | `apps/branch-agent/ui/parity.js` | 639 | ✅ اتراجع كامل — ٤ مسارات كتابة اتصلحت (إنشاء/تعديل/حذف منتج، استلام، مرتجع مورد، جرد) بقت تقرا الصف/الرف بعد النداء |
 | `apps/branch-agent/main.cjs` | 582 | ✅ اتراجع كامل — **عيب كبير اتصلح**: قايمة المسارات المسموحة (allow-list) مكانت فيهاش مسارات الكتالوج خالص (شاشة «المنتجات والصور» كانت ميتة في البرنامج المثبّت) ولا `return` التحويل ولا `/v1/settings/state`. حماية جديدة: `local-allowlist.test.ts` بيمنع تكرارها |
 | `apps/branch-agent/src/sync.ts` | 485 | ✅ اتراجع كامل — العيب اللي فيه كان في الـAPI مش هنا (اتصلح) |
 | `apps/branch-agent/scripts/smoke.cjs` | 466 | ⬜ لسه |
-| `apps/branch-agent/ui/receipt.js` | 317 | ⬜ لسه |
+| `apps/branch-agent/ui/receipt.js` | 317 | ✅ اتراجع كامل — عيب واحد اتصلح: تقرير الوردية المطبوع مكانش بيعرض مصاريف المكتب فسطوره ما كانتش بتجمع للفرق |
 | `apps/branch-agent/src/sales.ts` | 310 | ✅ اتراجع كامل — العيب الوحيد اتصلح (سقف الحصة في المرتجع) |
 | `apps/branch-agent/src/sales-return-quota.test.ts` | 96 | ✅ جديد — ٤ تيستات تحمي السقف |
 | `apps/branch-agent/src/staff-auth.ts` | 298 | ✅ اتراجع كامل — عيب BRANCH_NOT_SET اتصلح |
