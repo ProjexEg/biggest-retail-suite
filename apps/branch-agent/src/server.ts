@@ -1578,9 +1578,17 @@ app.post('/v1/shifts/close', async (req, res) => {
     openedBy: shift.cashier_name || null,
     closedBy: closedByName,
     cashTopUpsMinor: Number(topups.total),
-    // What left the drawer without a sale, so the paper can show it rather than only its effect on the total.
-    cashMovements: db.prepare(`select kind,amount_minor,reference_id,created_at from cash_movements
-      where kind in ('drop','payout','topup','expense') and (shift_id=? or (shift_id is null and created_at>=?)) order by created_at`).all(shift.id, shift.opened_at) });
+    // What left the drawer without a sale, so the paper can show it rather than only its effect on the total. The
+    // office's own expenses are in that list too: they are subtracted from the expected cash, and a printed report whose
+    // lines do not add up to its variance is a paper the cashier cannot defend at the end of the day.
+    cashMovements: [
+      ...(db.prepare(`select kind,amount_minor,reference_id,created_at from cash_movements
+        where kind in ('drop','payout','topup','expense') and (shift_id=? or (shift_id is null and created_at>=?)) order by created_at`).all(shift.id, shift.opened_at) as any[]),
+      ...(db.prepare(`select json_extract(payload,'$.id') reference_id, json_extract(payload,'$.amount_minor') amount_minor,
+          json_extract(payload,'$.created_at') created_at from cloud_rows where table_name='expenses'
+          and coalesce(json_extract(payload,'$.created_at'),'')>=?`).all(shift.opened_at) as any[])
+        .map((row) => ({ kind: 'expense', amount_minor: Number(row.amount_minor || 0), reference_id: row.reference_id, created_at: row.created_at })),
+    ].sort((left, right) => String(left.created_at || '').localeCompare(String(right.created_at || ''))) });
 });
 
 // --- Receiving stock at the branch ---------------------------------------------------------
