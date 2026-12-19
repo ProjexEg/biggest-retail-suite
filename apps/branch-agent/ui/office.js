@@ -195,7 +195,7 @@ window.OFFICE = (function () {
       const role = context.staff?.role || '';
       // Every role the program can be signed in as, in Arabic: 'branch' was in this map but the role is
       // branch_manager, so a branch manager read his own role in English. The rest were missing entirely.
-      const roleLabel = { super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch_manager: 'فرع', branch: 'فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين', server_operator: 'مسؤول السيرفر المحلي' }[role] || role;
+      const roleLabel = { super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch_manager: 'مدير فرع', branch: 'موظف فرع', stock_keeper: 'مسؤول مخزون', accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين', server_operator: 'مسؤول السيرفر المحلي' }[role] || role;
       $('userName').textContent = `${context.staff?.name || session?.staff?.displayName || ''}`;
       $('userBranch').textContent = `${context.branch?.name || '—'} · ${roleLabel}`;
       // The trial switch, on the screen and not only in the console: a till left open to every account is exactly the

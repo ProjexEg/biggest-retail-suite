@@ -587,7 +587,11 @@ async function refreshSummary(){try{const d=await request('/v1/summary');
     // One row per stuck movement: the document number as a chip, what it is, and the reason on its own line. Run
     // together in a paragraph they read as noise, and noise is what makes a real refusal look ignorable.
     if(Array.isArray(d.syncIssues)&&d.syncIssues.length){const box=$('syncIssues');const label={['sale.posted']:'فاتورة',['return.posted']:'مرتجع',['shift.closed']:'وردية',['cash.moved']:'حركة نقدية',['stock.received']:'استلام',['stock.counted']:'جرد',['sale.voided']:'إلغاء فاتورة',['supplier_return.posted']:'مرتجع مورد'};box.style.display='block';const n=d.syncIssues.length;box.innerHTML='<b>'+esc(n===1?'حركة واحدة لسه ما وصلتش للسيرفر':(n===2?'حركتين لسه ما وصلوش للسيرفر':(n+' حركات لسه ما وصلوش للسيرفر')))+' — البرنامج هيحاول تاني لوحده لما النت يرجع.</b><ul class="issue-list">'+d.syncIssues.map((x)=>`<li><span class="issue-chip">${esc(x.document||label[x.type]||'حركة')}</span><span class="issue-type">${esc(label[x.type]||'حركة')}</span></li>`).join('')+'</ul>'}else if(!d.quotaWarning){$('syncIssues').style.display='none'}
-    if(d.recovery&&!window.__recoveryShown){window.__recoveryShown=true;const bar=document.createElement('div');bar.id='recoveryBar';bar.innerHTML=`<span>${esc(d.recovery)}</span><button type="button" aria-label="إغلاق">×</button>`;document.body.appendChild(bar);bar.querySelector('button').onclick=()=>bar.remove()}// The warehouse account sees no money: not the day's takings, not the invoice count. The tiles are removed
+    if(d.recovery&&!window.__recoveryShown){window.__recoveryShown=true;const bar=document.createElement('div');bar.id='recoveryBar';bar.innerHTML=`<span>${esc(d.recovery)}</span><button type="button" aria-label="إخفاء التنبيه">إخفاء</button>`;document.body.appendChild(bar);bar.querySelector('button').onclick=()=>bar.remove()}
+    // A warning about work that was still waiting has to leave once that work has gone: a red bar that never clears
+    // teaches the cashier to ignore the one that matters.
+    if(document.getElementById('recoveryBar')&&!Number(d.blocked||0)&&!Number(d.pending||0))document.getElementById('recoveryBar').remove();
+    // The warehouse account sees no money: not the day's takings, not the invoice count. The tiles are removed
     // rather than zeroed - a zero is a number, and he asked for no number.
     const hidesMoney=window.__warehouseAccount===true;
     $('todaySales').closest('.metric').classList.toggle('hidden',hidesMoney);
@@ -597,7 +601,11 @@ async function refreshSummary(){try{const d=await request('/v1/summary');
     $('pendingCount').textContent=String(Number(d.pending));$('productCount').textContent=Number(d.products||0).toLocaleString('ar-EG');currentShift=d.shift;$('shiftBtn').textContent=currentShift?'إغلاق الوردية':'فتح الوردية';$('shiftBtn').classList.toggle('primary',!!currentShift);$('connection').innerHTML='<i class="dot"></i> الخدمة المحلية متصلة';const blocked=Number(d.blocked||0);// What this pill means, said plainly: whether anything of ours is still waiting to be sent. It is not a claim
     // about the copy of the office's data, and it used to read like one - «المزامنة محدثة» beside a screen whose
     // numbers came from an old copy was the program disagreeing with itself.
-    $('syncPill').innerHTML=blocked?`<i class="dot red"></i> ${blocked} حركة متوقفة عن الإرسال`:d.pending?`<i class="dot amber"></i> ${d.pending} مستنية تتبعت`:'<i class="dot"></i> مفيش حاجة مستنية تتبعت';if(blocked)message('فيه '+blocked+' حركة مش متزامنة من فترة — متأكدش إنها وصلت للسيرفر. راجع النت أو كلم الإدارة.','error');}catch(e){$('connection').innerHTML='<i class="dot red"></i> تعذر الاتصال';$('syncPill').innerHTML='<i class="dot red"></i> غير متاح'}}
+    $('syncPill').innerHTML=blocked?`<i class="dot red"></i> ${blocked} حركة متوقفة عن الإرسال`:d.pending?`<i class="dot amber"></i> ${d.pending} مستنية تتبعت`:'<i class="dot"></i> مفيش حاجة مستنية تتبعت';if(blocked)message('فيه '+blocked+' حركة مش متزامنة من فترة — متأكدش إنها وصلت للسيرفر. راجع النت أو كلم الإدارة.','error');}catch(e){// A till that simply has nobody signed in is not a till that cannot reach its own service: the summary is refused
+    // with SIGN_IN_REQUIRED, and saying «تعذر الاتصال» there sends the cashier to check cables and the network.
+    const signedOut=e&&e.code==='SIGN_IN_REQUIRED';
+    $('connection').innerHTML=signedOut?'<i class="dot amber"></i> مش مسجل دخول':'<i class="dot red"></i> تعذر الاتصال';
+    $('syncPill').innerHTML=signedOut?'<i class="dot"></i> سجّل الدخول عشان تشوف المزامنة':'<i class="dot red"></i> غير متاح'}}
 async function search(autoAdd){
   const text=normCode($('search').value);
   if(!text)return;
