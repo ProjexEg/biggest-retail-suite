@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 243 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 423.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 247 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 419.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -444,13 +444,13 @@
 | `supabase/migrations/0164_model_search_ranking.sql` | 58 | ✅ اتراجع كامل — أول نسخة من بحث الكتالوج المتسامح (pg_trgm + تشابه لكل كلمة) + فهرسين GIN على `lower(name)` و`lower(code)`. اتبدلت بـ0165 ثم 0166 |
 | `supabase/seed/testdata12-activity.sql` | 57 | ⬜ لسه |
 | `supabase/tests/30_catalog_orders.test.sql` | 57 | ⬜ لسه |
-| `supabase/migrations/0073_branch_reads_its_own_branch.sql` | 56 | ⬜ لسه |
+| `supabase/migrations/0073_branch_reads_its_own_branch.sql` | 56 | ✅ اتراجع كامل — تضييق ٤ سياسات على الفرع. على السكيما المبنية كلهم اتحدّثوا لـ`'branch'` بعد 0145 ✅ |
 | `supabase/migrations/0187_a_product_can_carry_an_offer.sql` | 56 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0045_branch_self_device_registration.sql` | 55 | ⬜ لسه |
 | `supabase/migrations/0163_super_admin_can_edit_its_own_row.sql` | 55 | ✅ اتراجع كامل — `set_role_permission`: السوبر أدمن بقى يقدر يعدّل صفه هو (كان مرفوض بـSUPER_ADMIN_IS_FIXED)، مع **أرضية** بتمنع إطفاء `settings.manage`/`staff.manage`/`roles.manage` من صفه؛ صف `admin` ماحدش يلمسه غير سوبر أدمن؛ غير السوبر أدمن لازم يعدّي `assert_grantable`؛ والصلاحية لازم تكون موجودة في كتالوج الشركة (`UNKNOWN_PERMISSION`)، وكل تغيير بيتكتب في `audit_logs` بالقيمة قبل وبعد. اتأكدت إنه آخر تعريف للدالة في الشجرة (مفيش إعادة تعريف في 0167+) |
 | `docs/DEPLOYMENT.md` | 54 | ⬜ لسه |
 | `supabase/migrations/0044_branch_never_sees_warehouse.sql` | 54 | ⬜ لسه |
-| `supabase/migrations/0071_return_keeps_stock_honest.sql` | 54 | ⬜ لسه |
+| `supabase/migrations/0071_return_keeps_stock_honest.sql` | 54 | ✅ اتراجع كامل — hold متستهلك بيرجع للمخزون، وhold نشط بيتلغى بس. الجسم الحي (من 0190) لسه فيه `came_back` و`released` ✅ |
 | `supabase/migrations/0236_the_delivery_counter_counts_its_own_documents.sql` | 54 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/00_supabase_stub.sql` | 54 | ⬜ لسه |
 | `supabase/migrations/0028_customer_duplicates.sql` | 53 | ⬜ لسه |
@@ -496,7 +496,7 @@
 | `supabase/migrations/0179_a_pending_request_is_not_a_grant.sql` | 42 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0201_a_request_names_the_source_a_send_names_the_destination.sql` | 42 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0004_sync_processing.sql` | 41 | ⬜ لسه |
-| `supabase/migrations/0070_return_online_order.sql` | 41 | ⬜ لسه |
+| `supabase/migrations/0070_return_online_order.sql` | 41 | ✅ اتراجع كامل — `return_online_order` (المرتجع بعد الشحن). اتصلح في 0071: كان بيرجّع كل hold كأنه خرج من الرف |
 | `supabase/migrations/0169_online_manager_moves_orders.sql` | 41 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0184_a_branch_reprints_only_its_own.sql` | 41 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0207_an_expense_can_be_voided.sql` | 41 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -517,7 +517,7 @@
 | `supabase/tests/69_branch_contact_details.test.sql` | 38 | ⬜ لسه |
 | `supabase/migrations/0040_branch_data_isolation.sql` | 37 | ⬜ لسه |
 | `supabase/migrations/0048_server_operator_no_pgcrypto.sql` | 37 | ⬜ لسه |
-| `supabase/migrations/0072_cashbox_balances_show_closed.sql` | 37 | ⬜ لسه |
+| `supabase/migrations/0072_cashbox_balances_show_closed.sql` | 37 | ✅ اتراجع كامل — `admin_cashbox_balances` بقت ترجّع الخزائن المقفولة كمان مع `cashbox_active`/`branch_active`. النسخة الحية (0145) لسه مفيهاش فلتر `active` في الـWHERE وبترجّع العلمين ✅ |
 | `supabase/migrations/0149_drop_training.sql` | 37 | ✅ اتراجع كامل — شيل `sales.training` وإعادة بناء `sales_unified` — سليمة |
 | `supabase/migrations/0191_an_account_cannot_promote_itself.sql` | 37 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0075_shift_records_expected_cash.sql` | 36 | ✅ اتراجع كامل — `close_cash_shift` بقى يخزّن `expected_cash_minor`. هنا كمان الفلتر على الجهاز (`s.device_id=sh.device_id`) — نفس عيب 0084 اللي **اتصلح في 0271** (الفرع كله) |
