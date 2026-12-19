@@ -1,4 +1,4 @@
--- 0240: the console reads the indexes it has.
+-- 0239: the console reads the indexes it has.
 --
 -- Every row-level policy called current_company_id(), current_app_role() or current_branch_id() directly. A stable
 -- function in a policy is not a constant to the planner: it cannot prove the call does not depend on the row, so a

@@ -1,4 +1,4 @@
--- 0243: the shop window asks the database for one page, not for the whole catalogue.
+-- 0242: the shop window asks the database for one page, not for the whole catalogue.
 --
 -- /v1/store/catalog used to read every published model with its variants, its images and every balance row in the
 -- company, then filter and page in JavaScript. That is 108 kB of JSON at 120 models before a single card is drawn, and

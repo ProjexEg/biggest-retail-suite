@@ -1,4 +1,4 @@
--- 0241: a child row asks about its own parent, instead of hashing the parent table.
+-- 0240: a child row asks about its own parent, instead of hashing the parent table.
 --
 -- The policies on the child tables were written as `parent_id in (select id from parent where company_id = ...)`. That
 -- subquery does not depend on the row being checked, so the planner answers it once by hashing every id the company

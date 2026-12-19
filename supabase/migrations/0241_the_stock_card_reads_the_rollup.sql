@@ -1,4 +1,4 @@
--- 0242: the stock card reads the rollup, and the customer list has the index it asks for.
+-- 0241: the stock card reads the rollup, and the customer list has the index it asks for.
 --
 -- admin_overview_stats read the stock card from inventory_balances, the view that re-adds the whole movement ledger on
 -- every call, and called setting_number() inside a count() filter, so the low-stock threshold was looked up once per
