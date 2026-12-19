@@ -59,6 +59,7 @@ window.OFFICE = (function () {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
+  const dayOnly = (v) => { if (!v) return '—'; const at = new Date(v); return Number.isNaN(at.getTime()) ? String(v).slice(0, 10) : at.toLocaleDateString('en-GB'); };
   const date = (v) => (v ? `\u2066${new Date(v).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}\u2069` : '—');
   const ago = (ms) => { if (ms === null || ms === undefined) return 'لم تُحدَّث بعد'; const m = Math.round(ms / 60000); if (m < 1) return 'دلوقتي'; if (m < 60) return `من ${m} دقيقة`; const h = Math.round(m / 60); return h < 24 ? `من ${h} ساعة` : `من ${Math.round(h / 24)} يوم`; };
 
@@ -268,7 +269,7 @@ window.OFFICE = (function () {
     const numbers = pageWindow(page, pages).map((n) => (n === '…'
       ? '<span class="pager-gap">…</span>'
       : `<button class="btn small${n === page ? ' primary' : ''}" data-page="${n}">${n}</button>`)).join('');
-    host.innerHTML = `<div class="pager-info">${total.toLocaleString('ar-EG')} نتيجة · صفحة ${page} من ${pages}</div>
+    host.innerHTML = `<div class="pager-info">${total.toLocaleString('en-US')} نتيجة · صفحة ${page} من ${pages}</div>
       <div class="pager-pages">
         <button class="btn small" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>السابق</button>
         ${numbers}
@@ -531,7 +532,7 @@ window.OFFICE = (function () {
         const at = new Date(row.created_at);
         return !Number.isNaN(at.getTime()) && at >= today && (!branchId || !row.branch_id || row.branch_id === branchId);
       }).length;
-      tile.textContent = count.toLocaleString('ar-EG');
+      tile.textContent = count.toLocaleString('en-US');
     } catch { tile.textContent = '—'; }
   }
 
@@ -1396,7 +1397,7 @@ window.OFFICE = (function () {
     veil.querySelector('#shiftSubmit').onclick = async () => {
       const note = veil.querySelector('#shiftNote').value.trim();
       const error = veil.querySelector('#shiftError');
-      if (needsReason && note.length < 5) { error.textContent = 'السبب مطلوب (٥ أحرف على الأقل).'; error.style.display = 'block'; return; }
+      if (needsReason && note.length < 5) { error.textContent = 'السبب مطلوب (5 أحرف على الأقل).'; error.style.display = 'block'; return; }
       try {
         if (review) await api(`/v1/cloud/shifts/${row.id}/review`, { method: 'POST', body: JSON.stringify({ note }) });
         else {
@@ -1613,7 +1614,7 @@ window.OFFICE = (function () {
         const rows = await api('/v1/cloud/expenses');
         cache.reportExpenses = (Array.isArray(rows) ? rows : rows.rows || []).filter((row) => inReportRange(row.spent_at || row.created_at));
         $('reportsMeta').textContent = `المصروفات · ${cache.reportExpenses.length} بند`;
-        renderPaged('reportsList', cache.reportExpenses, (row) => `<tr><td><span dir="ltr">${esc(String(row.spent_at || row.created_at || '').slice(0, 10))}</span></td><td>${esc(row.category || row.title || '—')}</td><td>${money(row.amount_minor)}</td><td>${esc(row.description || row.note || '')}</td></tr>`, '<tr><td colspan="4"><div class="empty"><b>لا مصروفات في الفترة دي</b><br>المصروفات تُقرأ من الموقع وتحتاج إنترنت.</div></td></tr>', () => loadReports().catch(() => {}));
+        renderPaged('reportsList', cache.reportExpenses, (row) => `<tr><td><span dir="ltr">${esc(dayOnly(row.spent_at || row.created_at))}</span></td><td>${esc(row.category || row.title || '—')}</td><td>${money(row.amount_minor)}</td><td>${esc(row.description || row.note || '')}</td></tr>`, '<tr><td colspan="4"><div class="empty"><b>لا مصروفات في الفترة دي</b><br>المصروفات تُقرأ من الموقع وتحتاج إنترنت.</div></td></tr>', () => loadReports().catch(() => {}));
       }
     } catch (error) { renderError('reports', error); }
   }
@@ -1703,7 +1704,7 @@ window.OFFICE = (function () {
     const permission = $('requestPermission').value;
     const reason = ($('requestReason').value || '').trim();
     if (!permission) return P.message('اختر الصلاحية المطلوبة.', 'error');
-    if (reason.length < 8) return P.message('اكتب سبب الطلب (٨ حروف على الأقل).', 'error');
+    if (reason.length < 8) return P.message('اكتب سبب الطلب (8 حروف على الأقل).', 'error');
     try {
       const result = await api('/v1/cloud/permission-requests', { method: 'POST', body: JSON.stringify({ permission, scope: $('requestScope').value, reason }) });
       $('requestReason').value = '';
@@ -1826,7 +1827,7 @@ window.OFFICE = (function () {
     const rows = [...table.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((cell) => cell.textContent.trim()));
     if (!rows.length) return P.message('التقرير فاضي — مفيش أسطر تتطبع.', 'error');
     const title = $('reportsTitle') ? $('reportsTitle').textContent.trim() : 'تقرير';
-    const summary = { title: title || 'تقرير', subtitle: context?.branch?.name || '', meta: [['الفرع', context?.branch?.name || '—'], ['وقت الطباعة', new Date().toLocaleString('ar-EG')]], columns, rows };
+    const summary = { title: title || 'تقرير', subtitle: context?.branch?.name || '', meta: [['الفرع', context?.branch?.name || '—'], ['وقت الطباعة', new Date().toLocaleString('en-GB')]], columns, rows };
     const result = await window.branchConfig.printDocument(window.PRINTS.report(summary, context?.company?.name), 'a4');
     if (!result?.ok) return P.message('تعذر إرسال التقرير للطابعة.', 'error');
     await recordPrint('report', `${title || 'تقرير'} · ${new Date().toISOString().slice(0, 16)}`, title || 'تقرير', { summary }, 'a4');

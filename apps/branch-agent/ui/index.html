@@ -36,7 +36,9 @@ button{cursor:pointer}
 .user-chip>span.avatar{width:28px;height:28px;border-radius:50%;background:#e6ede7;color:#345d45;display:grid;place-items:center;font-weight:700;font-size:12px}
 .user-chip b{font-size:12px;display:block;line-height:1.4}
 .user-chip small{font-size:12px;color:var(--muted);display:block}
-.mods{background:#fff;border-bottom:1px solid var(--line);padding:8px 16px;display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;align-items:center;position:sticky;top:70px;z-index:11;scrollbar-width:thin}
+.mods{background:#fff;border-bottom:1px solid var(--line);padding:8px 16px;display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;align-items:center;position:sticky;top:70px;z-index:11;scrollbar-width:thin;scroll-snap-type:x proximity}
+.mods>*{scroll-snap-align:start}
+@media (max-width:700px){.mods{mask-image:linear-gradient(to left,#000 calc(100% - 26px),transparent)}}
 .mod{border:1px solid transparent;background:transparent;border-radius:9px;padding:7px 9px;font-weight:600;color:#5d6b62;font-size:12px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:0 0 auto}
 .mod:hover{background:#f4f7f3;color:#2f4a3a}
 .mod.active{background:#eaf2eb;border-color:#cddccf;color:#1b563b;box-shadow:inset -2px 0 var(--sand)}
@@ -258,6 +260,107 @@ table.grid tr:last-child td{border-bottom:0}
 
     .sync-note{padding:8px 14px;background:#f6f8f5;border-bottom:1px solid #eef1ed;color:#5d665e;font-size:12.5px}
     .sync-note.warn{background:#fff7e6;color:#8a5a00}
+
+/* --- The till on a narrow screen -------------------------------------------------------
+   The header used to wrap into four rows on a 320px till (237px tall, always on the glass),
+   and the day's five tiles sat in a sideways strip that hid two of them. Both are one header
+   and one row of numbers: they stay whole, compact, and above the work. */
+.topbar{position:sticky}
+#moreBtn,#moreMenu{display:none}
+.more-menu{position:absolute;top:calc(100% - 6px);inset-inline-end:12px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 40px #17292026;padding:6px;z-index:40;min-width:172px}
+.more-menu.open{display:grid;gap:2px}
+.more-menu button{border:0;background:transparent;text-align:start;padding:10px;border-radius:8px;font:inherit;font-size:13px;color:var(--ink)}
+.more-menu button:hover,.more-menu button:focus-visible{background:#f2f6f2}
+@media (max-width:980px){
+  .topbar{min-height:0;padding:8px 12px;gap:8px}
+  .brand img{width:34px;height:34px;padding:3px;border-radius:10px}
+  .brand b{font-size:13px;letter-spacing:.3px}
+  .brand small{display:none}
+  .top-actions{gap:6px}
+  .top-actions .btn{padding:8px 10px}
+  .user-chip{padding:4px 8px 4px 4px}
+  .user-chip small{display:none}
+}
+@media (max-width:560px){
+  .btn.small{min-height:32px;padding:7px 10px;min-width:32px}
+  select{min-height:32px}
+  [id$="Reload"]{min-width:34px;min-height:32px}
+  .topbar{padding:7px 10px;row-gap:6px}
+  .top-actions{justify-content:space-between;gap:6px}
+  .more-label{display:none}
+  .user-chip b,.user-chip small{display:none}
+  .user-chip{padding:4px}
+  .user-chip>span.avatar{width:26px;height:26px}
+  .top-actions #stockBtn,.top-actions #cashBtn,.top-actions #printerBtn,.top-actions #settingsBtn,.top-actions #signOutBtn{display:none}
+  #moreBtn{display:inline-flex}
+  .pill{padding:7px;min-width:34px;justify-content:center}
+  .pill .pill-text{display:none}
+  .mods{padding:6px 10px}
+}
+/* The day's numbers: five tiles, all of them readable, never behind a sideways scroll. */
+@media (max-width:700px){
+  .summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;overflow:visible;padding-bottom:0}
+  .summary .metric{min-width:0;padding:9px 11px}
+  .summary .metric span{font-size:12px;line-height:1.4}
+  .summary .metric b{font-size:16px}
+}
+/* The lists: on a narrow till the column that carries the number stays, and the ones that
+   only repeat the branch or the colour step aside instead of pushing the number off the glass. */
+@media (max-width:980px){
+  #stockTable,#salesTable,#transfersTable,#printsTable,#returnsTable,#attendanceTable,#shiftsTable,#requestsTable,#purchasesTable{white-space:normal}
+  #stockTable th,#stockTable td,#salesTable th,#salesTable td,#transfersTable th,#transfersTable td,#printsTable th,#printsTable td,#returnsTable th,#returnsTable td,#attendanceTable th,#attendanceTable td,#shiftsTable th,#shiftsTable td,#requestsTable th,#requestsTable td,#purchasesTable th,#purchasesTable td{padding:8px 6px}
+  #stockTable th:nth-child(1),#stockTable td:nth-child(1),
+  #stockTable th:nth-child(4),#stockTable td:nth-child(4),
+  #stockTable th:nth-child(6),#stockTable td:nth-child(6),
+  #salesTable th:nth-child(2),#salesTable td:nth-child(2),
+  #salesTable th:nth-child(4),#salesTable td:nth-child(4),
+  #salesTable th:nth-child(6),#salesTable td:nth-child(6),
+  #salesTable th:nth-child(7),#salesTable td:nth-child(7),
+  #transfersTable th:nth-child(2),#transfersTable td:nth-child(2),
+  #transfersTable th:nth-child(5),#transfersTable td:nth-child(5),
+  #printsTable th:nth-child(3),#printsTable td:nth-child(3),
+  #printsTable th:nth-child(5),#printsTable td:nth-child(5),
+  #returnsTable th:nth-child(2),#returnsTable td:nth-child(2),
+  #returnsTable th:nth-child(3),#returnsTable td:nth-child(3),
+  #attendanceTable th:nth-child(2),#attendanceTable td:nth-child(2),
+  #attendanceTable th:nth-child(6),#attendanceTable td:nth-child(6),
+  #shiftsTable th:nth-child(2),#shiftsTable td:nth-child(2),
+  #shiftsTable th:nth-child(5),#shiftsTable td:nth-child(5),
+  #shiftsTable th:nth-child(7),#shiftsTable td:nth-child(7),
+  #requestsTable th:nth-child(2),#requestsTable td:nth-child(2),
+  #requestsTable th:nth-child(6),#requestsTable td:nth-child(6),
+  #purchasesTable th:nth-child(2),#purchasesTable td:nth-child(2){display:none}
+  #stockTable td:nth-child(3),#salesTable td:nth-child(3){max-width:120px}
+}
+@media (max-width:560px){
+  /* A transfer row carries up to four actions in a column the width of the narrowest cell. One per line, compact:
+     two per line put two labels inside 43px each and they wrote over each other. */
+  #transfersTable .row-actions{display:flex;flex-direction:column;gap:4px;align-items:stretch}
+  #transfersTable .row-actions .btn{width:100%;justify-content:center;padding:5px 4px;font-size:12px;white-space:nowrap;min-height:32px}
+}
+@media (max-width:400px){
+  #salesTable th,#salesTable td,#transfersTable th,#transfersTable td,#printsTable th,#printsTable td,#attendanceTable th,#attendanceTable td,#shiftsTable th,#shiftsTable td,#purchasesTable th,#purchasesTable td,#returnsTable th,#returnsTable td,#requestsTable th,#requestsTable td{padding:6px 3px;font-size:12px}
+  #salesTable td:nth-child(1),#transfersTable td:nth-child(1),#printsTable td:nth-child(2){max-width:94px;overflow-wrap:anywhere}
+  #salesTable .row-actions,#transfersTable .row-actions,#printsTable .row-actions{flex-wrap:wrap;gap:4px}
+  #salesTable .btn.small,#transfersTable .btn.small,#printsTable .btn.small{padding:5px 7px}
+  #shiftsTable td:nth-child(3),#shiftsTable td:nth-child(4){max-width:74px;white-space:normal;word-break:break-word}
+  #transfersTable th:nth-child(6),#transfersTable td:nth-child(6),
+  #shiftsTable th:nth-child(9),#shiftsTable td:nth-child(9),
+  #attendanceTable th:nth-child(5),#attendanceTable td:nth-child(5),
+  #shiftsTable th:nth-child(6),#shiftsTable td:nth-child(6){display:none}
+}
+/* An invoice on a narrow till: the pieces and what they cost, not the colour code beside them. */
+@media (max-width:560px){
+  #saleBody table th:nth-child(2),#saleBody table td:nth-child(2),
+  #saleBody table th:nth-child(3),#saleBody table td:nth-child(3),
+  #saleBody table th:nth-child(4),#saleBody table td:nth-child(4){display:none}
+  #saleBody table{white-space:normal}
+  #saleBody table td:nth-child(n+5){white-space:nowrap}
+  #saleBody table th,#saleBody table td{padding:7px 4px;font-size:12px}
+}
+@media (max-width:400px){
+  #saleBody table th:nth-child(7),#saleBody table td:nth-child(7){display:none}
+}
 </style>
 </head>
 <body>
@@ -274,7 +377,15 @@ table.grid tr:last-child td{border-bottom:0}
     <div class="user-chip" id="userChip"><span class="avatar" id="userAvatar">؟</span><div><b id="userName">غير مسجل</b><small id="userBranch">سجّل الدخول</small></div></div>
     <button class="btn ghost small" id="settingsBtn" title="إعدادات المسؤول">⚙ الإعدادات</button>
     <button class="btn ghost small" id="signOutBtn" title="تسجيل الخروج">خروج</button>
-  </div>
+    <button class="btn ghost small" id="moreBtn" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu"><span class="more-icon" aria-hidden="true">⋮</span><span class="more-label"> المزيد</span></button>
+    <div class="more-menu" id="moreMenu" role="menu" aria-label="أدوات إضافية" hidden>
+      <button type="button" role="menuitem" data-more="stockBtn">المخزون</button>
+      <button type="button" role="menuitem" data-more="cashBtn">حركة نقدية</button>
+      <button type="button" role="menuitem" data-more="printerBtn">الطابعة</button>
+      <button type="button" role="menuitem" data-more="settingsBtn">⚙ الإعدادات</button>
+      <button type="button" role="menuitem" data-more="signOutBtn">خروج</button>
+    </div>
+      </div>
 </header>
 <div class="notice hidden" id="trialModeBar" role="status" style="margin:8px 14px 0">وضع التجربة مفتوح: أي حساب نشط في الشركة يقدر يدخل برنامج الفرع. اقفله من إعدادات الأدمن بعد التجربة.</div>
 <nav class="mods" id="mods">
@@ -327,7 +438,7 @@ table.grid tr:last-child td{border-bottom:0}
             <div id="purchasingHint" class="notice" style="display:none"></div></div></div>
       </div>
       <div class="card"><div class="card-head"><h2>المستندات المسجلة</h2><small>التوريدات ومرتجعات المورد والجرد، من بيانات الموقع</small><button class="btn small" id="purchasesReload">تحديث</button></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>المستند</th><th>النوع</th><th>المورد أو سبب الجرد</th><th>القطع</th><th>التاريخ</th></tr></thead><tbody id="purchasesList"></tbody></table></div></div>
+        <div class="table-wrap"><table class="grid" id="purchasesTable"><thead><tr><th>المستند</th><th>النوع</th><th>المورد أو سبب الجرد</th><th>القطع</th><th>التاريخ</th></tr></thead><tbody id="purchasesList"></tbody></table></div></div>
     </section>
 
     <section id="stockView" class="hidden">
@@ -407,20 +518,20 @@ table.grid tr:last-child td{border-bottom:0}
           <label class="date-box">إلى <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="salesTo"/></label>
           <button class="btn" data-clear="sales">مسح</button>
         </div></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>رقم الفاتورة</th><th>الفرع</th><th>العميل</th><th>القطع</th><th>الإجمالي</th><th>المدفوع</th><th>الحالة</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody id="salesList"></tbody></table></div>
+        <div class="table-wrap"><table class="grid" id="salesTable"><thead><tr><th>رقم الفاتورة</th><th>الفرع</th><th>العميل</th><th>القطع</th><th>الإجمالي</th><th>المدفوع</th><th>الحالة</th><th>التاريخ</th><th>الإجراءات</th></tr></thead><tbody id="salesList"></tbody></table></div>
       </div>
       </div>
       <div id="salesPrintsPanel" class="hidden">
       <div class="card">
         <div class="card-head"><h2>سجل الطباعة</h2><small id="printsMeta">كل مستند اتطبع من الجهاز</small><button class="btn small" id="printsReload">تحديث</button></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>النوع</th><th>المستند</th><th>العنوان</th><th>التاريخ</th><th>اللي طبع</th><th>أول طباعة/نسخة</th><th>إعادة طباعة</th></tr></thead><tbody id="printsList"></tbody></table></div>
+        <div class="table-wrap"><table class="grid" id="printsTable"><thead><tr><th>النوع</th><th>المستند</th><th>العنوان</th><th>التاريخ</th><th>اللي طبع</th><th>أول طباعة/نسخة</th><th>إعادة طباعة</th></tr></thead><tbody id="printsList"></tbody></table></div>
       </div>
       </div>
     </section>
 
     <section id="returnsView" class="hidden">
       <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>تسجيل مرتجع من فاتورة هذا الجهاز</h2><small>لا يمكن إرجاع كمية أكبر من المبيع</small></div>
-        <div class="card-body"><div class="form"><label class="field"><span>رقم الفاتورة</span><input id="returnInvoiceNo" placeholder="اكتب رقم الفاتورة للبحث عنها" inputmode="text"/></label><div class="row-actions"><button class="btn small" id="returnLookup">ابحث عن الفاتورة</button></div><div id="returnLookupMsg" class="notice" style="display:none"></div><label class="field"><span>اختيار الفاتورة</span><select id="returnSale"></select></label><div id="returnLines" class="form"></div><div class="row-actions"><button class="btn small" id="returnAll">الكل</button></div><label class="field"><span>سبب المرتجع</span><input id="returnReason" value="استرجاع بناءً على طلب العميل"/></label><div id="returnShiftGate" class="notice" style="display:none"><b>الوردية غير مفتوحة لهذا اليوم.</b> لا يمكن تسجيل مرتجع قبل فتح وردية الفرع.<div class="row-actions"><button class="btn small primary" id="returnOpenShift">تحب تفتح الوردية؟</button></div></div><button class="btn primary" id="returnSave">تسجيل المرتجع وإعادة القطعة للمخزون</button><div id="returnExchange" class="notice" style="display:none"><span id="exchangeNote"></span><div class="row-actions"><button class="btn small primary" id="startExchange">فاتورة بديلة</button></div></div></div></div>
+        <div class="card-body"><div class="form"><label class="field"><span>رقم الفاتورة</span><input id="returnInvoiceNo" placeholder="اكتب رقم الفاتورة للبحث عنها" inputmode="text"/></label><div class="row-actions"><button class="btn small" id="returnLookup">ابحث عن الفاتورة</button></div><div id="returnLookupMsg" class="notice" style="display:none"></div><label class="field"><span>اختيار الفاتورة</span><select id="returnSale" aria-label="اختيار الفاتورة"></select></label><div id="returnLines" class="form"></div><div class="row-actions"><button class="btn small" id="returnAll">الكل</button></div><label class="field"><span>سبب المرتجع</span><input id="returnReason" value="استرجاع بناءً على طلب العميل"/></label><div id="returnShiftGate" class="notice" style="display:none"><b>الوردية غير مفتوحة لهذا اليوم.</b> لا يمكن تسجيل مرتجع قبل فتح وردية الفرع.<div class="row-actions"><button class="btn small primary" id="returnOpenShift">تحب تفتح الوردية؟</button></div></div><button class="btn primary" id="returnSave">تسجيل المرتجع وإعادة القطعة للمخزون</button><div id="returnExchange" class="notice" style="display:none"><span id="exchangeNote"></span><div class="row-actions"><button class="btn small primary" id="startExchange">فاتورة بديلة</button></div></div></div></div>
       </div>
       <div class="card"><div class="card-head"><h2>المرتجعات المسجلة</h2><small>كل مرتجعات الفرع</small><button class="btn small" id="returnsReload">تحديث</button></div>
         <div class="sync-note" id="returnsSyncNote" style="display:none"></div>
@@ -430,7 +541,7 @@ table.grid tr:last-child td{border-bottom:0}
           <label class="date-box">إلى <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="returnsTo"/></label>
           <button class="btn" data-clear="returns">مسح</button>
         </div></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>رقم المستند</th><th>الفرع</th><th>الفاتورة الأصلية</th><th>السبب</th><th>القطع</th><th>طباعة</th></tr></thead><tbody id="returnsList"></tbody></table></div>
+        <div class="table-wrap"><table class="grid" id="returnsTable"><thead><tr><th>رقم المستند</th><th>الفرع</th><th>الفاتورة الأصلية</th><th>السبب</th><th>القطع</th><th>طباعة</th></tr></thead><tbody id="returnsList"></tbody></table></div>
       </div>
     </section>
 
@@ -456,7 +567,7 @@ table.grid tr:last-child td{border-bottom:0}
           <label class="date-box">إلى <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="attendanceTo"/></label>
           <button class="btn" data-clear="attendance">مسح</button>
         </div></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>الموظف</th><th>الفرع</th><th>الحدث</th><th>النقاط</th><th>مصدر التسجيل</th><th>السبب</th><th>التاريخ</th></tr></thead><tbody id="attendanceList"></tbody></table></div>
+        <div class="table-wrap"><table class="grid" id="attendanceTable"><thead><tr><th>الموظف</th><th>الفرع</th><th>الحدث</th><th>النقاط</th><th>مصدر التسجيل</th><th>السبب</th><th>التاريخ</th></tr></thead><tbody id="attendanceList"></tbody></table></div>
       </div>
 
       <div class="card" style="margin-top:14px"><div class="card-head"><h2>الورديات</h2><small id="shiftsMeta">الوردية المفتوحة على هذا الجهاز تُغلق من هنا</small><div class="row-actions"><button class="btn small" id="shiftsReload">تحديث</button></div></div>
@@ -466,7 +577,7 @@ table.grid tr:last-child td{border-bottom:0}
           <label class="date-box">إلى <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="shiftsTo"/></label>
           <button class="btn" data-clear="shifts">مسح</button>
         </div></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>الكاشير</th><th>الفرع</th><th>الفتح</th><th>الإغلاق</th><th>رصيد البداية</th><th>المتوقع</th><th>الفعلي</th><th>الفرق</th><th>المراجعة</th></tr></thead><tbody id="shiftsList"></tbody></table></div>
+        <div class="table-wrap"><table class="grid" id="shiftsTable"><thead><tr><th>الكاشير</th><th>الفرع</th><th>الفتح</th><th>الإغلاق</th><th>رصيد البداية</th><th>المتوقع</th><th>الفعلي</th><th>الفرق</th><th>المراجعة</th></tr></thead><tbody id="shiftsList"></tbody></table></div>
       </div>
     </section>
 
@@ -477,12 +588,12 @@ table.grid tr:last-child td{border-bottom:0}
         <div class="card-body"><div class="form">
           <label class="field"><span>الصلاحية المطلوبة</span><select id="requestPermission"></select></label>
           <label class="field"><span>نطاق الصلاحية</span><select id="requestScope"><option value="company">الشركة</option><option value="branch">الفرع</option></select></label>
-          <label class="field"><span>السبب (مطلوب — ٨ حروف على الأقل)</span><input id="requestReason" placeholder="مثال: محتاج أراجع ورديات الكاشير الأسبوع ده"/></label>
+          <label class="field"><span>السبب (مطلوب — 8 حروف على الأقل)</span><input id="requestReason" placeholder="مثال: محتاج أراجع ورديات الكاشير الأسبوع ده"/></label>
           <button class="btn primary" id="requestSubmit">إرسال الطلب</button>
         </div></div>
       </div>
       <div class="card"><div class="card-head"><h2>طلباتي</h2><small id="requestsMeta">حالة كل طلب ورد الإدارة عليه</small><button class="btn small" id="requestsReload">تحديث</button></div>
-        <div class="table-wrap"><table class="grid"><thead><tr><th>الصلاحية</th><th>النطاق</th><th>السبب</th><th>الحالة</th><th>تاريخ الطلب</th><th>ينتهي</th></tr></thead><tbody id="requestsList"></tbody></table></div>
+        <div class="table-wrap"><table class="grid" id="requestsTable"><thead><tr><th>الصلاحية</th><th>النطاق</th><th>السبب</th><th>الحالة</th><th>تاريخ الطلب</th><th>ينتهي</th></tr></thead><tbody id="requestsList"></tbody></table></div>
       </div>
     </section>
 
@@ -513,10 +624,10 @@ table.grid tr:last-child td{border-bottom:0}
 <div class="form">
 <div class="notice" id="printerStatus"></div>
 <label class="field"><span>طريقة التوصيل</span><select id="printerTransport"><option value="windows">USB — طابور طباعة ويندوز</option><option value="network">شبكة — TCP 9100</option></select></label>
-<label class="field" id="queueRow"><span>الطابعة المثبتة على هذا الجهاز</span><select id="printerQueue"></select><small>تُقرأ من طوابير ويندوز على هذا الجهاز مباشرة.</small></label>
+<label class="field" id="queueRow"><span>الطابعة المثبتة على هذا الجهاز</span><select id="printerQueue" aria-label="الطابعة المثبتة على هذا الجهاز"></select><small>تُقرأ من طوابير ويندوز على هذا الجهاز مباشرة.</small></label>
 <div id="netRow" hidden><label class="field"><span>عنوان الطابعة (IP)</span><input id="printerHost" dir="ltr" placeholder="192.168.1.50"/></label><label class="field"><span>المنفذ</span><input id="printerPort" type="number" value="9100"/></label></div>
 <label class="field"><span>عرض الورق</span><select id="printerWidth"><option value="576">80 مم (576 نقطة)</option><option value="384">58 مم (384 نقطة)</option></select></label>
-<label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="printerCut"/> قص الورق تلقائيًا بعد كل إيصال</label>
+<label style="display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="printerCut" aria-label="قص الورق تلقائيًا بعد كل إيصال"/> قص الورق تلقائيًا بعد كل إيصال</label>
 <div class="dialog-actions"><button class="btn" data-close="printerDialog">إغلاق</button><button class="btn" id="printerTest">طباعة اختبار</button><button class="btn primary" id="printerSave">حفظ</button></div>
 </div></div></div>
 
@@ -572,7 +683,19 @@ let cart=[],customer=null,currentShift=null,history=[];let currentInvoice='';
 function makeInvoice(){return 'BG-'+new Date().toISOString().slice(2,10).replaceAll('-','')+'-'+Math.floor(10000+Math.random()*89999)}
 function setInvoice(){currentInvoice=makeInvoice();$('invoiceNo').textContent=currentInvoice}
 async function request(path,opts={}){if(!window.branchConfig?.request)throw new Error('واجهة الاتصال الآمن غير متاحة. أعد تشغيل برنامج الفرع.');const result=await window.branchConfig.request(path,{method:opts.method||'GET',body:opts.body||null});const data=result.data||{};if(!result.ok){const e=new Error(data.message||data.error||'تعذر تنفيذ العملية');e.code=data.error;e.status=result.status;throw e}return data}
-function message(text,type='ok'){const node=$('notice');node.innerHTML=`<div class="notice ${type==='error'?'error':''}">${esc(text)}</div>`;setTimeout(()=>{if(node.textContent===text)node.innerHTML=''},5200)}
+// A pill keeps its words on a wide till; on a narrow one it is the dot and the same words on hover/for a reader.
+function setPill(id,tone,text){const node=$(id);if(!node)return;node.setAttribute('aria-label',text);node.setAttribute('title',text);node.innerHTML='<i class="dot'+(tone?' '+tone:'')+'"></i><span class="pill-text"> '+esc(text)+'</span>'}
+function message(text,type='ok'){
+  // A program error is not a sentence for a cashier: the browser's own words («history.map is not a function») in
+  // English on the glass say nothing, and they hide the one thing he can do about it. The detail goes to the console
+  // for whoever reads it later; the screen gets a sentence he can act on.
+  let shown=String(text??'');
+  if(type==='error'&&!/[\u0600-\u06FF]/.test(shown)&&/(is not a function|is not defined|Cannot read|TypeError|ReferenceError|Failed to fetch|NetworkError|Unexpected token)/i.test(shown)){console.error('[ui]',shown);shown='حصل خطأ غير متوقع في البرنامج — اضغط تحديث الشاشة، ولو اتكرر ابعت صورة الشاشة للإدارة.'}
+  const node=$('notice');
+  // One screen can fail the same way several times in a row (a mirror, its staff list, its schedule). The same
+  // sentence repeated four times reads as four problems; it is one.
+  if(type==='error'&&node.textContent.trim()===shown)return;
+  node.innerHTML=`<div class="notice ${type==='error'?'error':''}">${esc(shown)}</div>`;setTimeout(()=>{if(node.textContent===shown)node.innerHTML=''},5200)}
 function openDialog(id){$(id).classList.add('open')}function closeDialog(id){$(id).classList.remove('open')}
 document.addEventListener('click',e=>{const close=e.target.dataset?.close;if(close)closeDialog(close)});
 
@@ -596,16 +719,16 @@ async function refreshSummary(){try{const d=await request('/v1/summary');
     const hidesMoney=window.__warehouseAccount===true;
     $('todaySales').closest('.metric').classList.toggle('hidden',hidesMoney);
     $('todayCount').closest('.metric').classList.toggle('hidden',hidesMoney);
-    $('todaySales').textContent=hidesMoney?'':fmt(d.today.total_minor);$('todayCount').textContent=hidesMoney?'':Number(d.today.invoices).toLocaleString('ar-EG');// One numeral system on the screen: Arabic-Indic digits next to Latin ones made the zero read as a speck, and a
+    $('todaySales').textContent=hidesMoney?'':fmt(d.today.total_minor);$('todayCount').textContent=hidesMoney?'':Number(d.today.invoices).toLocaleString('en-US');// One numeral system on the screen: Arabic-Indic digits next to Latin ones made the zero read as a speck, and a
     // number nobody can read at a glance is not a number.
-    $('pendingCount').textContent=String(Number(d.pending));$('productCount').textContent=Number(d.products||0).toLocaleString('ar-EG');currentShift=d.shift;$('shiftBtn').textContent=currentShift?'إغلاق الوردية':'فتح الوردية';$('shiftBtn').classList.toggle('primary',!!currentShift);$('connection').innerHTML='<i class="dot"></i> الخدمة المحلية متصلة';const blocked=Number(d.blocked||0);// What this pill means, said plainly: whether anything of ours is still waiting to be sent. It is not a claim
+    $('pendingCount').textContent=String(Number(d.pending));$('productCount').textContent=Number(d.products||0).toLocaleString('en-US');currentShift=d.shift;$('shiftBtn').textContent=currentShift?'إغلاق الوردية':'فتح الوردية';$('shiftBtn').classList.toggle('primary',!!currentShift);setPill('connection','','الخدمة المحلية متصلة');const blocked=Number(d.blocked||0);// What this pill means, said plainly: whether anything of ours is still waiting to be sent. It is not a claim
     // about the copy of the office's data, and it used to read like one - «المزامنة محدثة» beside a screen whose
     // numbers came from an old copy was the program disagreeing with itself.
-    $('syncPill').innerHTML=blocked?`<i class="dot red"></i> ${blocked} حركة متوقفة عن الإرسال`:d.pending?`<i class="dot amber"></i> ${d.pending} مستنية تتبعت`:'<i class="dot"></i> مفيش حاجة مستنية تتبعت';if(blocked)message('فيه '+blocked+' حركة مش متزامنة من فترة — متأكدش إنها وصلت للسيرفر. راجع النت أو كلم الإدارة.','error');}catch(e){// A till that simply has nobody signed in is not a till that cannot reach its own service: the summary is refused
+    setPill('syncPill',blocked?'red':d.pending?'amber':'',blocked?`${blocked} حركة متوقفة عن الإرسال`:d.pending?`${d.pending} مستنية تتبعت`:'مفيش حاجة مستنية تتبعت');if(blocked)message('فيه '+blocked+' حركة مش متزامنة من فترة — متأكدش إنها وصلت للسيرفر. راجع النت أو كلم الإدارة.','error');}catch(e){// A till that simply has nobody signed in is not a till that cannot reach its own service: the summary is refused
     // with SIGN_IN_REQUIRED, and saying «تعذر الاتصال» there sends the cashier to check cables and the network.
     const signedOut=e&&e.code==='SIGN_IN_REQUIRED';
-    $('connection').innerHTML=signedOut?'<i class="dot amber"></i> مش مسجل دخول':'<i class="dot red"></i> تعذر الاتصال';
-    $('syncPill').innerHTML=signedOut?'<i class="dot"></i> سجّل الدخول عشان تشوف المزامنة':'<i class="dot red"></i> غير متاح'}}
+    setPill('connection',signedOut?'amber':'red',signedOut?'مش مسجل دخول':'تعذر الاتصال');
+    setPill('syncPill',signedOut?'':'red',signedOut?'سجّل الدخول عشان تشوف المزامنة':'غير متاح')}}
 async function search(autoAdd){
   const text=normCode($('search').value);
   if(!text)return;
@@ -679,9 +802,13 @@ $('printerTransport').onchange=()=>{const w=$('printerTransport').value==='windo
 $('printerSave').onclick=async()=>{try{const body={transport:$('printerTransport').value,queue:$('printerQueue').value,host:$('printerHost').value,port:Number($('printerPort').value||9100),width:Number($('printerWidth').value||576),cut:$('printerCut').checked,drawer:false};await request('/v1/print/config',{method:'POST',body:JSON.stringify(body)});message('تم حفظ إعدادات الطابعة.');await loadPrinterOptions();}catch(e){message('تعذر حفظ الإعدادات: '+e.message,'error')}};
 $('printerTest').onclick=async()=>{try{const r=await request('/v1/print/test',{method:'POST',body:'{}'});message('تم إرسال صفحة اختبار إلى الطابعة ('+r.bytes+' بايت).')}catch(e){message('فشل اختبار الطباعة: '+e.message,'error')}};
 
-async function loadReturnOptions(){try{history=await request('/v1/sales?limit=60');$('returnSale').innerHTML=history.map(x=>`<option value="${x.id}">${esc(x.invoice_no)} · ${fmt(x.total_minor)}</option>`).join('')||'<option value="">لا توجد فواتير</option>';await renderReturnLines()}catch(e){message(e.message,'error')}}
+async function loadReturnOptions(){try{const rows=await request('/v1/sales?limit=60');history=Array.isArray(rows)?rows:[];$('returnSale').innerHTML=history.map(x=>`<option value="${x.id}">${esc(x.invoice_no)} · ${fmt(x.total_minor)}</option>`).join('')||'<option value="">لا توجد فواتير</option>';await renderReturnLines()}catch(e){message(e.message,'error')}}
 $('returnSale').onchange=()=>renderReturnLines();
-async function renderReturnLines(){const saleId=$('returnSale').value;if(!saleId){$('returnLines').innerHTML='';return}try{const sale=await request('/v1/sales/'+saleId+'/receipt');window.__returnSaleAt=sale.occurred_at||null;$('returnLines').innerHTML=sale.lines.map((x,i)=>`<label class="field"><span>${esc(x.name)} · ${esc(x.sku)} · ${esc(x.size)} · مباع: ${x.quantity}</span><input type="number" min="0" max="${x.quantity}" value="0" data-return-index="${i}"/></label>`).join('');window.__returnLines=sale.lines}catch(e){message(e.message,'error')}}
+async function renderReturnLines(){const saleId=$('returnSale').value;if(!saleId){$('returnLines').innerHTML='';return}try{const sale=await request('/v1/sales/'+saleId+'/receipt');
+    // A receipt without its lines is not a sale with nothing on it: the picker below would offer «الكل» over an
+    // empty list and the cashier would think the invoice had no pieces. Say the read failed, and say what to press.
+    if(!sale||!Array.isArray(sale.lines))throw new Error('تعذر قراءة أصناف الفاتورة دي من الجهاز — اضغط «ابحث عن الفاتورة» تاني.');
+    window.__returnSaleAt=sale.occurred_at||null;$('returnLines').innerHTML=sale.lines.map((x,i)=>`<label class="field"><span>${esc(x.name)} · ${esc(x.sku)} · ${esc(x.size)} · مباع: ${x.quantity}</span><input type="number" min="0" max="${x.quantity}" value="0" data-return-index="${i}"/></label>`).join('');window.__returnLines=sale.lines}catch(e){message(e.message,'error')}}
 $('returnLookup').onclick=async()=>{const want=String($('returnInvoiceNo').value||'').trim().toUpperCase();const box=$('returnLookupMsg');const say=(text,ok)=>{box.style.display='block';box.textContent=text;box.className='notice'+(ok?'':' error')};if(!want)return say('اكتب رقم الفاتورة الأول.',false);try{const list=await request('/v1/sales?limit=200');const hit=(list||[]).find(x=>String(x.invoice_no||'').toUpperCase()===want);if(!hit)return say('لا توجد فاتورة بهذا الرقم',false);if(![...$('returnSale').options].some(o=>o.value===hit.id)){const opt=document.createElement('option');opt.value=hit.id;opt.textContent=hit.invoice_no+' · '+fmt(hit.total_minor);$('returnSale').appendChild(opt)}$('returnSale').value=hit.id;await renderReturnLines();say('تم العثور على الفاتورة '+hit.invoice_no,true)}catch(e){say(e.message,false)}};
 // The office sets how long a sale stays returnable; the till asks the office's own setting instead of carrying a
 // number of its own. The database refuses an old return whatever the screen does - this is so the cashier is told
@@ -933,7 +1060,7 @@ window.openVoid=openVoid;
 $('voidSubmit').onclick=async()=>{
   if(!voidTarget)return;
   const reason=$('voidReason').value.trim();
-  if(reason.length<3){$('voidHint').style.display='block';$('voidHint').textContent='اكتب سبب الإلغاء الأول (٣ حروف على الأقل).';return}
+  if(reason.length<3){$('voidHint').style.display='block';$('voidHint').textContent='اكتب سبب الإلغاء الأول (3 حروف على الأقل).';return}
   try{
     const r=await request('/v1/sales/'+voidTarget.id+'/void',{method:'POST',body:JSON.stringify({reason})});
     message('تم إلغاء الفاتورة '+r.invoiceNo+' — البضاعة رجعت للمخزن والدرج اتصحح.');
@@ -1058,6 +1185,24 @@ window.POS={request,message,fmt,esc,availableUnits,openDialog,closeDialog,refres
   setMode('return');
 })();
 $('settingsBtn').onclick=()=>window.branchConfig.openSettings();
+// The narrow till's «المزيد»: the same five actions, one tap away instead of four wrapped rows.
+(() => {
+  const more = $('moreBtn'), menu = $('moreMenu');
+  if (!more || !menu) return;
+  const close = () => { menu.classList.remove('open'); menu.hidden = true; more.setAttribute('aria-expanded', 'false'); };
+  more.onclick = (event) => {
+    event.stopPropagation();
+    const open = !menu.classList.contains('open');
+    menu.classList.toggle('open', open);
+    menu.hidden = !open;
+    more.setAttribute('aria-expanded', String(open));
+  };
+  menu.querySelectorAll('[data-more]').forEach((item) => {
+    item.onclick = () => { const target = $(item.dataset.more); close(); if (target) target.click(); };
+  });
+  document.addEventListener('click', (event) => { if (!menu.contains(event.target) && event.target !== more) close(); });
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(); });
+})();
 </script>
 <script src="brand-logo.js"></script>
 <script src="invoice.js"></script>

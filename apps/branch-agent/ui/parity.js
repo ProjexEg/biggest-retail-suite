@@ -11,6 +11,9 @@ window.PARITY = (function () {
   const P = window.POS || {};
   const esc = P.esc || ((value) => String(value ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])));
   const money = (minor) => (P.fmt ? P.fmt(Number(minor || 0)) : (Number(minor || 0) / 100).toFixed(2) + ' ج.م');
+  // One date on every screen: dd/mm/yyyy, the way the invoices and the lists already read. A raw ISO day beside a
+  // dd/mm/yyyy day in the same program is the same day written two ways, and a person has to work out which is which.
+  const day = (value) => { if (!value) return '—'; const at = new Date(value); return Number.isNaN(at.getTime()) ? String(value).slice(0, 10) : at.toLocaleDateString('en-GB'); };
   const num = (value) => Number(value || 0);
   const go = (view) => { const button = document.querySelector(`[data-view="${view}"]`); if (button) button.click(); };
 
@@ -134,7 +137,10 @@ window.PARITY = (function () {
     const text = ($('modelsSearch')?.value || '').trim();
     try {
       const answer = await request(`/v1/catalog/models?page=${catalogue.page}${text ? '&q=' + encodeURIComponent(text) : ''}`);
-      catalogue.models = answer.models || [];
+      // An answer without a list is not an empty catalogue: saying «مفيش منتجات» over a broken answer tells the
+      // branch the shelf is empty when nobody asked it. Say the read failed, and keep the retry.
+      if (!answer || !Array.isArray(answer.models)) throw new Error('تعذر قراءة قائمة المنتجات من السيرفر — جرّب تحديث الصفحة.');
+      catalogue.models = answer.models;
       catalogue.hasMore = answer.hasMore === true;
       catalogue.cache = answer.cache || null;
       catalogue.note = '';
@@ -656,7 +662,7 @@ window.PARITY = (function () {
       ...(counts || []).map((row) => ({ kind: 'جرد', doc: row.document_no || row.id, supplier: row.reason || '—', pieces: row.pieces ?? '', at: row.counted_at || row.created_at })),
     ].filter((row) => row.doc).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
     // No silent cap at forty: the list pages like every other table, and the count says how many there are.
-    window.OFFICE.renderPaged('purchasesList', rows, (row) => `<tr><td><b class="code">${esc(String(row.doc).slice(0, 40))}</b></td><td>${esc(row.kind)}</td><td class="clamp">${esc(row.supplier)}</td><td class="num">${esc(String(row.pieces))}</td><td>${esc(String(row.at || '').slice(0, 10))}</td></tr>`, '<tr><td colspan="5"><div class="empty"><b>مفيش مستندات لسه</b>أول مستند تكتبه هنا هيظهر في الجدول ده.</div></td></tr>', () => loadPurchaseDocuments());
+    window.OFFICE.renderPaged('purchasesList', rows, (row) => `<tr><td><b class="code">${esc(String(row.doc).slice(0, 40))}</b></td><td>${esc(row.kind)}</td><td class="clamp">${esc(row.supplier)}</td><td class="num">${esc(String(row.pieces))}</td><td>${esc(day(row.at))}</td></tr>`, '<tr><td colspan="5"><div class="empty"><b>مفيش مستندات لسه</b>أول مستند تكتبه هنا هيظهر في الجدول ده.</div></td></tr>', () => loadPurchaseDocuments());
   }
 
   function wire() {

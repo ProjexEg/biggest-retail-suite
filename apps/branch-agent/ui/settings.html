@@ -4,10 +4,16 @@
 <style>
 body{margin:0;font-family:"Segoe UI",Tahoma,sans-serif;background:#f4f6f3;color:#1b2a21;font-size:14px}header{background:#14241b;color:#fff;padding:14px 20px}main{max-width:820px;margin:0 auto;padding:18px}
 .card{background:#fff;border:1px solid #e3e9e3;border-radius:14px;padding:18px;margin-bottom:14px}h3{margin:0 0 12px;font-size:15px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
-label{display:grid;gap:5px;font-weight:600;font-size:12px;color:#3d5246}label small{font-weight:400;color:#6a7c70}input{font:inherit;padding:9px 11px;border:1px solid #d3dcd5;border-radius:9px;width:100%;box-sizing:border-box}
+label{display:grid;gap:5px;font-weight:600;font-size:12px;color:#3d5246}label small{font-weight:400;color:#6a7c70}input,select{font:inherit;padding:9px 11px;border:1px solid #d3dcd5;border-radius:9px;width:100%;box-sizing:border-box;background:#fff;color:inherit;min-height:38px}
+label small{font-size:12px;line-height:1.5}
+/* A checkbox row: the box on the line of its title, the explanation under the title, never under the box. */
+label.check{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:start;font-weight:600}
+label.check>input{width:18px;height:18px;min-height:0;margin-top:3px}
+label.check>small{grid-column:2;font-weight:400;color:#6a7c70}
+.row button{flex:0 0 auto;white-space:nowrap}
 .row{display:flex;gap:8px}.row input{flex:1}button{font:inherit;border:1px solid #d3dcd5;background:#fff;border-radius:10px;padding:9px 16px;cursor:pointer}button.pri{background:#285b45;color:#fff;border-color:#285b45}
 .msg{padding:10px 14px;border-radius:10px;margin-bottom:12px;font-weight:600}.err{background:#fbe6e3;color:#b3392b}.ok{background:#e3f3e8;color:#23824a}.hide{display:none}
-.badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;vertical-align:middle;margin-inline-start:6px}
+.badge{font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;vertical-align:middle;margin-inline-start:6px}
 .badge.auto{background:#e6f0ea;color:#285b45}.badge.opt{background:#f1f2f0;color:#6a7c70}.badge.req{background:#fdf0e3;color:#a5601a}
 .note{font-size:12px;color:#6a7c70;margin:0 0 10px;line-height:1.6}
 .live{background:#f7faf7;border:1px solid #e3e9e3;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:13px}
@@ -26,7 +32,7 @@ details.adv{margin-top:12px}details.adv summary{cursor:pointer;font-weight:600;c
   <div class="live" id="liveIdentity">جارٍ القراءة…</div>
 </div>
 <div class="card"><h3>أماكن الحفظ</h3><div class="grid">
-<label style="display:flex;align-items:center;gap:8px;grid-column:1/-1"><input type="checkbox" name="allowDataDirChange" style="width:auto"> السماح بتغيير مكان حفظ البيانات على هذا الجهاز<small style="display:block;font-weight:400;color:#6a7c70">مقفول افتراضيًا. لما يتفتح بيظهر مكان الحفظ تحت، والبيانات الحالية تتنقل معاه زي ما هي من غير ما تتحمل تاني.</small></label>
+<label class="check" style="grid-column:1/-1"><input type="checkbox" name="allowDataDirChange"> <span>السماح بتغيير مكان حفظ البيانات على هذا الجهاز</span><small>مقفول افتراضيًا. لما يتفتح بيظهر مكان الحفظ تحت، والبيانات الحالية تتنقل معاه زي ما هي من غير ما تتحمل تاني.</small></label>
 <label id="dataDirRow" class="hide">مكان حفظ بيانات الفرع<div class="row"><input name="dataDir" dir="ltr"><button type="button" data-pick="dataDir">اختيار…</button></div><small>التغيير بيتم عند إعادة التشغيل: تُنسخ قاعدة البيانات والملفات للمكان الجديد، ومن غير ما تُحمَّل من السيرفر تاني.</small></label>
 <label>مكان النسخ الاحتياطية الثانوية<div class="row"><input name="backupDir" dir="ltr"><button type="button" data-pick="backupDir">اختيار…</button></div><small>يُفضَّل قرص آخر أو فلاش خارجي.</small></label>
 </div></div>
@@ -54,7 +60,7 @@ details.adv{margin-top:12px}details.adv summary{cursor:pointer;font-weight:600;c
 <label>عنوان الطابعة على الشبكة <span class="badge req">مطلوب لو شبكة</span><input name="printerHost" dir="ltr" placeholder="192.168.1.50"><small>تُطبع الإيصالات مباشرة على الطابعة عبر ESC/POS دون نافذة طباعة.</small></label>
 <label>منفذ الطابعة<input name="printerPort" type="number" min="1" max="65535"></label>
 <label>عرض ورق الطابعة<select name="printerWidth"><option value="576">80 مم (576 نقطة)</option><option value="384">58 مم (384 نقطة)</option></select></label>
-<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="printerCut" style="width:auto"> قص الورق تلقائيًا بعد كل إيصال</label>
+<label class="check"><input type="checkbox" name="printerCut"> <span>قص الورق تلقائيًا بعد كل إيصال</span></label>
 <label>طابعة الملصقات — اسم الطابور <span class="badge opt">اختياري</span><input name="labelPrinter" dir="ltr" placeholder="Zebra ZD220"><small>اسم الطابور كما يظهر في ويندوز ← الطابعات. لو مكتوب هنا، هو اللي يُستخدم مهما كان المختار في شاشة الملصقات — مفيد لو البرنامج مش قادر يقرأ قايمة الطابعات.</small></label>
   </div>
   <div class="row" style="margin-top:10px"><button type="button" id="testPrint">طباعة تجريبية</button><span class="note" style="margin:0">بتطبع سطر تجربة على الطابعة المحفوظة، وتقول لك لو الورق مقطوع أو الغطاء مفتوح.</span></div>
@@ -65,7 +71,7 @@ details.adv{margin-top:12px}details.adv summary{cursor:pointer;font-weight:600;c
 <label>رمز مسؤول جديد <span class="badge opt">اختياري</span><input name="newPin" type="password" autocomplete="new-password"><small>6 خانات فأكثر. سيبه فاضي لو مش عايز تغيّره.</small></label>
 </div></div>
 <div class="card"><h3>النسخ الاحتياطي (تصدير واستيراد)</h3>
-<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="allowBackupTools" style="width:auto"> السماح بتصدير واستيراد نسخة احتياطية على هذا الجهاز<small style="display:block;font-weight:400;color:#6a7c70">مقفول افتراضيًا. لما يتفتح بتظهر أزرار التصدير والاستيراد تحت.</small></label>
+<label class="check"><input type="checkbox" name="allowBackupTools"> <span>السماح بتصدير واستيراد نسخة احتياطية على هذا الجهاز</span><small>مقفول افتراضيًا. لما يتفتح بتظهر أزرار التصدير والاستيراد تحت.</small></label>
 <div id="backupCard" class="hide" style="margin-top:12px">
   <div class="row"><button type="button" id="backupExport">تصدير نسخة</button><button type="button" id="backupImport">استيراد نسخة</button></div>
   <p style="font-size:12px;color:#6a7c70;margin:10px 0 0">التصدير بيطلع ملف واحد فيه قاعدة بيانات الجهاز وإعداداته، باسم الفرع والنسخة والتاريخ. الاستيراد بيتحقق من الملف الأول، وبيرفض نسخة فرع تاني أو نسخة من إصدار أحدث، وبيسأل قبل ما يستبدل بيانات موجودة.</p>
