@@ -2,6 +2,7 @@
 import ReceiptDesignPanel from './receipt-design-panel';
 import dynamic from 'next/dynamic';
 
+import { transferOutcome, type TransferAction } from '@/lib/transfer-result';
 import { attendanceScope, scopeAttendancePeople } from '@/lib/attendance-scope';
 import { CatalogActionMessage, catalogRequest, validateCatalogImage } from "@/lib/catalog-requests";
 import { printDocument } from "@/lib/print-document";
@@ -235,6 +236,9 @@ function friendlyDbError(message: string): string {
     FORBIDDEN_BRANCH: 'الوردية دي بتاعة فرع تاني — مش من صلاحيتك.',
     CASHBOX_NOT_CONFIGURED: 'الفرع ده مالوش خزنة مفعّلة — كلم الأدمن قبل ما تسجّل مرتجع كاش.',
     INVALID_TRANSFER_STATE: 'حالة التحويل مش بتسمح بالخطوة دي — اعمل تحديث للصفحة.',
+    FORBIDDEN_NOT_SENDER: 'التحويل ده مش صادر من مكانك — الاعتماد والإرسال من ناحية المرسل بس.',
+    TRANSFER_MUST_BE_APPROVED_FIRST: 'التحويل لازم يتعتمد الأول قبل الإرسال.',
+    TRANSFER_NOT_IN_TRANSIT: 'التحويل مش في حالة تسمح بالخطوة دي — اعمل تحديث للصفحة.',
     INSUFFICIENT_STOCK: 'الرصيد مش كافي في المكان المرسل.',
     BRANCH_LOCATION_MISSING: 'فرعك مالوش مخزن متسجل — كلم الأدمن.',
     RATE_LIMITED: 'محاولات كتير في وقت قصير — استنى شوية وجرب تاني.',
@@ -472,6 +476,18 @@ export default function Dashboard(){
   const noticeTimeout=useRef<number|undefined>(undefined);
   const notify=useCallback((message:string)=>{window.clearTimeout(noticeTimeout.current);setSuccess(message);noticeTimeout.current=window.setTimeout(()=>setSuccess(''),4200);},[]);
   useEffect(()=>()=>window.clearTimeout(noticeTimeout.current),[]);
+  // A transfer action is reported from the row it leaves behind, not from the call coming back: «اعتماد» used to
+  // announce success while the transfer stayed a draft, because the call itself returned without an error.
+  async function transferAction(kind: TransferAction, id: string, call: () => Promise<any>, message: string) {
+    return runMutation(async () => {
+      const result = await call();
+      if (result?.error) return result;
+      const { data } = await db.from('transfers').select('status').eq('id', id).maybeSingle();
+      const outcome = transferOutcome(kind, data ?? null);
+      if (!outcome.ok) throw new Error(outcome.message);
+      return { data: null };
+    }, message);
+  }
   async function runMutation(action:()=>Promise<any>,message:string){setBusy(true);setError('');try{const result=await action();if(result?.error){
           const raw:any=result.error;
           const text=typeof raw==='string'?raw:(raw?.message||raw?.details||raw?.hint||JSON.stringify(raw));
@@ -651,14 +667,14 @@ export default function Dashboard(){
       {currentModule==='stock'&&<Stock table={<StockTable db={db} companyId={profile.company_id} locations={stockLocations} locationIds={branchLocationIds} ready={stockLocations.length>0} hideLocationFilter={branchScoped} refreshKey={version} role={profile.role}/>} rows={filtered} locations={ownLocations} variants={variants} form={adjustmentForm} setForm={setAdjustmentForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(()=>db.rpc('post_stock_adjustment',{p_location:adjustmentForm.location,p_reason:adjustmentForm.reason,p_lines:[{variantId:adjustmentForm.variant,quantityDelta:Number(adjustmentForm.quantityDelta)}]}),'تم ترحيل التسوية وتسجيل الأثر في دفتر المخزون.')} />}
       {(currentModule==='purchasing'||currentModule==='intake')&&<PurchasingPanel db={db} companyId={profile.company_id} initialTab={currentModule==='intake'?'intake':'receipts'} />}
       {currentModule==='transfers'&&<BranchAvailability db={db} myLocationId={homeLocationId} onPick={(fromLocationId,variantId)=>{setTransferForm({...transferForm,from:fromLocationId,to:homeLocationId||'',variant:variantId,quantity:'1'});setShowCreate(true)}} />}
-      {currentModule==='transfers'&&<Transfers tableFactory={(h)=><TransfersTable db={db} companyId={profile.company_id} refreshKey={version} canAct={['super_admin','admin','stock_keeper','branch'].includes(profile.role)} myLocationId={homeLocationId} onlineLocationIds={onlineLocationIds} companyWide={['super_admin','admin'].includes(profile.role)} me={profile.id} {...h}/>} rows={filtered} locations={visibleLocations} variants={variants} role={profile.role} myLocationId={homeLocationId} form={transferForm} setForm={setTransferForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onApprove={id=>runMutation(()=>db.rpc('approve_stock_transfer',{p_transfer:id}),'تم اعتماد التحويل بعد التحقق من الرصيد المتاح.')} onSave={()=>runMutation(async()=>{
+      {currentModule==='transfers'&&<Transfers tableFactory={(h)=><TransfersTable db={db} companyId={profile.company_id} refreshKey={version} canAct={['super_admin','admin','stock_keeper','branch'].includes(profile.role)} myLocationId={homeLocationId} onlineLocationIds={onlineLocationIds} companyWide={['super_admin','admin'].includes(profile.role)} me={profile.id} {...h}/>} rows={filtered} locations={visibleLocations} variants={variants} role={profile.role} myLocationId={homeLocationId} form={transferForm} setForm={setTransferForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onApprove={id=>transferAction('approve',id,()=>db.rpc('approve_stock_transfer',{p_transfer:id}),'تم اعتماد التحويل بعد التحقق من الرصيد المتاح.')} onSave={()=>runMutation(async()=>{
         const {data,error}=await db.rpc('create_stock_transfer',{p_from:transferForm.from,p_to:transferForm.to,p_lines:[{variantId:transferForm.variant,quantity:Number(transferForm.quantity)}]});
         if(error)throw error;
         // The draft is created, so the form starts clean: a retained item and quantity is what made a second press look
         // like a save that did nothing.
         setTransferForm({from:transferForm.from,to:'',variant:'',quantity:'1'});
         return data;
-      },'تم إنشاء التحويل كمسودة.')} onDispatch={id=>runMutation(()=>db.rpc('dispatch_stock_transfer',{p_transfer:id}),'تم إرسال التحويل وخصم الكمية من الموقع المرسل. اطبع إذن التحويل وسلّمه للمندوب.')} onReceive={row=>runMutation(()=>db.rpc('receive_stock_transfer',{p_transfer:row.id,p_lines:row.receiveLines||[]}),'تم تسجيل الاستلام وتحديث مخزون الموقع المستلم.')} onRefuse={(id,reason)=>runMutation(()=>db.rpc('refuse_stock_transfer',{p_transfer:id,p_reason:reason||null}),'تم رفض/إلغاء التحويل ولم تتحرك أي كمية.')} onDelete={id=>runMutation(()=>db.rpc('delete_stock_transfer',{p_transfer:id}),'تم حذف المسودة.')} />}
+      },'تم إنشاء التحويل كمسودة.')} onDispatch={id=>transferAction('dispatch',id,()=>db.rpc('dispatch_stock_transfer',{p_transfer:id}),'تم إرسال التحويل وخصم الكمية من الموقع المرسل. اطبع إذن التحويل وسلّمه للمندوب.')} onReceive={row=>transferAction('receive',row.id,()=>db.rpc('receive_stock_transfer',{p_transfer:row.id,p_lines:row.receiveLines||[]}),'تم تسجيل الاستلام وتحديث مخزون الموقع المستلم.')} onRefuse={(id,reason)=>transferAction('refuse',id,()=>db.rpc('refuse_stock_transfer',{p_transfer:id,p_reason:reason||null}),'تم رفض/إلغاء التحويل ولم تتحرك أي كمية.')} onDelete={id=>transferAction('delete',id,()=>db.rpc('delete_stock_transfer',{p_transfer:id}),'تم حذف المسودة.')} />}
       {currentModule==='sales'&&<SalesPanel db={db} companyId={profile.company_id} role={profile.role} branchId={profile.branch_id||null} onVoided={()=>setVersion(v=>v+1)}/>}
       {currentModule==='returns'&&<Returns table={<ReturnsTable db={db} refreshKey={version} role={profile.role}/>} rows={filtered} form={returnForm} setForm={setReturnForm} showCreate={showCreate} onOpen={()=>setShowCreate(true)} sales={rows} variants={variants} db={db} branchId={profile.branch_id||null} onClose={()=>{setShowCreate(false);returnDocNo.current='';setReturnForm(current=>({...current,docNo:''}))}} onSave={()=>runMutation(async()=>{const docNo=returnDocNo.current||(returnDocNo.current='RET-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,6).toUpperCase());const {data,error}=await db.rpc('post_sale_return',{p_sale:returnForm.saleId,p_document_no:docNo,p_reason:returnForm.reason,p_lines:Object.entries(returnForm.lines||{}).map(([variantId,quantity])=>({variantId,quantity:Number(quantity)})).filter((line)=>line.quantity>0)});if(error)throw error;return data},'تم تسجيل المرتجع وحركة المخزون العكسية.')} />}
       {currentModule==='orders'&&<OrdersPanel db={db} companyId={profile.company_id} role={profile.role}/>}

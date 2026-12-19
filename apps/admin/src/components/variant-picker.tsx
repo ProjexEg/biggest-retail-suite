@@ -63,6 +63,9 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
       .finally(() => { if (id === req.current) setLoading(false); });
   }, [open, debounced, ctx]);
   useEffect(() => { if (!value) setChosen(null); }, [value]);
+  // Closing the results leaves no search behind: the next attempt used to open on the previous code (a scanned
+  // barcode, a half-typed sku) and found nothing, which reads as «البحث مش شغال» rather than «الحقل فيه نص قديم».
+  useEffect(() => { if (!open) { setTerm(''); setRows([]); setMore(false); setError(''); } }, [open]);
   // A form can carry a chosen item from somewhere else - a transfer started from the availability card, or a dialog
   // reopened on the same selection. The id alone used to be printed in the field, which is not something a person can
   // read. The label is looked up once instead, and until it arrives the field says what it is doing.

@@ -4,7 +4,7 @@ import { scopedAttendanceFilters, attendanceScope, type AttendanceProfile } from
 import { heldBackBySafety, sellableOnline } from '@/lib/availability';
 import { permissionLabel, permissionInfo } from '@/lib/permission-labels';
 import { isOnlineBranch } from '@/lib/branches';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CollapsibleBox } from './collapsible';
 import {BusyButton} from './busy-button';
 import { Copy, Plus, Search, Users, X } from 'lucide-react';
@@ -1169,6 +1169,8 @@ const PC_ERRORS: Record<string, string> = {
   RETURN_EXCEEDS_DELIVERY: 'الكمية أكبر من المتبقي من هذا التوريد بعد المرتجعات السابقة.',
   FORBIDDEN: 'لا تملك صلاحية هذا الإجراء.',
   INVALID_DOCUMENT_KIND: 'تعذر توليد رقم المستند لهذا النوع. اكتب رقم المستند يدويًا ثم أعد المحاولة.',
+  STOCK_ENTERS_AT_THE_WAREHOUSE: 'إدخال البضائع بيتسجل في المخزن الرئيسي بس. الفرع بياخد بضاعته بتحويل من المخزن أو من فرع تاني.',
+  BRANCH_STOCK_INCREASE_IS_A_TRANSFER: 'مش ممكن تزوّد رصيد فرع بتسوية. الزيادة بتحصل بتحويل من المخزن الرئيسي أو من فرع تاني.',
 };
 const pcError = (e: any) => {
   const m = String(e?.message || e || '');
@@ -1198,6 +1200,12 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
   // and it is not a branch. The branch, when there is one, is read from that place in the database.
   const [d, setD] = useState({ place: '', doc: '', supplier: '', lines: [] as { variant: string; qty: string; cost: string }[] });
   const [r, setR] = useState({ branch: '', variant: '', qty: '', reason: '', doc: '', supplier: '', receiptDoc: '', onHand: null as number | null, deliveries: [] as { documentNo: string; remaining: number; supplierName: string | null }[] });
+  // The item's balance is read from the cloud after the choice, so the answer arrives a moment later. Writing it with
+  // the form as it was rendered at click time erased whatever the person picked in between (a branch chosen while the
+  // balance was loading came back as «اختر الفرع»), and the form then refused itself. The latest form is kept in a ref
+  // and every answer merges into the current one instead of replacing it.
+  const rRef = useRef(r);
+  rRef.current = r;
   const [c, setC] = useState({ branch: '', reason: '', lines: [] as { variant: string; counted: string; expected: number | null }[] });
 
   // U6: the screen opened on an empty tab while twenty documents sat in another one. On the first visit only, if the
@@ -1412,8 +1420,19 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
 
     {tab === 'returns' && <PcBox title="مرتجع للمورد" sub="الكمية محدودة برصيد الفرع، والسبب مطلوب. التكلفة تُؤخذ من متوسط التكلفة وقت الخروج.">
       <div className="form-grid stack-12">
-        {branchPick(r.branch, (v) => setR({ ...r, branch: v, onHand: null }))}
-        {variantPick(r.variant, async (v) => setR({ ...r, variant: v, onHand: await onHand(r.branch, v), receiptDoc: '', deliveries: await deliveriesFor(r.branch, v) }))}
+        {branchPick(r.branch, (v) => {
+          setR((cur) => ({ ...cur, branch: v, onHand: null, deliveries: [] }));
+          // The balance belongs to the branch, so a branch change re-reads it for the item already chosen.
+          const variant = rRef.current.variant;
+          if (!variant) return;
+          void onHand(v, variant).then((hand) => setR((cur) => (cur.branch === v && cur.variant === variant ? { ...cur, onHand: hand } : cur)));
+        })}
+        {variantPick(r.variant, (v) => {
+          const branch = rRef.current.branch;
+          setR((cur) => ({ ...cur, variant: v, onHand: null, receiptDoc: '', deliveries: [] }));
+          void Promise.all([onHand(branch, v), deliveriesFor(branch, v)]).then(([hand, dels]) =>
+            setR((cur) => (cur.variant === v ? { ...cur, onHand: hand, deliveries: dels } : cur)));
+        })}
         <label className="form-field"><span>التوريد المرتجع منه</span>
           <select value={r.receiptDoc} onChange={(e) => setR({ ...r, receiptDoc: e.target.value })}>
             <option value="">بدون ربط بتوريد</option>
@@ -1461,11 +1480,15 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
 
     {tab === 'intake' && <PcBox title="استلام بدون مورد" sub="بضاعة دخلت المخزن بلا مورد أو تكلفة: رقم المستند يتولّد تلقائيًا والحركة تُسجَّل في دفتر المخزون.">
       <div className="form-grid" style={{ display: 'grid', gap: 12 }}>
+        {/* Goods enter the company at a warehouse, never at a branch: the database refuses a branch by name
+            (STOCK_ENTERS_AT_THE_WAREHOUSE), so the list does not offer one and the form cannot be filled wrongly. */}
         <label className="form-field"><span>المخزن المستلم</span>
           <select value={i.location} onChange={(e) => setI({ ...i, location: e.target.value })} required>
             <option value="">اختر المخزن</option>
-            {allLocs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-          </select></label>
+            {allLocs.filter((l) => l.kind === 'main_warehouse' || l.kind === 'warehouse').map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+          {!allLocs.some((l) => l.kind === 'main_warehouse' || l.kind === 'warehouse') && <small className="muted">مفيش مخزن مسجل — سجّل مخزن رئيسي من الفروع الأول.</small>}
+        </label>
         {variantPick(i.variant, (v) => setI({ ...i, variant: v }))}
         <label className="form-field"><span>الكمية</span><input type="number" min={1} step={1} value={i.qty} onChange={(e) => setI({ ...i, qty: e.target.value })} /></label>
         <label className="form-field"><span>ملاحظات</span><input value={i.reason} onChange={(e) => setI({ ...i, reason: e.target.value })} placeholder="اختياري" /></label>
