@@ -95,7 +95,10 @@ export function normalizeProducts(data: unknown): Product[] {
     priceMinor: Number(item.priceMinor || 0),
     compareAtMinor: item.compareAtMinor == null ? undefined : Number(item.compareAtMinor),
     description: String(item.description || ''),
-    images: Array.isArray(item.images) ? item.images.filter((value: unknown) => typeof value === 'string' && /^https:\/\//i.test(value)) : [],
+    // A picture is either absolute (R2) or a path this site serves itself (/demo-media/...). The second kind used to be
+    // thrown away here, and a product with no picture left is dropped further down - so a shop whose pictures live in
+    // its own public folder showed an empty grid while the catalogue said it had 28 pieces.
+    images: Array.isArray(item.images) ? item.images.filter((value: unknown) => typeof value === 'string' && (/^https:\/\//i.test(value) || /^\/(?!\/)/.test(value))) : [],
     badge: typeof item.badge === 'string' ? item.badge : undefined,
     featured: Boolean(item.featured), isNewArrival: Boolean(item.isNewArrival),
     createdAt: typeof item.createdAt === 'string' ? item.createdAt : undefined,
