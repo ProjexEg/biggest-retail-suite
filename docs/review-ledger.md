@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 288 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 378.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 290 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 376.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -290,7 +290,7 @@
 | `docs/ORIGINAL-REQUIREMENTS.md` | 757 | ⬜ لسه |
 | `apps/server-agent/src/index.ts` | 739 | ⬜ لسه |
 | `supabase/migrations/0145_branch_role_swap.sql` | 733 | ✅ اتراجع كامل — تبديل `branch_manager` → `branch` في الصفوف و٢٣ دالة و٥ سياسات — اتأكدت بفرق token-by-token إن مفيش دالة رجّعت إصلاح قديم، لكن الهيدر بيقول «مفيش حاجة تانية اتغيّرت» وفيه دالتين زادوا فيهم ميزة (تحت)|
-| `supabase/migrations/0034_shifts_permissions_conflicts_indexes.sql` | 505 | ⬜ لسه |
+| `supabase/migrations/0034_shifts_permissions_conflicts_indexes.sql` | 505 | ✅ اتراجع كامل — (أ) `sync_conflicts`: البيع الأوفلاين **ما بيترفضش** أبدًا؛ نقص الحصة بيتحوّل تعارض (`quota_not_configured`/`quota_exceeded`) بإشعار للأدمن ومسؤول المخزون، مع `admin_sync_conflicts`/`resolve_sync_conflict` (صلاحية `sync.resolve_conflicts` + ملاحظة إلزامية + تدقيق)، وإعادة كتابة `process_branch_outbox` على القاعدة دي. (ب) `review_cash_shift` (مش بتراجع ورديتك، ومش وردية مفتوحة، ومرة واحدة، وملاحظة إلزامية لو فيه فرق) و`force_close_cash_shift` (النسخة الأولى: النقد داخل على مستوى الجهاز والمرتجعات على مستوى الفرع — اتجاوزتها 0271). (ج) مصفوفة صلاحيات الحضور/الورديات/المزامنة، و`decide_attendance_leave`/`decide_attendance_dispute`/`generate_attendance_absences`/`recalculate_attendance_period` (كلها حارس صلاحية + منع قرار على طلبك + قصّ فرع + ملاحظة/سبب + تدقيق، واحترام إغلاق الشهر). (د) `run_system_checks` (مخزون منخفض/نافد، أجهزة متوقفة 24 ساعة، نسخ فاشلة أو متأخرة 36 ساعة، طلبات معلقة ساعتين، حضور مفتوح 14 ساعة) و~30 فهرس + فهارس trigram للبحث بـILIKE. الحارس في `run_system_checks` قائمة أدوار (وقت الميجريشن) مش صلاحية — اتسجلت كملاحظة نمط. |
 | `supabase/migrations/0150_drop_training_from_functions.sql` | 467 | ✅ اتراجع كامل — خمس دالات: التلاتة المتجاوزين اتقارنوا بأجسامهم السابقة (فرق = شيل `training` بس)، والاتنين الحيّين اتقارنوا بأسلافهم — التفاصيل تحت|
 | `scripts/demo-complete.sql` | 426 | ⬜ لسه |
 | `supabase/migrations/0021_governance_roles_and_sensitive_actions.sql` | 408 | ⬜ لسه |
@@ -304,7 +304,7 @@
 | `supabase/migrations/0138_the_drawer_the_till_moved_is_the_drawer_the_office_books.sql` | 280 | ✅ اتراجع كامل — `cash.moved` بقى بيتسجل في الخزنة مرة واحدة، و`close_cash_shift` بقى يعد كل أنواع الحركة — الجسم الحالي من 0228 (0246 بتعمل revoke بس)|
 | `supabase/migrations/0113_a_void_is_real_state_on_the_cloud_side.sql` | 279 | ✅ اتراجع كامل — أربع دوال: `void_sale_core` (آخر نسخة 0244) و`void_sale` و`apply_sale_voided` (آخر نسخة هنا) و`process_branch_outbox`. الـdispatcher اتقارن توكن بتوكن مع 0114: التلات فروق بس هي اللي 0114 بتوصفها. **عيب مقيس: المرتجع النقدي للإلغاء بيتكتب في خزنة مش مفعّلة (تحت)** |
 | `supabase/migrations/0228_a_sale_that_outran_the_shelf_is_flagged.sql` | 279 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/migrations/0033_sync_resilience.sql` | 273 | ⬜ لسه |
+| `supabase/migrations/0033_sync_resilience.sql` | 273 | ✅ اتراجع كامل — `process_branch_outbox` (معالجة أحداث الفرع: `customer.upsert` بدمج الاسم الأحدث، `sale.posted` بمنع التكرار وربط العميل الكانوني وحصة الأوفلاين وحركة `sale` بالسالب وفحص تطابق الدفع، `return.posted` بفحص الكمية المرتجعة والحركة `return_in`، `attendance.recorded` باحتساب القاعدة من جدول المواعيد، `shift.opened`/`shift.closed`، وأي حدث تاني بيترمي)، وكل حدث جوّه `begin/exception` فحدث بايظ بيتحجر (`quarantined_at`+`error`) ومش بيوقف الطابور + إشعار `sync.event_failed`. و`admin_overview_stats` (اتقرأ كامل هنا، والنسخة الحية منه 0241 اتأكدت في دورة التجربة)، و`admin_failed_outbox` و`retry_quarantined_outbox` (بيطلقوا طابور الجهاز كله ويعالجوه بالترتيب، ومسجلين تدقيق). ملاحظة: `unit_price` في المرتجعات لسه بياخد أول سطر بيع للمتغير (`order by id limit 1`) لما الـpayload ما يبعتش `refundMinor` — اتصلحت في مسار 0271. |
 | `supabase/migrations/0009_branch_sync_and_inventory.sql` | 266 | ⬜ لسه |
 | `scripts/verify-release.mjs` | 261 | ⬜ لسه |
 | `supabase/migrations/0188_a_sale_keeps_its_discount.sql` | 254 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
