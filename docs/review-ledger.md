@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 210 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 456.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 213 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 453.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -381,7 +381,7 @@
 | `docs/OPERATIONS-AND-GUARDS.md` | 100 | ⬜ لسه |
 | `supabase/migrations/0039_notification_settings.sql` | 100 | ⬜ لسه |
 | `supabase/migrations/0153_housekeeping.sql` | 99 | ✅ اتراجع كامل — تنضيف آخر أثر للتدريب + دالة تقليم change_log (اتستبدلت في 0204/0219) — التفاصيل في الملاحظات تحت |
-| `supabase/migrations/0107_the_sales_and_profit_figures_read_the_unified_view.sql` | 98 | ⬜ لسه |
+| `supabase/migrations/0107_the_sales_and_profit_figures_read_the_unified_view.sql` | 200 | ✅ اتراجع كامل — `admin_overview_stats` آخر نسخة 0241 والجسم الحي بيقرا `sales_unified` و`return_lines` ✅. الربح بيستخدم خصم السطر (0221)، والنطاق بيتقفل على فرع المستخدم لغير الأدمن، والمخزون على المواقع المفعّلة بس. عائلة `sales_returns` مش موجودة في أي ميجريشن (مفيش `create table` ليها)، فمفيش عدّ ناقص للمرتجعات |
 | `supabase/migrations/0198_stock_documents_name_the_accounts_own_place.sql` | 98 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/ADMIN-SUPABASE-SETUP.md` | 97 | ⬜ لسه |
 | `scripts/verify-windows-upgrade.ps1` | 96 | ⬜ لسه |
@@ -412,7 +412,7 @@
 | `apps/server-agent/assets/installer-autostart.nsh` | 76 | ⬜ لسه |
 | `docs/KNOWN-LIMITS.md` | 76 | ⬜ لسه |
 | `supabase/tests/73_a_shipment_comes_back_whole.test.sql` | 74 | ⬜ لسه |
-| `supabase/migrations/0105_where_an_online_orders_money_goes.sql` | 73 | ⬜ لسه |
+| `supabase/migrations/0105_where_an_online_orders_money_goes.sql` | 110 | ✅ اتراجع كامل — `record_online_payment_movement` و`set_order_payment_status` + جدول `online_payment_settings`. **عيب اتصلح في 0271:** الحركة كانت بتتكتب في الخزنة اللي الإعداد بيسميها من غير فحص `active` (خزنة متوقفة = الدرج الشغال بيقرا ناقص). دلوقتي `CASHBOX_NOT_ACTIVE`، و`set_online_payment_destination` بترفض اختيار خزنة متوقفة. الحركة واحدة لكل طلب ولكل نوع (منع التكرار) ✅ |
 | `supabase/tests/62_role_matrix.test.sql` | 73 | ⬜ لسه |
 | `supabase/migrations/0206_one_receipt_design_for_every_branch.sql` | 72 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0166_code_queries_ignore_dashes_and_arabic_digits.sql` | 71 | ✅ اتراجع كامل — النسخة الحالية من `search_model_ids` (آخر تعريف في الشجرة). `ar_search_norm` بتوحّد الحروف العربية المتشابهة وبتقلب الأرقام العربية-الهندية لاتينية، و`ar_code_norm` بتشيل الشرطة والمسافات والـunderscore. لو الاستعلام شكله كود (`^[a-z]{1,4}[0-9]{1,6}$`) بيقارن الكود بالبادئة بس ومش بيلمس الأسماء، ولو اسم بيستخدم تشابه لكل كلمة (عتبة 0.42 للكلمة و0.35 للاسم كامل) وحد أقصى 200 نتيجة. SECURITY DEFINER بس مقيّدة بـ`current_company_id()` وممنوحة لـ`authenticated` بس (مسحوبة من anon) |
@@ -530,7 +530,7 @@
 | `scripts/create-demo-users.mjs` | 34 | ⬜ لسه |
 | `supabase/migrations/0020_biggest_unpublish_placeholder_policies.sql` | 34 | ⬜ لسه |
 | `supabase/migrations/0054_branch_role_absorbs_cashier_and_accountant.sql` | 34 | ⬜ لسه |
-| `supabase/migrations/0106_a_sale_is_one_thing_whether_rung_or_fulfilled.sql` | 34 | ⬜ لسه |
+| `supabase/migrations/0106_a_sale_is_one_thing_whether_rung_or_fulfilled.sql` | 34 | ✅ اتراجع كامل — الـviewين `sales_unified` و`sales_unified_lines`. الجسم الحي مختلف عن 0106 (ميجريشن بعدها شالت `training` بعد ما اتشال من `sales` في 0150، وضافت `branch_id` لطلبات الأونلاين). مفيش ازدواج: مفيش أي مسار بيكتب صف في `sales` لطلب أونلاين، فالاتنين مش بيتحسبوا مرتين |
 | `supabase/migrations/0115_a_retry_reopens_what_the_shop_refused.sql` | 34 | ✅ اتراجع كامل — منطق إعادة الفتح (`quarantined_at is null` + نفس الجهاز والفرع) عاش زي ما هو في 0118 اللي كمل عليه (زوّد بس `created_at`)، والاتنين `service_role` بس |
 | `supabase/migrations/0171_warehouse_ships_the_order.sql` | 34 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-SERVER-2.5.6.md` | 33 | ⬜ لسه |
