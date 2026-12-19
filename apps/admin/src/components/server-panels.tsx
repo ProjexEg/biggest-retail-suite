@@ -350,25 +350,39 @@ export function StockTable({ db, companyId, locations, locationIds, hideLocation
       // The stock screen has to find a row from what a person actually knows: the SKU, the barcode, the
       // product name, or the model code. PostgREST cannot OR across a two-level embed, so the matches are
       // resolved here and the table filters on the variant ids.
+      //
+      // Bounded on purpose. This used to read EVERY match and then ask for the variants of every matching model in
+      // batches of twenty-five - so a pasted term that matched the whole catalogue became dozens of requests one
+      // after another, and the field took half a minute to answer while typing a word took a second. The table shows
+      // twenty-five rows at a time; two hundred ids is more than anyone pages through, and it is three requests.
       const clean = foldArabic(term).replace(/[,()*]/g, ' ').trim();
       if (!clean) return [];
       const like = `%${clean}%`;
-      // Every match, not the first thousand: a search that silently stops at 1,000 hides rows that exist.
-      const [byCode, models] = await Promise.all([
-        fetchAllPages<any>((from, to) => db.from('variants').select('id').or(`sku.ilike.${like},barcode.ilike.${like}`).order('id').range(from, to)),
-        fetchAllPages<any>((from, to) => db.from('models').select('id').or(`name_normalized.ilike.${like},code.ilike.${like}`).order('id').range(from, to)),
-      ]);
-      const modelIds = models.map((m) => m.id);
-      const byModel: any[] = [];
-      // The id list goes in the URL, so the models are asked for in batches rather than one enormous filter.
-      for (let i = 0; i < modelIds.length; i += 25) {
-        const chunk = modelIds.slice(i, i + 25);
-        byModel.push(...await fetchAllPages<any>((from, to) => db.from('variants').select('id').in('model_id', chunk).order('id').range(from, to)));
+      const CAP = 200;
+      const readUpTo = async (make: (from: number, to: number) => any, cap: number): Promise<any[]> => {
+        const rows: any[] = [];
+        for (let from = 0; rows.length < cap; from += 100) {
+          const to = Math.min(from + 99, from + (cap - rows.length) - 1);
+          const { data, error } = await make(from, to);
+          if (error) throw new Error(error.message);
+          rows.push(...(data || []));
+          if (!data || data.length < to - from + 1) break;
+        }
+        return rows.slice(0, cap);
+      };
+      const byCode = await readUpTo((from, to) => db.from('variants').select('id').or(`sku.ilike.${like},barcode.ilike.${like}`).order('id').range(from, to), CAP);
+      const ids = new Set<string>(byCode.map((v: any) => v.id));
+      if (ids.size >= CAP) return [...ids];
+      // Only when the code did not already fill the page: a model name is a slower question (two levels), and it is
+      // asked once for the models that match, not once per batch of them.
+      const models = await readUpTo((from, to) => db.from('models').select('id').or(`name_normalized.ilike.${like},code.ilike.${like}`).order('id').range(from, to), 50);
+      const modelIds = models.map((m: any) => m.id);
+      if (modelIds.length) {
+        const { data, error } = await db.from('variants').select('id').in('model_id', modelIds).order('id').limit(CAP);
+        if (error) throw new Error(error.message);
+        for (const row of data || []) ids.add(String(row.id));
       }
-      const ids = new Set<string>();
-      for (const v of byCode) ids.add(v.id);
-      for (const v of byModel) ids.add(v.id);
-      return [...ids];
+      return [...ids].slice(0, CAP);
     }} searchIdColumn="variant_id" searchPlaceholder="ابحث بكود الصنف أو الباركود أو اسم الموديل…" defaultSort={{ column: 'on_hand', asc: false }} tieBreakers={['location_id', 'variant_id']} rowKey={(r) => `${r.location_id}:${r.variant_id}`} refreshKey={refreshKey} exportName="stock-balances" canExport={ADMIN_ROLES.includes(role) || role === 'stock_keeper' || role === 'branch'}
     emptyTitle="لا توجد أرصدة" emptyHint="تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون." rowClassName={(r) => Number(r.on_hand) <= 0 ? 'row-alert' : undefined}  ready={ready}/>;
 }

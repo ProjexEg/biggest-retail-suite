@@ -57,8 +57,17 @@ export function foldArabic(value: string): string {
   return stripped.replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627').replace(/\u0649/g, '\u064A').replace(/\u0629/g, '\u0647');
 }
 
+/**
+ * What actually goes to the server as a search term.
+ *
+ * A pasted cell can be a whole spreadsheet row - tabs, a name, a price, a note - and every one of those characters
+ * ends up in a query string. The term is folded, stripped of the characters that mean something to PostgREST, and
+ * cut at eighty characters: a search longer than that matches nothing a person meant, and it makes every request
+ * that carries it heavier for no answer.
+ */
+export const SEARCH_TERM_LIMIT = 80;
 export function safeSearch(value: string): string {
-  return foldArabic(value).replace(/[%,()*\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  return foldArabic(value).replace(/[%,()*\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, SEARCH_TERM_LIMIT);
 }
 
 export function pageWindow(current: number, total: number): (number | '…')[] {
