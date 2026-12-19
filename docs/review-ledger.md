@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 206 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 460.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 209 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 457.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -355,7 +355,7 @@
 | `supabase/migrations/0011_store_inventory_policy.sql` | 142 | ⬜ لسه |
 | `supabase/migrations/0007_store_orders_and_security.sql` | 141 | ⬜ لسه |
 | `supabase/migrations/0024_fix_create_store_order_ambiguity.sql` | 139 | ⬜ لسه |
-| `supabase/migrations/0110_a_supplier_return_names_the_supplier_it_went_back_to.sql` | 138 | ⬜ لسه |
+| `supabase/migrations/0110_a_supplier_return_names_the_supplier_it_went_back_to.sql` | 138 | ✅ اتراجع كامل — `console_post_supplier_return` (آخر نسخة هي دي: 0102 قبلها بالرقم) + عمود `supplier_name` + الـview. الجسم الحي فيه فعلاً `p_supplier` ووراثة مورد الإيصال و`coalesce(v_supplier, v_receipt_supplier)`، والـview الحي فيه `supplier_name` |
 | `supabase/migrations/0252_a_branch_holds_its_attendance_keys.sql` | 137 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `scripts/verify-autostart.ps1` | 131 | ⬜ لسه |
 | `supabase/tests/10_governance.test.sql` | 128 | ⬜ لسه |
@@ -476,7 +476,7 @@
 | `supabase/migrations/0128_a_print_cap_needs_a_print_counter.sql` | 47 | ✅ اتراجع كامل — `sale_prints` + `record_sale_print`، والكونسول بيحترم `allowed:false` — الجسم الحي من 0246 ببوابة أدوار/فروع|
 | `apps/server-agent/electron-builder.yml` | 46 | ⬜ لسه |
 | `supabase/migrations/0103_an_expense_carries_the_key_the_form_sent.sql` | 46 | ⬜ لسه |
-| `supabase/migrations/0109_a_delivery_without_a_document_number_gets_one.sql` | 46 | ⬜ لسه |
+| `supabase/migrations/0109_a_delivery_without_a_document_number_gets_one.sql` | 46 | ✅ اتراجع كامل — `next_document_no`؛ الجسم الحي (من 0266) لسه فيه `SUP` وبيتأكد من `supplier_returns.document_no` كمان (زوّدها ميجريشن بعد كده)، والصلاحية `service_role` بس. مفيش قيد unique على `supplier_returns.document_no` (فهرس عادي)، فالتصادم مش بيكسر حاجة |
 | `supabase/migrations/0126_the_attendance_thresholds_are_read.sql` | 46 | ✅ اتراجع كامل — حدّي الإنذار والتقرير بقوا مقروئين في تقرير الحضور (drop+create لأن أعمدة الإرجاع زادت) — سليمة|
 | `supabase/migrations/0220_any_account_can_sign_in_to_the_branch_program.sql` | 46 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0259_a_stock_count_belongs_to_its_branch.sql` | 46 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -570,7 +570,7 @@
 | `scripts/rebuild-native-for-electron.mjs` | 26 | ⬜ لسه |
 | `supabase/migrations/0035_role_scoped_rls_money_and_permissions.sql` | 26 | ⬜ لسه |
 | `supabase/migrations/0064_variant_price_in_change_log.sql` | 26 | ⬜ لسه |
-| `supabase/migrations/0111_a_stock_keeper_sees_their_own_branch.sql` | 26 | ⬜ لسه |
+| `supabase/migrations/0111_a_stock_keeper_sees_their_own_branch.sql` | 26 | ✅ اتراجع كامل — سياسة `sales` على الحية هي نفس شكل 0111 بالظبط؛ وسياسة `customers` اتوسّعت بعدها (stock_keeper/online_manager مع `online_orders`) وده مش تضييع لحاجة 0111، والإدخال ليه سياسة `customers_company_insert` مستقلة فمش مقفول |
 | `supabase/migrations/0175_the_warehouse_can_read_the_order_it_ships.sql` | 26 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0196_the_stock_keeper_can_see_the_online_pool.sql` | 26 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0214_a_draft_belongs_to_the_side_that_wrote_it.sql` | 26 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
