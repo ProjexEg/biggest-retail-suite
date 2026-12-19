@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 217 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 449.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 220 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 446.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -377,7 +377,7 @@
 | `apps/server-agent/src/auth.ts` | 102 | ⬜ لسه |
 | `supabase/migrations/0190_the_return_window_is_the_rows_rule.sql` | 102 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `scripts/csp-hashes.mjs` | 101 | ⬜ لسه |
-| `supabase/migrations/0098_a_return_names_the_delivery_it_came_from.sql` | 101 | ⬜ لسه |
+| `supabase/migrations/0098_a_return_names_the_delivery_it_came_from.sql` | 60 | ✅ اتراجع كامل — عمودَي `purchase_receipt_id`/`receipt_document_no` + فهرس + شرط «المرتجع على الإيصال» الصافي (`v_delivered - v_returned`). الجسم الحي (من 0110) لسه فيه الفحصين `VARIANT_NOT_IN_RECEIPT` و`RETURN_EXCEEDS_DELIVERY` بنفس الحساب الصافي ✅ |
 | `docs/OPERATIONS-AND-GUARDS.md` | 100 | ⬜ لسه |
 | `supabase/migrations/0039_notification_settings.sql` | 100 | ⬜ لسه |
 | `supabase/migrations/0153_housekeeping.sql` | 99 | ✅ اتراجع كامل — تنضيف آخر أثر للتدريب + دالة تقليم change_log (اتستبدلت في 0204/0219) — التفاصيل في الملاحظات تحت |
@@ -401,7 +401,7 @@
 | `supabase/tests/66_warehouse_receipt.test.sql` | 85 | ⬜ لسه |
 | `supabase/migrations/0013_first_admin_bootstrap.sql` | 84 | ⬜ لسه |
 | `supabase/migrations/0158_store_visit_insights.sql` | 84 | ✅ اتراجع كامل — أحداث زيارة المتجر (مجهولة الهوية، مش قراءات خام): الجدول مسحوب من الكل بما فيهم service_role. `record_store_visit_event` للـservice_role بس، وبتتحقق إن المنتج بتاع نفس الشركة ومنشور وإن المسار مطابق للـslug قبل ما تسجل. `store_visit_insights` للأدمن/السوبر أدمن بس، بفترات ١/٧/٣٠ يوم بس، وبتحسب حدود اليوم بتوقيت القاهرة مع سقف ٣٠ يوم |
-| `supabase/migrations/0100_a_rollup_of_on_hand_that_the_movements_keep.sql` | 82 | ⬜ لسه |
+| `supabase/migrations/0100_a_rollup_of_on_hand_that_the_movements_keep.sql` | 82 | ✅ اتراجع كامل — جدول `stock_rollup` + trigger `stock_movements_rollup` (insert/update/delete، وبيعالج نقل الحركة بين موقعين) + backfill + `stock_rollup_diff`. على الحية: الـtrigger موجود مرة واحدة، والسياسيتين (`stock_rollup_company` و`server_operator_denied`) موجودين. عيب التسريب في `stock_rollup_diff` اتصلح في 0271 |
 | `supabase/migrations/0117_a_return_cannot_be_rung_against_a_voided_invoice.sql` | 82 | ✅ اتراجع كامل — حارس الفاتورة الملغاة في `post_sale_return` — متجاوزة بـ0156 ثم 0235 ثم 0271|
 | `supabase/migrations/0120_a_return_whose_sale_has_not_arrived_is_held_by_its_invoice_number.sql` | 82 | ✅ اتراجع كامل — `post_unmatched_return` — الجسم الحي من 0246 وفيه فحص شركة/فرع؛ **ثغرة رقم المستند اتصلحت في 0271، والمسار كان ميّت بسبب trigger 0190 واتصلح برضه في 0271 (تحت)** |
 | `supabase/migrations/0161_seed_governance_active_roles.sql` | 81 | ✅ اتراجع كامل — `seed_company_governance` idempotent (كل الإدخالات `on conflict do nothing`): مصفوفة صلاحيات ٢٠ مفتاح لكل دور (بيتخطى الليبل القديم `branch_manager`)، و١٣ إجراء حساس بمستواه، و١١ إعداد افتراضي بحدوده، و١١ feature flag. بيشيل التلاتة بتوع الحضور (`leave_decide`/`dispute_decide`/`generate_absences`) اللي 0252 بتديهم لشركة موجودة، عشان الشركة الجديدة تاخد نفس المفاتيح |
@@ -440,7 +440,7 @@
 | `supabase/migrations/0005_customer_identity.sql` | 59 | ⬜ لسه |
 | `docs/CREATE-FIRST-SUPER-ADMIN.sql` | 58 | ⬜ لسه |
 | `supabase/migrations/0069_branch_scoped_stock_and_orders.sql` | 58 | ⬜ لسه |
-| `supabase/migrations/0099_the_console_speaks_the_till_word_for_a_missing_return_document.sql` | 58 | ⬜ لسه |
+| `supabase/migrations/0099_the_console_speaks_the_till_word_for_a_missing_return_document.sql` | 58 | ✅ اتراجع كامل — توحيد الكود على `INVALID_SUPPLIER_RETURN` مع سيب `INVALID_DOCUMENT_NUMBER` للحالة المشوّهة. الجسم الحي فيه الاتنين ✅ |
 | `supabase/migrations/0164_model_search_ranking.sql` | 58 | ✅ اتراجع كامل — أول نسخة من بحث الكتالوج المتسامح (pg_trgm + تشابه لكل كلمة) + فهرسين GIN على `lower(name)` و`lower(code)`. اتبدلت بـ0165 ثم 0166 |
 | `supabase/seed/testdata12-activity.sql` | 57 | ⬜ لسه |
 | `supabase/tests/30_catalog_orders.test.sql` | 57 | ⬜ لسه |
