@@ -1189,7 +1189,7 @@ app.get('/v1/store/catalog', async c => {
       // which the edge refused as "Request headers too large" and the store answered 503 INVENTORY_UNAVAILABLE.
       // The company and its store locations are a bounded filter; the variants this page needs are matched here.
       const wanted = new Set(variantIds);
-      const balances = await fetchAllRows<any>(() => db.from('inventory_balances')
+      const balances = await fetchAllRows<any>(() => db.from('stock_balances')
         .select('variant_id,location_id,available_quantity').eq('company_id', companyId)
         .in('location_id', locationIds));
       for (const balance of balances) {
@@ -1261,7 +1261,7 @@ app.get('/v1/store/catalog', async c => {
 
 // The bag and the checkout ask this before an order is written. The catalogue a page was built from comes through a
 // 15-second edge cache, so the quantity it shows can be seconds out of date by the time the customer presses confirm.
-// This answers from the same inventory_balances the catalogue reads - available_quantity, which already has live
+// This answers from the same stock_balances the catalogue reads - available_quantity, which already has live
 // reservations taken out, minus the policy's safety stock - uncached and for only the variants in the bag, so the
 // customer is told before the order is written rather than by a refusal afterwards.
 app.get('/v1/store/availability', async c => {
@@ -1291,7 +1291,7 @@ app.get('/v1/store/availability', async c => {
   if (locationsError) return c.json(jsonError('INVENTORY_LOCATIONS_UNAVAILABLE', 503, 'تعذر التحقق من مواقع المخزون.'), 503);
   locationIds = [...new Set((locations || []).map((location: any) => location.id))];
   if (!locationIds.length) return c.json(jsonError('INVENTORY_LOCATIONS_NOT_CONFIGURED', 503, 'لا توجد مواقع مخزون نشطة مرتبطة بسياسة المتجر.'), 503);
-  const { data: balances, error: balancesError } = await db.from('inventory_balances')
+  const { data: balances, error: balancesError } = await db.from('stock_balances')
     .select('variant_id,available_quantity').eq('company_id', companyId)
     .in('location_id', locationIds).in('variant_id', unique);
   if (balancesError) return c.json(jsonError('INVENTORY_UNAVAILABLE', 503, 'تعذر التحقق من المخزون.'), 503);

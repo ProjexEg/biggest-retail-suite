@@ -1156,7 +1156,7 @@ app.get('/v1/catalog/search', async (req, res) => {
   if (!session?.accessToken) return res.json([]);
   try {
     const locationId = await ownLocationId(session);
-    const select = `select=id,sku,size,color_name,barcode,price_minor,models!inner(id,code,name,base_price_minor,active),inventory_balances(location_id,on_hand,reserved)${locationId ? `&inventory_balances.location_id=eq.${q(locationId)}` : ''}&active=eq.true&models.active=eq.true&limit=40`;
+    const select = `select=id,sku,size,color_name,barcode,price_minor,models!inner(id,code,name,base_price_minor,active),stock_balances(location_id,on_hand,reserved)${locationId ? `&stock_balances.location_id=eq.${q(locationId)}` : ''}&active=eq.true&models.active=eq.true&limit=40`;
     const needle = q(text);
     // A scan matches the barcode or the SKU; typing a name needs the model. Two cheap queries beat one
     // clever one that PostgREST cannot combine across an embedded table.
@@ -1171,7 +1171,7 @@ app.get('/v1/catalog/search', async (req, res) => {
       rows = await rowsFor(`variants?${select}&models.or=(name.ilike.*${needle}*,code.ilike.*${needle}*)`);
     }
     res.json((rows || []).map((row: any) => {
-      const balance = (row.inventory_balances || []).find((b: any) => !locationId || b.location_id === locationId) || {};
+      const balance = (row.stock_balances || []).find((b: any) => !locationId || b.location_id === locationId) || {};
       const onHand = Number(balance.on_hand || 0);
       const reserved = Number(balance.reserved || 0);
       return {

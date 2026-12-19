@@ -42,7 +42,7 @@ export function balancesQuery(locationId: string, withSizePrice = true) {
   // No location means a company-wide account with no place of its own yet: read every location the account is
   // allowed to see rather than `location_id = ''`, which is no stock on any screen.
   const scope = locationId ? `&location_id=eq.${locationId}` : '';
-  return `inventory_balances?select=location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants(id,sku,size,color_name,barcode,${sizePrice}models(id,code,name,base_price_minor))${scope}&order=on_hand.asc&limit=2000`;
+  return `stock_balances?select=location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants(id,sku,size,color_name,barcode,${sizePrice}models(id,code,name,base_price_minor))${scope}&order=on_hand.asc&limit=2000`;
 }
 /** A website whose schema has no per-size price yet answers 400 on that column; the product price still works. */
 const missingSizePrice = (error: unknown) => /price_minor/i.test(error instanceof Error ? error.message : String(error));
@@ -126,7 +126,7 @@ export function store(table: MirrorTable, rows: any[]) {
     clear.run(table);
     rows.forEach((row, index) => {
       if (!row) return;
-      // inventory_balances has no id column: key it by location+variant so it still mirrors.
+      // stock_balances has no id column: key it by location+variant so it still mirrors.
       const key = row.id || (row.variant_id ? `${row.location_id || ''}|${row.variant_id}` : `row-${index}`);
       insert.run(table, String(key), JSON.stringify(row));
     });
