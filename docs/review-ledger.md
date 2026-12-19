@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 189 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 477.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 193 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 473.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -115,11 +115,15 @@
 
 ## قاعدة البيانات والميجريشنز والسكربتات
 
-370 ملف / 32,892 سطر — اتراجع كامل: 130 ميجريشن (0125–0270، القائمة تحت).
+370 ملف / 32,892 سطر — اتراجع كامل: 134 ميجريشن (0125–0270، القائمة تحت).
 
 | الملف | سطور | الحالة |
 |---|---:|---|
-**ميجريشنز اتراجعت كاملة (الأحدث الأول):** 0167، 0168، 0169، 0170 (الملفين)، 0171، 0172، 0173، 0174، 0175، 0176، 0177، 0178، 0179، 0182، 0183، 0184، 0185، 0186، 0187، 0188، 0189، 0190، 0191، 0192، 0193، 0194، 0195، 0196، 0197، 0198، 0199، 0200، 0201، 0202، 0203، 0204، 0205، 0206، 0207، 0208، 0209، 0210، 0211، 0212، 0213، 0214، 0215، 0216، 0217، 0218، 0219، 0220، 0221، 0222، 0223، 0224، 0225، 0226، 0227، 0228، 0229، 0230، 0231، 0232، 0233، 0234، 0235، 0236، 0239، 0240، 0241، 0244، 0247، 0248، 0249، 0250، 0251، 0252، 0253، 0254، 0255، 0256، 0257، 0258، 0259، 0260، وكمان 0125، 0129، 0130، 0132، 0133، 0134، 0138، 0135، 0136، 0137، 0139، 0140، 0141، 0142، 0143، 0144، 0145، 0146، 0147، 0148، 0149، 0150، 0151، 0152، 0153، 0154، 0155، 0156، 0270 — كلهم سليمين.
+**ميجريشنز اتراجعت كاملة (الأحدث الأول):** 0167، 0168، 0169، 0170 (الملفين)، 0171، 0172، 0173، 0174، 0175، 0176، 0177، 0178، 0179، 0182، 0183، 0184، 0185، 0186، 0187، 0188، 0189، 0190، 0191، 0192، 0193، 0194، 0195، 0196، 0197، 0198، 0199، 0200، 0201، 0202، 0203، 0204، 0205، 0206، 0207، 0208، 0209، 0210، 0211، 0212، 0213، 0214، 0215، 0216، 0217، 0218، 0219، 0220، 0221، 0222، 0223، 0224، 0225، 0226، 0227، 0228، 0229، 0230، 0231، 0232، 0233، 0234، 0235، 0236، 0239، 0240، 0241، 0244، 0247، 0248، 0249، 0250، 0251، 0252، 0253، 0254، 0255، 0256، 0257، 0258، 0259، 0260، وكمان 0125، 0126، 0127، 0128، 0131، 0129، 0130، 0132، 0133، 0134، 0138، 0135، 0136، 0137، 0139، 0140، 0141، 0142، 0143، 0144، 0145، 0146، 0147، 0148، 0149، 0150، 0151، 0152، 0153، 0154، 0155، 0156، 0270 — كلهم سليمين.
+
+- **0126 + 0127 (`admin_attendance_report` — 46 و49 سطر):** الحدّين (`attendance.warning_threshold` و`attendance.report_threshold`) بقوا بيتقرأوا في التقرير كعمودين `warning`/`escalate`، و`attendance.accumulation` بقى بيحدد بداية نافذة الأحداث (`date_trunc('year', f)` لما يكون `cumulative`، وإلا بداية الفترة). الاتنين بيعملوا `drop function` قبل الإنشاء لأن أعمدة الإرجاع زادت — وده بيسقّط الجرانتس، و0246 بترجّعها بعدها (`grant ... to authenticated`). سليمين.
+- **0128 (`a print cap needs a print counter` — 47 سطر):** `sale_prints` (RLS قراءة للشركة، والكتابة من الدالة بس) + `record_sale_print` اللي بيرفض بعد `returns.max_reprints` (0 = بلا سقف) وبيرجّع `{allowed, printed, limit, invoiceNo}`. **الكونسول بيحترم الرد فعلًا:** `printGuarded` في `server-panels.tsx` بيمنع الطباعة ويقول للمستخدم لو `allowed=false`، و`log_print`/`print_count` بيسجلوا الطبعة في سجل تاني (0183/0185) — والـ'receipt' اللي الكونسول بيبعته بقى مقبول بعد 0185 (قبلها كان بيترفض `INVALID_PRINT_KIND`). الجسم الحي لـ`record_sale_print` من 0246 وفيه بوابة أدوار/فروع.
+- **0131 (`a refund needs a shift to be open` — 300 سطر):** ضاف شرط الوردية على مسار المرتجع في السحابة (`post_sale_return`) وعلى مسار المرتجع الجاي من التل في `process_branch_outbox`. الاتنين اتجاوزوا بعدها: `post_sale_return` آخر جسم ليه في 0271، والـoutbox آخر جسم في 0228.
 
 - **✅ اتصلح في 0271 (كان مفتوح) — مفتاحين «ميّتين» كانوا بيرجعوا للسيدر بعد ما ميجريشنز شالتهم:** `attendance.auto_payroll_deduction` شالته **0125** («مفتاح لرواتب النظام ما بيعملهاش»)، و`store.reservation_minutes` شالتها **0129** («مفتاح تاني لنفس الحاجة أسوأ من مفيش»)، لكن `seed_company_governance` (الجسم الحالي في 0266) كان لسه بيكتب الاتنين ضمن الـ11 تعريف إعداد — فأي شركة جديدة أو أي تشغيل لـ`supabase/seed/demo.sql` كان بيرجّع المفتاحين على الشاشة، ومفيش أي كود بيقراهم (`settings-consumers.json` نفسه بيعلّم `store.reservation_minutes` بحالة `removed`). **الإصلاح في 0271:** السطرين اتشالوا من جسم السيدر، و`delete` للصفين لكل الشركات، وتيست `79_the_seeder_does_not_write_dead_switches` (٣ تأكيدات: الشركة الجديدة مش بتاخدهم، بتاخد التسعة التانيين، وإعادة السيدر مش بترجّعهم). **الدليل:** التيست بيفشل قبل 0271 وبينجح بعده، والرول‑باك بيرجّعه يفشل تاني.- **0125 (`the offline limit governs the quota` — 42 سطر):** `provision_branch_offline_quota` بقى يرفض كمية أكبر من `pos.offline_max_quantity` (`OFFLINE_LIMIT_EXCEEDED`)، ويقفل على (فرع، صنف) بـadvisory lock، ويرفض كمية أكبر من المتاح فعليًا بعد الحجوزات، ومدة صلاحية بين الآن و30 يوم. سليمة.
 - **0129 (6 سطور):** `delete from setting_definitions where key='store.reservation_minutes'` — القرار صح والمصدر المكرر (`inventory_policy.hold_mode`/`hold_minutes`) هو اللي `create_store_order` بيقراه فعلًا. بس الشيل ما اتمشّاش على السيدر (البند فوق).
@@ -279,7 +283,7 @@
 | `supabase/migrations/0022_attendance_administration.sql` | 311 | ⬜ لسه |
 | `apps/server-agent/src/lan.ts` | 306 | ⬜ لسه |
 | `supabase/migrations/0093_purchasing_suppliers_cost_and_counts.sql` | 306 | ⬜ لسه |
-| `supabase/migrations/0131_a_refund_needs_a_shift_to_be_open.sql` | 300 | ⬜ لسه |
+| `supabase/migrations/0131_a_refund_needs_a_shift_to_be_open.sql` | 300 | ✅ اتراجع كامل — شرط الوردية في `post_sale_return` ومسار المرتجع في الـoutbox — الدالتين اتجاوزوا بعدها (0271 / 0228)|
 | `supabase/migrations/0216_an_open_order_keeps_its_hold.sql` | 283 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0138_the_drawer_the_till_moved_is_the_drawer_the_office_books.sql` | 280 | ✅ اتراجع كامل — `cash.moved` بقى بيتسجل في الخزنة مرة واحدة، و`close_cash_shift` بقى يعد كل أنواع الحركة — الجسم الحالي من 0228 (0246 بتعمل revoke بس)|
 | `supabase/migrations/0113_a_void_is_real_state_on_the_cloud_side.sql` | 279 | ⬜ لسه |
@@ -445,7 +449,7 @@
 | `supabase/migrations/0152_returns_need_the_permission.sql` | 50 | ✅ اتراجع كامل — نسخة قديمة من `post_sale_return` على جداول `sales_returns` — مش الحية (0156) — التفاصيل تحت |
 | `docs/CHANGELOG-2.9.md` | 49 | ⬜ لسه |
 | `docs/SETTINGS-CATALOGUE.md` | 49 | ⬜ لسه |
-| `supabase/migrations/0127_the_attendance_accumulation_setting_is_read.sql` | 49 | ⬜ لسه |
+| `supabase/migrations/0127_the_attendance_accumulation_setting_is_read.sql` | 49 | ✅ اتراجع كامل — `attendance.accumulation` بقى بيحدد نافذة تجميع النقاط (شهري/سنوي) — سليمة|
 | `supabase/migrations/0133_online_orders_get_a_branch_shaped_home.sql` | 49 | ✅ اتراجع كامل — فرع `online` لكل شركة + `online_orders.branch_id` + trigger + إعادة بناء `sales_unified`|
 | `supabase/tests/64_sessions.test.sql` | 49 | ⬜ لسه |
 | `supabase/tests/68_branch_attendance_keys.test.sql` | 49 | ⬜ لسه |
@@ -453,11 +457,11 @@
 | `supabase/migrations/0185_everything_that_prints_can_print_again.sql` | 48 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0229_a_transfer_takes_the_offline_quota_with_it.sql` | 48 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0260_return_a_transfer_to_its_sender.sql` | 48 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/migrations/0128_a_print_cap_needs_a_print_counter.sql` | 47 | ⬜ لسه |
+| `supabase/migrations/0128_a_print_cap_needs_a_print_counter.sql` | 47 | ✅ اتراجع كامل — `sale_prints` + `record_sale_print`، والكونسول بيحترم `allowed:false` — الجسم الحي من 0246 ببوابة أدوار/فروع|
 | `apps/server-agent/electron-builder.yml` | 46 | ⬜ لسه |
 | `supabase/migrations/0103_an_expense_carries_the_key_the_form_sent.sql` | 46 | ⬜ لسه |
 | `supabase/migrations/0109_a_delivery_without_a_document_number_gets_one.sql` | 46 | ⬜ لسه |
-| `supabase/migrations/0126_the_attendance_thresholds_are_read.sql` | 46 | ⬜ لسه |
+| `supabase/migrations/0126_the_attendance_thresholds_are_read.sql` | 46 | ✅ اتراجع كامل — حدّي الإنذار والتقرير بقوا مقروئين في تقرير الحضور (drop+create لأن أعمدة الإرجاع زادت) — سليمة|
 | `supabase/migrations/0220_any_account_can_sign_in_to_the_branch_program.sql` | 46 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0259_a_stock_count_belongs_to_its_branch.sql` | 46 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/src/envelope.ts` | 45 | ⬜ لسه |
