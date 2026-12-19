@@ -951,3 +951,8 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
 .ov-chart-box svg text{font-size:12px}
 /* No console text below 12px: the toolbar counters and panel notes inherited a smaller step. */
 .admin-shell small,.admin-shell .subtle-note,.admin-shell .loading-line,.admin-shell .panel-note{font-size:12px!important;line-height:1.6}
+
+/* A refusal must be readable while the form that caused it is open. The dialog covers the screen's banner, so the
+   banner rises above the dialog instead of hiding behind it: a refused save that looked like a button doing nothing
+   was the same bug on the expenses form, the leave request and the return screen. */
+body.modal-open .admin-content>.notice.error{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:80;max-width:min(92vw,620px);margin:0;box-shadow:0 16px 44px #0f1b1440}

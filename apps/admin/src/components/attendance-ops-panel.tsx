@@ -144,10 +144,13 @@ export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: 
     })();
   }, [db, profile.id, profile.company_id, profile.role, profile.branch_id]);
 
-  const call = useCallback(async (ok: string, fn: () => Promise<any>) => {
+  // The refusal is reported twice on purpose: once in the panel's banner, and once to whoever asked, because a form
+  // inside a modal covers that banner. A leave request refused for an overlapping date used to look like a button
+  // that did nothing.
+  const call = useCallback(async (ok: string, fn: () => Promise<any>, onError?: (message: string) => void) => {
     setError(''); setFlash('');
     const res = await fn();
-    if (res?.error) { setError(msg(res.error.message)); return false; }
+    if (res?.error) { const message = msg(res.error.message); setError(message); onError?.(message); return false; }
     setFlash(ok); setRefresh((n) => n + 1); return res?.data ?? true;
   }, []);
 
@@ -171,13 +174,14 @@ export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: 
   );
 }
 
-type Call = (ok: string, fn: () => Promise<any>) => Promise<any>;
+type Call = (ok: string, fn: () => Promise<any>, onError?: (message: string) => void) => Promise<any>;
 
 /* ---------------------------------------------------------------- Leaves */
 function Leaves({ db, profile, employees, isManager, call, refresh }: { db: any; profile: Profile; employees: any[]; isManager: boolean; call: Call; refresh: number }) {
   const [show, setShow] = useState(false);
   const [decide, setDecide] = useState<{ row: any; approve: boolean } | null>(null);
   const [reason, setReason] = useState('');
+  const [issue, setIssue] = useState('');
   const [form, setForm] = useState({ employee: profile.id, kind: 'leave', from: todayIso(), to: todayIso(), start: '10:00', end: '12:00', reason: '' });
   const [bump, setBump] = useState(0);
   const base = scopedAttendanceFilters(profile);
@@ -195,7 +199,7 @@ function Leaves({ db, profile, employees, isManager, call, refresh }: { db: any;
   ];
   return (
     <>
-      <Panel title="الإجازات والأذونات" sub="الإجازة المعتمدة تُحتسب غيابًا بعذر بلا نقاط. الإذن المعتمد يُعفي التأخير أو الانصراف المبكر ضمن وقته فقط (للأحداث المسجلة بعد الاعتماد)." tools={<button type="button" className="primary-action compact" onClick={() => setShow(true)}><Plus size={15} /> طلب جديد</button>}>
+      <Panel title="الإجازات والأذونات" sub="الإجازة المعتمدة تُحتسب غيابًا بعذر بلا نقاط. الإذن المعتمد يُعفي التأخير أو الانصراف المبكر ضمن وقته فقط (للأحداث المسجلة بعد الاعتماد)." tools={<button type="button" className="primary-action compact" onClick={() => { setIssue(''); setShow(true); }}><Plus size={15} /> طلب جديد</button>}>
         <ServerTable db={db} table="attendance_leaves" select="id,employee_id,kind,date_from,date_to,start_time,end_time,status,reason,decision_reason,employee:profiles!attendance_leaves_employee_id_fkey(full_name)" base={base}
           columns={columns} filters={filters} defaultSort={{ column: 'date_from', asc: false }} refreshKey={refresh + bump} emptyTitle="لا توجد طلبات" emptyHint="أنشئ طلب إجازة أو إذن." />
       </Panel>
@@ -209,9 +213,11 @@ function Leaves({ db, profile, employees, isManager, call, refresh }: { db: any;
               <Field label="من الساعة"><input type="time" value={form.start} onChange={(e) => setForm((f) => ({ ...f, start: e.target.value }))} /></Field>
               <Field label="إلى الساعة"><input type="time" value={form.end} onChange={(e) => setForm((f) => ({ ...f, end: e.target.value }))} /></Field></>}
           </div>
-          <Field label="السبب"><input value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} /></Field>
+          <Field label="السبب"><input value={form.reason} aria-invalid={!!issue} onChange={(e) => { setIssue(''); setForm((f) => ({ ...f, reason: e.target.value })); }} /></Field>
+          {issue && <p className="inline-error" role="alert">{issue}</p>}
           <button type="button" className="primary-action" disabled={form.reason.trim().length < 3} onClick={async () => {
-            const ok = await call('تم إرسال الطلب.', () => db.rpc('request_attendance_leave', { p_employee: isManager ? form.employee : profile.id, p_kind: form.kind, p_from: form.from, p_to: form.kind === 'permission' ? form.from : form.to, p_start: form.kind === 'permission' ? form.start : null, p_end: form.kind === 'permission' ? form.end : null, p_reason: form.reason.trim() }));
+            setIssue('');
+            const ok = await call('تم إرسال الطلب.', () => db.rpc('request_attendance_leave', { p_employee: isManager ? form.employee : profile.id, p_kind: form.kind, p_from: form.from, p_to: form.kind === 'permission' ? form.from : form.to, p_start: form.kind === 'permission' ? form.start : null, p_end: form.kind === 'permission' ? form.end : null, p_reason: form.reason.trim() }), setIssue);
             if (ok) { setShow(false); setBump((n) => n + 1); }
           }}>إرسال الطلب</button>
         </Modal>
@@ -220,8 +226,10 @@ function Leaves({ db, profile, employees, isManager, call, refresh }: { db: any;
         <Modal title={decide.approve ? 'اعتماد الطلب' : 'رفض الطلب'} onClose={() => setDecide(null)}>
           <p className="form-hint">{dash(decide.row.employee?.full_name)} — {decide.row.reason}</p>
           <Field label={decide.approve ? 'ملاحظة' : 'سبب الرفض'}><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          {issue && <p className="inline-error" role="alert">{issue}</p>}
           <button type="button" className="primary-action" disabled={!decide.approve && reason.trim().length < 3} onClick={async () => {
-            const ok = await call(decide.approve ? 'تم اعتماد الطلب.' : 'تم رفض الطلب.', () => db.rpc('decide_attendance_leave', { p_id: decide.row.id, p_approve: decide.approve, p_reason: reason.trim() || null }));
+            setIssue('');
+            const ok = await call(decide.approve ? 'تم اعتماد الطلب.' : 'تم رفض الطلب.', () => db.rpc('decide_attendance_leave', { p_id: decide.row.id, p_approve: decide.approve, p_reason: reason.trim() || null }), setIssue);
             if (ok) { setDecide(null); setBump((n) => n + 1); }
           }}>تأكيد</button>
         </Modal>

@@ -2,7 +2,7 @@
 import { PERMISSION_GROUPS, groupedPermissions, permissionInfo, permissionLabel, PERMISSION_LABELS } from '@/lib/permission-labels';
 
 import { withoutOnlineBranch } from '@/lib/branches';
-import { Fragment, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { Fragment, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import {BusyButton} from './busy-button';
 import { TablePager, usePager } from './table-pager';
 import VariantPicker, { BusyContext } from './variant-picker';
@@ -45,7 +45,16 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   return <label className="form-field"><span>{label}</span>{children}</label>;
 }
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }; document.addEventListener('keydown', onKey); const previous = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = previous; }; }, [onClose]);
+  // onClose is usually an inline arrow, so it is a new function on every render. Keying the effect on it re-ran the
+  // scroll lock each time and each run remembered the lock it had just applied: after a dozen saves the console
+  // left body overflow at 'hidden' for good, and the page stopped scrolling with no way back. The ref keeps the
+  // effect tied to opening and closing, not to rendering.
+  const closeRef = useRef(onClose); closeRef.current = onClose;
+  useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); closeRef.current(); } }; document.addEventListener('keydown', onKey); const previous = document.body.style.overflow; document.body.style.overflow = 'hidden';
+    // A refusal is written to the screen's banner, which sits under this dialog: the person saw a form that did
+    // nothing instead of the reason. The class lifts that banner above any open dialog.
+    document.body.classList.add('modal-open');
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = previous; document.body.classList.remove('modal-open'); }; }, []);
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="form-modal" role="dialog" aria-modal="true" aria-label={title}><button type="button" className="modal-close" onClick={onClose} aria-label="إغلاق"><X size={18}/></button><span className="eyebrow">RECORD MANAGEMENT</span><h2>{title}</h2>{children}</div></div>;
 }
 const STATUS_NAMES: Record<string, string> = {
@@ -321,14 +330,16 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
   useEffect(() => {
     if (!showCreate || !db) return;
     const want = String((form as any).invoiceNo || '').trim();
-    if (want.length < 2) { setSuggestions([]); return; }
+    // Once a row is picked the number in the box is that invoice's own number, and a fresh search for it would put the
+    // list back under the cursor - a second click then lands on a different invoice and the choice changes by itself.
+    if (want.length < 2 || form.saleId) { setSuggestions([]); return; }
     let alive = true;
     const timer = setTimeout(async () => {
       const { data } = await db.from('sales').select('id,invoice_no,total_minor,paid_minor,occurred_at,customers(name)').ilike('invoice_no', `%${want}%`).order('occurred_at', { ascending: false }).limit(6);
       if (alive) setSuggestions(data || []);
     }, 220);
     return () => { alive = false; clearTimeout(timer); };
-  }, [showCreate, db, (form as any).invoiceNo]);
+  }, [showCreate, db, (form as any).invoiceNo, form.saleId]);
 
   useEffect(() => {
     if (!showCreate || !form.saleId) { setLines([]); return; }
@@ -456,6 +467,7 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
           : (pickedLines.length ? 'القطع المرتجعة ' + pickedLines.reduce((sum: number, line: any) => sum + line.qty, 0) + '، والاسترداد المتوقع ' + (refundMinor / 100).toFixed(2) : 'اختر الفاتورة ثم حدد كمية لكل صنف، أو اضغط «الكل» لإرجاع الفاتورة بالكامل.')}
       </p>
       {slow && <p className="inline-error" role="alert">{slow}</p>}
+      {blocked && <p className="form-hint" role="status">{!form.saleId ? 'اختر الفاتورة أولًا من القائمة تحت رقم الفاتورة.' : pickedLines.length === 0 ? 'حدّد كمية لصنف واحد على الأقل (أو اضغط «الكل»).' : over ? 'الكمية أكبر من المتبقي في الفاتورة.' : 'اكتب سبب المرتجع (٣ حروف على الأقل).'}</p>}
       <div className="model-row-actions">
         <button type="button" className="primary-action" disabled={blocked || saving} onClick={submit}>{saving ? 'جارٍ التسجيل…' : (mode === 'exchange' ? 'تسجيل المرتجع وطباعة الفاتورة البديلة' : 'تسجيل المرتجع')} <RefreshCw size={16}/></button>
         {mode === 'exchange' && <button type="button" className="secondary-action" disabled={!replacementLines.length} onClick={printReplacement}>طباعة الفاتورة البديلة</button>}
@@ -516,10 +528,10 @@ export function Attendance({ table, rows, employees, form, setForm, showCreate, 
 export type ExpenseForm = { branch: string; cashbox: string; category: string; amount: string; description: string };
 /** The one expense category list: the form only offers these, so reports never split a category again. */
 export const EXPENSE_CATEGORIES = ['إيجار', 'كهرباء', 'مياه', 'إنترنت واتصالات', 'صيانة', 'نظافة', 'مستلزمات تغليف', 'شحن وتوصيل', 'إعلانات', 'مرتبات إضافية', 'أخرى'];
-export function Finance({ table, rows, branches, cashboxes, form, setForm, showCreate, busy, onClose, onSave }: { table?: ReactNode; rows: any[]; branches: any[]; cashboxes: any[]; form: ExpenseForm; setForm: Setter<ExpenseForm>; showCreate: boolean; busy: boolean; onClose: () => void; onSave: () => void }) {
+export function Finance({ table, rows, branches, cashboxes, form, setForm, showCreate, issue, busy, onClose, onSave }: { table?: ReactNode; rows: any[]; branches: any[]; cashboxes: any[]; form: ExpenseForm; setForm: Setter<ExpenseForm>; showCreate: boolean; issue?: string; busy: boolean; onClose: () => void; onSave: () => void }) {
   const Tbl = (props: any) => (table ?? <Tbl {...props} />);
   return <><Panel title="المصروفات والخزائن" sub="سجل المصروفات التشغيلية وتأثيرها على الخزينة عند تحديدها"><Tbl headers={['الفرع','التصنيف','القيمة','البيان','التاريخ']} rows={rows.map((row) => [text(row.branches?.name), row.category, money(row.amount_minor), text(row.description), date(row.created_at)])}/></Panel>
-    {showCreate && <Modal title="تسجيل مصروف" onClose={onClose}><div className="form-grid"><Field label="الفرع"><SelectOptions options={branches.map((branch) => ({ id: branch.id, label: branch.name }))} value={form.branch} onChange={(branch) => setForm((current) => ({ ...current, branch }))} placeholder="بدون تحديد فرع"/></Field><Field label="الخزينة"><SelectOptions options={cashboxes.filter((box) => !form.branch || box.branch_id === form.branch).map((box) => ({ id: box.id, label: box.name }))} value={form.cashbox} onChange={(cashbox) => setForm((current) => ({ ...current, cashbox }))} placeholder="لا تخصم من خزينة"/></Field><Field label="التصنيف"><select value={form.category} onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}><option value="">اختر التصنيف</option>{EXPENSE_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}</select></Field><Field label="القيمة بالجنيه"><input type="number" min="0.01" step="0.01" value={form.amount} onChange={(event) => setForm((current) => ({ ...current, amount: event.target.value }))}/></Field><Field label="البيان"><textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}/></Field></div><p className="form-hint">{(Number(form.amount) <= 0 || !form.category.trim()) ? 'اختر التصنيف وأدخل قيمة أكبر من صفر، ثم سجّل المصروف.' : 'سيُخصم المبلغ من الخزينة المحددة إن اخترت واحدة.'}</p><BusyButton type="button" className="primary-action" busy={busy} busyLabel="جارٍ تسجيل المصروف…" disabled={Number(form.amount) <= 0 || !form.category.trim()} onClick={onSave}>تسجيل المصروف <Wallet size={16}/></BusyButton></Modal>}
+    {showCreate && <Modal title="تسجيل مصروف" onClose={onClose}><div className="form-grid"><Field label="الفرع"><SelectOptions options={branches.map((branch) => ({ id: branch.id, label: branch.name }))} value={form.branch} onChange={(branch) => setForm((current) => ({ ...current, branch }))} placeholder="بدون تحديد فرع"/></Field><Field label="الخزينة"><SelectOptions options={cashboxes.filter((box) => !form.branch || box.branch_id === form.branch).map((box) => ({ id: box.id, label: box.name }))} value={form.cashbox} onChange={(cashbox) => setForm((current) => ({ ...current, cashbox }))} placeholder="لا تخصم من خزينة"/></Field><Field label="التصنيف"><select value={form.category} onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}><option value="">اختر التصنيف</option>{EXPENSE_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}</select></Field><Field label="القيمة بالجنيه"><input type="number" min="0.01" step="0.01" value={form.amount} onChange={(event) => setForm((current) => ({ ...current, amount: event.target.value }))}/></Field><Field label="البيان"><textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}/></Field></div><p className="form-hint">{(Number(form.amount) <= 0 || !form.category.trim()) ? 'اختر التصنيف وأدخل قيمة أكبر من صفر، ثم سجّل المصروف.' : 'سيُخصم المبلغ من الخزينة المحددة إن اخترت واحدة.'}</p>{issue && <p className="inline-error" role="alert">{issue}</p>}<BusyButton type="button" className="primary-action" busy={busy} busyLabel="جارٍ تسجيل المصروف…" disabled={Number(form.amount) <= 0 || !form.category.trim()} onClick={onSave}>تسجيل المصروف <Wallet size={16}/></BusyButton></Modal>}
   </>;
 }
 

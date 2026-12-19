@@ -56,7 +56,9 @@ const errorText = (message: string) => {
   if (m.includes('ORDER_LINES_UNAVAILABLE')) return 'بعض الكميات لم تعد متوفرة. حدّث الطلب ثم اتفق مع العميل على بديل أو إلغاء الطلب.';
   if (hit) return hit[1];
   console.error('[admin] order action failed',m);
-  return 'لم يظهر تأكيد العملية. حدّث تفاصيل الطلب وتأكد من حالته قبل تكرار الإجراء.';
+  // The refusal the database actually sent, not only a sentence that hides it: twelve attempts that all failed looked
+  // identical because the reason was never on screen.
+  return `تعذر تنفيذ الإجراء. رد النظام: ${m || 'بلا رسالة'}. حدّث تفاصيل الطلب وراجع حالته قبل التكرار.`;
 };
 
 /** An Egyptian local number (01…) becomes 201…; anything already international is left alone. */
@@ -168,6 +170,9 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
       const res = await fn();
       if (res?.error) throw new Error(res.error.message);
       setOk(label); after?.(); await load(); onChanged();
+      // The confirmation is written at the top of the drawer while the buttons are at the bottom: without this the
+      // screen after a successful step looked the same as a screen where nothing happened.
+      bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e: any) {
       const msg = String(e?.message || e);
       setNeedsReserve(msg.includes('ORDER_RESERVATION_EXPIRED'));
@@ -197,7 +202,11 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   // list behind it, and Escape does nothing. This makes it a dialog in behaviour as well as in markup: focus moves in on
   // open, Tab cycles inside it, Escape closes it, and focus goes back to the row that opened it.
   const drawerRef = useRef<HTMLElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  // onClose is an inline arrow in the list, so keying the trap on it re-ran the whole effect on every parent render:
+  // focus jumped back to the drawer's first button after each action and the operator's next click landed elsewhere.
+  const closeRef = useRef(onClose); closeRef.current = onClose;
   useEffect(() => {
     returnFocusRef.current = document.activeElement as HTMLElement | null;
     const node = drawerRef.current;
@@ -205,7 +214,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
     const focusables = () => Array.from(node.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter((el) => el.offsetParent !== null);
     (focusables()[0] || node).focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
+      if (e.key === 'Escape') { e.stopPropagation(); closeRef.current(); return; }
       if (e.key !== 'Tab') return;
       const items = focusables();
       if (items.length === 0) { e.preventDefault(); return; }
@@ -219,7 +228,8 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
       document.removeEventListener('keydown', onKey, true);
       returnFocusRef.current?.focus?.();
     };
-  }, [onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="drawer-backdrop">
@@ -228,7 +238,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
         {loading && !order && <div className="loading-line"><span />جارٍ التحميل…</div>}
         {error && !order && <div className="notice error" role="alert">{error} <button type="button" className="secondary-action" disabled={loading} onClick={()=>void load()}>إعادة التحميل</button></div>}
         {order && (
-          <div className="drawer-body">
+          <div className="drawer-body" ref={bodyRef}>
             {error && <div className="inline-error" role="alert">{error} {error.includes('إعادة التحميل') && <button type="button" className="secondary-action" disabled={loading} onClick={()=>void load()}>إعادة التحميل</button>}</div>}
             {ok && <div className="notice success">{ok}</div>}
             {(needsReserve || holdEnded) && canMove && <button type="button" className="secondary-action" disabled={busy} onClick={() => run('أُعيد حجز المخزون', () => db.rpc('re_reserve_online_order', { p_order: id }), () => setNeedsReserve(false))}><RefreshCw size={14} /> إعادة حجز المخزون</button>}

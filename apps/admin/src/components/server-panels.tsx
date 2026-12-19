@@ -1265,15 +1265,19 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
   async function postDelivery() {
     reset();
     if (!d.branch) return setErr('اختر الفرع.');
-    if (!d.lines.length) return setErr('أضف سطرًا واحدًا على الأقل.');
+    // «إضافة سطر» leaves an empty row behind. It is not a line the clerk meant to send, so it is dropped instead of
+    // being reported as a missing item - a blank row blocking the whole delivery was the complaint, and the row a
+    // person half-filled is still refused with its own message below.
+    const lines = d.lines.filter((l) => l.variant || l.cost !== '' || (l.qty && l.qty !== '1'));
+    if (!lines.length) return setErr('أضف سطرًا واحدًا على الأقل.');
     // A blank cost is not zero: a delivery at 0 would rewrite the weighted cost from a field nobody filled in.
-    if (d.lines.some((l) => !l.variant)) return setErr('كل سطر يحتاج صنفًا.');
-    if (d.lines.some((l) => !l.qty || Number(l.qty) < 1)) return setErr('كل سطر يحتاج كمية 1 على الأقل.');
-    if (d.lines.some((l) => l.cost === '' || Number(l.cost) < 0)) return setErr('كل سطر يحتاج تكلفة وحدة. اكتب 0 صراحةً لو التوريد بلا تكلفة.');
+    if (lines.some((l) => !l.variant)) return setErr('كل سطر يحتاج صنفًا.');
+    if (lines.some((l) => !l.qty || Number(l.qty) < 1)) return setErr('كل سطر يحتاج كمية 1 على الأقل.');
+    if (lines.some((l) => l.cost === '' || Number(l.cost) < 0)) return setErr('كل سطر يحتاج تكلفة وحدة. اكتب 0 صراحةً لو التوريد بلا تكلفة.');
     setBusy(true);
     const res = await db.rpc('console_post_delivery', {
       p_branch: d.branch, p_document_no: d.doc || null, p_supplier: d.supplier || null, p_occurred_at: new Date().toISOString(),
-      p_lines: d.lines.map((l) => ({ variantId: l.variant, quantity: Number(l.qty), unitCostMinor: Math.round((Number(l.cost) || 0) * 100) })),
+      p_lines: lines.map((l) => ({ variantId: l.variant, quantity: Number(l.qty), unitCostMinor: Math.round((Number(l.cost) || 0) * 100) })),
       p_client_key: keys.d,
     });
     setBusy(false);
