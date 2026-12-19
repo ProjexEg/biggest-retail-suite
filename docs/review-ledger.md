@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 201 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 465.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 206 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 460.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -302,7 +302,7 @@
 | `supabase/migrations/0131_a_refund_needs_a_shift_to_be_open.sql` | 300 | ✅ اتراجع كامل — شرط الوردية في `post_sale_return` ومسار المرتجع في الـoutbox — الدالتين اتجاوزوا بعدها (0271 / 0228)|
 | `supabase/migrations/0216_an_open_order_keeps_its_hold.sql` | 283 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0138_the_drawer_the_till_moved_is_the_drawer_the_office_books.sql` | 280 | ✅ اتراجع كامل — `cash.moved` بقى بيتسجل في الخزنة مرة واحدة، و`close_cash_shift` بقى يعد كل أنواع الحركة — الجسم الحالي من 0228 (0246 بتعمل revoke بس)|
-| `supabase/migrations/0113_a_void_is_real_state_on_the_cloud_side.sql` | 279 | ⬜ لسه |
+| `supabase/migrations/0113_a_void_is_real_state_on_the_cloud_side.sql` | 279 | ✅ اتراجع كامل — أربع دوال: `void_sale_core` (آخر نسخة 0244) و`void_sale` و`apply_sale_voided` (آخر نسخة هنا) و`process_branch_outbox`. الـdispatcher اتقارن توكن بتوكن مع 0114: التلات فروق بس هي اللي 0114 بتوصفها. **عيب مقيس: المرتجع النقدي للإلغاء بيتكتب في خزنة مش مفعّلة (تحت)** |
 | `supabase/migrations/0228_a_sale_that_outran_the_shelf_is_flagged.sql` | 279 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0033_sync_resilience.sql` | 273 | ⬜ لسه |
 | `supabase/migrations/0009_branch_sync_and_inventory.sql` | 266 | ⬜ لسه |
@@ -316,7 +316,7 @@
 | `supabase/migrations/0213_a_transfer_action_belongs_to_the_side_that_owns_it.sql` | 220 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/ui/index.html` | 217 | ⬜ لسه |
 | `supabase/migrations/0271_a_return_is_one_document_hours_branch_and_paid_share.sql` | 212 | ✅ اتراجع كامل — **كتبته أنا في الدورة دي** (اتحاد 0156 + 0235): ساعات الفرع، ملكية الفرع، حساب الاسترداد بالسطر، التكرار، وخطأ صريح للوكيشن. وكمان فلتر الخزينة في `close_cash_shift` و`force_close_cash_shift` (بقى على الفرع مش الجهاز). رول‑باك `rollbacks/0271_rollback.sql` وتيستات `77` (١١ تأكيد) و`78` (٣) |
-| `supabase/migrations/0114_a_refund_needs_a_cashbox_to_land_in.sql` | 208 | ⬜ لسه |
+| `supabase/migrations/0114_a_refund_needs_a_cashbox_to_land_in.sql` | 208 | ✅ اتراجع كامل — اتقارن توكن بتوكن مع 0113 (بعد شيل الكومنتات): 171 سطر كود في الاتنين، والتلات فروق هي الموصوفة بالظبط (`link_unmatched_returns`، و`CASHBOX_NOT_CONFIGURED` بدل التخطي الصامت). الجسم ده لسه الأساس اللي 0228 بنى عليه و0268 عدّلت عليه بـ`replace` — واتأكدت من السكيما المبنية إن التلاتة موجودين. الصلاحية `service_role` بس |
 | `supabase/migrations/0122_the_dispatcher_links_a_held_return_when_its_sale_arrives.sql` | 203 | ✅ اتراجع كامل — إعادة تطبيق جسم 0114 عشان ترتيب التطبيق ما ياكلش حارس `CASHBOX_NOT_CONFIGURED` — متجاوزة بـ0228|
 | `supabase/migrations/0060_order_holds_until_confirmed_or_cancelled.sql` | 197 | ⬜ لسه |
 | `supabase/migrations/0162_replica_retention.sql` | 197 | ✅ اتراجع كامل — استبقاء سجل النسخة المتماثلة: الجدول بيتقلّم **تحت** أقدم موضع أكّدته فرع لسه حيّ. الأرضية = الأقل بين (أقدم صف جوّه نافذة السماح ٧ أيام) و(أقدم watermark لعميل متصل خلال ١٤ يوم)، فالhistory الحديث بيفضل حتى لو الكل متزامن. الفرع الساكت أكتر من ١٤ يوم بيتعلّم `requires_resnapshot` ومش بيمنع التقليم. فيه سقف حجم (٢ مليون صف) بيرفع الأرضية ويعلّم اللي تحتها. الحذف بدفعات ١٠ آلاف عشان ما يمسكش قفل طويل، والموضع اللي اتقلّم بيتسجل في `replica_retention.pruned_below_txid` بشكل رتيب (greatest). الجدولين والـ٤ دوال: RLS + سحب الصلاحيات من public/anon/authenticated/service_role (السيرفر بيدخل باتصال Postgres مباشر). pg_cron بيتسجل كل نص ساعة لو موجود، ومحاط بـexception فما بيفشّلش الميجريشن لو مش متاح. **اتأكدت إن 0246 اللي جاي بعدها بيسحب تنفيذ `replica_*` من authenticated كمان** فمفيش ارتداد للصلاحيات |
@@ -372,7 +372,7 @@
 | `supabase/migrations/0095_a_return_document_and_a_count_against_the_cloud_shelf.sql` | 112 | ⬜ لسه |
 | `supabase/migrations/0123_the_low_stock_threshold_is_read_by_the_dashboard.sql` | 112 | ✅ اتراجع كامل — `setting_number` (التعريف الوحيد، ولسه الحية) + الإحصاءات بقت تقرا `stock.low_threshold` — الإحصاءات متجاوزة بـ0241|
 | `docs/SCREEN-AUDIT-2.9.1.md` | 110 | ⬜ لسه |
-| `supabase/migrations/0116_the_tills_return_names_its_supplier.sql` | 108 | ⬜ لسه |
+| `supabase/migrations/0116_the_tills_return_names_its_supplier.sql` | 108 | ✅ اتراجع كامل — `apply_stock_supplier_returned` و`apply_stock_counted` آخر نسخة في الشجرة. المورد بيتجاب من `purchase_receipts` بنفس الفرع، وتأكدت إن التل بيبعت `receiptDocumentNo` و`supplierName`، وإنه بيبعت **حدث لكل سطر بـ`returnId` خاص بيه** — فمفتاح التكرار (فرع، return_id، صنف) مش بيبلع سطر تاني لنفس الصنف. الهيدر مكتوب فيه «0115» بالغلط (تجميل) |
 | `supabase/migrations/0142_a_return_is_a_permission_not_a_role_name.sql` | 106 | ✅ اتراجع كامل — `post_sale_return` بمفتاح `sales.return` بدل أسماء أدوار — دي القاعدة اللي 0156 بُني عليها و0235 ضيّعها (0271 رجّعتها) — التفاصيل تحت|
 | `apps/server-agent/src/auth.ts` | 102 | ⬜ لسه |
 | `supabase/migrations/0190_the_return_window_is_the_rows_rule.sql` | 102 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -531,7 +531,7 @@
 | `supabase/migrations/0020_biggest_unpublish_placeholder_policies.sql` | 34 | ⬜ لسه |
 | `supabase/migrations/0054_branch_role_absorbs_cashier_and_accountant.sql` | 34 | ⬜ لسه |
 | `supabase/migrations/0106_a_sale_is_one_thing_whether_rung_or_fulfilled.sql` | 34 | ⬜ لسه |
-| `supabase/migrations/0115_a_retry_reopens_what_the_shop_refused.sql` | 34 | ⬜ لسه |
+| `supabase/migrations/0115_a_retry_reopens_what_the_shop_refused.sql` | 34 | ✅ اتراجع كامل — منطق إعادة الفتح (`quarantined_at is null` + نفس الجهاز والفرع) عاش زي ما هو في 0118 اللي كمل عليه (زوّد بس `created_at`)، والاتنين `service_role` بس |
 | `supabase/migrations/0171_warehouse_ships_the_order.sql` | 34 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-SERVER-2.5.6.md` | 33 | ⬜ لسه |
 | `supabase/migrations/0067_relabel_lapsed_holds.sql` | 33 | ⬜ لسه |
@@ -606,7 +606,7 @@
 | `supabase/migrations/0182_a_grant_can_be_ended_before_its_clock.sql` | 19 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0256_the_shift_guard_sees_every_branch.sql` | 19 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/08_location_availability.test.sql` | 19 | ⬜ لسه |
-| `supabase/migrations/0112_the_accountant_reads_the_shifts_and_the_audit_trail.sql` | 18 | ⬜ لسه |
+| `supabase/migrations/0112_the_accountant_reads_the_shifts_and_the_audit_trail.sql` | 18 | ✅ اتراجع كامل — السياستين (`audit_logs_read` و`company_isolation_shifts`) لسه هما الوحيدين على الجدولين على الحية، ومفيش ميجريشن بعديهم غيّرهم؛ واتضاف عليهم `server_operator_denied` (مش متعارض). `current_app_role()` من غير `coalesce` هنا آمن: null = رفض، مش سماح |
 | `supabase/rollbacks/0257_rollback.sql` | 18 | ⬜ لسه |
 | `supabase/seed/testdata12-rollback.sql` | 18 | ⬜ لسه |
 | `scripts/settings-catalogue.mjs` | 17 | ⬜ لسه |
@@ -910,6 +910,8 @@
 | `apps/admin/tsconfig.tsbuildinfo` | 1 | ⬜ لسه |
 
 ## الملاحظات المسجّلة
+
+- **0113 — عيب حقيقي (فلوس): مرتجع نقدي للإلغاء بيتكتب في خزنة متوقفة.** `void_sale_core` بتختار الخزنة بـ`where branch_id = … order by name limit 1` **من غير `active`**، فبتاخد أول خزنة بالاسم سواء شغالة أو لأ. وكل مسار فلوس تاني في المشروع (مرتجعات 0114/0228، و`post_sale_return` في 0271) بيشترط خزنة مفعّلة ويرمي `CASHBOX_NOT_CONFIGURED` لو مفيش. **الدليل المقيس** (على السكيما كاملة بعد 0270): فرع عنده خزنة شغالة «الخزينة الرئيسية» وخزنة متوقفة «A - درج قديم متوقف»، فاتورة 5,000 نقدي، `void_sale_core` → `cashRefundMinor: 5000` والحركة اتكتبت على **الخزنة المتوقفة**. يعني الدرج اللي الفلوس خرجت منه بيقرا زيادة 5,000، وخزنة مقفولة بتظهر عليها استرداد، ومفيش أي خطأ أو تحذير. **الإصلاح المقترح:** `and cbx.active` + `CASHBOX_NOT_CONFIGURED` لما مفيش خزنة شغالة — نفس اللي المرتجعات بتعمله. **مستني قرار الأب** (ضمّه لـ0271 ولا رقم جديد).
 
 ### `apps/branch-agent/src/mirror.ts`
 
