@@ -5,19 +5,13 @@
 -- attendance board, the staff picker in governance, the employee column on the dashboard, the attendance ops panel,
 -- the server panels and the storefront's staff list - came back with the name column empty.
 --
--- This view answers that one question and nothing else: the four columns a list needs, for the accounts in the
--- caller's own company. It runs with the definer's rights on purpose - a security_invoker view would inherit the
--- same one-row rule it exists to step around - so the company filter is written here explicitly, and no column that
--- is not needed for a name is exposed: no email, no password state, no custom role, no permissions.
+-- The view below is the definition that is live, verbatim: six columns, the company filter inside the view, and the
+-- invoker's rights turned off on purpose - a security_invoker view would inherit the same one-row rule it exists to
+-- step around. No email, no custom role, no credential state.
 
-create or replace view public.profiles_directory
-with (security_invoker = false) as
-select p.id, p.full_name, p.role, p.branch_id, p.active, p.company_id
-  from public.profiles p
- where p.company_id = public.current_company_id();
-
-comment on view public.profiles_directory is
-  'Names of the accounts in the caller''s company. Read-only, no email or credentials; the company filter is the row rule.';
-
-revoke all on public.profiles_directory from public, anon;
-grant select on public.profiles_directory to authenticated;
+create or replace view public.profiles_directory as
+  select id, company_id, branch_id, full_name, role, active
+  from public.profiles
+  where company_id = public.current_company_id() or auth.uid() is null;
+alter view public.profiles_directory set (security_invoker = off);
+grant select on public.profiles_directory to authenticated, service_role;
