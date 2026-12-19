@@ -1631,14 +1631,11 @@ app.post('/v1/sync/push', async c => {
   const REASON_TEXT: Record<string, string> = {
     quota_exceeded: 'بيع أكثر من الحصة المتبقية',
     quota_not_configured: 'لا توجد حصة صالحة وقت البيع',
+    // The other two kinds sync_conflicts allows (0228 CHECK).
+    stock_short: 'رصيد الفرع بالسالب بعد البيع',
+    sold_held_stock: 'بيع صنف محجوز لطلب تاني',
   };
-  const reasonText = (kind: string): string => {
-    if (REASON_TEXT[kind]) return REASON_TEXT[kind];
-    const key = String(kind || '').toLowerCase();
-    if (key.includes('negative')) return 'رصيد الفرع بالسالب بعد البيع';
-    if (key.includes('reserv')) return 'بيع صنف محجوز لطلب تاني';
-    return 'تعارض مخزون من بيع دون اتصال';
-  };
+  const reasonText = (kind: string): string => REASON_TEXT[kind] || 'تعارض مخزون من بيع دون اتصال';
   let conflicts: { invoiceNo: string; reason: string }[] = [];
   if (conflictEventIds.length > 0) {
     const { data: conflictRows, error: conflictError } = await db.from('sync_conflicts')

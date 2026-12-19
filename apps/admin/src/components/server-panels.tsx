@@ -701,14 +701,11 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
 const CONFLICT_KIND_LABEL: Record<string, string> = {
   quota_exceeded: 'تجاوز الحصة',
   quota_not_configured: 'بدون حصة صالحة',
+  // The four kinds sync_conflicts allows (0228 CHECK), named the way the office reads them.
+  stock_short: 'رصيد الفرع بالسالب',
+  sold_held_stock: 'بيع صنف محجوز',
 };
-function conflictKindLabel(kind: string): string {
-  if (CONFLICT_KIND_LABEL[kind]) return CONFLICT_KIND_LABEL[kind];
-  const key = String(kind || '').toLowerCase();
-  if (key.includes('negative')) return 'رصيد الفرع بالسالب';
-  if (key.includes('reserv')) return 'بيع صنف محجوز';
-  return 'تعارض مخزون';
-}
+const conflictKindLabel = (kind: string): string => CONFLICT_KIND_LABEL[kind] || 'تعارض مخزون';
 
 export function SyncConflictsPanel({ db, role }: { db: any; role: string }) {
   const [rows, setRows] = useState<any[]>([]);
