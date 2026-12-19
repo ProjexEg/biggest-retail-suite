@@ -25,10 +25,10 @@
 | `apps/branch-agent/src/sales.ts` | 310 | ✅ اتراجع كامل — العيب الوحيد اتصلح (سقف الحصة في المرتجع) |
 | `apps/branch-agent/src/sales-return-quota.test.ts` | 96 | ✅ جديد — ٤ تيستات تحمي السقف |
 | `apps/branch-agent/src/staff-auth.ts` | 298 | ✅ اتراجع كامل — عيب BRANCH_NOT_SET اتصلح |
-| `apps/branch-agent/src/mirror.ts` | 296 | ⬜ لسه |
+| `apps/branch-agent/src/mirror.ts` | 296 | ✅ اتراجع كامل — سليم، ومفيش مسار بيعلّم شغل تم من غير تأكيد |
 | `apps/branch-agent/src/printer.ts` | 272 | ⬜ لسه |
-| `apps/branch-agent/src/bootstrap.ts` | 249 | ⬜ لسه |
-| `apps/branch-agent/src/db.ts` | 210 | ⬜ لسه |
+| `apps/branch-agent/src/bootstrap.ts` | 249 | ✅ اتراجع كامل — سليم (ملاحظة صغيرة مسجّلة) |
+| `apps/branch-agent/src/db.ts` | 210 | ✅ اتراجع كامل — سليم |
 | `apps/branch-agent/ui/prints.js` | 190 | ⬜ لسه |
 | `apps/branch-agent/src/media.ts` | 174 | ⬜ لسه |
 | `apps/branch-agent/src/bootstrap.test.ts` | 155 | ⬜ لسه |
@@ -707,6 +707,20 @@
 | `apps/admin/tsconfig.tsbuildinfo` | 1 | ⬜ لسه |
 
 ## الملاحظات المسجّلة
+
+### `apps/branch-agent/src/mirror.ts`
+
+اتقرا كامل. ده نسخة الفرع على التل للسcreens الأوفلاين. **اللي يهم في السؤال عن «شغل اتعلّم من غير تأكيد»:** طابور `cloud_outbox` (طلبات التحويل) بيعلّم الصف `sent` **بس** بعد ما الـRPC يرجع 2xx؛ أي خطأ شبكة أو 5xx بيرجّعه `pending` وبيوقف الطابور (مش بيعدّيه)، والرفض الحقيقي (4xx مسمّى) بس هو اللي بيتسجّل `rejected`. و`store()` بيرفض يمسح جدول لو الرد فاضي مع إن عندنا نسخة — عشان ميرور فاضي ما يبقاش «مفيش بيانات». `mirror.ts` مابيلمسش `outbox` بتاع المزامنة خالص.
+
+### `apps/branch-agent/src/db.ts`
+
+اتقرا كامل. مخطط SQLite المحلي + إضافات أعمدة في المكان (`alter table` متكرر آمن). `writePendingCountFile` بيعدّ **كل** الحالات غير `synced` في الطابورين (`outbox` + `cloud_outbox`) — فالملف اللي المُلغي بيقراه ما يقولش «مفيش حاجة معلّقة» وفيه فواتير لسه على الجهاز. WAL + foreign_keys + busy_timeout + synchronous=FULL. سليم.
+
+### `apps/branch-agent/src/bootstrap.ts`
+
+اتقرا كامل. كل صفحة بتتكتب مع مؤشر تقدّمها في **ترانزاكشن واحد**، وفيه حارس ضد سيرفر مابيقدّمش المؤشر (`BOOTSTRAP_CURSOR_STALLED`)، و409 من `/complete` بيصفّر التقدّم ويبدأ من الأول، و`bootstrapped=1` بيتكتب **بعد** ما السيرفر يأكّد الأعداد. الحصص: البوت‌ستراب بيحدّث الحصة بس ومابيلمسش `on_hand` (الرف بتاع الفرع ملك الفرع)، وبيحسب السقف = المتبقي.
+
+**ملاحظة صغيرة (مش عيب مؤكد):** في مسار الـLAN (`settings`) الـ`default_value` النصي بيتخزّن بـ`JSON.stringify` (بين قوسين)، وفي مسار السحابة (`setting_definitions`) بيتخزّن خام. القارئ (`heartbeat.ts` → `unquote`) بيشيل القوسين فالاتنين بيقروا صح — بس ده اختلاف شكل بين مسارين لنفس القيمة، ويستاهل توحيد لو حد لمس الكود ده تاني.
 
 ### `apps/branch-agent/src/sync.ts`
 
