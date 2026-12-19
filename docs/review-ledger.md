@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 228 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 438.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 230 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 436.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -333,7 +333,7 @@
 | `supabase/migrations/0222_every_door_checks_the_company_and_the_role.sql` | 183 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0223_the_account_sees_the_rows_its_place_gives_it.sql` | 182 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/src/ui.ts` | 181 | ⬜ لسه |
-| `supabase/migrations/0087_a_closed_shift_does_not_depend_on_the_device.sql` | 181 | ⬜ لسه |
+| `supabase/migrations/0087_a_closed_shift_does_not_depend_on_the_device.sql` | 181 | ✅ اتراجع كامل — (١) `shift.closed` بقى يتطابق بـid+الفرع مش الجهاز، (٢) حركة خزنة للمرتجع المتزامن مفتاحها المرتجع نفسه. الاتنين اتأكدت منهم في الجسم الحي للـdispatcher: `branch_id=p_branch and closed_at is null` موجود، وحركة الـ`refund` مربوطة بالمرتجع موجودة، و`CASHBOX_NOT_CONFIGURED` (من 0114) كمان |
 | `supabase/migrations/0246_a_function_is_private_until_a_role_is_named.sql` | 179 | ✅ اتراجع كامل — أمان واسع: `revoke execute on all functions in schema public from public, anon` + منع الافتراضي للأجيال الجاية، وبعدها `grant` لـ`authenticated` وإلغاء تنفيذ ٣٧ دالة داخلية بالاسم (منها `void_sale_core`, `apply_*`, `ingest_outbox_batch`, `process_branch_outbox`, `emit_notification`, `replica_*`, `write_audit`)، وفتح بابين بس للمتجر على `anon` (`store_catalog_page` و`create_store_order`). كمان `effective_permissions` بقيت محصورة على صاحب الحساب أو مدير، و`record_sale_print` و`post_unmatched_return` بقوا بيتحققوا من الشركة والفرع. **اتأكدت إن الإلغاء مش بيكسر الكونسول:** الأدمن بينادي `void_sale` (0113، ممنوحة لـauthenticated، وبتتحقق من الصلاحية وبتنادي `void_sale_core` كـdefiner). `restore-acl.ts` في server-agent بيعيد تطبيق نفس الإلغاءات بعد أي استرجاع |
 | `apps/server-agent/SERVER-OPERATOR-SPEC.md` | 176 | ⬜ لسه |
 | `supabase/migrations/0086_synced_returns_reach_the_cashbox.sql` | 176 | ⬜ لسه |
@@ -564,7 +564,7 @@
 | `supabase/migrations/0046_fast_inventory_balances.sql` | 27 | ⬜ لسه |
 | `supabase/migrations/0056_accounting_belongs_to_admin_not_branch.sql` | 27 | ⬜ لسه |
 | `supabase/migrations/0077_expense_role_scope.sql` | 27 | ⬜ لسه |
-| `supabase/migrations/0088_the_anonymous_role_executes_no_function.sql` | 27 | ⬜ لسه |
+| `supabase/migrations/0088_the_anonymous_role_executes_no_function.sql` | 27 | ✅ اتراجع كامل — بيسحب EXECUTE من `public` و`anon` على كل الدوال ويرجّعها لـ`service_role`/`authenticated` اللي كانت معاها، وبيسحب الـdefault privileges. **مفيش انحدار:** الدوال اللي عندها `anon` على السكيما المبنية هي بس اللي اتgranted بعد كده بقصد — `create_store_order` و`store_catalog_page` (المتجر العام) ومساعدات السياسة في 0248 اللي بترجّع null/فاضي للزائر |
 | `supabase/migrations/0202_a_transfer_list_is_the_transfers_you_are_part_of.sql` | 27 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-SERVER-2.5.7.md` | 26 | ⬜ لسه |
 | `scripts/rebuild-native-for-electron.mjs` | 26 | ⬜ لسه |
