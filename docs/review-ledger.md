@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 252 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 414.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 257 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 409.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -339,7 +339,7 @@
 | `supabase/migrations/0086_synced_returns_reach_the_cashbox.sql` | 176 | ✅ اتراجع كامل — الـdispatcher مع حركة خزنة للمرتجع المتزامن. اتقارن توكن بتوكن مع 0087: **سطر كود واحد** اتغيّر (شيل `device_id=p_device` من مطابقة `shift.closed`) — بالظبط زي ما هيدر 0087 بيقول ✅ |
 | `supabase/migrations/0091_no_free_orders.sql` | 175 | ✅ اتراجع كامل — `set_variant_price` (رفض الصفر) + `create_store_order` (رفض الإجمالي غير الموجب). الاتنين عاشوا: الجسم الحي لسه فيه `INVALID_PRICE` و`can_edit_storefront_setting`، و`ORDER_TOTAL_INVALID` موجود في النسخة الحية ✅ |
 | `supabase/migrations/0051_store_stock_source_branches.sql` | 174 | ⬜ لسه |
-| `supabase/migrations/0061_size_prices.sql` | 171 | ⬜ لسه |
+| `supabase/migrations/0061_size_prices.sql` | 171 | ✅ اتراجع كامل — عمود `variants.price_minor` (nullable + قيد 0..1,000,000,000)، و`set_size_price` (نفس حراسات 0062 لكن لمقاس واحد وكل ألوانه مع بعض، مع `SIZE_NOT_FOUND` لو مفيش صف)، وإعادة تعريف `create_store_order` اللي بياخد السعر بـ`coalesce(v.price_minor, m.base_price_minor)` ويكتبه على السطر ويحسب الإجمالي منه. الحجز في النسخة دي `'infinity'` (قبل سياسة الحجز في 0063)، والباقي زي 0063 بالحرف. |
 | `supabase/migrations/0012_atomic_product_catalog.sql` | 170 | ⬜ لسه |
 | `apps/server-agent/src/localschema.ts` | 169 | ⬜ لسه |
 | `supabase/migrations/0079_model_validation_names_its_field.sql` | 168 | ✅ اتراجع كامل — `create_model_with_variants` برسائل بتسمّي الحقل والحد. آخر نسخة هي دي، والتلات رسائل موجودة في الجسم الحي ✅ |
@@ -546,7 +546,7 @@
 | `supabase/migrations/0226_reservations_are_taken_one_at_a_time.sql` | 31 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/package.json` | 30 | ⬜ لسه |
 | `docs/WINDOWS-WISHLIST-AND-SERVER-HEALTH.md` | 30 | ⬜ لسه |
-| `supabase/migrations/0061_set_variant_price.sql` | 30 | ⬜ لسه |
+| `supabase/migrations/0061_set_variant_price.sql` | 30 | ✅ اتراجع كامل — `set_variant_price`: سوبر/أدمن + `can_edit_storefront_setting(...,'catalog')` + سقف سعر + التحقق إن المتغير تابع لموديل في نفس الشركة قبل التحديث، والـnull بيرجّعه لسعر المقاس وبعده سعر الموديل، والـaudit بيسجل السعر قبل وبعد. ملاحظة مش عيب: مش بيتطلب إن المتغير `active` — تعديل سعر متغير مخفي مسموح ومش مؤذي. |
 | `supabase/migrations/0085_sale_lines_keep_the_name_they_were_sold_under.sql` | 30 | ✅ اتراجع كامل — تلات أعمدة snapshot + backfill + trigger `sale_line_snapshot` (before insert). على السكيما المبنية: التلات أعمدة موجودين والـtrigger واحد ✅ |
 | `supabase/migrations/0119_the_offices_supplier_list_reaches_the_branch.sql` | 30 | ✅ اتراجع كامل — الموردين على change_log (متجاوزة بـ0130 ثم 0139)|
 | `supabase/migrations/0210_the_catalogue_page_has_the_indexes_it_reads.sql` | 30 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
