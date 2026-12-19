@@ -39,7 +39,7 @@
 | `apps/branch-agent/data/RetailSuite/Branch/branch.sqlite` | 124 | ⬜ لسه |
 | `apps/branch-agent/src/backup.ts` | 122 | ✅ اتراجع كامل — سليم (نسخة + تصدير الـoutbox، تشفير اختياري، تقليم بالعمر مع الاحتفاظ بآخر ٣) |
 | `apps/branch-agent/src/heartbeat.ts` | 111 | ✅ اتراجع كامل — سليم (بيقول الإعدادات اللي بيتطبقها ومصدرها، والتوكن المرفوض بيتسقط عشان يتسجل من جديد) |
-| `apps/branch-agent/src/provision.ts` | 107 | ⬜ لسه |
+| `apps/branch-agent/src/provision.ts` | 107 | ✅ اتراجع كامل — سليم (الحزمة مش بتاخد هوية الجهاز المُصدِّر، والمخزون بيتحفظ لو الجهاز باع قبل كده) |
 | `apps/branch-agent/ui/labels.js` | 104 | ⬜ لسه |
 | `apps/branch-agent/src/oplog.ts` | 89 | ✅ اتراجع كامل — سليم (بيتكتب وبيتflush قبل العملية، ودوران الملف) |
 | `apps/branch-agent/src/staff-auth.test.ts` | 88 | ⬜ لسه |
