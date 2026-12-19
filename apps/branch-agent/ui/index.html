@@ -833,7 +833,9 @@ window.addEventListener('keydown',(e)=>{
     const code=normCode(scanBuf);scanBuf='';
     if(code.length<6||/\s/.test(code))return;
     const field=document.activeElement;
-    if(field&&field.id==='search')return;
+    // One path for a code, wherever the cursor is - the search box included. This listener runs in the capture phase,
+    // so stopping the event here keeps the box's own Enter handler from ringing the same piece up a second time; and a
+    // scanner that ends a burst in Enter no longer depends on that handler being bound at all.
     if(field&&typeof field.value==='string'&&normCode(field.value).endsWith(code))field.value=field.value.slice(0,field.value.length-code.length);
     e.preventDefault();e.stopPropagation();
     void scanToCart(code);

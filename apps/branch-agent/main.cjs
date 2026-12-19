@@ -500,7 +500,16 @@ app.whenReady().then(async () => {
   applyPendingDataMove();
   settingsStore.applyToEnv(currentSettings);
   if (!process.env.BRANCH_LOCAL_TOKEN || process.env.BRANCH_LOCAL_TOKEN.length < 32) {
-    await dialog.showMessageBox({ type: 'warning', title: 'إعداد الحماية مطلوب', message: 'أضف BRANCH_LOCAL_TOKEN بطول 32 حرفًا على الأقل إلى ملف .env قبل تشغيل نقطة البيع.' });
+    // The installer writes this value; it is missing on a machine where the program was copied by hand or the .env was
+    // deleted. The sentence says what to do and where, instead of naming a variable to someone who has never seen one.
+    await dialog.showMessageBox({
+      type: 'warning', title: 'البرنامج محتاج إعداد لمرة واحدة',
+      message: 'ملف إعدادات البرنامج ناقص أو تالف، فمش هيقدر يفتح.',
+      detail: `شغّل مسطّب البرنامج (Retail Suite Branch Setup) تاني على الجهاز ده — هو بيكتب الملف لوحده.\n\n`
+        + `ولو بتفتح نسخة منقولة، الملف المطلوب اسمه .env جنب البرنامج، وفيه BRANCH_LOCAL_TOKEN (32 حرف على الأقل).\n`
+        + `مسار بيانات البرنامج: ${currentSettings.dataDir || app.getPath('userData')}`,
+      buttons: ['حسنًا'],
+    });
     app.quit(); return;
   }
   app.setLoginItemSettings({ openAtLogin: true });
