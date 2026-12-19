@@ -75,14 +75,21 @@ function dropForeignIdentity() {
 
 export async function ensureDeviceRegistered(session: StaffSession): Promise<{ registered: boolean; id: string | null; error?: string; reidentified?: boolean }> {
   const reidentified = dropForeignIdentity();
-  const existing = loadDeviceIdentity();
+  const storedBranch = meta('branch_id');
   // The branch the device belongs to: its own for a branch account, the place it works from for a company-wide one.
   const deviceBranch = workingBranchId(session);
+  // The same PC signing in to another branch is a different till. Keeping the first branch device token pushed this
+  // branch sales up under the first branch name, and the device screen said it was registered and fine.
+  const branchChanged = Boolean(deviceBranch && storedBranch && deviceBranch !== storedBranch);
+  if (branchChanged) {
+    db.prepare("delete from meta where key in ('device_id','device_token','device_registered_at','device_enrolment')").run();
+  }
+  const existing = loadDeviceIdentity();
   if (deviceBranch) {
     setMeta('branch_id', deviceBranch);
     if (!process.env.BRANCH_ID) process.env.BRANCH_ID = deviceBranch;
   }
-  if (existing.id && existing.token) { signalSync(); return { registered: true, id: existing.id }; }
+  if (existing.id && existing.token) { signalSync(); return { registered: true, id: existing.id, reidentified: reidentified || branchChanged }; }
   if (!session.accessToken) return { registered: false, id: null, error: 'CLOUD_OFFLINE' };
   const deviceId = existing.id || newDeviceId();
   const token = crypto.randomBytes(32).toString('hex');
@@ -115,7 +122,7 @@ export async function ensureDeviceRegistered(session: StaffSession): Promise<{ r
     if (!process.env.BRANCH_ID && deviceBranch) process.env.BRANCH_ID = deviceBranch;
     // Start downloading the catalogue now instead of waiting for the next idle tick.
     signalSync();
-    return { registered: true, id: deviceId, reidentified };
+    return { registered: true, id: deviceId, reidentified: reidentified || branchChanged };
   } catch (error) {
     setMeta('device_registration_error', (error instanceof Error ? error.message : 'REGISTER_FAILED').slice(0, 300));
     return { registered: false, id: null, error: error instanceof Error ? error.message : 'REGISTER_FAILED' };

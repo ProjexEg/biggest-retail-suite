@@ -62,7 +62,16 @@ try { db.exec('alter table sale_lines add column compare_at_minor integer'); } c
 try { db.exec('alter table products add column compare_at_minor integer'); } catch {}
 try { db.exec('alter table return_lines add column sale_line_id text'); } catch {}
 // One return per document number: the identity a retry is recognised by.
-try { db.exec('create unique index if not exists returns_document_no on returns(document_no)'); } catch {}
+// One return per document number: the identity a retry is recognised by. A till that already recorded two returns
+// under one number cannot build the index, and swallowing that left the guard off with nothing said anywhere. The count
+// is recorded instead, so a duplicate is visible rather than the guard quietly not existing.
+try { db.exec('create unique index if not exists returns_document_no on returns(document_no)'); }
+catch {
+  let duplicates = 0;
+  try { duplicates = Number((db.prepare("select count(*) n from (select document_no from returns where document_no is not null group by document_no having count(*)>1)").get() as any)?.n || 0); } catch {}
+  try { db.prepare("insert into meta(key,value) values('returns_duplicate_documents',?) on conflict(key) do update set value=excluded.value").run(String(duplicates)); } catch {}
+  console.error('[db] the unique guard on returns.document_no could not be created; document numbers recorded twice:', duplicates);
+}
 try { db.exec('alter table shifts add column cashier_id text'); } catch {}
 
 

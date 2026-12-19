@@ -37,6 +37,8 @@ export const createSale = db.transaction((input: SaleInput) => {
   let overQuotaUnits = 0;
   const listPrices = new Map<string, number | null>();
   const comparePrices = new Map<string, number | null>();
+  // How many of each variant the sale has rung up so far, so two lines of one size answer to one shelf.
+  const rungByVariant = new Map<string, number>();
   const perVariant = new Map<string, number>();
   for (const line of lines) perVariant.set(line.variantId, (perVariant.get(line.variantId) || 0) + line.quantity);
   for (const line of lines) {
@@ -82,9 +84,14 @@ export const createSale = db.transaction((input: SaleInput) => {
     // Nothing is conditioned here: whether it is worth printing is the renderer's decision, and a record quietly trimmed
     // at write time is one nobody can audit afterwards.
     comparePrices.set(line.variantId, stock.compare_at === null || stock.compare_at === undefined ? null : Number(stock.compare_at));
-    if (stock.on_hand - stock.reserved < wanted) throw new Error('الكمية غير كافية في مخزون الفرع');
+    // Per variant, not per line: the same size rung up twice as two lines (a second price, a second scan) passed each
+    // check on its own and sold more than the shelf or the quota held.
+    const alreadyRung = rungByVariant.get(line.variantId) || 0;
+    if (Number(stock.on_hand) - Number(stock.reserved) < alreadyRung + line.quantity) throw new Error('الكمية غير كافية في مخزون الفرع');
+    rungByVariant.set(line.variantId, alreadyRung + line.quantity);
     const quotaLeft = Math.max(0, Number(stock.offline_quota || 0));
-    if (line.quantity > quotaLeft) { overQuota = true; overQuotaUnits += line.quantity - quotaLeft; }
+    const beyondQuota = alreadyRung + line.quantity - quotaLeft;
+    if (beyondQuota > 0) { overQuota = true; overQuotaUnits += beyondQuota; }
     total += line.quantity * line.unitPriceMinor;
   }
   if (!Number.isSafeInteger(total)) throw new Error('قيمة الفاتورة أكبر من الحد الآمن');
@@ -169,9 +176,14 @@ export const createReturn = db.transaction((input: { saleId: string; documentNo:
   // time is the identity of this return, so a second attempt with it returns what already exists.
   const documentNo = String(input.documentNo || '').trim();
   const existingReturn = documentNo
-    ? db.prepare('select id,refund_minor,created_at from returns where document_no=?').get(documentNo) as any
+    ? db.prepare('select id,refund_minor,created_at,original_sale_id from returns where document_no=?').get(documentNo) as any
     : null;
   if (existingReturn) {
+    // The number identifies this return only together with the invoice it belongs to. Answering a retry of one return
+    // with another sale's return handed the cashier a document for money that never moved on this invoice.
+    if (existingReturn.original_sale_id && input.saleId && existingReturn.original_sale_id !== input.saleId) {
+      throw Object.assign(new Error('رقم المرتجع ده مسجّل على فاتورة تانية — راجع الرقم قبل ما تسجّل.'), { code: 'RETURN_NUMBER_UNAVAILABLE' });
+    }
     return { returnId: existingReturn.id, refundMinor: Number(existingReturn.refund_minor), occurredAt: existingReturn.created_at, duplicate: true };
   }
   const sale = db.prepare('select * from sales where id=?').get(input.saleId) as any;

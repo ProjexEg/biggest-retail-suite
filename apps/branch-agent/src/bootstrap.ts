@@ -146,8 +146,12 @@ function upsertPage(deps: BootstrapDeps, entity: BootstrapEntity, items: any[], 
     }
   } else {
     const unsynced = deps.unsynced?.() ?? new Map<string, number>();
+    // Only the quota is refreshed. on_hand on this till is the shelf it has been selling from since it was set up, and
+    // every bootstrap used to write the quota over it, so a re-run wiped the branch's own stock back to the cloud's
+    // allocation and the counter started selling against a number nobody had counted. A variant that is not here yet
+    // starts at the quota, which is the one case where the two numbers really are the same.
     const st = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota) values(?,?,?,0,?)
-      on conflict(variant_id,location_id) do update set on_hand=excluded.on_hand,offline_quota=excluded.offline_quota`);
+      on conflict(variant_id,location_id) do update set offline_quota=excluded.offline_quota`);
     for (const q of items) { const remaining = Math.max(0, Number(q.quantity || 0) - (unsynced.get(q.variantId) || 0)); st.run(q.variantId, session.locationId, remaining, remaining); }
   }
 }

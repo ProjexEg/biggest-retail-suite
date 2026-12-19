@@ -116,6 +116,19 @@ test('quota pages subtract sales that are still unsynced so the branch cannot ov
 });
 
 
+test('a second bootstrap refreshes the quota without writing over the shelf', async () => {
+  wipe(); resetBootstrapProgress(db);
+  const sizes = { models: 1, variants: 2, customers: 1, quotas: 2, settings: 0, cashboxes: 0 };
+  await runBootstrap({ db, request: fakeServer(sizes).request, deviceId: 'd', branchId: 'b' });
+  // The branch has been selling since the first bootstrap: on_hand is the shelf it actually holds.
+  db.prepare('update stock_balances set on_hand=1 where variant_id=?').run(id(1));
+  resetBootstrapProgress(db);
+  await runBootstrap({ db, request: fakeServer(sizes).request, deviceId: 'd', branchId: 'b' });
+  const row = (v: string) => db.prepare('select on_hand, offline_quota from stock_balances where variant_id=?').get(v) as any;
+  assert.equal(row(id(1)).on_hand, 1, 'the shelf the branch counted must survive a re-bootstrap');
+  assert.equal(row(id(1)).offline_quota, 5, 'the quota still comes down from the cloud');
+});
+
 test('an older server that has never heard of settings or cashboxes does not fail the bootstrap', async () => {
   wipe(); resetBootstrapProgress(db);
   const server = fakeServer({ models: 2, variants: 3, customers: 1, quotas: 1 }, { noSettings: true });

@@ -97,6 +97,15 @@ export async function sendHeartbeat(force = false): Promise<void> {
       signal: AbortSignal.timeout(8000),
     });
     lastSentAt = Date.now();
+    if (response.status === 401 || response.status === 403) {
+      // The server does not accept this device token any more: it was revoked in the office, or the device was
+      // registered somewhere else. Sending again every minute changes nothing, so the identity is dropped and the next
+      // sync registers this PC again; the refusal is recorded where the device screen can show it.
+      db.prepare("insert into meta(key,value) values('device_registration_error',?) on conflict(key) do update set value=excluded.value").run('HEARTBEAT_' + response.status);
+      db.prepare("delete from meta where key in ('device_id','device_token','device_registered_at')").run();
+      console.warn('[heartbeat] device token refused', response.status, '- identity cleared, the next sync registers this PC again');
+      return;
+    }
     if (response.status === 404 && !refusedLogged) { refusedLogged = true; console.log('[heartbeat] the server has no heartbeat route yet; sending stops being retried this run'); }
   } catch { /* offline: the next cycle tries again */ }
 }
