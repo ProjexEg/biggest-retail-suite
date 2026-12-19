@@ -26,11 +26,11 @@
 | `apps/branch-agent/src/sales-return-quota.test.ts` | 96 | ✅ جديد — ٤ تيستات تحمي السقف |
 | `apps/branch-agent/src/staff-auth.ts` | 298 | ✅ اتراجع كامل — عيب BRANCH_NOT_SET اتصلح |
 | `apps/branch-agent/src/mirror.ts` | 296 | ✅ اتراجع كامل — سليم، ومفيش مسار بيعلّم شغل تم من غير تأكيد |
-| `apps/branch-agent/src/printer.ts` | 272 | ⬜ لسه |
+| `apps/branch-agent/src/printer.ts` | 272 | ✅ اتراجع كامل — سليم (الحالة بتتسأل من الطابعة، والقطع بيتقال مش بيتخفي) |
 | `apps/branch-agent/src/bootstrap.ts` | 249 | ✅ اتراجع كامل — سليم (ملاحظة صغيرة مسجّلة) |
 | `apps/branch-agent/src/db.ts` | 210 | ✅ اتراجع كامل — سليم |
-| `apps/branch-agent/ui/prints.js` | 190 | ⬜ لسه |
-| `apps/branch-agent/src/media.ts` | 174 | ⬜ لسه |
+| `apps/branch-agent/ui/prints.js` | 190 | ✅ اتراجع كامل — سليم (A4 واحد لكل المستندات، كل قيمة مهرّبة) |
+| `apps/branch-agent/src/media.ts` | 174 | ✅ اتراجع كامل — سليم (سقف وإخلاء LRU، مساحة القرص، حدود الحجم) |
 | `apps/branch-agent/src/bootstrap.test.ts` | 155 | ⬜ لسه |
 | `apps/branch-agent/src/device.ts` | 144 | ⬜ لسه |
 | `apps/branch-agent/ui/settings.html` | 142 | ⬜ لسه |
@@ -47,18 +47,18 @@
 | `apps/branch-agent/backup.cjs` | 79 | ⬜ لسه |
 | `apps/branch-agent/src/sync-contract.test.ts` | 79 | ⬜ لسه |
 | `apps/branch-agent/package.json` | 77 | ⬜ لسه |
-| `apps/branch-agent/src/cloud.ts` | 77 | ⬜ لسه |
+| `apps/branch-agent/src/cloud.ts` | 77 | ✅ اتراجع كامل — سليم (توكن المستخدم، أخطاء عربية والأصل في code) |
 | `apps/branch-agent/src/mirror-queries.test.ts` | 77 | ⬜ لسه |
-| `apps/branch-agent/src/config.ts` | 68 | ⬜ لسه |
+| `apps/branch-agent/src/config.ts` | 68 | ✅ اتراجع كامل — سليم |
 | `apps/branch-agent/src/quota-branch.test.ts` | 66 | ⬜ لسه |
 | `apps/branch-agent/ui/permit.js` | 65 | ⬜ لسه |
-| `apps/branch-agent/src/clock.ts` | 58 | ⬜ لسه |
+| `apps/branch-agent/src/clock.ts` | 58 | ✅ اتراجع كامل — سليم (تصحيح ساعة الجهاز من /health بتاع السيرفر اللي بيتكلم معاه) |
 | `apps/branch-agent/installer.nsh` | 55 | ⬜ لسه |
 | `apps/branch-agent/scripts/raw-print.ps1` | 51 | ⬜ لسه |
 | `apps/branch-agent/scripts/dev.cjs` | 42 | ⬜ لسه |
 | `apps/branch-agent/src/backup-checksum.test.ts` | 39 | ⬜ لسه |
 | `apps/branch-agent/src/refusal.test.ts` | 37 | ⬜ لسه |
-| `apps/branch-agent/src/refusal.ts` | 37 | ⬜ لسه |
+| `apps/branch-agent/src/refusal.ts` | 37 | ✅ اتراجع كامل — سليم (الرفض الدائم بيتشال من حلقة الإعادة) |
 | `apps/branch-agent/src/pending-count.test.ts` | 34 | ⬜ لسه |
 | `apps/branch-agent/src/shift-identity.test.ts` | 30 | ⬜ لسه |
 | `apps/branch-agent/BRANCH-RULES.md` | 28 | ⬜ لسه |
@@ -67,8 +67,8 @@
 | `apps/branch-agent/ui/icons.js` | 27 | ⬜ لسه |
 | `apps/branch-agent/src/provision-cli.ts` | 26 | ⬜ لسه |
 | `apps/branch-agent/preload.cjs` | 17 | ⬜ لسه |
-| `apps/branch-agent/src/sync-url.ts` | 17 | ⬜ لسه |
-| `apps/branch-agent/src/sync-signal.ts` | 15 | ⬜ لسه |
+| `apps/branch-agent/src/sync-url.ts` | 17 | ✅ اتراجع كامل — سليم (الـprefix صح للسحابة والـLAN) |
+| `apps/branch-agent/src/sync-signal.ts` | 15 | ✅ اتراجع كامل — سليم |
 | `apps/branch-agent/src/shift-identity.ts` | 13 | ✅ اتراجع كامل — سليم |
 | `apps/branch-agent/preload-settings.cjs` | 12 | ⬜ لسه |
 | `apps/branch-agent/cloud.config.json` | 5 | ⬜ لسه |
