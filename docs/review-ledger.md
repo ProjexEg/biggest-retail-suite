@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 269 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 397.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 275 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 391.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -364,7 +364,7 @@
 | `supabase/migrations/0195_a_transfer_is_received_by_the_side_it_is_going_to.sql` | 120 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0203_stock_enters_at_the_warehouse.sql` | 117 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/WINDOWS-DEVELOPMENT-TROUBLESHOOTING.md` | 116 | ⬜ لسه |
-| `supabase/migrations/0047_server_operator.sql` | 115 | ⬜ لسه |
+| `supabase/migrations/0047_server_operator.sql` | 115 | ✅ اتراجع كامل — دور `server_operator`: صفوف صلاحيات `server.*` (مفعّلة للدور ده بس)، سياسة `server_operator_denied` المقيّدة (restrictive) على 33 جدول أعمال فمفيش قراءة ولا كتابة، وعلى `audit_logs`/`profiles` نسخة أوسع تسمح بس بالسطور اللي هو كتبها/صفه، وتريجر `guard_server_operator` (الدور يتكتب بس من سوبر/أدمن، ولازم يكون company-wide من غير فرع)، وجدول التذاكر بسياسة أدمن/سوبر بس، و`issue/redeem_server_signin` و`log_server_action`. ملاحظة: `log_server_action` بتسمح للمشغّل يكتب سطر تدقيق بأي نص — ده مقصود (برنامج السيرفر بيسجل أفعاله) بس يعني محتوى الـaudit من الجهة دي مش موثوق لوحده. |
 | `supabase/migrations/0208_the_overview_ignores_a_voided_expense.sql` | 115 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0023_catalog_sources_theme_and_storefront_governance.sql` | 114 | ⬜ لسه |
 | `supabase/migrations/0096_the_office_enters_a_delivery_a_return_and_a_count.sql` | 114 | ✅ اتراجع كامل — `console_branch_location` + التلاتة wrappers. الجسم الحي لـ`console_branch_location` (من 0222) فيه حارس شركة (`b.company_id = current_company_id()`) ✅، و`on_hand_at` كمان محروس على الشركة، و`my_stock_locations` بترجّع `{}` لغير المسجّل. حارس الكمية `RETURN_EXCEEDS_ON_HAND` لسه موجود ✅ |
@@ -446,7 +446,7 @@
 | `supabase/tests/30_catalog_orders.test.sql` | 57 | ⬜ لسه |
 | `supabase/migrations/0073_branch_reads_its_own_branch.sql` | 56 | ✅ اتراجع كامل — تضييق ٤ سياسات على الفرع. على السكيما المبنية كلهم اتحدّثوا لـ`'branch'` بعد 0145 ✅ |
 | `supabase/migrations/0187_a_product_can_carry_an_offer.sql` | 56 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/migrations/0045_branch_self_device_registration.sql` | 55 | ⬜ لسه |
+| `supabase/migrations/0045_branch_self_device_registration.sql` | 55 | ✅ اتراجع كامل — `register_own_device` (تسجيل ذاتي لجهاز الفرع): `is_branch_user()` + تحقق صيغة `device_id` و`token_hash` (64 hex) + الفرع موجود ونشط، وجهاز موجود بنفس الشركة والفرع بيتحدّث توكنه، وأي تعارض بيرفع `DEVICE_TAKEN`، و`revoke_own_device` مقصوص على فرع صاحبه. العمودين `first_seen_at`/`device_name` اتضافوا. ملاحظة مقبولة: حساب فرع يقدر يعيد تسجيل جهاز تاني في نفس الفرع ويغيّر توكنه — ده جوّه الفرع وبيمر بتدقيق. |
 | `supabase/migrations/0163_super_admin_can_edit_its_own_row.sql` | 55 | ✅ اتراجع كامل — `set_role_permission`: السوبر أدمن بقى يقدر يعدّل صفه هو (كان مرفوض بـSUPER_ADMIN_IS_FIXED)، مع **أرضية** بتمنع إطفاء `settings.manage`/`staff.manage`/`roles.manage` من صفه؛ صف `admin` ماحدش يلمسه غير سوبر أدمن؛ غير السوبر أدمن لازم يعدّي `assert_grantable`؛ والصلاحية لازم تكون موجودة في كتالوج الشركة (`UNKNOWN_PERMISSION`)، وكل تغيير بيتكتب في `audit_logs` بالقيمة قبل وبعد. اتأكدت إنه آخر تعريف للدالة في الشجرة (مفيش إعادة تعريف في 0167+) |
 | `docs/DEPLOYMENT.md` | 54 | ⬜ لسه |
 | `supabase/migrations/0044_branch_never_sees_warehouse.sql` | 54 | ⬜ لسه |
@@ -516,7 +516,7 @@
 | `supabase/migrations/0255_a_second_till_is_told_the_shift_is_open.sql` | 38 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/69_branch_contact_details.test.sql` | 38 | ⬜ لسه |
 | `supabase/migrations/0040_branch_data_isolation.sql` | 37 | ⬜ لسه |
-| `supabase/migrations/0048_server_operator_no_pgcrypto.sql` | 37 | ⬜ لسه |
+| `supabase/migrations/0048_server_operator_no_pgcrypto.sql` | 37 | ✅ اتراجع كامل — إعادة كتابة `issue_server_signin`/`redeem_server_signin` بمكتبات PostgreSQL المدمجة (`gen_random_uuid` + `sha256(convert_to(...))`) بعد ما اتضح إن pgcrypto مش موجود في المشروع. التوكن 128 بت من UUIDين، والاستخدام مرة واحدة عبر `used_at` مع `for update` فالتزامن مقفول، والصلاحية بين 5 و240 دقيقة. اتجاوزت نسخة 0047 اللي كانت بتستخدم `gen_random_bytes`/`digest`. |
 | `supabase/migrations/0072_cashbox_balances_show_closed.sql` | 37 | ✅ اتراجع كامل — `admin_cashbox_balances` بقت ترجّع الخزائن المقفولة كمان مع `cashbox_active`/`branch_active`. النسخة الحية (0145) لسه مفيهاش فلتر `active` في الـWHERE وبترجّع العلمين ✅ |
 | `supabase/migrations/0149_drop_training.sql` | 37 | ✅ اتراجع كامل — شيل `sales.training` وإعادة بناء `sales_unified` — سليمة |
 | `supabase/migrations/0191_an_account_cannot_promote_itself.sql` | 37 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -561,7 +561,7 @@
 | `supabase/migrations/0041_availability_includes_warehouse.sql` | 28 | ⬜ لسه |
 | `supabase/migrations/0257_the_lines_of_a_stock_count_are_visible.sql` | 28 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-SERVER-2.5.8.md` | 27 | ⬜ لسه |
-| `supabase/migrations/0046_fast_inventory_balances.sql` | 27 | ⬜ لسه |
+| `supabase/migrations/0046_fast_inventory_balances.sql` | 27 | ✅ اتراجع كامل — فيو `inventory_balances` بقت بتجمّع الحجوزات النشطة مرة واحدة وتعمل join (بدل subquery مترابط مرتين لكل صف)، مع فهرس جزئي على `stock_reservations(company_id, location_id, variant_id) where status='active'`، و`security_invoker = true` فالـRLS بيطبّق. `available_quantity = greatest(0, on_hand - reserved)`. |
 | `supabase/migrations/0056_accounting_belongs_to_admin_not_branch.sql` | 27 | ✅ اتراجع كامل — رجّع صلاحيات دور الفرع (`finance.manage`, `audit.view`, `orders.verify_payment`, `attendance.view_all` = false) وأعاد سياسات القراءة على `expenses`/`cashboxes`/`cashbox_movements`/`audit_logs` لأدوار المال (`super_admin`,`admin`,`accountant`، والأخيرة على `audit_logs` بس سوبر/أدمن). ملاحظة: بيتكلم عن الدور باسم `branch_manager` وده الاسم القديم في الـenum — وقت الميجريشن كان صح، والدور الحالي `branch` بيتغطى في ميجريشن تانية. |
 | `supabase/migrations/0077_expense_role_scope.sql` | 27 | ✅ اتراجع كامل — `create_expense` بيرفض `branch_manager`. الحارس لسه شغال في 0108/النسخة الحية ✅ (وفحص `branch_manager` في السطر 15 كود ميت لأن الحارس فوقه بيسمح لتلات أدوار بس) |
 | `supabase/migrations/0088_the_anonymous_role_executes_no_function.sql` | 27 | ✅ اتراجع كامل — بيسحب EXECUTE من `public` و`anon` على كل الدوال ويرجّعها لـ`service_role`/`authenticated` اللي كانت معاها، وبيسحب الـdefault privileges. **مفيش انحدار:** الدوال اللي عندها `anon` على السكيما المبنية هي بس اللي اتgranted بعد كده بقصد — `create_store_order` و`store_catalog_page` (المتجر العام) ومساعدات السياسة في 0248 اللي بترجّع null/فاضي للزائر |
@@ -630,8 +630,8 @@
 | `supabase/reset-project.sql` | 12 | ⬜ لسه |
 | `supabase/rollbacks/0258_rollback.sql` | 12 | ⬜ لسه |
 | `packages/domain/src/phone.ts` | 11 | ⬜ لسه |
-| `supabase/migrations/0049_server_operator_hidden_from_others.sql` | 11 | ⬜ لسه |
-| `supabase/migrations/0046a_app_role_values.sql` | 10 | ⬜ لسه |
+| `supabase/migrations/0049_server_operator_hidden_from_others.sql` | 11 | ✅ اتراجع كامل — سياسة `server_operator_hidden` مقيّدة (restrictive) على `profiles`: صف `server_operator` يتشاف بس للسوبر/الأدمن أو لصاحبه — سدّت إن مدير فرع كان بيقدر يشوف صف المشغّل. مع `server_operator_denied` في 0047 الاتنين restrictive فبيتجمعوا بـAND مع سياسة القراءة العادية. |
+| `supabase/migrations/0046a_app_role_values.sql` | 10 | ✅ اتراجع كامل — `alter type public.app_role add value if not exists` لـ`server_operator` و`online_manager` (اتضافوا على السحابة بإيد، فإعادة بناء قاعدة من الميجريشنز كانت بتفشل). إضافي وidempotent. |
 | `supabase/config.toml` | 9 | ⬜ لسه |
 | `supabase/migrations/0025_backup_runs_rls.sql` | 9 | ⬜ لسه |
 | `supabase/migrations/0186_a_fresh_build_drops_the_overloads_production_no_longer_has.sql` | 9 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
