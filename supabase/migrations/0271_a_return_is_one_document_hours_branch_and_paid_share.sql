@@ -697,3 +697,12 @@ revoke all on function public.stock_balances_diff() from public, anon, authentic
 revoke all on function public.stock_rollup_diff() from public, anon, authenticated;
 grant execute on function public.stock_balances_diff() to service_role;
 grant execute on function public.stock_rollup_diff() to service_role;
+
+-- ---- a maintenance job is not a screen ----
+
+-- expire_permission_grants sweeps every company's approved grants that have passed their date. It is security definer
+-- and was granted to authenticated, so any signed-in person could fire a company-wide write. Nothing in the tree calls
+-- it except a test that runs as the database owner, so the grant goes to the server key only.
+
+revoke all on function public.expire_permission_grants() from public, anon, authenticated;
+grant execute on function public.expire_permission_grants() to service_role;

@@ -33,6 +33,8 @@ select t.fails($$select * from public.stock_balances_diff()$$, 'permission denie
   'a signed-in person cannot call the balances diagnostic at all');
 select t.fails($$select * from public.stock_rollup_diff()$$, 'permission denied',
   'nor the rollup diagnostic');
+select t.fails($$select public.expire_permission_grants()$$, 'permission denied',
+  'and the grants maintenance job is not something a person can fire across every company');
 
 -- The server key has no account, so it still sees every company.
 select t.logout();

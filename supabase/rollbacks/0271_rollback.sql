@@ -543,3 +543,7 @@ $function$;
 
 revoke all on function public.stock_rollup_diff() from public, anon;
 grant execute on function public.stock_rollup_diff() to authenticated;
+-- ---- and the maintenance job open to a signed-in person again ----
+
+revoke all on function public.expire_permission_grants() from public, anon;
+grant execute on function public.expire_permission_grants() to authenticated;
