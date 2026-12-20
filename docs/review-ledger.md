@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 305 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 361.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 308 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 358.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -340,7 +340,7 @@
 | `supabase/migrations/0091_no_free_orders.sql` | 175 | ✅ اتراجع كامل — `set_variant_price` (رفض الصفر) + `create_store_order` (رفض الإجمالي غير الموجب). الاتنين عاشوا: الجسم الحي لسه فيه `INVALID_PRICE` و`can_edit_storefront_setting`، و`ORDER_TOTAL_INVALID` موجود في النسخة الحية ✅ |
 | `supabase/migrations/0051_store_stock_source_branches.sql` | 174 | ✅ اتراجع كامل — وضع المخزون الخامس (فروع مجتمعة، `kind='branch'` النشطة بس) + قيد `mode between 1 and 5`، و`set_inventory_policy` (دور + settings.manage + `require_sensitive('inventory.policy_change')` + تحقق الوضع/السلامة/المواقع الموجودة والنشطة في نفس الشركة + قفل الصف + نسخة بتزيد + audit قبل/بعد)، و`create_store_order` بيقرأ الوضع 5 ويوزّع الحجز على مواقع الفروع. النسخة دي لسه بسعر الموديل وبحجز 20 دقيقة (اتجاوزتها 0059/0060/0061/0063/0227). |
 | `supabase/migrations/0061_size_prices.sql` | 171 | ✅ اتراجع كامل — عمود `variants.price_minor` (nullable + قيد 0..1,000,000,000)، و`set_size_price` (نفس حراسات 0062 لكن لمقاس واحد وكل ألوانه مع بعض، مع `SIZE_NOT_FOUND` لو مفيش صف)، وإعادة تعريف `create_store_order` اللي بياخد السعر بـ`coalesce(v.price_minor, m.base_price_minor)` ويكتبه على السطر ويحسب الإجمالي منه. الحجز في النسخة دي `'infinity'` (قبل سياسة الحجز في 0063)، والباقي زي 0063 بالحرف. |
-| `supabase/migrations/0012_atomic_product_catalog.sql` | 170 | ⬜ لسه |
+| `supabase/migrations/0012_atomic_product_catalog.sql` | 170 | ✅ اتراجع كامل — النسخة الأولى من `create_model_with_variants` (إنشاء موديل وكل مقاساته في معاملة واحدة، توليد SKU من قالب الأكواد الفعّال، حجز أكواد الألوان مرة واحدة، تحقق من الكود والسعر والمقاسات). **اتستبدلت في 0019** اللي زوّد نفس الشروط + بوابة صلاحية `catalog`؛ النسخة الشغالة دلوقتي هي 0019 واتراجعت سطر بسطر. |
 | `apps/server-agent/src/localschema.ts` | 169 | ⬜ لسه |
 | `supabase/migrations/0079_model_validation_names_its_field.sql` | 168 | ✅ اتراجع كامل — `create_model_with_variants` برسائل بتسمّي الحقل والحد. آخر نسخة هي دي، والتلات رسائل موجودة في الجسم الحي ✅ |
 | `apps/server-agent/src/config.ts` | 167 | ⬜ لسه |
@@ -399,7 +399,7 @@
 | `supabase/migrations/0159_replica_change_log.sql` | 86 | ✅ اتراجع كامل — سجل التغييرات للسيرفر المحلي: تريجر `replica_capture` بيكتب صف لكل INSERT/UPDATE/DELETE مع الـPK، وبيعمل DELETE للـkey القديم لما الـPK يتغير (عشان النسخة المحلية تشيل الصف القديم). `search_path = pg_catalog` مقفول. الجدول والـsequence مسحوبين من public/anon/authenticated/service_role مع RLS. `replica_install_triggers` بتركّب التريجر على كل جدول public له PK ما عدا `replica_*`، وبتتخطى لو `biggest.local_mirror=on`. **ملاحظة مسجّلة:** الدالة بتتنادى مرة واحدة بس (سطر ٨٦) — أي جدول جديد بعد 0159 مش بياخد تريجر تلقائيًا، ولازم حد ينادي الدالة على الحية. الجداول اللي اتولدت بعد 0159: `branch_program_settings`, `label_templates`, `print_log` — لو النسخة المحلية محتاجة أي واحد فيهم، محتاج نداء صريح |
 | `supabase/migrations/0199_attendance_is_read_where_the_person_stands.sql` | 86 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/66_warehouse_receipt.test.sql` | 85 | ⬜ لسه |
-| `supabase/migrations/0013_first_admin_bootstrap.sql` | 84 | ⬜ لسه |
+| `supabase/migrations/0013_first_admin_bootstrap.sql` | 84 | ✅ اتراجع كامل — `bootstrap_first_admin`: لازم مستخدم مسجّل ومؤكَّد البريد، واسم بطول 2..100، وقفل استشاري بيمنع تسابق أول سوبر أدمن، ورفض لو الملف موجود أو فيه سوبر أدمن بالفعل، والتأكد إن الشركة والفرع الأساسي موجودين (رسالة RUN_DATABASE_MIGRATIONS_FIRST)، وبعدها إنشاء الملف + أثر تدقيق. الصلاحية اتسحبت في 0016 فمفيش مسار تسجيل عام. |
 | `supabase/migrations/0158_store_visit_insights.sql` | 84 | ✅ اتراجع كامل — أحداث زيارة المتجر (مجهولة الهوية، مش قراءات خام): الجدول مسحوب من الكل بما فيهم service_role. `record_store_visit_event` للـservice_role بس، وبتتحقق إن المنتج بتاع نفس الشركة ومنشور وإن المسار مطابق للـslug قبل ما تسجل. `store_visit_insights` للأدمن/السوبر أدمن بس، بفترات ١/٧/٣٠ يوم بس، وبتحسب حدود اليوم بتوقيت القاهرة مع سقف ٣٠ يوم |
 | `supabase/migrations/0100_a_rollup_of_on_hand_that_the_movements_keep.sql` | 82 | ✅ اتراجع كامل — جدول `stock_rollup` + trigger `stock_movements_rollup` (insert/update/delete، وبيعالج نقل الحركة بين موقعين) + backfill + `stock_rollup_diff`. على الحية: الـtrigger موجود مرة واحدة، والسياسيتين (`stock_rollup_company` و`server_operator_denied`) موجودين. عيب التسريب في `stock_rollup_diff` اتصلح في 0271 |
 | `supabase/migrations/0117_a_return_cannot_be_rung_against_a_voided_invoice.sql` | 82 | ✅ اتراجع كامل — حارس الفاتورة الملغاة في `post_sale_return` — متجاوزة بـ0156 ثم 0235 ثم 0271|
@@ -654,7 +654,7 @@
 | `packages/domain/src/money.ts` | 3 | ⬜ لسه |
 | `packages/domain/src/permissions.ts` | 3 | ⬜ لسه |
 | `packages/domain/src/sync.ts` | 3 | ⬜ لسه |
-| `supabase/migrations/0014_store_order_tracking.sql` | 3 | ⬜ لسه |
+| `supabase/migrations/0014_store_order_tracking.sql` | 3 | ✅ اتراجع كامل — فهرس `(company_id, order_no)` لتتبع الطلب السريع؛ مش بيكشف عنوان عميل ولا بيانات دفع (الواجهة بتقرا الأعمدة الآمنة بس). |
 | `apps/server-agent/tsconfig.json` | 1 | ⬜ لسه |
 
 ## الـAPI والمتجر
