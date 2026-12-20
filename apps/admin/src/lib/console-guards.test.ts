@@ -59,6 +59,11 @@ test('the imported draft is finalized with the id the function actually returned
   assert.match(file, /if \(!modelId\) throw new Error/);
 });
 
+test('the roles screen confirms an assignment on the profile row too', () => {
+  const file = source('custom-roles-panel.tsx');
+  assert.match(file, /readBack\(db, 'profiles', \{ id: userId \}, 'id,custom_role_id'\)/);
+});
+
 test('a custom role assignment is confirmed on the profile row', () => {
   // assign_custom_role answering without an error is not the link: the profile has to carry the role before the
   // screen says it changed.

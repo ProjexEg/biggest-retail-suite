@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { groupedPermissions, permissionInfo, permissionLabel } from '@/lib/permission-labels';
 import { ShieldCheck, Trash2, UserPlus, X } from 'lucide-react';
-import { UNCONFIRMED } from '@/lib/read-back';
+import { readBack, UNCONFIRMED } from '@/lib/read-back';
 
 type Profile = { id: string; company_id: string; full_name?: string; role: string };
 type Role = { id: string; key: string; name_ar: string; branch_scoped: boolean; active: boolean; created_at?: string };
@@ -110,7 +110,14 @@ export default function CustomRolesPanel({ db, profile, notify }: { db: any; pro
   }, [staff]);
 
   const assign = async (userId: string, roleId: string | null) => {
-    const ok = await run(() => db.rpc('assign_custom_role', { p_user: userId, p_role: roleId }), roleId ? 'تم إسناد الدور.' : 'تم إلغاء إسناد الدور.');
+    // The link is the row on the profile: assign_custom_role answering without an error is not the assignment, and a
+    // screen that says «تم الإسناد» over an account that still carries the old role sends the admin away believing it.
+    const ok = await run(() => db.rpc('assign_custom_role', { p_user: userId, p_role: roleId }), roleId ? 'تم إسناد الدور.' : 'تم إلغاء إسناد الدور.', async () => {
+      const { row: linked, error } = await readBack(db, 'profiles', { id: userId }, 'id,custom_role_id');
+      if (error) return UNCONFIRMED;
+      if (String(linked?.custom_role_id || '') !== String(roleId || '')) return roleId ? 'الدور ما اتربطش بالحساب. حدّث الصفحة وتحقق قبل إعادة المحاولة.' : 'الدور لسه مربوط بالحساب. حدّث الصفحة وتحقق قبل إعادة المحاولة.';
+      return null;
+    });
     if (ok) setAssignFor(null);
   };
 
