@@ -3,7 +3,7 @@ import ReceiptDesignPanel from './receipt-design-panel';
 import dynamic from 'next/dynamic';
 
 import { friendlyDbError } from '@/lib/errors';
-import { transferOutcome, type TransferAction } from '@/lib/transfer-result';
+import { transferOutcome, callTransferWithRetry, isTransferBusy, transferBusyMessage, type TransferAction } from '@/lib/transfer-result';
 import { attendanceScope, scopeAttendancePeople } from '@/lib/attendance-scope';
 import { CatalogActionMessage, catalogRequest, validateCatalogImage } from "@/lib/catalog-requests";
 import { printDocument } from "@/lib/print-document";
@@ -473,7 +473,10 @@ export default function Dashboard(){
   }
   async function transferAction(kind: TransferAction, id: string, call: () => Promise<any>, message: string) {
     return runMutation(async () => {
-      const result = await call();
+      // A transfer that was busy a moment ago is usually free now, so the call is made once more before anything is
+      // reported. A row still held by someone else is said in words: the raw code is not something a person can act on.
+      const result = await callTransferWithRetry(call);
+      if (isTransferBusy(result?.error)) throw new Error(transferBusyMessage(kind));
       if (result?.error) return result;
       const { data } = await db.from('transfers').select('status').eq('id', id).maybeSingle();
       const outcome = transferOutcome(kind, data ?? null);

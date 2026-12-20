@@ -37,3 +37,37 @@ export function transferOutcome(action: TransferAction, after: { status?: string
   if (RESULTING[action].includes(status)) return { ok: true, message: done };
   return { ok: false, message: `${ARABIC[action]} ما اتنفذش — الحالة لسه «${STATUS[status] || status || 'غير معروفة'}». حدّث الصفحة وجرب تاني.` };
 }
+
+/**
+ * The code 0282 answers when an action waited too long on another one.
+ *
+ * Production answered HTTP 500 once out of 89 approvals: the call queued behind the transfer row lock, and the
+ * authenticated role's statement_timeout cancelled it (57014), which PostgREST does not map to anything the console
+ * can read. The database now names that case, and the screen does two things with it: it retries once, because a lock
+ * held a moment ago is usually free now, and if it is still held it says so in words instead of showing the code.
+ */
+export const TRANSFER_BUSY = 'TRANSFER_BUSY';
+
+export function isTransferBusy(error: unknown): boolean {
+  const raw = error as any;
+  const text = typeof raw === 'string' ? raw : String(raw?.message || raw?.details || raw?.hint || '');
+  return text.includes(TRANSFER_BUSY);
+}
+
+export function transferBusyMessage(action: TransferAction): string {
+  return `${ARABIC[action]} ما اتنفذش — التحويل مشغول بحركة تانية. جرّب تاني بعد لحظة.`;
+}
+
+/**
+ * One call, and one more if the first was refused because the transfer was busy. The wait is passed in so a test does
+ * not spend it.
+ */
+export async function callTransferWithRetry<T>(
+  call: () => Promise<T>,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<T> {
+  const first = await call();
+  if (!isTransferBusy((first as any)?.error)) return first;
+  await wait(700);
+  return call();
+}
