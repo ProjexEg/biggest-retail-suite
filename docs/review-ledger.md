@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 692 سطر في السجل — اتراجع كامل: 525 · جزئي: 10 · خارج المراجعة سطر بسطر: 76 (صور العرض التجريبية الـ٦٩، مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ملفا بناء tsbuildinfo، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 81.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 692 سطر في السجل — اتراجع كامل: 537 · جزئي: 10 · خارج المراجعة سطر بسطر: 76 (صور العرض التجريبية الـ٦٩، مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ملفا بناء tsbuildinfo، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 69.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -749,18 +749,18 @@
 | `apps/store/src/app/search/page.tsx` | 11 | ✅ اتراجع كامل — صفحة بحث ديناميكية بـ`noindex` وبترسم نفس `CatalogView` مع البحث من العنوان. مفيش عيوب. |
 | `apps/store/src/app/robots.ts` | 10 | ✅ اتراجع كامل — allow لكل الموقع، منع `/api/`، وsitemap + host من نفس أصل المتجر. مفيش عيوب. |
 | `apps/store/src/lib/store-env.ts` | 21 | ✅ اتراجع كامل — `NEXT_PUBLIC_API_URL` بيتحقق (بروتوكول، من غير credentials)، وhttps إجباري في الإنتاج إلا على loopback، ومسار مطبَّع. مفيش عيوب. |
-| `apps/store/src/app/new-arrivals/page.tsx` | 9 | ⬜ لسه |
+| `apps/store/src/app/new-arrivals/page.tsx` | 9 | ✅ اتراجع كامل — «وصل حديثًا» بتطلب الشريحة الجديدة من الـAPI (`newOnly`) مش صفحة من الكل، والعنوان من إعدادات البراند. مفيش عيوب. |
 | `apps/store/public/demo-media/branch-dalx.svg` | 7 | ⛔ مش كود — صورة عرض تجريبية (SVG). اتفحصت الـ٦٩ صورة مع بعض: كلها XML سليم، مفيش `<script>` ولا معالج حدث ولا رابط خارجي، ومقاساتها ٥٥٣–٩١٤ بايت. مفيش حاجة تستاهل مراجعة سطر بسطر. |
 | `apps/store/public/demo-media/branch-dcai.svg` | 7 | ⛔ مش كود — صورة عرض تجريبية (SVG). اتفحصت الـ٦٩ صورة مع بعض: كلها XML سليم، مفيش `<script>` ولا معالج حدث ولا رابط خارجي، ومقاساتها ٥٥٣–٩١٤ بايت. مفيش حاجة تستاهل مراجعة سطر بسطر. |
 | `apps/store/public/demo-media/branch-dtnt.svg` | 7 | ⛔ مش كود — صورة عرض تجريبية (SVG). اتفحصت الـ٦٩ صورة مع بعض: كلها XML سليم، مفيش `<script>` ولا معالج حدث ولا رابط خارجي، ومقاساتها ٥٥٣–٩١٤ بايت. مفيش حاجة تستاهل مراجعة سطر بسطر. |
 | `apps/store/next-env.d.ts` | 6 | ✅ اتراجع كامل — ملف Next المولّد، مايتعدلش. مفيش عيوب. |
-| `apps/store/src/app/cart/page.tsx` | 6 | ⬜ لسه |
-| `apps/store/src/app/error.tsx` | 6 | ⬜ لسه |
-| `apps/store/src/app/global-error.tsx` | 6 | ⬜ لسه |
-| `apps/store/src/app/account/page.tsx` | 5 | ⬜ لسه |
-| `apps/store/src/app/wishlist/page.tsx` | 5 | ⬜ لسه |
-| `apps/store/src/components/store-loading.tsx` | 3 | ⬜ لسه |
-| `apps/store/src/app/not-found.tsx` | 2 | ⬜ لسه |
+| `apps/store/src/app/cart/page.tsx` | 6 | ✅ اتراجع كامل — صفحة سلة بـ`noindex` و`force-dynamic` عشان الـnonce. مفيش عيوب. |
+| `apps/store/src/app/error.tsx` | 6 | ✅ اتراجع كامل — خطأ في مسار: رسالة عربية + إعادة محاولة + تسجيل. مفيش عيوب. |
+| `apps/store/src/app/global-error.tsx` | 6 | ✅ اتراجع كامل — خطأ في الـlayout بيرسم صفحة كاملة بالعربي. مفيش عيوب. |
+| `apps/store/src/app/account/page.tsx` | 5 | ✅ اتراجع كامل — غلاف client للصفحة (إعدادات المسار في الـlayout جانبها). مفيش عيوب. |
+| `apps/store/src/app/wishlist/page.tsx` | 5 | ✅ اتراجع كامل — غلاف client للمفضلة. مفيش عيوب. |
+| `apps/store/src/components/store-loading.tsx` | 3 | ✅ اتراجع كامل — حالة تحميل واحدة `aria-busy` للصفحات. مفيش عيوب. |
+| `apps/store/src/app/not-found.tsx` | 2 | ✅ اتراجع كامل — ٤٠٤ بالعربي. مفيش عيوب. |
 | `apps/store/postcss.config.mjs` | 1 | ✅ اتراجع كامل — Tailwind 4 plugin. مفيش عيوب. |
 | `apps/store/public/demo-media/m0001-1.svg` | 1 | ⛔ مش كود — صورة عرض تجريبية (SVG). اتفحصت الـ٦٩ صورة مع بعض: كلها XML سليم، مفيش `<script>` ولا معالج حدث ولا رابط خارجي، ومقاساتها ٥٥٣–٩١٤ بايت. مفيش حاجة تستاهل مراجعة سطر بسطر. |
 | `apps/store/public/demo-media/m0001-2.svg` | 1 | ⛔ مش كود — صورة عرض تجريبية (SVG). اتفحصت الـ٦٩ صورة مع بعض: كلها XML سليم، مفيش `<script>` ولا معالج حدث ولا رابط خارجي، ومقاساتها ٥٥٣–٩١٤ بايت. مفيش حاجة تستاهل مراجعة سطر بسطر. |
@@ -828,10 +828,10 @@
 | `apps/store/public/demo-media/m0027-3.svg` | 1 | ⛔ مش كود — صورة عرض تجريبية (SVG). اتفحصت الـ٦٩ صورة مع بعض: كلها XML سليم، مفيش `<script>` ولا معالج حدث ولا رابط خارجي، ومقاساتها ٥٥٣–٩١٤ بايت. مفيش حاجة تستاهل مراجعة سطر بسطر. |
 | `apps/store/public/demo-media/m0028-1.svg` | 1 | ⛔ مش كود — صورة عرض تجريبية (SVG). اتفحصت الـ٦٩ صورة مع بعض: كلها XML سليم، مفيش `<script>` ولا معالج حدث ولا رابط خارجي، ومقاساتها ٥٥٣–٩١٤ بايت. مفيش حاجة تستاهل مراجعة سطر بسطر. |
 | `apps/store/public/demo-media/m0028-2.svg` | 1 | ⛔ مش كود — صورة عرض تجريبية (SVG). اتفحصت الـ٦٩ صورة مع بعض: كلها XML سليم، مفيش `<script>` ولا معالج حدث ولا رابط خارجي، ومقاساتها ٥٥٣–٩١٤ بايت. مفيش حاجة تستاهل مراجعة سطر بسطر. |
-| `apps/store/src/app/collections/[slug]/loading.tsx` | 1 | ⬜ لسه |
-| `apps/store/src/app/new-arrivals/loading.tsx` | 1 | ⬜ لسه |
-| `apps/store/src/app/search/loading.tsx` | 1 | ⬜ لسه |
-| `apps/store/src/app/shop/loading.tsx` | 1 | ⬜ لسه |
+| `apps/store/src/app/collections/[slug]/loading.tsx` | 1 | ✅ اتراجع كامل — إعادة تصدير حالة التحميل. مفيش عيوب. |
+| `apps/store/src/app/new-arrivals/loading.tsx` | 1 | ✅ اتراجع كامل — إعادة تصدير حالة التحميل. مفيش عيوب. |
+| `apps/store/src/app/search/loading.tsx` | 1 | ✅ اتراجع كامل — إعادة تصدير حالة التحميل. مفيش عيوب. |
+| `apps/store/src/app/shop/loading.tsx` | 1 | ✅ اتراجع كامل — إعادة تصدير حالة التحميل. مفيش عيوب. |
 | `apps/store/tsconfig.tsbuildinfo` | — | ⛔ ملف بناء مش مصدر — مش متتبَّع في git و`*.tsbuildinfo` في `.gitignore`؛ وجوده في السجل غلط، مالوش مراجعة. |
 
 ## لوحة الإدارة
