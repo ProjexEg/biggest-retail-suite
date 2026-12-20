@@ -67,6 +67,13 @@ test('a requested transfer is read back by the id the function returned', () => 
   assert.match(file, /readBack\(db, 'transfers', \{ id: String\(created\) \}/);
 });
 
+test('the return document number is dropped once the return is written', () => {
+  // runMutation closes the form without calling onClose, so the number kept for a retry survived into the next return
+  // and the database refused it: returns has a unique (branch_id, document_no).
+  const file = source('dashboard.tsx');
+  assert.match(file, /returnDocNo\.current='';setReturnForm\(\{saleId:''/);
+});
+
 test('changing the expense branch drops a cashbox that belongs to the old one', () => {
   // The cashbox list is filtered by branch, but the chosen value stayed: pick Cairo + its drawer, switch to Tanta, and
   // the form still carried Cairo's cashbox. The database refuses the mismatch, so the person got a refusal for a
