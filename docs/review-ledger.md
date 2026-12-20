@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 692 سطر في السجل — اتراجع كامل: 402 · جزئي: 3 · خارج المراجعة سطر بسطر: 5 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 282.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 692 سطر في السجل — اتراجع كامل: 405 · جزئي: 3 · خارج المراجعة سطر بسطر: 5 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 279.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -686,7 +686,7 @@
 | `apps/api/package-lock.json` | 458 | ⛔ ملف قفل مولّد — مش كود |
 | `apps/store/src/lib/catalog.ts` | 221 | ✅ اتراجع كامل — أرقام غربية واحدة لكل الواجهة، عملة واحدة من إعدادات المتجر، خصم محسوب من السعرين فقط (مايفتريش خصم مش موجود)، تواريخ بصيغة واحدة، تطبيع عربي للبحث مع تسامح أخطاء الكتابة (trigram)، و`homeCatalogSlice` بيقلّل الصفحة الرئيسية للسعرات اللي بتتعرض فعلًا. مفيش عيوب. |
 | `apps/api/src/product-import.ts` | 178 | ⬜ لسه |
-| `apps/store/src/components/store-shell.tsx` | 168 | ⬜ لسه |
+| `apps/store/src/components/store-shell.tsx` | 168 | ✅ اتراجع كامل — الهيدر والفوتر: روابط آمنة (`safeHref`/`safeHttps`/`safeImage` بترفض `//` وغير https)، قوائم بتتقفل بالنقر برة وبـEscape، الفروع والعروض مايتشالوش من الصف، و«فروعنا اليوم» بيقرأ يوم المتصفح مش يوم بناء الصفحة. مفيش عيوب. |
 | `apps/store/src/components/catalog-view.tsx` | 148 | ⬜ لسه |
 | `apps/api/src/provider-usage.ts` | 125 | ⬜ لسه |
 | `apps/api/src/insights.test.ts` | 102 | ⬜ لسه |
@@ -709,7 +709,7 @@
 | `apps/api/src/catalog-media.test.ts` | 51 | ⬜ لسه |
 | `apps/store/src/app/account/account-client.tsx` | 48 | ⬜ لسه |
 | `apps/store/src/components/home-page-client.tsx` | 47 | ⬜ لسه |
-| `apps/store/src/middleware.ts` | 45 | ⬜ لسه |
+| `apps/store/src/middleware.ts` | 45 | ✅ اتراجع كامل — CSP لكل صفحة ديناميكية بـnonce عشوائي و`strict-dynamic`، والصفحة الرئيسية (ISR) ليها سياسة بمصادر محددة لأن nonce مستحيل مع كاش، ومطابق المسارات بيغطي كل الديناميكي. مفيش عيوب. |
 | `apps/api/src/routes-guard.test.ts` | 43 | ⬜ لسه |
 | `apps/store/src/app/about/page.tsx` | 41 | ⬜ لسه |
 | `apps/store/src/components/branch-card.tsx` | 41 | ⬜ لسه |
@@ -720,7 +720,7 @@
 | `apps/store/src/lib/dismissable.ts` | 33 | ⬜ لسه |
 | `apps/store/next.config.ts` | 38 | ⬜ لسه |
 | `apps/api/src/store-insights.ts` | 30 | ⬜ لسه |
-| `apps/store/src/lib/maintenance.ts` | 30 | ⬜ لسه |
+| `apps/store/src/lib/maintenance.ts` | 30 | ✅ اتراجع كامل — تحرير الحجوزات المنتهية بيتنادى من مسار السيرفر مرة كل ٥ دقايق، والفشل بيتعاد بعد ٣٠ ثانية (الختم القديم كان بيتكتب قبل النداء فتضيع ٥ دقايق مخزون محجوز)، ومايكسرش الصفحة لو فشل. مفيش عيوب. |
 | `apps/store/src/components/pages/product-detail.tsx` | 29 | ⬜ لسه |
 | `apps/store/src/components/product-card.tsx` | 28 | ⬜ لسه |
 | `apps/store/src/lib/governorates.ts` | 28 | ⬜ لسه |
