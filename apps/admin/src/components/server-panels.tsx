@@ -1061,16 +1061,20 @@ export function RequestFromLocation({ db, variantId, toLocationId, onDone }: { d
   const send = async () => {
     if (!pick || Number(qty) < 1) return;
     setBusy(true); setMsg('');
-    const { error } = pick === WAREHOUSE
+    const { data: created, error } = pick === WAREHOUSE
       // the warehouse's stock is not the branch's business: this asks for the item without showing what is there
       ? await db.rpc('request_from_warehouse', { p_variant: variantId, p_quantity: Number(qty) })
       : await db.rpc('create_stock_transfer', { p_from: pick, p_to: toLocationId, p_document_no: null, p_lines: [{ variantId, quantity: Number(qty) }] });
     setBusy(false);
     if (error) { setMsg(error.message || 'تعذر إنشاء طلب التحويل.'); return; }
-    // The request is a transfer row: without it the other branch never sees the ask.
-    const { row: asked, error: askRead } = await readBack(db, 'transfers', { to_location: toLocationId }, 'id,document_no,status', { column: 'created_at', ascending: false });
+    // The request is a transfer row: without it the other branch never sees the ask. Both functions answer with the
+    // row's id, so the read-back asks for that row. Reading "the newest transfer to this location" used to pass on an
+    // older row when the write had not landed, and the screen closed over a request nobody would ever see.
+    if (!created) { setMsg('طلب التحويل مش موجود بعد الإرسال. ' + MISSING_ROW); return; }
+    const { row: asked, error: askRead } = await readBack(db, 'transfers', { id: String(created) }, 'id,document_no,status,to_location');
     if (askRead) { setMsg(UNCONFIRMED); return; }
     if (!asked) { setMsg('طلب التحويل مش موجود بعد الإرسال. ' + MISSING_ROW); return; }
+    if (String(asked.to_location) !== String(toLocationId)) { setMsg('الطلب اتسجل على مكان تاني. حدّث الصفحة وتحقق قبل ما تعتمد عليه.'); return; }
     setOpen(false);
     onDone?.();
   };

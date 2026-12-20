@@ -51,6 +51,14 @@ test('closing the branch day asks for the counted cash instead of sending a zero
   assert.match(file, /closeDay\(Math\.round\(amount \* 100\)\)/);
 });
 
+test('a requested transfer is read back by the id the function returned', () => {
+  // The request used to be confirmed by reading the newest transfer to the location, which an older row satisfies:
+  // a write that never landed closed the dialog over a request the other branch would never see.
+  const file = source('server-panels.tsx');
+  assert.doesNotMatch(file, /readBack\(db, 'transfers', \{ to_location: toLocationId \}/);
+  assert.match(file, /readBack\(db, 'transfers', \{ id: String\(created\) \}/);
+});
+
 test('changing the expense branch drops a cashbox that belongs to the old one', () => {
   // The cashbox list is filtered by branch, but the chosen value stayed: pick Cairo + its drawer, switch to Tanta, and
   // the form still carried Cairo's cashbox. The database refuses the mismatch, so the person got a refusal for a
