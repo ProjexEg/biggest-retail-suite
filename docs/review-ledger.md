@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 691 سطر في السجل — اتراجع كامل: 383 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 289.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 692 سطر في السجل — اتراجع كامل: 396 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 289.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -562,7 +562,7 @@
 | `supabase/migrations/0258_supplier_returns_belong_to_their_branch.sql` | 32 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/63_escalation.test.sql` | 32 | ⬜ لسه |
 | `supabase/migrations/0226_reservations_are_taken_one_at_a_time.sql` | 31 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-`apps/server-agent/package.json` | 36 | ✅ اتراجع كامل — سكربتات البناء والتشغيل والاختبار بتشاور على ملفات موجودة فعلًا (`sync-brand-assets.mjs`, `embed-brand-logo.mjs`, `csp-hashes.mjs`)، و`test` بيشغّل حراس `src/lib/*.test.ts`. مفيش عيوب. |
+| `apps/server-agent/package.json` | 36 | ⬜ لسه |
 | `docs/WINDOWS-WISHLIST-AND-SERVER-HEALTH.md` | 30 | ⬜ لسه |
 | `supabase/migrations/0061_set_variant_price.sql` | 30 | ✅ اتراجع كامل — `set_variant_price`: سوبر/أدمن + `can_edit_storefront_setting(...,'catalog')` + سقف سعر + التحقق إن المتغير تابع لموديل في نفس الشركة قبل التحديث، والـnull بيرجّعه لسعر المقاس وبعده سعر الموديل، والـaudit بيسجل السعر قبل وبعد. ملاحظة مش عيب: مش بيتطلب إن المتغير `active` — تعديل سعر متغير مخفي مسموح ومش مؤذي. |
 | `supabase/migrations/0085_sale_lines_keep_the_name_they_were_sold_under.sql` | 30 | ✅ اتراجع كامل — تلات أعمدة snapshot + backfill + trigger `sale_line_snapshot` (before insert). على السكيما المبنية: التلات أعمدة موجودين والـtrigger واحد ✅ |
@@ -673,7 +673,7 @@
 | `packages/domain/src/permissions.ts` | 3 | ⬜ لسه |
 | `packages/domain/src/sync.ts` | 3 | ⬜ لسه |
 | `supabase/migrations/0014_store_order_tracking.sql` | 3 | ✅ اتراجع كامل — فهرس `(company_id, order_no)` لتتبع الطلب السريع؛ مش بيكشف عنوان عميل ولا بيانات دفع (الواجهة بتقرا الأعمدة الآمنة بس). |
-`apps/server-agent/tsconfig.json` | 31 | ✅ اتراجع كامل — بيمتد على `tsconfig.base.json` وبيدخل `packages/domain` في الترجمة، `strict` جاي من القاعدة. مفيش عيوب. |
+| `apps/server-agent/tsconfig.json` | 31 | ⬜ لسه |
 
 ## الـAPI والمتجر
 
@@ -694,7 +694,7 @@
 | `apps/store/src/app/api/order-status/route.ts` | 97 | ⬜ لسه |
 | `apps/store/src/components/pages/product-islands.tsx` | 96 | ⬜ لسه |
 | `apps/store/src/components/store-provider.tsx` | 96 | ⬜ لسه |
-`apps/store/src/app/layout.tsx` | 17 | ✅ اتراجع كامل — `lang=ar dir=rtl`، خط عربي preload، تلميح جلسة بيتقرأ قبل الرسم عشان الشاشة ماترمش، وviewport ثابت على الوضع الفاتح. مفيش عيوب. |
+| `apps/store/src/app/layout.tsx` | 17 | ⬜ لسه |
 | `apps/store/src/app/products/[slug]/page.tsx` | 82 | ⬜ لسه |
 | `apps/store/src/lib/store-api.ts` | 79 | ⬜ لسه |
 | `apps/store/src/lib/use-catalog.ts` | 70 | ⬜ لسه |
@@ -718,7 +718,7 @@
 | `apps/store/src/app/collections/[slug]/page.tsx` | 34 | ⬜ لسه |
 | `apps/store/src/components/pages/cart-page.tsx` | 34 | ⬜ لسه |
 | `apps/store/src/lib/dismissable.ts` | 33 | ⬜ لسه |
-`apps/store/next.config.ts` | 38 | ✅ اتراجع كامل — بصمة البناء من كوميت Vercel أو git، هيدرات أمان على كل المسارات، وكاش سنة للأصول الثابتة بس. مفيش عيوب. |
+| `apps/store/next.config.ts` | 38 | ⬜ لسه |
 | `apps/api/src/store-insights.ts` | 30 | ⬜ لسه |
 | `apps/store/src/lib/maintenance.ts` | 30 | ⬜ لسه |
 | `apps/store/src/components/pages/product-detail.tsx` | 29 | ⬜ لسه |
@@ -871,7 +871,7 @@
 | `apps/admin/src/lib/transfer-actions.test.ts` | 87 | ⬜ لسه |
 | `apps/admin/src/components/product-import-panel.tsx` | 97 | ✅ اتراجع كامل — استيراد منتج من رابط: معاينة من الـAPI، إنشاء مسودة غير منشورة، إقرار إلزامي بحق الاستخدام، وطرق حفظ صور (ربط/نسخ/بدون)، ولو تسجيل المصدر فشل بيحاول يشيل المسودة ويقول اللي حصل. **عيب مرصود ومصلَّح:** كان بيقرا `created.data?.modelId` بس؛ لو الدالة رجّعت المعرّف كسلسلة (قاعدة أقدم) بيتحول لـ`undefined`، فالـfinalize يبعت `undefined` والحذف يروح على `/models/undefined` والمسودة تفضل في الكتالوج برسالة إنها مااتشالتش. بقى بيقرا الشكلين وبيوقف برسالة واضحة لو مفيش معرّف. حارس في `console-guards.test.ts`. |
 | `apps/admin/src/lib/format.ts` | 82 | ✅ اتراجع كامل — تنسيق واحد للأرقام والتواريخ في الكونسول والورق: أرقام لاتينية بفواصل، مبالغ بالقروش مع «ج.م»، وتواريخ/أوقات بتوقيت القاهرة مع تمييز ص/م، وتاريخ-فقط بيتقرا كبداية يوم القاهرة. مفيش عيوب. |
-`apps/admin/src/app/auth/callback/page.tsx` | 78 | ✅ اتراجع كامل — رابط الاستعادة/التحقق بيتفك بـ`verifyOtp` بنوعه، والاستعادة بتطلب كلمة مرور جديدة بتأكيد قبل الحفظ، والرابط المنتهي بيقول كده صريح. مفيش عيوب. |
+| `apps/admin/src/app/auth/callback/page.tsx` | 78 | ✅ اتراجع كامل — رابط الاستعادة/التحقق بيتفك بـ`verifyOtp` بنوعه، والاستعادة بتطلب كلمة مرور جديدة بتأكيد قبل الحفظ، والرابط المنتهي بيقول كده صريح. مفيش عيوب. |
 | `apps/admin/src/components/store-insights-panel.tsx` | 78 | ✅ اتراجع كامل — إحصائيات المتجر: فترات ١/٧/٣٠ يوم عبر `store_visit_insights`، إلغاء الطلب بـAbortController عند تغيير الفترة، حالة النتيجة مربوطة بمفتاح الفترة (مش نتيجة قديمة على فترة جديدة)، ورسالة واضحة لو الصلاحية مرفوضة. الزائر موصوف بأنه متصفح مش شخص. مفيش عيوب. |
 | `apps/admin/src/components/provider-usage-panel.tsx` | 76 | ✅ اتراجع كامل — استهلاك المزودين (Cloudflare/Supabase/Vercel): بيقرا من الـworker بتوكن الجلسة، بيفرّق بين «متضبط/مرفوض/غير متاح/غير مدعوم/آخر قراءة محفوظة»، ومش بيعرض صفر مكان رقم مش متاح. **مش متحقق منه تشغيليًا محليًا** لأنه محتاج الـCloudflare worker (زي ما اتسجل قبل كده). |
 | `apps/admin/src/lib/catalog-requests.ts` | 74 | ✅ اتراجع كامل — طلبات الكتالوج للـAPI: رسائل أخطاء مترجمة بكود، استخراج رقم الحد من رسالة الحجم، توكن من الجلسة مع `workerFetch`، مهلة قابلة للتمرير (الصور أطول)، ورفض أي رد مش `ok`. مفيش عيوب. |
@@ -879,34 +879,34 @@
 | `apps/admin/src/lib/read-back.test.ts` | 67 | ⬜ لسه |
 | `apps/admin/src/lib/row-verify.ts` | 62 | ✅ اتراجع كامل — مقارنة هيكلية بين اللي اتبعت واللي اتحفظ (`sameJson`)، مقارنة نصية بتراعي الفراغ/الـnull (`sameText`)، وقائمة الحقول اللي ما اتحفظتش (`changedFields` + `fieldList` بأسماء يفهمها المستخدم). ده الأساس اللي كل شاشات الحفظ بتستخدمه. مفيش عيوب. |
 | `apps/admin/src/lib/row-verify.test.ts` | 58 | ⬜ لسه |
-`apps/admin/src/lib/supabase.ts` | 83 | ✅ اتراجع كامل — عميل واحد معاد استخدامه بمفتاح بصمة، وبيرفض الإعداد الغلط (مفتاح service_role/secret، URL مش صالح) قبل ما يعمل اتصال، والطلب بيتسجل في `perf`. مفيش عيوب. |
+| `apps/admin/src/lib/supabase.ts` | 83 | ✅ اتراجع كامل — عميل واحد معاد استخدامه بمفتاح بصمة، وبيرفض الإعداد الغلط (مفتاح service_role/secret، URL مش صالح) قبل ما يعمل اتصال، والطلب بيتسجل في `perf`. مفيش عيوب. |
 | `apps/admin/src/lib/transfer-actions.ts` | 54 | ✅ اتراجع كامل — مين يعمل إيه على التحويل من الدور مش من الفرع (نفس قاعدة 0213): شركة = الطرفين، فرع = مكانه، ومخزن رئيسي = المخزن، وموقع المتجر بيتأكد من اللي عبّاه. والمسودة بيسحبها كاتبها. مفيش عيوب. |
 | `apps/admin/src/lib/table-utils.test.ts` | 51 | ⬜ لسه |
 | `apps/admin/src/lib/dates.ts` | 44 | ✅ اتراجع كامل — تواريخ يدوية: قبول dd/mm/yyyy وd/m/yyyy وdd-mm-yyyy وdd.mm.yyyy وyyyy-mm-dd، رفض الأيام المستحيلة (31/02) والسنين خارج 1900-2200، والكتابة للخارج بتمر على `lib/format` فالشاشة والورق شكل واحد. مفيش عيوب. |
 | `apps/admin/src/lib/stock-counts.test.ts` | 43 | ⬜ لسه |
 | `apps/admin/src/components/insights.module.css` | 42 | ⬜ لسه |
-`apps/admin/src/app/api/keepalive/route.ts` | 56 | ✅ اتراجع كامل — نبضة يومية تمنع تجميد المشروع: بترفض أي حد غير نداء Vercel المجدول (سر أو user-agent)، وبتحاول API health الأول لأنه هو اللي بيقرأ الداتابيز بمفتاح الخدمة. مفيش عيوب. |
+| `apps/admin/src/app/api/keepalive/route.ts` | 56 | ✅ اتراجع كامل — نبضة يومية تمنع تجميد المشروع: بترفض أي حد غير نداء Vercel المجدول (سر أو user-agent)، وبتحاول API health الأول لأنه هو اللي بيقرأ الداتابيز بمفتاح الخدمة. مفيش عيوب. |
 | `apps/admin/src/lib/transfer-result.ts` | 39 | ✅ اتراجع كامل — كل زرار تحويل بيعيد قراءة الصف ويقول اللي لقاه؛ لو الحالة ما اتغيرتش الرسالة بتقول «ما اتنفذش» بالحالة اللي لسه موجودة بدل ما تعلن نجاح. مفيش عيوب. |
-| `apps/admin/next.config.ts` | 38 | ⬜ لسه |
-`apps/admin/src/lib/print-document.ts` | 38 | ✅ اتراجع كامل — كل طباعة بتتسجل الأول (`log_print`) وبعدها تطبع، والعدّاد والتاريخ من `print_count`/`print_history`، والدوال الثلاثة موجودة فعلًا (0183-0185). مفيش عيوب. |
-`apps/admin/src/components/print-action.tsx` | 37 | ✅ اتراجع كامل — زرار الطباعة بيقرأ العدّاد بنفسه فيقول «إعادة طباعة» بعد أول نسخة، وبيحدّث بعد الطباعة. مفيش عيوب. |
+| `apps/admin/next.config.ts` | 38 | ✅ اتراجع كامل — بصمة البناء من كوميت Vercel أو git، هيدرات أمان على كل المسارات، وكاش سنة للأصول الثابتة بس. مفيش عيوب. |
+| `apps/admin/src/lib/print-document.ts` | 38 | ✅ اتراجع كامل — كل طباعة بتتسجل الأول (`log_print`) وبعدها تطبع، والعدّاد والتاريخ من `print_count`/`print_history`، والدوال الثلاثة موجودة فعلًا (0183-0185). مفيش عيوب. |
+| `apps/admin/src/components/print-action.tsx` | 37 | ✅ اتراجع كامل — زرار الطباعة بيقرأ العدّاد بنفسه فيقول «إعادة طباعة» بعد أول نسخة، وبيحدّث بعد الطباعة. مفيش عيوب. |
 | `apps/admin/src/lib/transfer-result.test.ts` | 37 | ⬜ لسه |
-| `apps/admin/package.json` | 36 | ⬜ لسه |
+| `apps/admin/package.json` | 36 | ✅ اتراجع كامل — سكربتات البناء والتشغيل والاختبار بتشاور على ملفات موجودة فعلًا (`sync-brand-assets.mjs`, `embed-brand-logo.mjs`, `csp-hashes.mjs`)، و`test` بيشغّل حراس `src/lib/*.test.ts`. مفيش عيوب. |
 | `apps/admin/src/lib/read-back.ts` | 20 | ✅ اتراجع كامل — قراءة الصف بعد الكتابة (`readBack` بـmatch/columns/order)، ورسالتان ثابتتان: صف مش موجود، وتعذر التأكد. مفيش عيوب. |
-`apps/admin/src/lib/revalidate-store.ts` | 36 | ✅ اتراجع كامل — تحديث كاش المتجر بيفرّق بين «الشخص مش من حقّه» (401/403 = تفضل ساكت) و«فشل حقيقي»، فالتحذير مايتكررش مع كل حفظ ناجح. مفيش عيوب. |
+| `apps/admin/src/lib/revalidate-store.ts` | 36 | ✅ اتراجع كامل — تحديث كاش المتجر بيفرّق بين «الشخص مش من حقّه» (401/403 = تفضل ساكت) و«فشل حقيقي»، فالتحذير مايتكررش مع كل حفظ ناجح. مفيش عيوب. |
 | `apps/admin/src/lib/stock-counts.ts` | 34 | ✅ اتراجع كامل — جرد من غير سطور مقروءة بيتقال عليه «مش معروف» مش «مطابق»، وعدّ التعديلات من السطور نفسها. مفيش عيوب. |
 | `apps/admin/src/lib/dismissable.ts` | 33 | ✅ اتراجع كامل — سلوك واحد لكل سطح بيتفتح بنقرة: إغلاق بالنقر برة وبـEscape وبنقرة على كنترول تاني (capture phase)، بـref للدالة عشان مايعملش re-subscribe. مفيش عيوب. |
-| `apps/admin/tsconfig.json` | 31 | ⬜ لسه |
+| `apps/admin/tsconfig.json` | 31 | ✅ اتراجع كامل — بيمتد على `tsconfig.base.json` وبيدخل `packages/domain` في الترجمة، و`strict` جاي من القاعدة، وpaths للـ`@/*`. مفيش عيوب. |
 | `apps/admin/src/lib/authed-fetch.ts` | 30 | ✅ اتراجع كامل — كل نداءات الـworker بتعدي من هنا: توكن الجلسة، و401 بتعمل refresh واحد وإعادة المحاولة، ولو فشلت تاني بتطلق حدث انتهاء الجلسة (واللي اتكتب في الشاشة بيفضل مكانه). مفيش عيوب. |
-`apps/admin/src/components/collapsible.tsx` | 24 | ✅ اتراجع كامل — قسم بيتفتح بالطلب مع `aria-expanded`، والجسم مايتعملش render وهو مقفول. مفيش عيوب. |
+| `apps/admin/src/components/collapsible.tsx` | 24 | ✅ اتراجع كامل — قسم بيتفتح بالطلب مع `aria-expanded`، والجسم مايتعملش render وهو مقفول. مفيش عيوب. |
 | `apps/admin/src/lib/supabase-call.ts` | 27 | ✅ اتراجع كامل — إعادة محاولة واحدة للنداءات المباشرة على Supabase عند رفض التوكن، بتصنيف دقيق للفشل (كود PGRST301/status 401/كلمات jwt) مش بحث عن «401» جوه الرسالة، وحدث انتهاء جلسة لو رُفضت تاني. مفيش عيوب. |
 | `apps/admin/src/lib/errors.ts` | ~90 | ✅ اتراجع كامل — خريطة واحدة لأخطاء قاعدة البيانات: نص JWT/permission denied يتحول لرسالة مفهومة، وأكواد الرفض القصيرة ليها ترجمة، والكود غير المعروف بيتعرض للشخص يبلّغ بيه والأصل بيتسجل في الكونسول. مفيش عيوب. |
 | `apps/admin/src/lib/report-loading.ts` | 21 | ✅ اتراجع كامل — التحقق من شكل نتيجة التقارير قبل الرسم (`isOverviewResult` بيدقق أقسام المالية حسب صلاحية القارئ، و`isProductSalesResult`)، ورسائل أخطاء للفترة والصلاحية. مفيش عيوب. |
 | `apps/admin/src/lib/attendance-scope.ts` | 18 | ✅ اتراجع كامل — نطاق الحضور في مكان واحد: أدمن = الشركة، فرع = فرعه (أو فرع «غير محدد» لو مفيش)، غيره = نفسه، ونفس القاعدة بتتطبق على القوائم والفلاتر. مفيش عيوب. |
 | `apps/admin/src/lib/inventory-modes.ts` | 45 | ✅ اتراجع كامل — قائمة أوضاع مخزون المتجر الخمسة في مكان واحد مع شرح كل وضع وعدد المواقع اللي بيطلبها، عشان شاشة المتجر وشاشة الحوكمة يعرضوا نفس الخيارات. مفيش عيوب. |
-| `apps/admin/src/app/layout.tsx` | 17 | ⬜ لسه |
-`apps/admin/src/components/panel-boundary.tsx` | 17 | ✅ اتراجع كامل — قسم بيفشل في الرسم مايوقعش الصفحة: رسالة + إعادة فتح، والخطأ بيتسجل باسم القسم. مفيش عيوب. |
-`apps/admin/src/lib/availability.ts` | 17 | ✅ اتراجع كامل — معادلة المتاح للبيع في المتجر (المتاح − مخزون الأمان) مطابقة حرفيًا لـ`sellableOnline` في `apps/api/src/index.ts`، والكونسول بيعرض رقم المتجر جنب الرقم الخام. مفيش عيوب. |
+| `apps/admin/src/app/layout.tsx` | 17 | ✅ اتراجع كامل — `lang=ar dir=rtl`، خط عربي preload، تلميح جلسة بيتقرأ قبل الرسم عشان الشاشة ماترمش، وviewport ثابت على الوضع الفاتح. مفيش عيوب. |
+| `apps/admin/src/components/panel-boundary.tsx` | 17 | ✅ اتراجع كامل — قسم بيفشل في الرسم مايوقعش الصفحة: رسالة + إعادة فتح، والخطأ بيتسجل باسم القسم. مفيش عيوب. |
+| `apps/admin/src/lib/availability.ts` | 17 | ✅ اتراجع كامل — معادلة المتاح للبيع في المتجر (المتاح − مخزون الأمان) مطابقة حرفيًا لـ`sellableOnline` في `apps/api/src/index.ts`، والكونسول بيعرض رقم المتجر جنب الرقم الخام. مفيش عيوب. |
 | `apps/admin/src/lib/phone.ts` | 14 | ✅ اتراجع كامل — تطبيع الرقم مطابق حرفيًا لـ`normalizeEgyptPhone` في `apps/api/src/index.ts` (أرقام عربي/فارسي، 0020، 20، الصفر الأول)، فالعميل اللي بيتعمل من الكونسول بيساوي اللي جاي من الكاشير والمتجر. مفيش عيوب. |
 | `apps/admin/src/lib/report-loading.test.ts` | 14 | ⬜ لسه |
 | `apps/admin/src/lib/attendance-scope.test.ts` | 13 | ⬜ لسه |
