@@ -422,7 +422,11 @@ function Schedules({ db, profile, notify }: { db: Db; profile: Profile; notify: 
       <ErrorLine text={err} />
       <Grid headers={['الوردية', 'الفرع', 'من', 'إلى', 'سماح حضور', 'سماح انصراف', 'الحالة', '']} rows={shifts.map((s) => [s.name, branches.find((b) => b.id === s.branch_id)?.name || 'كل الفروع', String(s.start_time).slice(0, 5), String(s.end_time).slice(0, 5), `${s.grace_minutes} د`, `${s.early_leave_grace_minutes} د`, s.active ? 'نشطة' : 'موقوفة',
         <button key={s.id} className="secondary-action" onClick={() => setF({ id: s.id, branch: s.branch_id || '', name: s.name, start: String(s.start_time).slice(0, 5), end: String(s.end_time).slice(0, 5), grace: String(s.grace_minutes), early: String(s.early_leave_grace_minutes), active: s.active })}>تعديل</button>])} />
-      <div className="form-grid" style={{ marginTop: 16, display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))' }}>
+      {/* save_shift_template refuses anyone who is not a super admin or an admin, and the screen used to offer the form
+          to a branch account whose grant opened this screen: it showed its own branch in a disabled picker, kept an empty
+          branch in the form, and failed on save. The form is offered only to the accounts the database accepts. */}
+      {!isAdmin && <p className="form-hint">إنشاء قوالب الورديات وتعديلها للسوبر أدمن ومدير النظام. الورديات المعروضة هنا هي ورديات فرعك.</p>}
+      {isAdmin && <div className="form-grid" style={{ marginTop: 16, display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))' }}>
         <label className="form-field"><span>الاسم</span><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
         <label className="form-field"><span>الفرع</span><select value={isAdmin ? f.branch : (profile.branch_id || '')} disabled={!isAdmin} onChange={(e) => setF({ ...f, branch: e.target.value })}>{isAdmin && <option value="">كل الفروع</option>}{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
         <label className="form-field"><span>بداية</span><input type="time" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
@@ -431,7 +435,7 @@ function Schedules({ db, profile, notify }: { db: Db; profile: Profile; notify: 
         <label className="form-field"><span>سماح الانصراف (د)</span><input type="number" min={0} max={180} value={f.early} onChange={(e) => setF({ ...f, early: e.target.value })} /></label>
         <label className="form-field"><span><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> نشطة</span></label>
         <button className="primary-action" disabled={busy || f.name.trim().length < 2} onClick={saveShift}>{f.id ? 'تحديث الوردية' : 'إضافة وردية'}</button>
-      </div>
+      </div>}
     </Box>
     <Box title="الجدول الأسبوعي للموظف" sub="اختر وردية لكل يوم أو حدده كإجازة.">
       <label className="form-field"><span>الموظف</span><select value={emp} onChange={(e) => setEmp(e.target.value)}><option value="">اختر…</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></label>

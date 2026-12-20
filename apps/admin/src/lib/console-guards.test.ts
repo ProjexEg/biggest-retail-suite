@@ -51,6 +51,14 @@ test('closing the branch day asks for the counted cash instead of sending a zero
   assert.match(file, /closeDay\(Math\.round\(amount \* 100\)\)/);
 });
 
+test('the shift template form is offered only to the accounts the database accepts', () => {
+  // save_shift_template requires super_admin or admin. A branch account whose grant opens this screen saw a form that
+  // showed its own branch in a disabled picker and failed on save.
+  const file = source('governance-panels.tsx');
+  assert.match(file, /\{isAdmin && <div className="form-grid"/);
+  assert.match(file, /\{!isAdmin && <p className="form-hint">إنشاء قوالب الورديات/);
+});
+
 test('the count row merges into the latest form after reading the balance', () => {
   // onHand is a round trip. Writing the form back from the snapshot taken before it erased anything typed in the
   // meantime, which is the same mistake the returns tab had and fixed with a ref.
