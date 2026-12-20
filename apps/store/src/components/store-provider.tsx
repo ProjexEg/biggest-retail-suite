@@ -2,15 +2,18 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, ReactNode } from 'react';
 import type { CartLine, Product, Variant } from '@/lib/catalog';
+import { snapshotOf } from '@/lib/wishlist';
 
 type StoreContextValue = {
   cart: CartLine[];
   wishlist: string[];
+  // The saved pieces themselves, so the wishlist page can draw them without the catalogue page they came from.
+  savedProducts: Product[];
   hydrated: boolean;
   addToCart: (product: Product, variant: Variant, quantity?: number) => { ok: boolean; message?: string };
   removeFromCart: (variantId: string) => void;
   setQuantity: (variantId: string, quantity: number) => { ok: boolean; message?: string };
-  toggleWishlist: (productId: string) => void;
+  toggleWishlist: (product: Product | string) => void;
   clearCart: () => void;
   cartCount: number;
   cartTotal: number;
@@ -18,11 +21,15 @@ type StoreContextValue = {
 const StoreContext = createContext<StoreContextValue | null>(null);
 const CART_KEY = 'biggest-store-cart-v3';
 const WISHLIST_KEY = 'biggest-store-wishlist-v3';
+// The pieces behind the ids. The ids stay the source of truth for the heart and the header count; this is what the
+// wishlist page draws, because the catalogue only ever answers one page of the shop.
+const WISHLIST_ITEMS_KEY = 'biggest-store-wishlist-items-v3';
 const CART_COOKIE = 'biggest_cart_v3';
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [wishlist, setWishlist] = useState<string[]>([]);
+  const [savedProducts, setSavedProducts] = useState<Product[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
@@ -32,10 +39,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       const savedCart = JSON.parse(localStorage.getItem(CART_KEY) || '[]');
       const savedWishlist = JSON.parse(localStorage.getItem(WISHLIST_KEY) || '[]');
+      const savedItems = JSON.parse(localStorage.getItem(WISHLIST_ITEMS_KEY) || '[]');
       if (Array.isArray(savedCart)) setCart(savedCart.filter(x => x?.product?.id && x?.variant?.id && Number(x.quantity) > 0));
       if (Array.isArray(savedWishlist)) setWishlist(savedWishlist.filter(x => typeof x === 'string'));
+      if (Array.isArray(savedItems)) setSavedProducts(savedItems.filter(x => x?.id && x?.slug && x?.name));
     } catch {
-      try { localStorage.removeItem(CART_KEY); localStorage.removeItem(WISHLIST_KEY); } catch { /* storage is closed to us */ }
+      try { localStorage.removeItem(CART_KEY); localStorage.removeItem(WISHLIST_KEY); localStorage.removeItem(WISHLIST_ITEMS_KEY); } catch { /* storage is closed to us */ }
     } finally {
       setHydrated(true);
     }
@@ -56,12 +65,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } catch { /* a blocked cookie only costs the first-paint summary */ }
   }, [cart, hydrated]);
   useEffect(() => { if (hydrated) localStorage.setItem(WISHLIST_KEY, JSON.stringify(wishlist)); }, [wishlist, hydrated]);
+  useEffect(() => { if (hydrated) localStorage.setItem(WISHLIST_ITEMS_KEY, JSON.stringify(savedProducts)); }, [savedProducts, hydrated]);
 
   const value = useMemo<StoreContextValue>(() => {
     const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0);
     const cartTotal = cart.reduce((sum, line) => sum + (line.variant.priceMinor ?? line.product.priceMinor) * line.quantity, 0);
     return {
-      cart, wishlist, hydrated, cartCount, cartTotal,
+      cart, wishlist, savedProducts, hydrated, cartCount, cartTotal,
       addToCart(product, variant, quantity = 1) {
         if (!variant) return { ok: false, message: 'اختر اللون والمقاس أولًا.' };
         const existing = cart.find(line => line.variant.id === variant.id);
@@ -85,10 +95,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setCart(previous => previous.map(item => item.variant.id === variantId ? { ...item, quantity: safe } : item));
         return { ok: true };
       },
-      toggleWishlist(productId) { setWishlist(previous => previous.includes(productId) ? previous.filter(id => id !== productId) : [...previous, productId]); },
+      toggleWishlist(target) {
+        const id = typeof target === 'string' ? target : target.id;
+        const adding = !wishlist.includes(id);
+        setWishlist(previous => previous.includes(id) ? previous.filter(item => item !== id) : [...previous, id]);
+        // The piece itself is kept on the way in, and dropped on the way out, so the page never has to guess.
+        if (adding) { if (typeof target !== 'string') setSavedProducts(previous => previous.some(item => item.id === id) ? previous : [...previous, snapshotOf(target)]); }
+        else setSavedProducts(previous => previous.filter(item => item.id !== id));
+      },
       clearCart() { setCart([]); },
     };
-  }, [cart, wishlist, hydrated]);
+  }, [cart, wishlist, savedProducts, hydrated]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

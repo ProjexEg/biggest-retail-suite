@@ -121,7 +121,7 @@ export function ProductBuyBox({ product, live: initialLive }: { product: Product
     <div className="detail-buy-row">
       <div className="detail-quantity"><button aria-label="تقليل الكمية" onClick={() => setQuantity(q => Math.max(1, q - 1))}><Minus size={15} /></button><b aria-live="polite">{quantity}</b><button aria-label="زيادة الكمية" onClick={() => setQuantity(q => Math.min(selected?.available ?? 10, q + 1))} disabled={selected?.available !== undefined && quantity >= selected.available}><Plus size={15} /></button></div>
       <button className="fashion-button dark" onClick={handleAdd} disabled={!selected || (live && (selected.available || 0) <= 0)}>أضف إلى الحقيبة <ArrowLeft size={16} /></button>
-      <button className={`detail-save ${saved ? 'active' : ''}`} onClick={() => toggleWishlist(fresh.id)} aria-label="المفضلة"><Heart fill={saved ? 'currentColor' : 'none'} /></button>
+      <button className={`detail-save ${saved ? 'active' : ''}`} onClick={() => toggleWishlist(fresh)} aria-label="المفضلة"><Heart fill={saved ? 'currentColor' : 'none'} /></button>
     </div>
     {notice && <div className="detail-notice">{notice}</div>}
   </>;
