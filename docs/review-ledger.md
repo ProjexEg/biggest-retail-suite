@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 691 سطر في السجل — اتراجع كامل: 383 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 293.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 691 سطر في السجل — اتراجع كامل: 383 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 289.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -562,7 +562,7 @@
 | `supabase/migrations/0258_supplier_returns_belong_to_their_branch.sql` | 32 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/63_escalation.test.sql` | 32 | ⬜ لسه |
 | `supabase/migrations/0226_reservations_are_taken_one_at_a_time.sql` | 31 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `apps/server-agent/package.json` | 30 | ⬜ لسه |
+`apps/server-agent/package.json` | 36 | ✅ اتراجع كامل — سكربتات البناء والتشغيل والاختبار بتشاور على ملفات موجودة فعلًا (`sync-brand-assets.mjs`, `embed-brand-logo.mjs`, `csp-hashes.mjs`)، و`test` بيشغّل حراس `src/lib/*.test.ts`. مفيش عيوب. |
 | `docs/WINDOWS-WISHLIST-AND-SERVER-HEALTH.md` | 30 | ⬜ لسه |
 | `supabase/migrations/0061_set_variant_price.sql` | 30 | ✅ اتراجع كامل — `set_variant_price`: سوبر/أدمن + `can_edit_storefront_setting(...,'catalog')` + سقف سعر + التحقق إن المتغير تابع لموديل في نفس الشركة قبل التحديث، والـnull بيرجّعه لسعر المقاس وبعده سعر الموديل، والـaudit بيسجل السعر قبل وبعد. ملاحظة مش عيب: مش بيتطلب إن المتغير `active` — تعديل سعر متغير مخفي مسموح ومش مؤذي. |
 | `supabase/migrations/0085_sale_lines_keep_the_name_they_were_sold_under.sql` | 30 | ✅ اتراجع كامل — تلات أعمدة snapshot + backfill + trigger `sale_line_snapshot` (before insert). على السكيما المبنية: التلات أعمدة موجودين والـtrigger واحد ✅ |
@@ -673,7 +673,7 @@
 | `packages/domain/src/permissions.ts` | 3 | ⬜ لسه |
 | `packages/domain/src/sync.ts` | 3 | ⬜ لسه |
 | `supabase/migrations/0014_store_order_tracking.sql` | 3 | ✅ اتراجع كامل — فهرس `(company_id, order_no)` لتتبع الطلب السريع؛ مش بيكشف عنوان عميل ولا بيانات دفع (الواجهة بتقرا الأعمدة الآمنة بس). |
-| `apps/server-agent/tsconfig.json` | 1 | ⬜ لسه |
+`apps/server-agent/tsconfig.json` | 31 | ✅ اتراجع كامل — بيمتد على `tsconfig.base.json` وبيدخل `packages/domain` في الترجمة، `strict` جاي من القاعدة. مفيش عيوب. |
 
 ## الـAPI والمتجر
 
@@ -694,7 +694,7 @@
 | `apps/store/src/app/api/order-status/route.ts` | 97 | ⬜ لسه |
 | `apps/store/src/components/pages/product-islands.tsx` | 96 | ⬜ لسه |
 | `apps/store/src/components/store-provider.tsx` | 96 | ⬜ لسه |
-| `apps/store/src/app/layout.tsx` | 84 | ⬜ لسه |
+`apps/store/src/app/layout.tsx` | 17 | ✅ اتراجع كامل — `lang=ar dir=rtl`، خط عربي preload، تلميح جلسة بيتقرأ قبل الرسم عشان الشاشة ماترمش، وviewport ثابت على الوضع الفاتح. مفيش عيوب. |
 | `apps/store/src/app/products/[slug]/page.tsx` | 82 | ⬜ لسه |
 | `apps/store/src/lib/store-api.ts` | 79 | ⬜ لسه |
 | `apps/store/src/lib/use-catalog.ts` | 70 | ⬜ لسه |
@@ -718,7 +718,7 @@
 | `apps/store/src/app/collections/[slug]/page.tsx` | 34 | ⬜ لسه |
 | `apps/store/src/components/pages/cart-page.tsx` | 34 | ⬜ لسه |
 | `apps/store/src/lib/dismissable.ts` | 33 | ⬜ لسه |
-| `apps/store/next.config.ts` | 31 | ⬜ لسه |
+`apps/store/next.config.ts` | 38 | ✅ اتراجع كامل — بصمة البناء من كوميت Vercel أو git، هيدرات أمان على كل المسارات، وكاش سنة للأصول الثابتة بس. مفيش عيوب. |
 | `apps/api/src/store-insights.ts` | 30 | ⬜ لسه |
 | `apps/store/src/lib/maintenance.ts` | 30 | ⬜ لسه |
 | `apps/store/src/components/pages/product-detail.tsx` | 29 | ⬜ لسه |
