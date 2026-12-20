@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 691 سطر في السجل — اتراجع كامل: 348 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 336.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 691 سطر في السجل — اتراجع كامل: 350 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 334.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -860,12 +860,12 @@
 | `apps/admin/src/lib/transfer-note.ts` | 143 | ⬜ لسه |
 | `apps/admin/src/components/variant-picker.tsx` | 139 | ⬜ لسه |
 | `apps/admin/src/components/product-sales-panel.tsx` | 135 | ⬜ لسه |
-| `apps/admin/src/components/notification-bell.tsx` | 134 | ⬜ لسه |
+| `apps/admin/src/components/notification-bell.tsx` | 137 | ✅ اتراجع كامل — جرس الإشعارات: عدّاد غير المقروء من `unread_notification_count`، قائمة بصفحات 40 عبر `my_notifications` (بدل آخر 40 بس)، تبويبات الكل/غير المقروء/الأرشيف، تعليم كمقروء وأرشفة واستعادة، فتح الإشعار بينقل لوحدة موجودة فعلًا في صلاحيات الحساب، فحوصات النظام مرة كل ساعة لكل متصفح، وتحديث لحظي مع poll كل 45 ثانية كخطة بديلة. مفيش عيوب. |
 | `apps/admin/src/components/device-settings-panel.tsx` | 124 | ⬜ لسه |
 | `apps/admin/src/components/reports-panel.tsx` | 120 | ⬜ لسه |
 | `apps/admin/src/lib/invoice-document.test.ts` | 118 | ⬜ لسه |
 | `apps/admin/src/components/notification-settings.tsx` | 97 | ⬜ لسه |
-| `apps/admin/src/components/online-payments-panel.tsx` | 96 | ⬜ لسه |
+| `apps/admin/src/components/online-payments-panel.tsx` | 109 | ✅ اتراجع كامل — وجه فلوس الطلبات الأونلاين: بيقرا `online_payment_settings` وبيحفظ عبر `set_online_payment_destination` مع قراءة الصف بعد الحفظ (الخزينة والمفتاح والملاحظة)، وبيقول بوضوح لو الجدول/الدالة لسه مش موجودين (0212) بدل ما يعرض كنترول بيحفظ في الهوا. الصلاحية بسؤال `caller_permissions` عن `finance.manage` مش بالدور. مفيش عيوب. |
 | `apps/admin/src/components/receipt-design-panel.tsx` | 92 | ⬜ لسه |
 | `apps/admin/src/lib/table-utils.ts` | 87 | ⬜ لسه |
 | `apps/admin/src/lib/transfer-actions.test.ts` | 87 | ⬜ لسه |
