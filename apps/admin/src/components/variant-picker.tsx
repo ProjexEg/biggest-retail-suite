@@ -30,8 +30,12 @@ export async function searchVariants(db: any, companyId: string, term: string, f
   // Two parallel queries merged per page could not page: each one's offset started somewhere else in its own result,
   // so a row could appear on two pages or fall between them. One ordered list means an offset means the same thing
   // to the screen and to the database.
+  // The ids go into the URL of the variant query, so the list is capped where the console caps it elsewhere (200): a
+  // thousand UUIDs is a 37 KB query string that the API refuses, and a refused search reads as «مفيش نتائج» on a
+  // catalogue that has them. A term matching more models than that still matches on SKU and barcode.
+  const MODEL_CAP = 200;
   const { data: models, error: modelError } = await db.from('models').select('id').eq('company_id', companyId)
-    .or(`name.ilike.%${q}%,code.ilike.%${q}%`).limit(1000);
+    .or(`name.ilike.%${q}%,code.ilike.%${q}%`).limit(MODEL_CAP);
   if (modelError) throw new Error(modelError.message);
   const modelIds = ((models || []) as { id: string }[]).map((row) => row.id);
   const filter = [`sku.ilike.%${q}%`, `barcode.ilike.%${q}%`].concat(modelIds.length ? [`model_id.in.(${modelIds.join(',')})`] : []).join(',');

@@ -59,6 +59,15 @@ test('the imported draft is finalized with the id the function actually returned
   assert.match(file, /if \(!modelId\) throw new Error/);
 });
 
+test('the variant search keeps its id list inside a query string the API accepts', () => {
+  // The matching model ids are pasted into the variant query's URL; a thousand of them is a 37 KB URL that the API
+  // refuses, and the refusal shows up as an empty search.
+  const file = source('variant-picker.tsx');
+  assert.match(file, /const MODEL_CAP = 200;/);
+  assert.match(file, /\.limit\(MODEL_CAP\)/);
+  assert.doesNotMatch(file, /\.or\(`name\.ilike\.%\$\{q\}%,code\.ilike\.%\$\{q\}%`\)\.limit\(1000\)/);
+});
+
 test('the roles screen confirms an assignment on the profile row too', () => {
   const file = source('custom-roles-panel.tsx');
   assert.match(file, /readBack\(db, 'profiles', \{ id: userId \}, 'id,custom_role_id'\)/);
