@@ -26,5 +26,3 @@ export function useDismissable<T extends HTMLElement>({ open, onClose }: Options
   }, [open]);
   return ref;
 }
-
-/** The same behaviour, exposed as a prop spread for elements that are not refs of their own. */

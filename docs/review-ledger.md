@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 692 سطر في السجل — اتراجع كامل: 415 · جزئي: 6 · خارج المراجعة سطر بسطر: 5 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 266.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 692 سطر في السجل — اتراجع كامل: 433 · جزئي: 6 · خارج المراجعة سطر بسطر: 5 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 248.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -700,7 +700,7 @@
 | `apps/store/src/lib/use-catalog.ts` | 70 | ✅ اتراجع كامل — الفلاتر بتروح للـAPI (البحث في الكتالوج كله مش الصفحة اللي في المتصفح)، مهلة ١٢ ثانية بـAbortController عشان مايتعولقش على متصفح قديم، وفشل التحديث بيتقال صريح بدل شبكة فاضية وعدد قطع. مفيش عيوب. |
 | `apps/api/src/rate-limit-memory.test.ts` | 64 | ⬜ لسه |
 | `apps/api/src/product-import.test.ts` | 61 | ⬜ لسه |
-| `apps/store/src/app/size-guide/page.tsx` | 55 | ⬜ لسه |
+| `apps/store/src/app/size-guide/page.tsx` | 55 | ✅ اتراجع كامل — جدول المقاسات من إعدادات المتجر، أعمدة معروفة ومترجمة مع الاحتفاظ بأي عمود غريب، ونصائح افتراضية عند غيابها. مفيش عيوب. |
 | `apps/store/src/app/api/revalidate/route.ts` | 54 | ✅ اتراجع كامل — مسح الكاش مش مفتوح: لازم توكن مستخدم تقبله قاعدة البيانات كمسموح له بنشر إعدادات المتجر (`can_edit_storefront_setting`)، وCORS على أصل الكونسول بس. مفيش عيوب. |
 | `apps/store/src/components/store-insights.tsx` | 54 | ✅ اتراجع كامل — تحليلات بتحترم Global Privacy Control وDo Not Track، مفيش كوكيز ولا credentials ولا referrer، مسارات محددة بقائمة بيضاء، وكل حاجة ملفوفة عشان فشل التخزين مايأثرش على التسوق. مفيش عيوب. |
 | `apps/store/src/app/offers/page.tsx` | 53 | 🟡 عيب اتصلّح — الصفحة كانت بتطلب ٦٠ قطعة (سقف الـAPI `STORE_PAGE_MAX`) وتقول «القطع اللي عليها خصم دلوقتي» من غير ما تذكر إن فيه غيرهم: محل عنده عرض على أكتر من ٦٠ قطعة كان بيخفي الباقي بصمت. بقت بتقرأ `total` اللي جاي مع نفس الرد وتقول «بيتعرض X من Y» مع لينك لكل المنتجات. الحراس في `lib/page-honesty.test.ts` بيفشلوا على القديم وبينجحوا على الجديد. |
@@ -711,39 +711,39 @@
 | `apps/store/src/components/home-page-client.tsx` | 47 | ⬜ لسه |
 | `apps/store/src/middleware.ts` | 45 | ✅ اتراجع كامل — CSP لكل صفحة ديناميكية بـnonce عشوائي و`strict-dynamic`، والصفحة الرئيسية (ISR) ليها سياسة بمصادر محددة لأن nonce مستحيل مع كاش، ومطابق المسارات بيغطي كل الديناميكي. مفيش عيوب. |
 | `apps/api/src/routes-guard.test.ts` | 43 | ⬜ لسه |
-| `apps/store/src/app/about/page.tsx` | 41 | ⬜ لسه |
+| `apps/store/src/app/about/page.tsx` | 41 | ✅ اتراجع كامل — نصوص البراند من الإعدادات مع fallback، قيم البراند بتتفلتر قبل الرسم، وJSON-LD لـClothingStore بيهرب `<`. مفيش عيوب. |
 | `apps/store/src/components/branch-card.tsx` | 41 | ✅ اتراجع كامل — كارت الفرع: روابط آمنة (https أو مسار داخلي)، ساعات العمل مرتبة باليوم مع الاحتفاظ بأي مفتاح غريب في الآخر، وواتساب/اتصال من أرقام منظفة. مفيش عيوب. |
-| `apps/store/src/app/contact/page.tsx` | 40 | ⬜ لسه |
-| `apps/store/src/app/shipping-returns/page.tsx` | 37 | ⬜ لسه |
+| `apps/store/src/app/contact/page.tsx` | 40 | ✅ اتراجع كامل — قنوات التواصل من الإعدادات، كل لينك بيفلتر (https أو مسار داخلي)، وواتساب من أرقام منظفة، وكروت الفروع من نفس مكوّن صفحة الفروع. مفيش عيوب. |
+| `apps/store/src/app/shipping-returns/page.tsx` | 37 | ✅ اتراجع كامل — السياسات من الإعدادات (بتختفي لو فاضية)، تاريخ آخر تحديث بالعربي، وJSON-LD للأسئلة بيهرب `<`. مفيش عيوب. |
 | `apps/store/src/app/collections/[slug]/page.tsx` | 34 | ⬜ لسه |
 | `apps/store/src/components/pages/cart-page.tsx` | 40 | ✅ اتراجع كامل — هيكل تحميل بنفس مقاس الصفحة الحقيقي (منعز ٠٫١٧٦ CLS)، وتغيير الكمية بيرجّع رسالة المتاح بدل ما يسكت. مفيش عيوب. |
-| `apps/store/src/lib/dismissable.ts` | 33 | ⬜ لسه |
-| `apps/store/next.config.ts` | 38 | ⬜ لسه |
+| `apps/store/src/lib/dismissable.ts` | 30 | ✅ اتراجع كامل — نفس سلوك الكونسول (نقر برة + Escape في capture)؛ شلت تعليق معلّق كان بيتكلم عن تصدير `dismissProps` مش موجود في نسخة المتجر. مفيش عيوب. |
+| `apps/store/next.config.ts` | 38 | ✅ اتراجع كامل — صور AVIF/WebP من نطاق التخزين المسموح بس، هيدرات أمان، وكاش سنة للأصول الثابتة. مفيش عيوب. |
 | `apps/api/src/store-insights.ts` | 30 | ⬜ لسه |
 | `apps/store/src/lib/maintenance.ts` | 30 | ✅ اتراجع كامل — تحرير الحجوزات المنتهية بيتنادى من مسار السيرفر مرة كل ٥ دقايق، والفشل بيتعاد بعد ٣٠ ثانية (الختم القديم كان بيتكتب قبل النداء فتضيع ٥ دقايق مخزون محجوز)، ومايكسرش الصفحة لو فشل. مفيش عيوب. |
 | `apps/store/src/components/pages/product-detail.tsx` | 29 | ⬜ لسه |
 | `apps/store/src/components/product-card.tsx` | 28 | ✅ اتراجع كامل — الخصم محسوب من السعرين المعروضين فمايتناقضش مع السعر المشطوب، والمقاسات المتاحة عدد مقاسات مختلفة مش صفوف SKU، ولينك الكارت بيودّي على المقاس المطابق للبحث. مفيش عيوب. |
 | `apps/store/src/lib/governorates.ts` | 28 | ✅ اتراجع كامل — ٢٧ محافظة بنفس ترتيب وأسماء قائمة الـAPI (قارنتها سطر بسطر: متطابقة تمامًا)، وتطبيع النص الحر والإنجليزي للمحافظة. مفيش عيوب. |
-| `apps/store/src/app/branches/page.tsx` | 27 | ⬜ لسه |
-| `apps/store/tsconfig.json` | 27 | ⬜ لسه |
-| `apps/store/package.json` | 26 | ⬜ لسه |
+| `apps/store/src/app/branches/page.tsx` | 27 | ✅ اتراجع كامل — الفروع من الإعدادات، وحالة «مفيش فروع» بتقولها صريح بدل صفحة فاضية. مفيش عيوب. |
+| `apps/store/tsconfig.json` | 27 | ✅ اتراجع كامل — بيمتد على `tsconfig.base.json` مع paths للـ`@/*` و`packages/domain`. مفيش عيوب. |
+| `apps/store/package.json` | 26 | ✅ اتراجع كامل — سكربتات dev/build/start/lint/test، والاختبار بيشغّل `src/lib/*.test.ts`. مفيش عيوب. |
 | `apps/api/package.json` | 24 | ⬜ لسه |
 | `apps/api/tsconfig.json` | 24 | ⬜ لسه |
 | `apps/api/src/rate-limit.test.ts` | 22 | ⬜ لسه |
-| `apps/store/src/app/account/layout.tsx` | 22 | ⬜ لسه |
-| `apps/store/src/components/store-pixel.tsx` | 22 | ⬜ لسه |
+| `apps/store/src/app/account/layout.tsx` | 22 | ✅ اتراجع كامل — العنوان والوصف من الإعدادات، والصفحة مستبعدة من البحث. مفيش عيوب. |
+| `apps/store/src/components/store-pixel.tsx` | 26 | ✅ اتراجع كامل — بكسل ميتا بيتحمّل من chunk مش سكربت inline (عشان الـnonce)، بيتحقق من شكل الرقم، وبيقف لو المتصفح طالب عدم التتبع. مفيش عيوب. |
 | `apps/store/src/app/page.tsx` | 21 | ⬜ لسه |
-| `apps/store/src/app/manifest.ts` | 20 | ⬜ لسه |
+| `apps/store/src/app/manifest.ts` | 45 | ✅ اتراجع كامل — الاسم والألوان من إعدادات المتجر مع تحقق hex، وكل مقاسات الأيقونات موجودة. مفيش عيوب. |
 | `apps/store/src/app/wishlist/wishlist-client.tsx` | 19 | 🟡 عيب اتصلّح — الصفحة كانت بترسم المحفوظ من صفحة واحدة من الكتالوج (`products.filter(p => wishlist.includes(p.id))`، والـAPI بيرجّع ٦٠ قطعة كحد أقصى): قطعة محفوظة من صفحة تانية كانت بتطلع «لم تحفظ أي قطعة بعد» والعداد في الهيدر بيقول ٣. بقت بترسم من لقطة محفوظة مع الـid وقت الحفظ (`lib/wishlist.ts`: `mergeWishlist`)، والكتالوج بيكمّل الـids القديمة، ولو فيه حاجة مش قادرة تظهر بتقول كده مع لينك. اختبارات `lib/wishlist.test.ts` (٥) + إثبات قبل/بعد: التعبير القديم على صفحة فيها ٢ ومحفوظ خارجها = ٠ مرسوم، والجديد = ١. |
 | `apps/store/src/app/shop/page.tsx` | 18 | ⬜ لسه |
 | `apps/store/src/app/collections/[slug]/not-found.tsx` | 17 | ⬜ لسه |
-| `apps/store/src/app/collections/page.tsx` | 17 | ⬜ لسه |
+| `apps/store/src/app/collections/page.tsx` | 17 | ✅ اتراجع كامل — بتعرض المجموعات اللي فيها منتجات بس (مجموعة فاضية = طريق مسدود)، والغلاف من صورة منتج حقيقي عند غياب غلاف. مفيش عيوب. |
 | `apps/api/wrangler.toml` | 15 | ⬜ لسه |
-| `apps/store/src/lib/storefront.ts` | 15 | ⬜ لسه |
-| `apps/store/src/app/wishlist/layout.tsx` | 14 | ⬜ لسه |
-| `apps/store/src/app/checkout/page.tsx` | 13 | ⬜ لسه |
-| `apps/store/src/app/sitemap.ts` | 13 | ⬜ لسه |
-| `apps/store/src/components/empty-state.tsx` | 13 | ⬜ لسه |
+| `apps/store/src/lib/storefront.ts` | 15 | ✅ اتراجع كامل — أنواع إعدادات المتجر + نافذة الاسترجاع الافتراضية (١٤) في مكان واحد. مفيش عيوب. |
+| `apps/store/src/app/wishlist/layout.tsx` | 14 | ✅ اتراجع كامل — عنوان ووصف ثابتين و`noindex`. مفيش عيوب. |
+| `apps/store/src/app/checkout/page.tsx` | 13 | ✅ اتراجع كامل — الحقيبة بتتقرأ من الكوكي بحماية try/catch (كوكي تالف = حقيبة فاضية مش صفحة واقع)، و`noindex`. مفيش عيوب. |
+| `apps/store/src/app/sitemap.ts` | 15 | ✅ اتراجع كامل — صفحات ثابتة بدون lastModified وهمي، ومجموعات قابلة للتصفح بس، والمنتجات من endpoint الـsitemap (مع fallback لصفحة كتالوج لو وقع). مفيش عيوب. |
+| `apps/store/src/components/empty-state.tsx` | 13 | ✅ اتراجع كامل — حالة فراغ واحدة لكل المتجر مع `role=status`. مفيش عيوب. |
 | `apps/store/src/components/offers.module.css` | 12 | ⬜ لسه |
 | `apps/store/src/lib/customer-errors.ts` | 12 | ⬜ لسه |
 | `apps/store/src/app/search/page.tsx` | 11 | ⬜ لسه |
