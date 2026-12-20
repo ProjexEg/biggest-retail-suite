@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 691 سطر في السجل — اتراجع كامل: 377 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 307.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 691 سطر في السجل — اتراجع كامل: 383 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 302.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -880,13 +880,13 @@
 | `apps/admin/src/lib/row-verify.ts` | 62 | ✅ اتراجع كامل — مقارنة هيكلية بين اللي اتبعت واللي اتحفظ (`sameJson`)، مقارنة نصية بتراعي الفراغ/الـnull (`sameText`)، وقائمة الحقول اللي ما اتحفظتش (`changedFields` + `fieldList` بأسماء يفهمها المستخدم). ده الأساس اللي كل شاشات الحفظ بتستخدمه. مفيش عيوب. |
 | `apps/admin/src/lib/row-verify.test.ts` | 58 | ⬜ لسه |
 | `apps/admin/src/lib/supabase.ts` | 54 | ⬜ لسه |
-| `apps/admin/src/lib/transfer-actions.ts` | 54 | ⬜ لسه |
+| `apps/admin/src/lib/transfer-actions.ts` | 54 | ✅ اتراجع كامل — مين يعمل إيه على التحويل من الدور مش من الفرع (نفس قاعدة 0213): شركة = الطرفين، فرع = مكانه، ومخزن رئيسي = المخزن، وموقع المتجر بيتأكد من اللي عبّاه. والمسودة بيسحبها كاتبها. مفيش عيوب. |
 | `apps/admin/src/lib/table-utils.test.ts` | 51 | ⬜ لسه |
 | `apps/admin/src/lib/dates.ts` | 44 | ✅ اتراجع كامل — تواريخ يدوية: قبول dd/mm/yyyy وd/m/yyyy وdd-mm-yyyy وdd.mm.yyyy وyyyy-mm-dd، رفض الأيام المستحيلة (31/02) والسنين خارج 1900-2200، والكتابة للخارج بتمر على `lib/format` فالشاشة والورق شكل واحد. مفيش عيوب. |
 | `apps/admin/src/lib/stock-counts.test.ts` | 43 | ⬜ لسه |
 | `apps/admin/src/components/insights.module.css` | 42 | ⬜ لسه |
 | `apps/admin/src/app/api/keepalive/route.ts` | 41 | ⬜ لسه |
-| `apps/admin/src/lib/transfer-result.ts` | 39 | ⬜ لسه |
+| `apps/admin/src/lib/transfer-result.ts` | 39 | ✅ اتراجع كامل — كل زرار تحويل بيعيد قراءة الصف ويقول اللي لقاه؛ لو الحالة ما اتغيرتش الرسالة بتقول «ما اتنفذش» بالحالة اللي لسه موجودة بدل ما تعلن نجاح. مفيش عيوب. |
 | `apps/admin/next.config.ts` | 38 | ⬜ لسه |
 | `apps/admin/src/lib/print-document.ts` | 38 | ⬜ لسه |
 | `apps/admin/src/components/print-action.tsx` | 37 | ⬜ لسه |
@@ -894,19 +894,20 @@
 | `apps/admin/package.json` | 36 | ⬜ لسه |
 | `apps/admin/src/lib/read-back.ts` | 20 | ✅ اتراجع كامل — قراءة الصف بعد الكتابة (`readBack` بـmatch/columns/order)، ورسالتان ثابتتان: صف مش موجود، وتعذر التأكد. مفيش عيوب. |
 | `apps/admin/src/lib/revalidate-store.ts` | 36 | ⬜ لسه |
-| `apps/admin/src/lib/stock-counts.ts` | 34 | ⬜ لسه |
+| `apps/admin/src/lib/stock-counts.ts` | 34 | ✅ اتراجع كامل — جرد من غير سطور مقروءة بيتقال عليه «مش معروف» مش «مطابق»، وعدّ التعديلات من السطور نفسها. مفيش عيوب. |
 | `apps/admin/src/lib/dismissable.ts` | 33 | ✅ اتراجع كامل — سلوك واحد لكل سطح بيتفتح بنقرة: إغلاق بالنقر برة وبـEscape وبنقرة على كنترول تاني (capture phase)، بـref للدالة عشان مايعملش re-subscribe. مفيش عيوب. |
 | `apps/admin/tsconfig.json` | 31 | ⬜ لسه |
 | `apps/admin/src/lib/authed-fetch.ts` | 30 | ✅ اتراجع كامل — كل نداءات الـworker بتعدي من هنا: توكن الجلسة، و401 بتعمل refresh واحد وإعادة المحاولة، ولو فشلت تاني بتطلق حدث انتهاء الجلسة (واللي اتكتب في الشاشة بيفضل مكانه). مفيش عيوب. |
 | `apps/admin/src/components/collapsible.tsx` | 24 | ⬜ لسه |
 | `apps/admin/src/lib/supabase-call.ts` | 27 | ✅ اتراجع كامل — إعادة محاولة واحدة للنداءات المباشرة على Supabase عند رفض التوكن، بتصنيف دقيق للفشل (كود PGRST301/status 401/كلمات jwt) مش بحث عن «401» جوه الرسالة، وحدث انتهاء جلسة لو رُفضت تاني. مفيش عيوب. |
-| `apps/admin/src/lib/errors.ts` | 21 | ⬜ لسه |
+| `apps/admin/src/lib/errors.ts` | ~90 | ✅ اتراجع كامل — خريطة واحدة لأخطاء قاعدة البيانات: نص JWT/permission denied يتحول لرسالة مفهومة، وأكواد الرفض القصيرة ليها ترجمة، والكود غير المعروف بيتعرض للشخص يبلّغ بيه والأصل بيتسجل في الكونسول. مفيش عيوب. |
 | `apps/admin/src/lib/report-loading.ts` | 21 | ✅ اتراجع كامل — التحقق من شكل نتيجة التقارير قبل الرسم (`isOverviewResult` بيدقق أقسام المالية حسب صلاحية القارئ، و`isProductSalesResult`)، ورسائل أخطاء للفترة والصلاحية. مفيش عيوب. |
 | `apps/admin/src/lib/attendance-scope.ts` | 18 | ✅ اتراجع كامل — نطاق الحضور في مكان واحد: أدمن = الشركة، فرع = فرعه (أو فرع «غير محدد» لو مفيش)، غيره = نفسه، ونفس القاعدة بتتطبق على القوائم والفلاتر. مفيش عيوب. |
+| `apps/admin/src/lib/inventory-modes.ts` | 45 | ✅ اتراجع كامل — قائمة أوضاع مخزون المتجر الخمسة في مكان واحد مع شرح كل وضع وعدد المواقع اللي بيطلبها، عشان شاشة المتجر وشاشة الحوكمة يعرضوا نفس الخيارات. مفيش عيوب. |
 | `apps/admin/src/app/layout.tsx` | 17 | ⬜ لسه |
 | `apps/admin/src/components/panel-boundary.tsx` | 17 | ⬜ لسه |
 | `apps/admin/src/lib/availability.ts` | 17 | ⬜ لسه |
-| `apps/admin/src/lib/phone.ts` | 14 | ⬜ لسه |
+| `apps/admin/src/lib/phone.ts` | 14 | ✅ اتراجع كامل — تطبيع الرقم مطابق حرفيًا لـ`normalizeEgyptPhone` في `apps/api/src/index.ts` (أرقام عربي/فارسي، 0020، 20، الصفر الأول)، فالعميل اللي بيتعمل من الكونسول بيساوي اللي جاي من الكاشير والمتجر. مفيش عيوب. |
 | `apps/admin/src/lib/report-loading.test.ts` | 14 | ⬜ لسه |
 | `apps/admin/src/lib/attendance-scope.test.ts` | 13 | ⬜ لسه |
 | `apps/admin/src/lib/settings-consumers.json` | 13 | ⬜ لسه |
