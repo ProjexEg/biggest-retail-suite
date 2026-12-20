@@ -61,6 +61,16 @@ test('the 80mm receipt carries the same one discount row', () => {
   assert.match(html, /قبل الخصم[\s\S]*?1,000/);
 });
 
+test('the 80mm receipt prints a cashier discount on its own as the same single row', () => {
+  // The roll is what the customer walks out with, so the three ways a sale is discounted have to land on it the same
+  // way they land on the A4: one discount row, and a total that is the discount taken off the price before it.
+  const html = invoiceReceiptHtml(make({ lines: [line({ compareAtMinor: null })], subtotalMinor: 170000, discountMinor: 5000, totalMinor: 165000, paidMinor: 165000 }));
+  assert.doesNotMatch(html, /class="was"/);
+  assert.equal(amounts(html, 'الإجمالي قبل الخصم'), '1,700 ج.م');
+  assert.equal(amounts(html, 'الخصم'), '50 ج.م');
+  assert.equal(amounts(html, 'الإجمالي'), '1,650 ج.م');
+});
+
 test('a line whose before-price is not higher than the charged price never invents a discount', () => {
   const html = invoiceHtml(make({ lines: [line({ unitPriceMinor: 90000, compareAtMinor: 80000 })], subtotalMinor: 180000, discountMinor: 0, totalMinor: 180000, paidMinor: 180000 }));
   assert.doesNotMatch(html, /class="was"/);
