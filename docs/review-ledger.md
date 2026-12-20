@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 299 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 367.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 302 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 364.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -326,7 +326,7 @@
 | `supabase/migrations/0227_a_double_submit_answers_with_the_order_it_made.sql` | 191 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0094_the_dispatcher_accepts_the_stock_events.sql` | 190 | ✅ اتراجع كامل — الـdispatcher مع تلات فروع المخزون. اتقارن توكن بتوكن مع 0114 (اللي بنى عليه): التلات فروع موجودين، والتغيير الوحيد في 0114 هو `CASHBOX_NOT_CONFIGURED` بدل التخطي الصامت. النسخة الحية = 0228 + تعديل 0268 بـ`replace` ✅ |
 | `supabase/tests/40_orders_notifications_attendance.test.sql` | 189 | ⬜ لسه |
-| `supabase/migrations/0019_biggest_catalog_grant_and_content_timestamps.sql` | 188 | ⬜ لسه |
+| `supabase/migrations/0019_biggest_catalog_grant_and_content_timestamps.sql` | 188 | ✅ اتراجع كامل — `create_model_with_variants`: تصريح بالصلاحية (`catalog` عن طريق `can_edit_storefront_setting`)، تحقق من الكود والاسم والسعر (0..1e11 قرش) وعدد المقاسات (1..500) والتصنيف داخل الشركة، قالب أكواد فعّال مقفول بـ`for update` (فالتوليد متسلسل مفيش تعارض SKU)، توكن الموديل من آخر أرقام الكود مع حشو، تخصيص أكواد الألوان مرة واحدة لكل لون وعدم إعادة استخدام كود متوقف (بيعدّ كل الأكواد مش الفعّالة بس)، تحقق من شكل الكود حسب نوع القطعة (numeric/alpha/alphanumeric) والطول، وتركيب SKU بالترتيب والفاصل ورقم تحقق اختياري، وأثر تدقيق، وتريجرات `updated_at` للموديلات والتصنيفات. أي فشل في أي مقاس بيرجّع المعاملة كلها (الدالة معاملة واحدة) فمفيش موديل يتيم. |
 | `supabase/migrations/0063_order_hold_policy_setting.sql` | 185 | ✅ اتراجع كامل — الإعداد (`hold_mode`/`hold_minutes` + قيود check) و`set_order_hold_policy` (دور + `settings.manage` + `require_sensitive` + نسخة بتزيد)، و`create_store_order`: تحقق مدخلات، idempotency بالمفتاح قبل الإنشاء وبرجوع بنفس الطلب، أقفال `pg_advisory_xact_lock` على (الشركة+الهاتف) و(الشركة+المتغير)، تخصيص الحجز على المواقع بالترتيب مع خصم `safety_stock` مرة واحدة، ورفع `INSUFFICIENT_STOCK:مقاس|لون` لو السطور ما اتغطتش، والسعر من `variants.price_minor` وإلا `models.base_price_minor`، والإجمالي بيتحسب من السطور ويتكتب على الطلب، وأثر تدقيق بالطلب والسعر والمواقع. **عيب مرصود (محتاج رقم ميجريشن من الأب، واتأكد على النسخة الحية: `create_store_order` آخر تعريف 0227 و`reserve_online_stock` آخر تعريف 0226 — الاتنين لسه بنفس السقفين):** سقف الكمية في إنشاء الطلب 150 للسطر (`v_line.quantity>150` في 0227 سطر 145)، بينما `reserve_online_stock` بترفض أي كمية > 20 (`INVALID_QUANTITY`). `re_reserve_online_order` (0067) بتناديها بكمية السطر كاملة، فطلب فيه 25 قطعة من متغير واحد بعد ما حجزه ينتهي: «إعادة حجز المخزون» هترفض بـ`ORDER_LINES_UNAVAILABLE` رغم إن المخزون موجود. الإصلاح المقترح: توحيد السقف (أو تمرير الكمية على دفعات ≤20) — سطر واحد في 0065 أو في 0067. |
 | `supabase/migrations/0217_the_console_can_say_what_each_product_sold.sql` | 184 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0221_profit_counts_the_invoice_discount.sql` | 183 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -528,7 +528,7 @@
 | `supabase/migrations/0148_remove_qa_accounts.sql` | 35 | ✅ اتراجع كامل — مسح حسابات QA مع سجل audit وفتح الحاجز للترانزاكشن بس — سليمة |
 | `supabase/seed/testdata12-leaves-and-holidays.sql` | 35 | ⬜ لسه |
 | `scripts/create-demo-users.mjs` | 34 | ⬜ لسه |
-| `supabase/migrations/0020_biggest_unpublish_placeholder_policies.sql` | 34 | ⬜ لسه |
+| `supabase/migrations/0020_biggest_unpublish_placeholder_policies.sql` | 34 | ✅ اتراجع كامل — بيمسح نص السياسات الافتراضي («تُحدّث الإدارة…») من الشحن والاستبدال والاسترجاع والدفع **بس** لو النص لسه هو الافتراضي (أي نص عدّله الأدمن بيتسيب زي ما هو)، وبيحوّل `published` لـfalse بس لما الأربعة كلهم فاضيين أو افتراضيين — يعني سياسة واحدة مكتوبة بتحافظ على النشر. التحديث محدود بالصف اللي فيه النص الافتراضي. |
 | `supabase/migrations/0054_branch_role_absorbs_cashier_and_accountant.sql` | 34 | ✅ اتراجع كامل — دور الفرع خد أربع صلاحيات (`finance.manage`, `audit.view`, `attendance.view_all`, `orders.verify_payment`) وسياسات المال بقت مقصوصة على الفرع لصاحب البروفايل. اتجاوزتها 0056 اللي رجّعت الحالة القديمة (الأدمن/المحاسب بس)، والاتنين اتقروا كسلسلة. |
 | `supabase/migrations/0106_a_sale_is_one_thing_whether_rung_or_fulfilled.sql` | 34 | ✅ اتراجع كامل — الـviewين `sales_unified` و`sales_unified_lines`. الجسم الحي مختلف عن 0106 (ميجريشن بعدها شالت `training` بعد ما اتشال من `sales` في 0150، وضافت `branch_id` لطلبات الأونلاين). مفيش ازدواج: مفيش أي مسار بيكتب صف في `sales` لطلب أونلاين، فالاتنين مش بيتحسبوا مرتين |
 | `supabase/migrations/0115_a_retry_reopens_what_the_shop_refused.sql` | 34 | ✅ اتراجع كامل — منطق إعادة الفتح (`quarantined_at is null` + نفس الجهاز والفرع) عاش زي ما هو في 0118 اللي كمل عليه (زوّد بس `created_at`)، والاتنين `service_role` بس |
@@ -616,7 +616,7 @@
 | `supabase/migrations/0053_revoke_sessions_counts_real_sessions.sql` | 16 | ✅ اتراجع كامل — `revoke_user_sessions` بيمسح `auth.refresh_tokens` و`auth.sessions` ويرجّع الأكبر، وEXECUTE لـservice_role بس (مسحوب من public/anon/authenticated). اتجاوزتها 0050 اللي رجّعت نسخة أبسط (refresh_tokens بس) وبعدها 0053 اللي رجّعت العدّ الصح — آخر تعريف هو ده. |
 | `scripts/postgres-binaries.sha256` | 15 | ⬜ لسه |
 | `scripts/start-local-stack.ps1` | 15 | ⬜ لسه |
-| `supabase/migrations/0018_biggest_catalog_permissions_and_safe_publish.sql` | 15 | ⬜ لسه |
+| `supabase/migrations/0018_biggest_catalog_permissions_and_safe_publish.sql` | 15 | ✅ اتراجع كامل — بيحوّل النشر الافتراضي للموديلات لـ`false` وبيخفي كل الموديلات الموجودة مرة واحدة (عشان فريق البراند يراجع كل SKU قبل ما يظهر)، وبيعيد قيد مجموعات إعدادات المتجر لـ9 مجموعات. آمن: التحديث مقصود ومرة واحدة، والقيد اتوسّع بعدها في 0023. |
 | `supabase/migrations/0146_retire_branch_manager_label.sql` | 15 | ✅ اتراجع كامل — قيدين يمنعوا تخزين `branch_manager` — كشف عيب في سيدر 0153 اتصلح في 0161 (تحت) |
 | `supabase/migrations/0170_branches_view_permission.sql` | 15 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/CHANGELOG-2.9.2.md` | 14 | ⬜ لسه |
