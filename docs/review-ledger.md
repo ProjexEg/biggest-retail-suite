@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 692 سطر في السجل — اتراجع كامل: 515 · جزئي: 10 · خارج المراجعة سطر بسطر: 76 (صور العرض التجريبية الـ٦٩، مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ملفا بناء tsbuildinfo، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 91.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 692 سطر في السجل — اتراجع كامل: 525 · جزئي: 10 · خارج المراجعة سطر بسطر: 76 (صور العرض التجريبية الـ٦٩، مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ملفا بناء tsbuildinfo، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 81.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -571,7 +571,7 @@
 | `supabase/migrations/0218_seven_columns_nobody_reads_leave.sql` | 30 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0225_profiles_admin.sql` | 30 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0254_a_branch_carries_its_address_and_phone.sql` | 30 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `packages/domain/src/sku.ts` | 29 | ⬜ لسه |
+| `packages/domain/src/sku.ts` | 29 | ✅ اتراجع كامل — بناء كود من قالب (أجزاء رقمية/حروف/مختلطة، أطوال، حشو، فاصل) مع رفض الجزء الناقص أو الغلط، وتحليل الكود راجع. مفيش عيوب. |
 | `scripts/sync-brand-assets.mjs` | 29 | ⬜ لسه |
 | `supabase/migrations/0062_size_price_ranges.sql` | 29 | ✅ اتراجع كامل — `set_size_prices`: بوابة دور (سوبر/أدمن) + `can_edit_storefront_setting(...,'catalog')` + سقف سعر (0..1,000,000,000 قرش) + ملكية الموديل للشركة قبل التحديث، والـnull بيمسح السعر ويرجع لسعر الموديل. بيسجل `before` بالـsku/المقاس/السعر و`after` بالمقاسات والعدد. ملاحظة مش عيب: مفيش `for update` على المتغيرات، فتعديلين متزامنين على نفس المقاس بيتسابقوا — آخر واحد بيفوز، والـaudit بيسجل الاتنين. |
 | `supabase/migrations/0176_the_label_design_lives_in_the_database.sql` | 29 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -640,14 +640,14 @@
 | `docs/CHANGELOG-2.9.2.md` | 14 | ⬜ لسه |
 | `scripts/build-sql-bundle.mjs` | 14 | ⬜ لسه |
 | `supabase/tests/README.md` | 14 | ✅ اتراجع كامل — بيقول صريح إن الملفات دي اختبارات مطورين مش تطبيق على Supabase (الـstub بيفسد مشروع حقيقي)، والتشغيل بأمر واحد `pnpm test:db` على بوستجرس مؤقت. مفيش عيوب. |
-| `packages/domain/package.json` | 13 | ⬜ لسه |
+| `packages/domain/package.json` | 13 | ✅ اتراجع كامل — `main` بيشاور على `src/index.ts` مباشرة (بيتجمّع مع التطبيق اللي بيستهلكه)، والاختبار vitest. مفيش عيوب. |
 | `supabase/migrations/0055_audit_read_for_branch_role.sql` | 13 | ✅ اتراجع كامل — `audit_logs_read` بقت تسمح لـ`branch_manager` يقرأ سطور فرعه أو السطور اللي هو كتبها (`actor_id = auth.uid()`) جوّه شركته، والسوبر/الأدمن/المحاسب الشركة كلها. اتجاوزتها 0056 اللي رجّعت السياسة لسوبر/أدمن بس (واللي اتأكد قبل كده إنها السياسة الحية على الجدول). |
 | `supabase/migrations/0200_roles_can_be_read_by_the_console.sql` | 13 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/assets/installer.nsh` | 12 | ⬜ لسه |
 | `supabase/migrations/0233_the_warehouse_buys_and_needs_the_cost.sql` | 12 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/reset-project.sql` | 12 | ⬜ لسه |
 | `supabase/rollbacks/0258_rollback.sql` | 12 | ⬜ لسه |
-| `packages/domain/src/phone.ts` | 11 | ⬜ لسه |
+| `packages/domain/src/phone.ts` | 11 | ✅ اتراجع كامل — تطبيع أرقام عربي/فارسي و`00`/كود الدولة/الصفر الأول. **ملاحظة تنسيق:** بيرجّع `201012345678` من غير `+`، بينما `apps/api` و`apps/admin` بيرجّعوا `+20…` — الحزمة دي مش مستوردة من أي تطبيق فمفيش تعارض فعلي، لكن لو حد استخدمها لازم يوحّد الشكل. |
 | `supabase/migrations/0049_server_operator_hidden_from_others.sql` | 11 | ✅ اتراجع كامل — سياسة `server_operator_hidden` مقيّدة (restrictive) على `profiles`: صف `server_operator` يتشاف بس للسوبر/الأدمن أو لصاحبه — سدّت إن مدير فرع كان بيقدر يشوف صف المشغّل. مع `server_operator_denied` في 0047 الاتنين restrictive فبيتجمعوا بـAND مع سياسة القراءة العادية. |
 | `supabase/migrations/0046a_app_role_values.sql` | 10 | ✅ اتراجع كامل — `alter type public.app_role add value if not exists` لـ`server_operator` و`online_manager` (اتضافوا على السحابة بإيد، فإعادة بناء قاعدة من الميجريشنز كانت بتفشل). إضافي وidempotent. |
 | `supabase/config.toml` | 9 | ⬜ لسه |
@@ -658,20 +658,20 @@
 | `supabase/migrations/0234_dropping_two_tables_nothing_reads.sql` | 8 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/DESIGN-SYSTEM.md` | 7 | ⬜ لسه |
 | `docs/PRODUCT-MODULES.md` | 7 | ⬜ لسه |
-| `packages/domain/src/index.ts` | 7 | ⬜ لسه |
+| `packages/domain/src/index.ts` | 7 | ✅ اتراجع كامل — بيصدّر وحدات النطاق كلها. ملاحظة: مفيش أي تطبيق في الريبو بيستورد `@suite/domain` (كل تطبيق عنده نسخته: `apps/api` و`apps/admin` و`apps/branch-agent` لكل واحد `normalizePhone` بتاعه) — الحزمة مستخدمة في اختبارها بس. مش عيب بيوجع، بس مصدر تكرار. |
 | `supabase/migrations/0151_restore_sales_unified_grants.sql` | 7 | ✅ اتراجع كامل — جرانتس الـview بعد إعادة إنشائه في 0149 — سليمة |
-| `packages/domain/src/attendance.ts` | 6 | ⬜ لسه |
+| `packages/domain/src/attendance.ts` | 6 | ✅ اتراجع كامل — تصنيف حضور/انصراف/غياب بنقاط وألوان وقاعدة افتراضية، والفروق بالدقايق. مفيش عيوب. |
 | `scripts/build-branch-windows.ps1` | 6 | ⬜ لسه |
 | `supabase/migrations/0129_the_store_reservation_minutes_duplicate_comes_off_the_screen.sql` | 6 | ✅ اتراجع كامل — شيل `store.reservation_minutes` المكرر — **اترجع في السيدر (بند تحت)**|
 | `supabase/migrations/0144_branch_role_value.sql` | 6 | ✅ اتراجع كامل — قيمة `branch` في الـenum لوحدها (Postgres ما بيسيبش استخدام قيمة جديدة في نفس الترانزاكشن) — سليمة|
 | `supabase/migrations/0172_warehouse_can_see_online_orders.sql` | 6 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0173_social_verifies_payment.sql` | 6 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `packages/domain/src/inventory.ts` | 4 | ⬜ لسه |
+| `packages/domain/src/inventory.ts` | 4 | ✅ اتراجع كامل — المتاح = الموجود − المحجوز − مخزون الأمان (بأرضية صفر)، وتجميع دفتر الحركات، وحصة البيع أوفلاين. مفيش عيوب. |
 | `supabase/seed/testdata12-leaves-rollback.sql` | 4 | ⬜ لسه |
-| `packages/domain/src/domain.test.ts` | 3 | ⬜ لسه |
-| `packages/domain/src/money.ts` | 3 | ⬜ لسه |
-| `packages/domain/src/permissions.ts` | 3 | ⬜ لسه |
-| `packages/domain/src/sync.ts` | 3 | ⬜ لسه |
+| `packages/domain/src/domain.test.ts` | 3 | ✅ اتراجع كامل — اختبار vitest لتطبيع رقم مصري، بناء/تحليل SKU، والمتاح. مفيش عيوب. |
+| `packages/domain/src/money.ts` | 3 | ✅ اتراجع كامل — تحويل للقروش بـ`Number.EPSILON` (يتفادى 0.1*3)، وتنسيق جنيه. مفيش عيوب. |
+| `packages/domain/src/permissions.ts` | 3 | ✅ اتراجع كامل — منح لمرة واحدة: `canUseGrant` بيتحقق من الحالة والاستخدامات والانتهاء، و`consumeGrant` بيرمي لو المنح مش صالح. مفيش عيوب. |
+| `packages/domain/src/sync.ts` | 3 | ✅ اتراجع كامل — مفتاح idempotency من فرع+جهاز+معرّف، وbackoff أُسّي بسقف ٥ دقايق. مفيش عيوب. |
 | `supabase/migrations/0014_store_order_tracking.sql` | 3 | ✅ اتراجع كامل — فهرس `(company_id, order_no)` لتتبع الطلب السريع؛ مش بيكشف عنوان عميل ولا بيانات دفع (الواجهة بتقرا الأعمدة الآمنة بس). |
 | `apps/server-agent/tsconfig.json` | 31 | ⬜ لسه |
 
