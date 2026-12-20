@@ -42,6 +42,14 @@ test('closing the branch day asks for the counted cash instead of sending a zero
   assert.match(file, /closeDay\(Math\.round\(amount \* 100\)\)/);
 });
 
+test('changing the expense branch drops a cashbox that belongs to the old one', () => {
+  // The cashbox list is filtered by branch, but the chosen value stayed: pick Cairo + its drawer, switch to Tanta, and
+  // the form still carried Cairo's cashbox. The database refuses the mismatch, so the person got a refusal for a
+  // control they could not see. Changing the branch now clears the box.
+  const file = source('dashboard-panels.tsx');
+  assert.match(file, /onChange=\{\(branch\) => setForm\(\(current\) => \(\{ \.\.\.current, branch, cashbox: '' \}\)\)\}/);
+});
+
 test('both report exports go through the formula-safe cell', () => {
   for (const file of ['product-sales-panel.tsx', 'reports-panel.tsx']) {
     const text = source(file);
