@@ -51,6 +51,14 @@ test('closing the branch day asks for the counted cash instead of sending a zero
   assert.match(file, /closeDay\(Math\.round\(amount \* 100\)\)/);
 });
 
+test('the imported draft is finalized with the id the function actually returned', () => {
+  // create_model_with_variants answers {modelId}; an older database answers the bare id. Reading only .modelId posted
+  // undefined to finalize and deleted /models/undefined, leaving the draft in the catalogue.
+  const file = source('product-import-panel.tsx');
+  assert.match(file, /typeof created\.data === 'string' \? created\.data : \(created\.data\?\.modelId \?\? created\.data\?\.id \?\? null\)/);
+  assert.match(file, /if \(!modelId\) throw new Error/);
+});
+
 test('a custom role assignment is confirmed on the profile row', () => {
   // assign_custom_role answering without an error is not the link: the profile has to carry the role before the
   // screen says it changed.

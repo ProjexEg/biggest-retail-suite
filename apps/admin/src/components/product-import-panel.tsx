@@ -48,7 +48,11 @@ export function ProductImportPanel({ db, categories, canEdit, onDone, notify }: 
       if (!f.confirm) throw new Error('يجب الإقرار بحقك في استخدام النص والصور.');
       const created = await db.rpc('create_model_with_variants', { p_code: f.code.trim(), p_name: f.name.trim(), p_price_minor: priceMinor, p_description: f.description.trim(), p_category: f.category || null, p_variants: sizes.flatMap((size) => colors.map((colorName) => ({ size, colorName }))) });
       if (created.error) throw created.error;
-      const modelId = created.data?.modelId;
+      // The function answers with {modelId, ...}; a build talking to an older database can get the bare id or `id`.
+      // Without an id the finalize call posted `undefined` and the cleanup deleted `/models/undefined`, so the draft
+      // stayed in the catalogue with a message that said it could not be removed.
+      const modelId = typeof created.data === 'string' ? created.data : (created.data?.modelId ?? created.data?.id ?? null);
+      if (!modelId) throw new Error('الموديل اتعمل لكن الخادم ما رجّعش رقمه، فسجل المصدر مااتسجلش. افتح قسم الموديلات وتأكد من المسودة قبل ما تكرر.');
       try {
         await post('/v1/admin/import/finalize', { modelId, sourceUrl: data.sourceUrl, sourceTitle: data.title.slice(0, 200), rightsBasis: f.rights, rightsNote: f.note || undefined, imagesMode: f.images, images: f.images === 'none' ? [] : picked });
       } catch (finalizeError) {
