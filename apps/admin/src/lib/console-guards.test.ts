@@ -51,6 +51,14 @@ test('closing the branch day asks for the counted cash instead of sending a zero
   assert.match(file, /closeDay\(Math\.round\(amount \* 100\)\)/);
 });
 
+test('signing out drops the shared table cache', () => {
+  // The table remembers answers for a few seconds, keyed by the query and not by the account. Signing out keeps the
+  // page, so without this the next account in the same tab could be shown the previous account's rows.
+  const file = source('dashboard.tsx');
+  assert.match(file, /signOut\(\)\{await db\?\.auth\.signOut\(\);const store=\(globalThis as any\)\.__biggestQueryStore/);
+  assert.match(file, /store\?\.recent\?\.clear\?\.\(\);store\?\.inFlight\?\.clear\?\.\(\)/);
+});
+
 test('a registered device is read back from the view the console may read', () => {
   // 0222 revoked select on sync_devices from authenticated and granted sync_devices_safe: a read-back on the table
   // failed every time, so a registration that worked was reported as unconfirmed.

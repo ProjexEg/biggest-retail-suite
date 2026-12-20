@@ -437,7 +437,12 @@ export default function Dashboard(){
   }
   // Public self-registration is intentionally disabled. The first owner is provisioned
   // through the database setup SQL; subsequent users are created by authorized admins.
-    async function signOut(){await db?.auth.signOut();setProfile(null);setRows([])}
+    // Signing out does not reload the page, and the table keeps its last answers in a store keyed by the query: the
+    // next account in this tab could be served the previous account's rows. The store is cleared here.
+    // Signing out does not reload the page, and the shared table keeps its last answers in a store keyed by the query:
+    // the next account in this tab could be served the previous account's rows. The store lives on the window, so it
+    // is cleared here without pulling the table module into the shell's bundle.
+    async function signOut(){await db?.auth.signOut();const store=(globalThis as any).__biggestQueryStore;store?.recent?.clear?.();store?.inFlight?.clear?.();setProfile(null);setRows([])}
   const noticeTimeout=useRef<number|undefined>(undefined);
   const notify=useCallback((message:string)=>{window.clearTimeout(noticeTimeout.current);setSuccess(message);noticeTimeout.current=window.setTimeout(()=>setSuccess(''),4200);},[]);
   useEffect(()=>()=>window.clearTimeout(noticeTimeout.current),[]);
