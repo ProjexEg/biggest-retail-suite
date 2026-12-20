@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 692 سطر في السجل — اتراجع كامل: 459 · جزئي: 7 · خارج المراجعة سطر بسطر: 75 (صور العرض التجريبية الـ٦٩، مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ملف بناء tsbuildinfo، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 151.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 692 سطر في السجل — اتراجع كامل: 463 · جزئي: 7 · خارج المراجعة سطر بسطر: 75 (صور العرض التجريبية الـ٦٩، مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ملف بناء tsbuildinfo، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 147.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -361,7 +361,7 @@
 | `supabase/migrations/0012_atomic_product_catalog.sql` | 170 | ✅ اتراجع كامل — النسخة الأولى من `create_model_with_variants` (إنشاء موديل وكل مقاساته في معاملة واحدة، توليد SKU من قالب الأكواد الفعّال، حجز أكواد الألوان مرة واحدة، تحقق من الكود والسعر والمقاسات). **اتستبدلت في 0019** اللي زوّد نفس الشروط + بوابة صلاحية `catalog`؛ النسخة الشغالة دلوقتي هي 0019 واتراجعت سطر بسطر. |
 | `apps/server-agent/src/localschema.ts` | 169 | ⬜ لسه |
 | `supabase/migrations/0079_model_validation_names_its_field.sql` | 168 | ✅ اتراجع كامل — `create_model_with_variants` برسائل بتسمّي الحقل والحد. آخر نسخة هي دي، والتلات رسائل موجودة في الجسم الحي ✅ |
-| `apps/server-agent/src/config.ts` | 167 | ⬜ لسه |
+| `apps/server-agent/src/config.ts` | 249 | ✅ اتراجع كامل — إعدادات في ملف بره مجلد البرنامج بأولوية: ملف الإعدادات > env > الافتراضي، مع `embeddedDatabase`/`embeddedError` اللي بيكتبهم البرنامج نفسه مش المستخدم، ونسخة محلية كاملة من قاعدة السحابة. مفيش عيوب. |
 | `supabase/migrations/0104_an_order_carries_the_price_the_customer_saw.sql` | 165 | ✅ اتراجع كامل — `create_store_order`. الجسم الحي فيه كل حراسات 0104 (فحص السعر `PRICE_CHANGED`، `ORDER_TOTAL_INVALID`، `STORE_LOCATION_NOT_ALLOWED`، قفل الـadvisory، `INSUFFICIENT_STOCK`) واتبنى عليه 0227 (الضغطة المزدوجة) و0246 (الصلاحية). مفتاح التكرار له فهرس unique على الطاولة، والسعر دايمًا بيتقرا من الداتابيز مش من العميل، والطلب المجاني مرفوض |
 | `supabase/migrations/0241_the_stock_card_reads_the_rollup.sql` | 165 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0270_a_company_alone_is_not_a_permission.sql` | 157 | ✅ اتراجع كامل — ٢٩ جدول: القراءة زي ما هي، والكتابة بقت بمفتاح صلاحية — والفحص على قاعدة مبنية أثبت إن أسعار التكلفة لسه محجوبة والكونسول مش بيخسر أي كتابة — التفاصيل تحت|
@@ -392,7 +392,7 @@
 | `docs/SCREEN-AUDIT-2.9.1.md` | 110 | ⬜ لسه |
 | `supabase/migrations/0116_the_tills_return_names_its_supplier.sql` | 108 | ✅ اتراجع كامل — `apply_stock_supplier_returned` و`apply_stock_counted` آخر نسخة في الشجرة. المورد بيتجاب من `purchase_receipts` بنفس الفرع، وتأكدت إن التل بيبعت `receiptDocumentNo` و`supplierName`، وإنه بيبعت **حدث لكل سطر بـ`returnId` خاص بيه** — فمفتاح التكرار (فرع، return_id، صنف) مش بيبلع سطر تاني لنفس الصنف. الهيدر مكتوب فيه «0115» بالغلط (تجميل) |
 | `supabase/migrations/0142_a_return_is_a_permission_not_a_role_name.sql` | 106 | ✅ اتراجع كامل — `post_sale_return` بمفتاح `sales.return` بدل أسماء أدوار — دي القاعدة اللي 0156 بُني عليها و0235 ضيّعها (0271 رجّعتها) — التفاصيل تحت|
-| `apps/server-agent/src/auth.ts` | 102 | ⬜ لسه |
+| `apps/server-agent/src/auth.ts` | 102 | ✅ اتراجع كامل — دخول حساب `server_operator` بتوكن تحديث محفوظ بره مجلد البرنامج (التحديث مايمسحهوش)، وكل قراءة JSON بتفرّق بين حجب Cloudflare ورد خطأ حقيقي وتقصّ الرسالة. مفيش عيوب. |
 | `supabase/migrations/0190_the_return_window_is_the_rows_rule.sql` | 102 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `scripts/csp-hashes.mjs` | 101 | ⬜ لسه |
 | `supabase/migrations/0098_a_return_names_the_delivery_it_came_from.sql` | 60 | ✅ اتراجع كامل — عمودَي `purchase_receipt_id`/`receipt_document_no` + فهرس + شرط «المرتجع على الإيصال» الصافي (`v_delivered - v_returned`). الجسم الحي (من 0110) لسه فيه الفحصين `VARIANT_NOT_IN_RECEIPT` و`RETURN_EXCEEDS_DELIVERY` بنفس الحساب الصافي ✅ |
@@ -498,7 +498,7 @@
 | `supabase/migrations/0126_the_attendance_thresholds_are_read.sql` | 46 | ✅ اتراجع كامل — حدّي الإنذار والتقرير بقوا مقروئين في تقرير الحضور (drop+create لأن أعمدة الإرجاع زادت) — سليمة|
 | `supabase/migrations/0220_any_account_can_sign_in_to_the_branch_program.sql` | 46 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0259_a_stock_count_belongs_to_its_branch.sql` | 46 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `apps/server-agent/src/envelope.ts` | 45 | ⬜ لسه |
+| `apps/server-agent/src/envelope.ts` | 45 | ✅ اتراجع كامل — نسخة احتياطية مشفّرة: RSB2 بـscrypt (N=2^15) + AES-256-GCM مع salt وiv وtag، وRSB1 القديم لسه بيتقري، ورفض أي مفتاح أقصر من ٣٢ حرف. مفيش عيوب. |
 | `supabase/migrations/0108_a_double_tap_answers_with_the_expense_it_already_wrote.sql` | 45 | ✅ اتراجع كامل — `create_expense` (آخر نسخة هي دي؛ 0103 قبلها بالرقم). الخزنة بتتفلتر على `active` ✅، وفحص الرصيد قافل السحب الزيادة، والتكرار بـ`client_key` + `unique_violation`. ملاحظة مش عيب: فحص `branch_manager` في سطر 18 كود ميت لأن الحارس في سطر 10 بيسمح لـsuper_admin/admin/accountant بس |
 | `supabase/migrations/0231_the_rest_of_the_permission_matrix.sql` | 45 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/TILL-SETTINGS-CONTRACT.md` | 44 | ⬜ لسه |
@@ -605,7 +605,7 @@
 | `supabase/migrations/0090_names_search_without_their_arabic_marks.sql` | 23 | ✅ اتراجع كامل — `fold_arabic` immutable + تلات أعمدة generated + تلات فهارس trigram. كلهم موجودين على السكيما المبنية، والأدمن عنده نفس الطيّة في `apps/admin/src/lib/table-utils.ts` وبتبحث على العمود المطوي |
 | `supabase/tests/05_fixtures.sql` | 23 | ⬜ لسه |
 | `supabase/tests/72_a_shipment_can_come_back.test.sql` | 23 | ⬜ لسه |
-| `apps/server-agent/src/http.ts` | 22 | ⬜ لسه |
+| `apps/server-agent/src/http.ts` | 22 | ✅ اتراجع كامل — كل نداء خارجي بيمر من هنا: User-Agent صريح للمنتج (يمنع صفحة 1010 من Cloudflare)، مهلة ٨ ثواني، وتمييز صفحة الحجب عن رد الـAPI. مفيش عيوب. |
 | `docs/CHANGELOG-2.9.4.md` | 22 | ⬜ لسه |
 | `docs/GO-LIVE-CHECKLIST.md` | 22 | ⬜ لسه |
 | `supabase/migrations/0026_service_role_grants_and_auth_repair.sql` | 22 | ✅ اتراجع كامل — منح `service_role` كل الجداول/التسلسلات/الدوال + default privileges (لحالة إعادة إنشاء سكيما public اللي بتمسح افتراضيات Supabase)، وإصلاح صفوف `auth.users` اللي اتعملت بـSQL بمفاتيح `NULL` (بتخلي GoTrue يرجّع 500) بتصفير الأعمدة دي لو موجودة. idempotent ومحمي بـ`to_regclass`. |
