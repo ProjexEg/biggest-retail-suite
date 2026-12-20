@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 692 سطر في السجل — اتراجع كامل: 405 · جزئي: 3 · خارج المراجعة سطر بسطر: 5 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 279.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 692 سطر في السجل — اتراجع كامل: 410 · جزئي: 3 · خارج المراجعة سطر بسطر: 5 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 274.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -687,7 +687,7 @@
 | `apps/store/src/lib/catalog.ts` | 221 | ✅ اتراجع كامل — أرقام غربية واحدة لكل الواجهة، عملة واحدة من إعدادات المتجر، خصم محسوب من السعرين فقط (مايفتريش خصم مش موجود)، تواريخ بصيغة واحدة، تطبيع عربي للبحث مع تسامح أخطاء الكتابة (trigram)، و`homeCatalogSlice` بيقلّل الصفحة الرئيسية للسعرات اللي بتتعرض فعلًا. مفيش عيوب. |
 | `apps/api/src/product-import.ts` | 178 | ⬜ لسه |
 | `apps/store/src/components/store-shell.tsx` | 168 | ✅ اتراجع كامل — الهيدر والفوتر: روابط آمنة (`safeHref`/`safeHttps`/`safeImage` بترفض `//` وغير https)، قوائم بتتقفل بالنقر برة وبـEscape، الفروع والعروض مايتشالوش من الصف، و«فروعنا اليوم» بيقرأ يوم المتصفح مش يوم بناء الصفحة. مفيش عيوب. |
-| `apps/store/src/components/catalog-view.tsx` | 148 | ⬜ لسه |
+| `apps/store/src/components/catalog-view.tsx` | 148 | ✅ اتراجع كامل — البحث والفلاتر والترتيب والصفحة كلها بتروح للـAPI (الصفحة اللي بتتعرض هي صفحة من الكتالوج المفلتر مش تصفية في المتصفح)، البحث بعد ٣٠٠ مللي، صفحة في العنوان مع popstate، تصفير الصفحة عند تغيير فلتر مش عند أول رسم، وحجم الصفحة محفوظ ومقصوص على المتاح. مفيش عيوب. |
 | `apps/api/src/provider-usage.ts` | 125 | ⬜ لسه |
 | `apps/api/src/insights.test.ts` | 102 | ⬜ لسه |
 | `apps/store/src/components/pages/checkout-page.tsx` | 102 | ✅ اتراجع كامل — أخطر شاشة في المتجر وهي سليمة: مفتاح idempotency لكل محاولة (إعادة الإرسال ماتعملش أوردر تاني)، الطلب مايتكتبش بسعر العميل ماشافهوش (409 PRICE_CHANGED بيعرض الفروق والإجمالي الجديد وبعد موافقة صريحة بيتعاد الإرسال بالأسعار المقبولة)، تحقق من الموبايل المصري، ومنع الطلب لو مقاس خلص، ورسائل أخطاء من `customerOrderError`. مفيش عيوب. |
@@ -704,7 +704,7 @@
 | `apps/store/src/app/api/revalidate/route.ts` | 54 | ✅ اتراجع كامل — مسح الكاش مش مفتوح: لازم توكن مستخدم تقبله قاعدة البيانات كمسموح له بنشر إعدادات المتجر (`can_edit_storefront_setting`)، وCORS على أصل الكونسول بس. مفيش عيوب. |
 | `apps/store/src/components/store-insights.tsx` | 54 | ⬜ لسه |
 | `apps/store/src/app/offers/page.tsx` | 53 | ⬜ لسه |
-| `apps/store/src/lib/use-storefront.ts` | 53 | ⬜ لسه |
+| `apps/store/src/lib/use-storefront.ts` | 53 | ✅ اتراجع كامل — كاش واحد بـTTL ١٥ ثانية وطلب واحد مشترك بين الهيدر والفوتر والصفحة (كانوا ٣ رحلات)، والاعتماد على وجود seed مش على الأوبجكت نفسه. مفيش عيوب. |
 | `apps/api/src/rate-limit.ts` | 52 | ⬜ لسه |
 | `apps/api/src/catalog-media.test.ts` | 51 | ⬜ لسه |
 | `apps/store/src/app/account/account-client.tsx` | 48 | ⬜ لسه |
@@ -716,14 +716,14 @@
 | `apps/store/src/app/contact/page.tsx` | 40 | ⬜ لسه |
 | `apps/store/src/app/shipping-returns/page.tsx` | 37 | ⬜ لسه |
 | `apps/store/src/app/collections/[slug]/page.tsx` | 34 | ⬜ لسه |
-| `apps/store/src/components/pages/cart-page.tsx` | 34 | ⬜ لسه |
+| `apps/store/src/components/pages/cart-page.tsx` | 40 | ✅ اتراجع كامل — هيكل تحميل بنفس مقاس الصفحة الحقيقي (منعز ٠٫١٧٦ CLS)، وتغيير الكمية بيرجّع رسالة المتاح بدل ما يسكت. مفيش عيوب. |
 | `apps/store/src/lib/dismissable.ts` | 33 | ⬜ لسه |
 | `apps/store/next.config.ts` | 38 | ⬜ لسه |
 | `apps/api/src/store-insights.ts` | 30 | ⬜ لسه |
 | `apps/store/src/lib/maintenance.ts` | 30 | ✅ اتراجع كامل — تحرير الحجوزات المنتهية بيتنادى من مسار السيرفر مرة كل ٥ دقايق، والفشل بيتعاد بعد ٣٠ ثانية (الختم القديم كان بيتكتب قبل النداء فتضيع ٥ دقايق مخزون محجوز)، ومايكسرش الصفحة لو فشل. مفيش عيوب. |
 | `apps/store/src/components/pages/product-detail.tsx` | 29 | ⬜ لسه |
-| `apps/store/src/components/product-card.tsx` | 28 | ⬜ لسه |
-| `apps/store/src/lib/governorates.ts` | 28 | ⬜ لسه |
+| `apps/store/src/components/product-card.tsx` | 28 | ✅ اتراجع كامل — الخصم محسوب من السعرين المعروضين فمايتناقضش مع السعر المشطوب، والمقاسات المتاحة عدد مقاسات مختلفة مش صفوف SKU، ولينك الكارت بيودّي على المقاس المطابق للبحث. مفيش عيوب. |
+| `apps/store/src/lib/governorates.ts` | 28 | ✅ اتراجع كامل — ٢٧ محافظة بنفس ترتيب وأسماء قائمة الـAPI (قارنتها سطر بسطر: متطابقة تمامًا)، وتطبيع النص الحر والإنجليزي للمحافظة. مفيش عيوب. |
 | `apps/store/src/app/branches/page.tsx` | 27 | ⬜ لسه |
 | `apps/store/tsconfig.json` | 27 | ⬜ لسه |
 | `apps/store/package.json` | 26 | ⬜ لسه |
