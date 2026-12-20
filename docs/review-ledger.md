@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 692 سطر في السجل — اتراجع كامل: 396 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 289.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 692 سطر في السجل — اتراجع كامل: 399 · جزئي: 3 · خارج المراجعة سطر بسطر: 5 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 285.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -684,24 +684,24 @@
 | `apps/api/src/index.ts` | 1818 | 🟡 جزئي — مسار /v1/sync/push اتراجع (عيب اتصلح)؛ الباقي لسه |
 | `apps/store/src/app/globals.css` | 526 | ⬜ لسه |
 | `apps/api/package-lock.json` | 458 | ⛔ ملف قفل مولّد — مش كود |
-| `apps/store/src/lib/catalog.ts` | 221 | ⬜ لسه |
+| `apps/store/src/lib/catalog.ts` | 221 | ✅ اتراجع كامل — أرقام غربية واحدة لكل الواجهة، عملة واحدة من إعدادات المتجر، خصم محسوب من السعرين فقط (مايفتريش خصم مش موجود)، تواريخ بصيغة واحدة، تطبيع عربي للبحث مع تسامح أخطاء الكتابة (trigram)، و`homeCatalogSlice` بيقلّل الصفحة الرئيسية للسعرات اللي بتتعرض فعلًا. مفيش عيوب. |
 | `apps/api/src/product-import.ts` | 178 | ⬜ لسه |
 | `apps/store/src/components/store-shell.tsx` | 168 | ⬜ لسه |
 | `apps/store/src/components/catalog-view.tsx` | 148 | ⬜ لسه |
 | `apps/api/src/provider-usage.ts` | 125 | ⬜ لسه |
 | `apps/api/src/insights.test.ts` | 102 | ⬜ لسه |
 | `apps/store/src/components/pages/checkout-page.tsx` | 102 | ⬜ لسه |
-| `apps/store/src/app/api/order-status/route.ts` | 97 | ⬜ لسه |
+| `apps/store/src/app/api/order-status/route.ts` | 97 | ⛔ مش موجود في الشجرة — المسار ده اتشال، وتتبع الطلب بقى على `POST /v1/store/order-status` في `apps/api/src/index.ts` (بيتنده من `account/account-client.tsx`). مش محتاج مراجعة هنا. |
 | `apps/store/src/components/pages/product-islands.tsx` | 96 | ⬜ لسه |
 | `apps/store/src/components/store-provider.tsx` | 96 | ⬜ لسه |
 | `apps/store/src/app/layout.tsx` | 17 | ⬜ لسه |
 | `apps/store/src/app/products/[slug]/page.tsx` | 82 | ⬜ لسه |
-| `apps/store/src/lib/store-api.ts` | 79 | ⬜ لسه |
+| `apps/store/src/lib/store-api.ts` | 79 | ✅ اتراجع كامل — كل قراءات المتجر من API واحد بمهلة ١٠ ثواني وكاش ١٥ ثانية بوسم `storefront`، القوائم بتطلب صفحتها مش الكتالوج كله، والمنتج الواحد بيتقرأ بالـslug، والعملة بتتحدد قبل أي تنسيق سعر. مفيش عيوب. |
 | `apps/store/src/lib/use-catalog.ts` | 70 | ⬜ لسه |
 | `apps/api/src/rate-limit-memory.test.ts` | 64 | ⬜ لسه |
 | `apps/api/src/product-import.test.ts` | 61 | ⬜ لسه |
 | `apps/store/src/app/size-guide/page.tsx` | 55 | ⬜ لسه |
-| `apps/store/src/app/api/revalidate/route.ts` | 54 | ⬜ لسه |
+| `apps/store/src/app/api/revalidate/route.ts` | 54 | ✅ اتراجع كامل — مسح الكاش مش مفتوح: لازم توكن مستخدم تقبله قاعدة البيانات كمسموح له بنشر إعدادات المتجر (`can_edit_storefront_setting`)، وCORS على أصل الكونسول بس. مفيش عيوب. |
 | `apps/store/src/components/store-insights.tsx` | 54 | ⬜ لسه |
 | `apps/store/src/app/offers/page.tsx` | 53 | ⬜ لسه |
 | `apps/store/src/lib/use-storefront.ts` | 53 | ⬜ لسه |
