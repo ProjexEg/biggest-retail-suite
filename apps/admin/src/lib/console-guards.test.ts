@@ -59,6 +59,14 @@ test('the imported draft is finalized with the id the function actually returned
   assert.match(file, /if \(!modelId\) throw new Error/);
 });
 
+test('the receipt design is read back before the screen says it saved', () => {
+  // Every branch prints from this row. A save that landed with a different margin or a dropped footer must not be
+  // announced as done.
+  const file = source('receipt-design-panel.tsx');
+  assert.match(file, /const \{ data: stored, error: readError \} = await db\.rpc\('receipt_design'\)/);
+  assert.match(file, /if \(differs\.length\)/);
+});
+
 test('the variant search keeps its id list inside a query string the API accepts', () => {
   // The matching model ids are pasted into the variant query's URL; a thousand of them is a 37 KB URL that the API
   // refuses, and the refusal shows up as an empty search.

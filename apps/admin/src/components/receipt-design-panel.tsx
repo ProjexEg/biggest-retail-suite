@@ -58,6 +58,14 @@ export default function ReceiptDesignPanel({ db, notify }: { db: any; notify: (m
             : 'تعذر حفظ التصميم. أعد المحاولة.');
         return;
       }
+      // The design is what every branch prints from now on, so the row is read back and compared field by field: a save
+      // that landed on a different margin or a dropped footer used to be announced as done, and the next invoice would
+      // have printed it.
+      const { data: stored, error: readError } = await db.rpc('receipt_design');
+      if (readError) { setError('اتعمل طلب الحفظ، لكن تعذر التأكد من التصميم المحفوظ. أعد تحميل الصفحة قبل الطباعة.'); return; }
+      const saved = { header: '', footer: '', logo: true, weight: 'medium', marginMm: 6, showCashier: true, ...(typeof stored === 'string' ? JSON.parse(stored || '{}') : (stored || {})) };
+      const differs = ['header', 'footer', 'logo', 'weight', 'marginMm', 'showCashier'].filter((key) => String((saved as any)[key] ?? '') !== String((design as any)[key] ?? ''));
+      if (differs.length) { setError(`التصميم ما اتحفظش زي ما اخترته: ${differs.join('، ')}. أعد الحفظ، ولو اتكرر أبلغ مدير النظام.`); return; }
       notify('تم حفظ تصميم الفاتورة، ويطبّق على كل الفروع من الطبعة الجاية.');
     } catch {
       setError('تعذر الوصول لقاعدة البيانات. أعد المحاولة.');
