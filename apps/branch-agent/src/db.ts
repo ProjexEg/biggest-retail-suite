@@ -37,7 +37,7 @@ create table if not exists outbox(id text primary key,device_id text not null,ev
 create table if not exists sync_state(key text primary key,value text not null);
 create table if not exists shifts(id text primary key,cashier_id text not null,opened_at text not null,closed_at text,opening_cash_minor integer not null,expected_cash_minor integer,actual_cash_minor integer,variance_minor integer);
 create table if not exists attendance(id text primary key,employee_id text not null,event_type text not null,occurred_at text not null,clock_source text not null,points real not null,reason text);
-create table if not exists staff_credentials(user_id text primary key,email text not null unique,display_name text,role text not null,branch_id text,password_hash text not null,salt text not null,iterations integer not null,verified_at text not null);
+create table if not exists staff_credentials(user_id text primary key,email text not null unique,display_name text,role text not null,branch_id text,password_hash text not null,salt text not null,iterations integer not null,verified_at text not null,permissions text);
 create table if not exists staff_sessions(id text primary key,user_id text not null,email text,display_name text,role text not null,branch_id text,company_id text,token_hash text not null unique,access_token text,refresh_token text,access_expires_at text,created_at text not null,expires_at text not null,offline_until text not null,revoked_at text);
 create index if not exists idx_variants_sku on variants(sku);
 create index if not exists idx_variants_barcode on variants(barcode);
@@ -49,6 +49,9 @@ create index if not exists idx_stock_location_variant on stock_balances(location
 try { db.exec('alter table variants add column price_minor integer'); } catch { /* already there */ }
 // Older databases predate the permission column on the session; add it in place.
 try { db.exec('alter table staff_sessions add column permissions text'); } catch { /* already there */ }
+// The offline credential carries the permission matrix too. Without it an offline sign-in produced a session with
+// no keys at all, and an empty key set was read as "no bounds" - a cashier's till opened every screen.
+try { db.exec('alter table staff_credentials add column permissions text'); } catch { /* already there */ }
 try { db.exec('alter table sales add column cashier_name text'); } catch {}
 try { db.exec('alter table shifts add column cashier_name text'); } catch {}
 try { db.exec('alter table sales add column cashier_id text'); } catch {}
@@ -59,7 +62,16 @@ try { db.exec('alter table sale_lines add column compare_at_minor integer'); } c
 try { db.exec('alter table products add column compare_at_minor integer'); } catch {}
 try { db.exec('alter table return_lines add column sale_line_id text'); } catch {}
 // One return per document number: the identity a retry is recognised by.
-try { db.exec('create unique index if not exists returns_document_no on returns(document_no)'); } catch {}
+// One return per document number: the identity a retry is recognised by. A till that already recorded two returns
+// under one number cannot build the index, and swallowing that left the guard off with nothing said anywhere. The count
+// is recorded instead, so a duplicate is visible rather than the guard quietly not existing.
+try { db.exec('create unique index if not exists returns_document_no on returns(document_no)'); }
+catch {
+  let duplicates = 0;
+  try { duplicates = Number((db.prepare("select count(*) n from (select document_no from returns where document_no is not null group by document_no having count(*)>1)").get() as any)?.n || 0); } catch {}
+  try { db.prepare("insert into meta(key,value) values('returns_duplicate_documents',?) on conflict(key) do update set value=excluded.value").run(String(duplicates)); } catch {}
+  console.error('[db] the unique guard on returns.document_no could not be created; document numbers recorded twice:', duplicates);
+}
 try { db.exec('alter table shifts add column cashier_id text'); } catch {}
 
 
@@ -80,6 +92,12 @@ ensureColumn('shifts', 'closed_by_name', 'text');
 ensureColumn('returns', 'cashier_id', 'text');
 ensureColumn('returns', 'cashier_name', 'text');
 ensureColumn('returns', 'refund_cash_minor', 'integer');
+// The quota on the shelf is what is LEFT of the allocation, so on its own it cannot say how much a return may put
+// back: a returned unit used to lift the shelf above what head office allocated. The allocation is kept beside it.
+ensureColumn('stock_balances', 'offline_quota_allocated', 'integer');
+// A shelf written before the column existed has no allocation to remember; its remaining quota is the most it can
+// honestly claim, which under-restores and never over-restores. The next sync brings the real allocation.
+db.exec('update stock_balances set offline_quota_allocated = offline_quota where offline_quota_allocated is null');
 // Receiving stock at the branch: what came in, at what cost, from whom, and who recorded it. The cloud's
 // intake records a quantity only, so the cost a shop actually paid had nowhere to live at the counter.
 ensureColumn('variants', 'avg_cost_minor', 'integer');
@@ -170,6 +188,23 @@ ensureColumn('sales', 'over_quota', 'integer not null default 0');
 // A void is a correction, not a deletion: the invoice stays where it is, marked, and this table is the
 // record of who cancelled it and why. The audit then shows the mistake and the correction side by side.
 db.exec(`create table if not exists sale_voids(id text primary key, sale_id text not null unique, reason text not null, created_at text not null, cashier_id text, cashier_name text)`);
+
+/**
+ * How many movements are still waiting for the website, written beside the database so the uninstaller can read it
+ * without opening SQLite. The uninstaller offers to delete this folder; it has to be able to say what would be lost.
+ */
+export const pendingCountPath = path.join(root, 'pending-count.txt');
+export function writePendingCountFile(): void {
+  try {
+    // Two queues hold unsent work: `outbox` carries the till's own events (sales, returns, shifts) and `cloud_outbox`
+    // the transfers and requests queued against the website. Counting one of them told a shop "nothing pending" while
+    // its invoices were still on the PC, and the uninstaller then offered to delete them. Every status but `synced`
+    // counts: an event that keeps failing is `blocked`, one the server refused outright is `rejected`, and both are
+    // still work that has not reached the cloud.
+    const row = db.prepare("select (select count(*) from outbox where status in ('pending','failed','blocked','rejected')) + (select count(*) from cloud_outbox where status='pending') n").get() as any;
+    fs.writeFileSync(pendingCountPath, String(Number(row?.n) || 0));
+  } catch { /* no number is better than a wrong one */ }
+}
 
 export function addOutbox(eventType: string, payload: unknown) {
   const id = crypto.randomUUID();

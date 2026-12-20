@@ -12,7 +12,13 @@ export default async function ShopPage({ searchParams }: { searchParams?: Promis
   await connection();
   const params = (await searchParams) || {};
   const size = [20, 30, 50].includes(Number(params.size)) ? Number(params.size) : 20;
-  const page = Math.max(1, Number(params.page) || 1);
-  const initial = await getServerStoreData({ page, size });
+  const requested = Math.max(1, Math.floor(Number(params.page) || 1));
+  let page = requested;
+  let initial = await getServerStoreData({ page, size });
+  // A page number past the end shows the last page instead of an empty shop under a heading that says page 999.
+  if (initial.pages && requested > initial.pages) {
+    page = initial.pages;
+    initial = await getServerStoreData({ page, size });
+  }
   return <CatalogView title="كل المنتجات الرجالي" subtitle="تصفح تشكيلة BIG & TALL، واختار المقاس واللون المناسبين." initialQuery="" initial={initial} initialPage={page} initialSize={size}/>;
 }

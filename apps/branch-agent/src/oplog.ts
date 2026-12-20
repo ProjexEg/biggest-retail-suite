@@ -49,6 +49,7 @@ function startedAt() { return (started ||= new Date().toISOString()); }
 /** Called once at boot: says whether the previous run ended without a clean shutdown, and where. */
 export function openSession(): { unclean: boolean; previous: { pid: number; op: string | null; id: string | null; at: string } | null } {
   started = new Date().toISOString();
+  rotateIfLarge();
   let previous: any = null;
   try { if (fs.existsSync(sessionPath)) previous = JSON.parse(fs.readFileSync(sessionPath, 'utf8')); } catch { previous = null; }
   // A marker left by this very pid is not a crash: it is a restart inside the same process (tests).
@@ -63,10 +64,26 @@ export function closeSession() {
   writeSession(null);
 }
 
-/** The last few lines, for the recovery note the cashier sees. */
+/** Keep the operation log to a size a shop PC can hold: a till runs for years and every sale writes to this file.
+ *  The previous file is kept as branch.log.1, which is what a recovery question actually needs. */
+const LOG_MAX_BYTES = 4 * 1024 * 1024;
+export function rotateIfLarge(): void {
+  try {
+    if (fs.statSync(logPath).size < LOG_MAX_BYTES) return;
+    fs.renameSync(logPath, `${logPath}.1`);
+  } catch { /* no file yet, or a rename another process already did */ }
+}
+
+/** The last few lines, for the recovery note the cashier sees. Reads the tail of the file, not all of it: the log is
+ *  megabytes by the time anybody asks. */
 export function tailLines(count = 5): OpEntry[] {
   try {
-    const text = fs.readFileSync(logPath, 'utf8').trim().split('\n').slice(-count);
+    const size = fs.statSync(logPath).size;
+    const start = Math.max(0, size - 64 * 1024);
+    const fd = fs.openSync(logPath, 'r');
+    const buffer = Buffer.alloc(size - start);
+    try { fs.readSync(fd, buffer, 0, buffer.length, start); } finally { fs.closeSync(fd); }
+    const text = buffer.toString('utf8').split('\n').filter((line, index, all) => line || index < all.length - 1).slice(-count);
     return text.map((line) => { try { return JSON.parse(line) as OpEntry; } catch { return null; } }).filter(Boolean) as OpEntry[];
   } catch { return []; }
 }

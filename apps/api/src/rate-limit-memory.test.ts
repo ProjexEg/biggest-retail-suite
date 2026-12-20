@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { hitRateLimit, limitForPath } from './rate-limit.ts';
+import { hitRateLimit, limitForPath, RATE_LIMIT_MAX_KEYS } from './rate-limit.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 let seq = 0;
@@ -17,6 +17,19 @@ test('a burst over the budget is refused, and the window lets it back in afterwa
   assert.equal(await hitRateLimit(k, 10, 60_000), false);
   await new Promise((r) => setTimeout(r, 120));
   assert.equal(await hitRateLimit(k, 10, 100), true);
+});
+
+test('a flood of invented keys no longer hands back the counter that is being enforced', async () => {
+  // The map used to be emptied whole at 5000 keys, so 5000 made-up device tokens bought a clean slate for the order
+  // and the tracking budgets. Past the ceiling only the keys that went quietest are dropped now.
+  const guarded = key('guarded');
+  for (let i = 0; i < 3; i++) assert.equal(await hitRateLimit(guarded, 3, 60_000), true);
+  for (let i = 0; i < RATE_LIMIT_MAX_KEYS + 10; i++) {
+    await hitRateLimit(`flood:${i}:${seq++}`, 60, 60_000);
+    if (i % 100 === 0) await hitRateLimit(guarded, 3, 60_000);
+  }
+  assert.equal(await hitRateLimit(guarded, 3, 60_000), false);
+  assert.equal(await hitRateLimit(key('after-the-flood'), 60, 60_000), true);
 });
 
 test('the budgets per path are the ones the routes had before', () => {

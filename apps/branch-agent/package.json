@@ -1,6 +1,6 @@
 {
   "name": "@suite/branch-agent",
-  "version": "2.9.4",
+  "version": "2.9.30",
   "private": true,
   "type": "module",
   "main": "main.cjs",
@@ -12,8 +12,7 @@
     "rebuild:native": "node ../../scripts/rebuild-native-for-electron.mjs",
     "package:win": "node scripts/package-win.cjs",
     "lint": "tsc --noEmit -p tsconfig.json",
-    "test": "tsx --test src/*.test.ts",
-    "package:service": "pnpm build && electron-builder --win nsis --config electron-builder.standalone.yml --publish never"
+    "test": "tsx --test src/*.test.ts"
   },
   "dependencies": {
     "better-sqlite3": "^11.10.0",
@@ -67,6 +66,12 @@
       "runAfterFinish": true,
       "include": "installer.nsh"
     },
-    "icon": "assets/brand/icon.png"
+    "icon": "assets/brand/icon.png",
+    "extraResources": [
+      {
+        "from": "scripts/raw-print.ps1",
+        "to": "scripts/raw-print.ps1"
+      }
+    ]
   }
 }

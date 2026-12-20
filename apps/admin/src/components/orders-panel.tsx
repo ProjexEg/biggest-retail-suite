@@ -5,10 +5,11 @@ import {BusyButton} from './busy-button';
 import { AlertTriangle, MessageCircle, RefreshCw, X, ArrowRight } from 'lucide-react';
 import PrintAction from './print-action';
 import ServerTable, { Col, FilterDef } from './data-table';
-import { fmtMoney } from '@/lib/format';
+import { fmtMoney, fmtDateTime } from '@/lib/format';
+import { readBack, MISSING_ROW, UNCONFIRMED } from '@/lib/read-back';
 
 const money = (minor: unknown) => fmtMoney(minor);
-const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+const when = (v: unknown) => fmtDateTime(v);
 /** A hold now belongs to the order until it is cancelled or delivered, so a missing or unreadable expiry means held. */
 const heldNow = (expiresAt: unknown) => { if (!expiresAt) return true; const t = new Date(String(expiresAt)).getTime(); return Number.isNaN(t) || t > Date.now(); };
 const hoursSince = (v: unknown) => { const t = new Date(String(v || '')).getTime(); return Number.isNaN(t) ? 0 : Math.max(0, Math.floor((Date.now() - t) / 3_600_000)); };
@@ -30,11 +31,17 @@ const sourceText = (value: unknown) => {
   if (/[\u0600-\u06FF]/.test(text)) return text;
   return SOURCE_LABEL[text.toLowerCase()] || 'مصدر آخر';
 };
-const PAY_METHODS: Record<string, string> = { cash_on_delivery: 'الدفع عند الاستلام', instapay: 'إنستاباي', vodafone_cash: 'فودافون كاش', bank_transfer: 'تحويل بنكي', other: 'أخرى' };
+const PAY_METHODS: Record<string, string> = { cash_on_delivery: 'الدفع عند الاستلام', cash: 'الدفع عند الاستلام', instapay: 'إنستاباي', vodafone_cash: 'فودافون كاش', bank_transfer: 'تحويل بنكي', other: 'أخرى' };
+/** The method as the customer should read it. An order with no method at all is the store's default, cash on delivery;
+ *  a method the console does not know yet is named as it is stored, because telling the customer «الدفع عند الاستلام»
+ *  about an InstaPay order they already paid is worse than an English word. */
+const payLabel = (method: unknown) => PAY_METHODS[String(method || '')] || (method ? String(method) : PAY_METHODS.cash_on_delivery);
 
 const NEXT_STATUS: Record<string, string[]> = { pending: ['confirmed', 'cancelled'], confirmed: ['preparing', 'cancelled'], preparing: ['shipped', 'cancelled'], shipped: ['fulfilled'], fulfilled: [], cancelled: [] };
 const NEXT_PAYMENT: Record<string, string[]> = { unpaid: ['awaiting_verification', 'paid', 'failed'], awaiting_verification: ['paid', 'failed', 'unpaid'], failed: ['unpaid', 'awaiting_verification'], paid: ['refunded'], refunded: [] };
-const ACTION_LABEL: Record<string, string> = { confirmed: 'تأكيد الطلب وحجز المخزون', preparing: 'بدء التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم (خصم المخزون)', cancelled: 'إلغاء الطلب' };
+// The hold exists from the moment the order is placed, and confirming only extends it, so the button promises the
+// confirmation it actually performs instead of a reservation that already happened.
+const ACTION_LABEL: Record<string, string> = { confirmed: 'تأكيد الطلب', preparing: 'بدء التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم (خصم المخزون)', cancelled: 'إلغاء الطلب' };
 
 const tone = (kind: 'status' | 'payment', v: string) => {
   if (kind === 'status') return v === 'fulfilled' ? 'green' : v === 'cancelled' ? 'red' : v === 'pending' ? 'amber' : 'grey';
@@ -54,7 +61,9 @@ const errorText = (message: string) => {
   if (m.includes('ORDER_LINES_UNAVAILABLE')) return 'بعض الكميات لم تعد متوفرة. حدّث الطلب ثم اتفق مع العميل على بديل أو إلغاء الطلب.';
   if (hit) return hit[1];
   console.error('[admin] order action failed',m);
-  return 'لم يظهر تأكيد العملية. حدّث تفاصيل الطلب وتأكد من حالته قبل تكرار الإجراء.';
+  // The refusal the database actually sent, not only a sentence that hides it: twelve attempts that all failed looked
+  // identical because the reason was never on screen.
+  return `تعذر تنفيذ الإجراء. رد النظام: ${m || 'بلا رسالة'}. حدّث تفاصيل الطلب وراجع حالته قبل التكرار.`;
 };
 
 /** An Egyptian local number (01…) becomes 201…; anything already international is left alone. */
@@ -95,7 +104,7 @@ const orderWhatsApp = (order: any) => {
     const variant = line.variants || {};
     const name = variant.models?.name || 'قطعة';
     const shape = [variant.color_name, variant.size].filter(Boolean).join(' · ');
-    return `• ${name}${shape ? ` — ${shape}` : ''} × ${line.quantity} — ${waMoney(Number(line.unit_price_minor) * Number(line.quantity))}`;
+    return `• ${name}${shape ? ` — ${shape}` : ''} × ${line.quantity} — ${fmtMoney(Number(line.unit_price_minor) * Number(line.quantity))}`;
   });
   const place = [customer?.governorate, customer?.address].filter(Boolean).join(' — ');
   const text = [
@@ -103,7 +112,7 @@ const orderWhatsApp = (order: any) => {
     `بخصوص طلبك رقم ${order?.order_no}:`,
     ...items,
     `الإجمالي: ${waMoney(order?.total_minor)}`,
-    `طريقة الدفع: ${PAY_METHODS[order?.payment_method] || PAY_METHODS.cash_on_delivery}`,
+    `طريقة الدفع: ${payLabel(order?.payment_method)}`,
     place ? `التوصيل: ${place}` : '',
     WA_OPENING[String(order?.status || '')] || '',
     WA_CLOSING[String(order?.status || '')] || WA_CLOSING.pending,
@@ -161,12 +170,19 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   }, [db, id]);
   useEffect(() => { void load(); }, [load]);
 
-  async function run(label: string, fn: () => Promise<any>, after?: () => void) {
+  // `verify` reads the order back before the drawer says a step happened: the drawer reloads after every action, so
+  // a status that came back unchanged would otherwise sit under «تم تحديث الحالة».
+  async function run(label: string, fn: () => Promise<any>, after?: () => void, verify?: () => Promise<string | null>) {
     setBusy(true); setError(''); setOk('');
     try {
       const res = await fn();
       if (res?.error) throw new Error(res.error.message);
+      const problem = verify ? await verify() : null;
+      if (problem) throw new Error(problem);
       setOk(label); after?.(); await load(); onChanged();
+      // The confirmation is written at the top of the drawer while the buttons are at the bottom: without this the
+      // screen after a successful step looked the same as a screen where nothing happened.
+      bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e: any) {
       const msg = String(e?.message || e);
       setNeedsReserve(msg.includes('ORDER_RESERVATION_EXPIRED'));
@@ -185,7 +201,14 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
     }
     if (to === 'fulfilled' && order.payment_status !== 'paid' && !window.confirm('الدفع غير مؤكد بعد (قد يكون دفعًا عند الاستلام). هل تريد تسجيل التسليم وخصم المخزون؟')) return;
     return run(`تم تحديث الحالة: ${ORDER_STATUS[to]}`, () => db.rpc('transition_online_order', { p_order: id, p_status: to }),
-      () => setOrder((o: any) => (o ? { ...o, status: to } : o)));
+      () => setOrder((o: any) => (o ? { ...o, status: to } : o)),
+      async () => {
+        const { row, error } = await readBack(db, 'online_orders', { id }, 'status');
+        if (error) return UNCONFIRMED;
+        if (!row) return 'الطلب مش موجود بعد التحديث. ' + MISSING_ROW;
+        if (row.status !== to) return `حالة الطلب اتحفظت «${ORDER_STATUS[row.status] || row.status}» مش «${ORDER_STATUS[to] || to}». حدّث الصفحة وتحقق.`;
+        return null;
+      });
   };
 
   const customer = order?.customers;
@@ -196,7 +219,11 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   // list behind it, and Escape does nothing. This makes it a dialog in behaviour as well as in markup: focus moves in on
   // open, Tab cycles inside it, Escape closes it, and focus goes back to the row that opened it.
   const drawerRef = useRef<HTMLElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  // onClose is an inline arrow in the list, so keying the trap on it re-ran the whole effect on every parent render:
+  // focus jumped back to the drawer's first button after each action and the operator's next click landed elsewhere.
+  const closeRef = useRef(onClose); closeRef.current = onClose;
   useEffect(() => {
     returnFocusRef.current = document.activeElement as HTMLElement | null;
     const node = drawerRef.current;
@@ -204,7 +231,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
     const focusables = () => Array.from(node.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter((el) => el.offsetParent !== null);
     (focusables()[0] || node).focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
+      if (e.key === 'Escape') { e.stopPropagation(); closeRef.current(); return; }
       if (e.key !== 'Tab') return;
       const items = focusables();
       if (items.length === 0) { e.preventDefault(); return; }
@@ -218,7 +245,8 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
       document.removeEventListener('keydown', onKey, true);
       returnFocusRef.current?.focus?.();
     };
-  }, [onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="drawer-backdrop">
@@ -227,7 +255,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
         {loading && !order && <div className="loading-line"><span />جارٍ التحميل…</div>}
         {error && !order && <div className="notice error" role="alert">{error} <button type="button" className="secondary-action" disabled={loading} onClick={()=>void load()}>إعادة التحميل</button></div>}
         {order && (
-          <div className="drawer-body">
+          <div className="drawer-body" ref={bodyRef}>
             {error && <div className="inline-error" role="alert">{error} {error.includes('إعادة التحميل') && <button type="button" className="secondary-action" disabled={loading} onClick={()=>void load()}>إعادة التحميل</button>}</div>}
             {ok && <div className="notice success">{ok}</div>}
             {(needsReserve || holdEnded) && canMove && <button type="button" className="secondary-action" disabled={busy} onClick={() => run('أُعيد حجز المخزون', () => db.rpc('re_reserve_online_order', { p_order: id }), () => setNeedsReserve(false))}><RefreshCw size={14} /> إعادة حجز المخزون</button>}
@@ -264,8 +292,29 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
             {canMove && (NEXT_STATUS[order.status] || []).length > 0 && (
               <section className="drawer-section"><h3>حالة الطلب</h3>
                 {(NEXT_STATUS[order.status] || []).includes('cancelled') && <label className="form-field"><span>سبب الإلغاء (مطلوب عند الإلغاء)</span><input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="مثال: العميل ألغى عبر واتساب" /></label>}
-                <div className="drawer-actions">{(NEXT_STATUS[order.status] || []).filter((to) => canMove || to === 'shipped').filter((to) => !(isWarehouse && to !== 'shipped')).map((to) => <button key={to} type="button" disabled={busy} className={to === 'cancelled' ? 'table-action danger' : 'primary-action compact'} onClick={() => move(to)}>{ACTION_LABEL[to]}</button>)}</div>
+                <div className="drawer-actions">{(NEXT_STATUS[order.status] || []).filter((to) => to !== 'shipped' && to !== 'fulfilled').filter((to) => canMove || to === 'shipped').filter((to) => !(isWarehouse && to !== 'shipped')).map((to) => <button key={to} type="button" disabled={busy} className={to === 'cancelled' ? 'table-action danger' : 'primary-action compact'} onClick={() => move(to)}>{ACTION_LABEL[to]}</button>)}</div>
                 {order.payment_status === 'paid' && (NEXT_STATUS[order.status] || []).includes('cancelled') && <p className="form-hint"><AlertTriangle size={12} /> الطلب مدفوع: لا يمكن إلغاؤه قبل تسجيل الاسترداد.</p>}
+              </section>
+            )}
+
+            {/* The two steps that take an order out of the door. They are always drawn, so nobody reads a step that is
+                not open yet as a step that does not exist: the one that is not allowed is disabled and says what comes
+                first. The shipping line above follows these moves (0251). */}
+            {(canMove || isWarehouse) && !['cancelled','fulfilled','returned'].includes(String(order.status)) && (
+              <section className="drawer-section"><h3>الشحن والتسليم</h3>
+                <p className="form-hint">الشحن: {SHIPPING_STATUS[order.shipping_status] || order.shipping_status} · الطلب: {ORDER_STATUS[order.status] || order.status}</p>
+                <div className="drawer-actions">
+                  {(['shipped','fulfilled'] as const).map((to) => {
+                    const next = (NEXT_STATUS[order.status] || []).includes(to);
+                    const allowed = next && (canMove || (isWarehouse && to === 'shipped'));
+                    return <button key={to} type="button" disabled={busy || !allowed} className={to === 'fulfilled' ? 'secondary-action' : 'primary-action compact'} onClick={() => move(to)}>{ACTION_LABEL[to]}</button>;
+                  })}
+                </div>
+                {!canMove && !isWarehouse && <p className="form-hint">الشحن من صلاحية مسؤول المتجر أو المخزنجي.</p>}
+                {!((NEXT_STATUS[order.status] || []).includes('shipped') || (NEXT_STATUS[order.status] || []).includes('fulfilled')) && (
+                  <p className="form-hint">«تم الشحن» يتفتح بعد «بدء التجهيز»، و«تم التسليم» بعد الشحن. لو الزرار مقفول، اعمل الخطوة اللي قبله من قسم «حالة الطلب».</p>
+                )}
+                {order.status === 'shipped' && order.payment_status !== 'paid' && <p className="form-hint"><AlertTriangle size={12} /> الدفع لسه مش مؤكد — التسليم هيسألك تأكيد قبل ما يخصم المخزون.</p>}
               </section>
             )}
 
@@ -285,7 +334,14 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
                   <label className="form-field"><span>ملاحظة التحقق</span><input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="تم مطابقة التحويل مع كشف الحساب" /></label>
                 </div>
                 {payEmptyWarning && <div className="inline-error" role="alert">اختر الحالة الجديدة أولًا — لا يوجد ما يُحفظ بدون اختيار.</div>}
-                <BusyButton type="button" className="primary-action compact" busy={busy} busyLabel="جارٍ حفظ الدفع…" onClick={() => { if (!payTarget) { setPayEmptyWarning(true); return; } setPayEmptyWarning(false); void run(`تم تحديث حالة الدفع: ${PAYMENT_STATUS[payTarget]}`, () => db.rpc('set_order_payment_status', { p_order: id, p_status: payTarget, p_method: payMethod, p_reference: payRef.trim() || null, p_note: payNote.trim() || null }), () => { setPayTarget(''); setPayRef(''); setPayNote(''); }); }}>حفظ حالة الدفع</BusyButton>
+                <BusyButton type="button" className="primary-action compact" busy={busy} busyLabel="جارٍ حفظ الدفع…" onClick={() => { if (!payTarget) { setPayEmptyWarning(true); return; } setPayEmptyWarning(false); void run(`تم تحديث حالة الدفع: ${PAYMENT_STATUS[payTarget]}`, () => db.rpc('set_order_payment_status', { p_order: id, p_status: payTarget, p_method: payMethod, p_reference: payRef.trim() || null, p_note: payNote.trim() || null }), () => { setPayTarget(''); setPayRef(''); setPayNote(''); }, async () => {
+                    // The payment state decides whether the order is shipped as paid: report the stored one, not the click.
+                    const { row, error } = await readBack(db, 'online_orders', { id }, 'payment_status');
+                    if (error) return UNCONFIRMED;
+                    if (!row) return 'الطلب مش موجود بعد التحديث. ' + MISSING_ROW;
+                    if (row.payment_status !== payTarget) return `حالة الدفع اتحفظت «${PAYMENT_STATUS[row.payment_status] || row.payment_status}» مش «${PAYMENT_STATUS[payTarget] || payTarget}». حدّث الصفحة وتحقق.`;
+                    return null;
+                  }); }}>حفظ حالة الدفع</BusyButton>
                 {order.payment_verified_at && <p className="form-hint">آخر تحقق: {when(order.payment_verified_at)} · المرجع: {order.payment_reference || '—'}</p>}
               </section>
             )}
@@ -372,7 +428,7 @@ export default function OrdersPanel({ db, companyId, role }: { db: any; companyI
       ? <a className="row-wa" href={w.url} target="_blank" rel="noreferrer" title={`رسالة واتساب للعميل ${r.order_no}`} aria-label={`رسالة واتساب للعميل ${r.order_no}`} onClick={(e) => e.stopPropagation()}><MessageCircle size={15} /></a>
       : <span className="muted">—</span>; }, exportValue: (r) => r.customers?.phone_normalized || '' },
     { key: 'total', header: 'الإجمالي', sort: 'total_minor', render: (r) => <b>{money(r.total_minor)}</b>, exportValue: (r) => Number(r.total_minor) / 100 },
-    { key: 'created', header: 'التاريخ', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
+    { key: 'created', header: 'التاريخ', sort: 'created_at', nowrap: true, render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
   ];
   return (
     <section className="data-panel">

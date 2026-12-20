@@ -1,5 +1,5 @@
 import { hostname } from 'node:os';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 /** The change log has been pruned past this machine's position: a catch-up would apply an empty window and call
  *  itself caught up. The only honest answer is a fresh full copy. */
 export class ReplicaWindowPruned extends Error {
@@ -91,6 +91,34 @@ function needsSsl(url: string): boolean {
   } catch { return false; }
 }
 
+/**
+ * How the copy of the cloud database is encrypted on the wire.
+ *
+ * The cloud holds the shop's customers and prices, and the connection carries the password that opens it. A
+ * connection that accepts any certificate cannot tell Supabase from something sitting in the middle of the shop's
+ * internet connection, so the certificate is checked against the machine's own trust store, or against the CA named
+ * in CLOUD_DB_SSL_CA (a self-hosted database with its own certificate authority).
+ *
+ * The escape hatch exists for one real case - a database behind a private CA nobody has exported - and it is an
+ * environment variable a person has to set on purpose, named for what it does, with a line in the server log every
+ * time the connection is opened without verification.
+ */
+export function cloudSslOptions(url: string): false | { rejectUnauthorized: boolean; ca?: string } {
+  if (!needsSsl(url)) return false;
+  if (process.env.CLOUD_DB_SSL_INSECURE === '1') return { rejectUnauthorized: false };
+  const caPath = (process.env.CLOUD_DB_SSL_CA || '').trim();
+  if (caPath) {
+    try {
+      const ca = readFileSync(caPath, 'utf8');
+      if (ca.trim()) return { rejectUnauthorized: true, ca };
+    } catch (error) {
+      // A CA that was named and cannot be read is a broken setting, not a reason to trust everything.
+      throw new Error(`CLOUD_DB_SSL_CA يشير إلى ملف غير مقروء (${caPath}): ${(error as Error).message}`);
+    }
+  }
+  return { rejectUnauthorized: true };
+}
+
 export class Replica {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
@@ -173,12 +201,16 @@ export class Replica {
     if (!this.cloud) {
       const url = this.deps.cloudUrl();
       if (!url) throw new Error('CLOUD_DATABASE_URL_MISSING');
+      const ssl = cloudSslOptions(url);
+      if (ssl && ssl.rejectUnauthorized === false) {
+        this.log('[replica] CLOUD_DB_SSL_INSECURE=1: the cloud database certificate is not being verified');
+      }
       this.cloud = new Pool({
         connectionString: url,
         max: 2,
         idleTimeoutMillis: 30_000,
         connectionTimeoutMillis: 15_000,
-        ...(needsSsl(url) ? { ssl: { rejectUnauthorized: false } } : {}),
+        ...(ssl ? { ssl } : {}),
       });
     }
     return this.cloud;
@@ -601,6 +633,26 @@ export class Replica {
   /** A backup taken by hand is the last backup too; the status must say so. */
   async recordBackup(file: string, at: Date): Promise<void> {
     await this.patch({ last_backup_file: file, last_backup_at: at });
+  }
+
+  /**
+   * The backup history the admin panel shows, written where the panel reads it.
+   *
+   * The panel's backup screen reads public.backup_runs, and the daily guard in the database looks at the same rows to
+   * decide whether to raise «no successful backup». The server used to post this to a cloud API endpoint that a normal
+   * install never configures, so the screen stayed empty and the guard fired every morning. This writes the row over
+   * the database connection the server already holds, so the history is true whether or not any API is configured.
+   *
+   * A missing cloud connection is not fatal: the backup itself is on disk, and the caller reports it in the log.
+   */
+  async recordBackupRun(run: { startedAt: Date; finishedAt: Date; status: 'ok' | 'failed'; file?: string; bytes?: number; error?: string; verifiedRestoreAt?: Date | null }): Promise<void> {
+    const cloud = this.cloudPool();
+    await cloud.query(
+      `insert into public.backup_runs(started_at, finished_at, status, backup_path, bytes, error, verified_restore_at)
+       values($1,$2,$3,$4,$5,$6,$7)`,
+      [run.startedAt, run.finishedAt, run.status, run.file ?? null, run.bytes ?? null,
+       run.error ? String(run.error).slice(0, 1000) : null, run.verifiedRestoreAt ?? null],
+    );
   }
 
   async catchUpOnce(): Promise<{ applied: number; failed: number }> {

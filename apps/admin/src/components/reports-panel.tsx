@@ -3,21 +3,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { Panel } from './dashboard-panels';
+import { DateFilterInput } from './data-table';
 import { isOverviewResult, reportLoadMessage } from '@/lib/report-loading';
 import { fmt, fmtMoney } from '@/lib/format';
+import { csvCell } from '@/lib/table-utils';
+import ProductSalesPanel from './product-sales-panel';
 
 const money = (minor: unknown) => fmtMoney(minor);
 const num = (n: unknown) => fmt(Number(n || 0));
 const cairoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
 const shift = (iso: string, d: number) => { const x = new Date(`${iso}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };
-const cell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 function download(name: string, header: string[], rows: unknown[][]) {
-  const csv = '\ufeff' + [header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+  const csv = '\ufeff' + [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a'); a.href = url; a.download = `${name}-${cairoToday()}.csv`; a.click(); URL.revokeObjectURL(url);
 }
 
-type Tab = 'sales' | 'attendance' | 'expenses';
+type Tab = 'sales' | 'products' | 'attendance' | 'expenses';
 
 export default function ReportsPanel({ db, role, branchId }: { db: any; role: string; branchId?: string | null }) {
   const today = useMemo(cairoToday, []);
@@ -35,11 +37,16 @@ export default function ReportsPanel({ db, role, branchId }: { db: any; role: st
   const [exp, setExp] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [tick, setTick] = useState(0);
 
   useEffect(() => { if (db && canPickBranch) db.from('branches').select('id,name').eq('active', true).order('name').then((r: any) => setBranches((r.data || []).filter((b: any) => !onlyBranch || b.id === onlyBranch))); }, [db, canPickBranch, onlyBranch]);
 
   const load = useCallback(async () => {
-    setLoading(true); setError('');
+    // An error belongs to the report that produced it: switching to the products tab used to leave the previous
+    // report's sentence sitting above a tab it has nothing to do with.
+    setError('');
+    if (tab === 'products') return;
+    setLoading(true);
     const args = { p_from: from, p_to: to, p_branch: branch || null };
     try {
       const { data, error } = await (tab === 'sales' ? db.rpc('admin_overview_stats', args) : tab === 'attendance' ? db.rpc('admin_attendance_report', args) : db.rpc('admin_expense_report', args));
@@ -56,17 +63,17 @@ export default function ReportsPanel({ db, role, branchId }: { db: any; role: st
   }, [db, tab, from, to, branch]);
   useEffect(() => { void load(); }, [load]);
 
-  const tabs: [Tab, string][] = [['sales', 'المبيعات والأرباح'], ['attendance', 'الحضور والنقاط'], ['expenses', 'المصروفات']];
+  const tabs: [Tab, string][] = [['sales', 'المبيعات والأرباح'], ['products', 'مبيعات الأصناف'], ['attendance', 'الحضور والنقاط'], ['expenses', 'المصروفات']];
   const expTotal = exp.reduce((n, r) => n + Number(r.total_minor || 0), 0);
 
   return (
     <>
       <div className="notif-tabs ops-tabs" role="tablist">{tabs.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{label}</button>)}</div>
       <div className="ov-filters">
-        <label className="srv-filter"><span>من</span><input type="date" lang="ar-EG" dir="rtl" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="srv-filter"><span>إلى</span><input type="date" lang="ar-EG" dir="rtl" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="srv-filter"><span>من</span><DateFilterInput label="من" value={from} onChange={setFrom} /></label>
+        <label className="srv-filter"><span>إلى</span><DateFilterInput label="إلى" value={to} onChange={setTo} /></label>
         {canPickBranch && <label className="srv-filter"><span>الفرع</span><select value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">كل الفروع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
-        <button type="button" className="secondary-action" onClick={load} disabled={loading}><RefreshCw size={14} /> تحديث</button>
+        <button type="button" className="secondary-action" onClick={() => (tab === 'products' ? setTick((value) => value + 1) : load())} disabled={loading}><RefreshCw size={14} /> تحديث</button>
       </div>
       {error && <div className="inline-error" role="alert">{error}</div>}
       {loading && <div className="loading-line"><span />جارٍ حساب التقرير…</div>}
@@ -90,6 +97,8 @@ export default function ReportsPanel({ db, role, branchId }: { db: any; role: st
           </Panel>
         </>
       )}
+
+      {tab === 'products' && <ProductSalesPanel key={tick} db={db} from={from} to={to} branch={branch} canExport={canExport} />}
 
       {tab === 'attendance' && (
         <Panel title="تقرير الحضور والنقاط" sub="أيام الحضور والتأخير والانصراف المبكر والغياب وصافي النقاط (يشمل التصحيحات والتسويات)" tools={canExport && <button type="button" className="secondary-action" onClick={() => download('attendance-report', ['الموظف', 'الفرع', 'أيام الحضور', 'تأخير', 'انصراف مبكر', 'إضافي', 'غياب بدون عذر', 'غياب بعذر/عطلة', 'النقاط'], att.map((r) => [r.full_name, r.branch_name, r.days_present, r.late_count, r.early_leave_count, r.overtime_count, r.unexcused_absences, r.excused_absences, Number(r.points)]))}><Download size={14} /> CSV</button>}>

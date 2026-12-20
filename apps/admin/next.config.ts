@@ -19,6 +19,9 @@ const securityHeaders = [
 
 const config: NextConfig = {
   env: {NEXT_PUBLIC_BUILD_ID: buildId()},
+  // The dev overlay's corner badge is a development aid, not part of the console. It sat on every screenshot of every
+  // screen and read as an error in the product, so it stays off in development; production never had it.
+  devIndicators: false,
   async headers() {
     // Build output and the brand/icon files never change under the same name, so they are cached for a year.
     // Everything else stays revalidated, which keeps the storefront content fresh.

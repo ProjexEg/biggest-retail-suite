@@ -1,0 +1,3 @@
+comment = 'stand-in for pg_cron in the database job'
+default_version = '1.0'
+relocatable = false

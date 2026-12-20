@@ -6,12 +6,12 @@ export const dynamic = 'force-dynamic';
 export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
   const brand = config.brand?.name || 'BIGGEST';
-  return { title: `دليل المقاسات الرجالي الكبيرة`, description: 'دليل قياسات ملابس الرجال الكبيرة بالسنتيمتر. قارن قياسات الصدر والوسط والطول قبل اختيار المقاس.', alternates: { canonical: '/size-guide' } };
+  return { title: config.seo?.pages?.sizeGuide?.title || 'دليل المقاسات الرجالي الكبيرة', description: config.seo?.pages?.sizeGuide?.description || 'دليل قياسات ملابس الرجال الكبيرة بالسنتيمتر. قارن قياسات الصدر والوسط والطول قبل اختيار المقاس.', alternates: { canonical: '/size-guide' } };
 }
 const COLUMN_LABELS: Record<string, string> = { size: 'المقاس', chest: 'الصدر', waist: 'الوسط', length: 'الطول', shoulder: 'الكتف', hip: 'الأرداف', sleeve: 'طول الكم', inseam: 'طول الساق', neck: 'الرقبة' };
 const columnLabel = (key: string) => COLUMN_LABELS[key.trim().toLowerCase()] || key;
 
-const TIPS: [string, string][] = [
+const DEFAULT_TIPS: [string, string][] = [
   ['الصدر', 'قِس حول أعرض جزء من الصدر مع إبقاء الشريط أفقيًا وغير مشدود.'],
   ['الوسط', 'قِس حول أضيق جزء من الوسط أو عند موضع البنطلون الذي تفضله.'],
   ['الأكتاف', 'من حافة الكتف إلى الحافة الأخرى عبر الظهر.'],
@@ -29,9 +29,12 @@ export default async function SizeGuidePage() {
   const guide = config.size_guide || {};
   const sizes = Array.isArray(guide.sizes) ? guide.sizes.filter((size: unknown): size is string => typeof size === 'string' && size.trim().length > 0) : [];
   const rows = Array.isArray(guide.rows) ? guide.rows : [];
+  // The office writes the measuring steps; the built-in four are only the shape a shop that has not written any gets.
+  const written = Array.isArray(guide.tips) ? guide.tips.filter((tip: any) => tip && typeof tip.title === 'string' && typeof tip.text === 'string' && tip.title.trim() && tip.text.trim()).map((tip: any) => [String(tip.title), String(tip.text)] as [string, string]) : [];
+  const tips = written.length ? written : DEFAULT_TIPS;
   return (
     <main className="content-page size-guide-page" dir="rtl">
-      <div className="content-title"><span className="fashion-kicker">BIG & TALL FIT GUIDE</span><h1>دليل المقاسات الكبيرة</h1><p>اختر مقاسك بثقة قبل الطلب. القياسات بوحدة {unitLabel(guide.unit)}.</p></div>
+      <div className="content-title"><span className="fashion-kicker">BIG & TALL FIT GUIDE</span><h1>دليل المقاسات الكبيرة</h1><p>{guide.guideIntro || `اختر مقاسك بثقة قبل الطلب. القياسات بوحدة ${unitLabel(guide.unit)}.`}</p></div>
       <div className="size-guide-card">
         <div className="size-guide-head"><b>جدول المقاسات</b><small>القياسات بـ {unitLabel(guide.unit)}</small></div>
         {rows.length > 0 ? (
@@ -43,8 +46,8 @@ export default async function SizeGuidePage() {
       </div>
       <section className="how-to-measure">
         <h2>كيف تقيس نفسك؟</h2>
-        <ol>{TIPS.map(([title, text]) => <li key={title}><b>{title}</b><span>{text}</span></li>)}</ol>
-        <p>استخدم شريط قياس مرنًا فوق ملابس خفيفة، وقِس نفسك أمام مرآة أو بمساعدة شخص آخر. لو احتجت مساعدة في اختيار المقاس <Link href="/contact">تواصل معنا</Link> أو <Link href="/branches">زر أقرب فرع</Link> لتجربة القطعة.</p>
+        <ol>{tips.map(([title, text]) => <li key={title}><b>{title}</b><span>{text}</span></li>)}</ol>
+        <p>{guide.helpNote || <>استخدم شريط قياس مرنًا فوق ملابس خفيفة، وقِس نفسك أمام مرآة أو بمساعدة شخص آخر. لو احتجت مساعدة في اختيار المقاس <Link href="/contact">تواصل معنا</Link> أو <Link href="/branches">زر أقرب فرع</Link> لتجربة القطعة.</>}</p>
         <div className="policy-actions"><Link href="/shop" className="fashion-button dark">تسوّق الآن</Link><Link href="/shipping-returns" className="fashion-button">الاستبدال والاسترجاع</Link></div>
       </section>
     </main>

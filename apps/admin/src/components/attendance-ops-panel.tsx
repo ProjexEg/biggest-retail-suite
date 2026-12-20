@@ -1,17 +1,21 @@
 'use client';
 
 import { attendanceScope, scopeAttendancePeople, scopedAttendanceFilters } from '@/lib/attendance-scope';
+import PromptModal from './prompt-modal';
 import { withoutOnlineBranch } from '@/lib/branches';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Plus, Trash2, X } from 'lucide-react';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
+import { cairoToday, fmtDateTime, fmtDay, fmtTime } from '@/lib/format';
+import { cairoStartOfDay } from '@/lib/table-utils';
+import { readBack, MISSING_ROW, UNCONFIRMED } from '@/lib/read-back';
 
 type Profile = { id: string; company_id: string; branch_id: string | null; full_name: string; role: string };
 type Tab = 'leaves' | 'disputes' | 'holidays' | 'absences' | 'rules';
 
-const dayFmt = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium' }).format(new Date(`${String(v).slice(0, 10)}T12:00:00`)) : '—';
-const when = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+const dayFmt = (v: unknown) => fmtDay(v);
+const when = (v: unknown) => fmtDateTime(v);
 const dash = (v: unknown) => v == null || v === '' ? '—' : String(v);
 const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
 const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -21,6 +25,13 @@ const ERR: [string, string][] = [
   ['ALREADY_DECIDED', 'تم البت في هذا الطلب مسبقًا.'], ['CANNOT_DECIDE_OWN_REQUEST', 'لا يمكنك البت في طلبك الشخصي.'], ['REASON_REQUIRED', 'السبب مطلوب (٥ أحرف على الأقل).'],
   ['POINTS_DELTA_REQUIRED', 'حدد تعديل النقاط عند قبول الاعتراض.'], ['DISPUTE_ALREADY_PENDING', 'يوجد اعتراض معلق على نفس السجل.'], ['DISPUTE_WINDOW_CLOSED', 'انتهت مهلة الاعتراض (٣٠ يومًا).'],
   ['HOLIDAY_ALREADY_EXISTS', 'العطلة مسجلة بالفعل لهذا التاريخ.'], ['INVALID_RANGE', 'المدى غير صالح: يجب أن ينتهي قبل اليوم وألا يزيد عن ٦٢ يومًا.'], ['RANGE_TOO_LARGE', 'المدى أكبر من ٦٢ يومًا.'],
+  ['ALREADY_CLOCKED_IN', 'الشخص ده مسجل حضوره بالفعل النهارده — سجّل انصرافه أو صحّح السجل من الاعتراضات.'],
+  ['NOT_CLOCKED_IN', 'الشخص ده ما سجّلش حضوره النهارده، فمفيش انصراف يتسجل. سجّل الحضور الأول.'],
+  ['FUTURE_TIME_NOT_ALLOWED', 'الوقت اللي اخترته في المستقبل. اختار وقت عدّى.'],
+  ['REASON_REQUIRED_FOR_MANUAL_TIME', 'التسجيل اليدوي محتاج سبب مكتوب.'],
+  ['EMPLOYEE_HAS_NO_BRANCH', 'الموظف مش مربوط بفرع، والحضور بيتسجل على فرع. اربطه بفرع من شاشة الموظفين.'],
+  ['INVALID_EMPLOYEE', 'الموظف المحدد غير موجود أو غير نشط.'],
+  ['INVALID_EVENT', 'نوع الحركة غير معروف.'],
   ['INVALID_SCOPE_TARGET', 'الفرع أو الموظف المحدد غير صالح.'], ['INVALID_EFFECTIVE_RANGE', 'تاريخ نهاية السريان قبل البداية.'], ['MONTH_CLOSED', 'الشهر مغلق.'],
 ];
 const msg = (m: string) => ERR.find(([k]) => m.includes(k))?.[1] || m;
@@ -32,16 +43,19 @@ const ABS_KIND: Record<string, string> = { unexcused: 'غياب بدون عذر'
 // The branch account's own day. It punches in and out for itself and for nobody else: there is no employee field
 // here and none is sent, so the page cannot be edited into recording somebody else's day. Recording other people
 // is the office's work and lives in the tabs below.
-const PUNCH_ROLES = ['super_admin', 'admin', 'branch'];
+// The roles the database's record_attendance accepts (0145: super_admin, admin, branch, cashier), not a second list of
+// our own. 'branch_manager' is the retired label 0146 makes unstorable, so it is not here. A role outside this list is
+// told why rather than shown a button that cannot work.
+const PUNCH_ROLES = ['super_admin', 'admin', 'branch', 'cashier'];
 function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; call: Call; refresh: number }) {
   const [mine, setMine] = useState<{ in?: string; out?: string }>({});
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     (async () => {
-      const start = new Date(); start.setHours(0, 0, 0, 0);
+      // The branch's day starts at Cairo midnight, whatever timezone the phone or the office laptop is set to.
       const { data } = await db.from('attendance_events').select('event_type,occurred_at')
         .eq('employee_id', profile.id).in('event_type', ['clock_in', 'clock_out'])
-        .gte('occurred_at', start.toISOString()).order('occurred_at', { ascending: true });
+        .gte('occurred_at', cairoStartOfDay(cairoToday())).order('occurred_at', { ascending: true });
       const rows = (data || []) as { event_type: string; occurred_at: string }[];
       setMine({
         in: rows.filter((r) => r.event_type === 'clock_in').pop()?.occurred_at,
@@ -49,17 +63,33 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
       });
     })();
   }, [db, profile.id, refresh]);
+  // Attendance is branch-scoped by the schema itself (attendance_events.branch_id is NOT NULL), so an account with no
+  // branch has nowhere to be recorded. Saying that here is the difference between a refusal a person can act on and a
+  // button that fails.
+  const noBranch = !profile.branch_id;
+  const mayPunch = PUNCH_ROLES.includes(String(profile.role || ''));
   const punch = async (eventType: 'clock_in' | 'clock_out') => {
     setBusy(true);
+    // A punch that left no event row is a day the office does not see: read the row the function returned.
     await call(eventType === 'clock_in' ? 'تم تسجيل حضورك.' : 'تم تسجيل انصرافك.', () => db.rpc('record_attendance', {
       p_employee: profile.id, p_event_type: eventType, p_occurred_at: new Date().toISOString(), p_clock_source: 'admin-web',
-    }));
+    }), undefined, async (id) => {
+      if (!id) return MISSING_ROW;
+      const { row, error } = await readBack(db, 'attendance_events', { id: String(id) }, 'id,event_type,employee_id');
+      if (error) return UNCONFIRMED;
+      if (!row) return 'حدث الحضور مش موجود بعد التسجيل. ' + MISSING_ROW;
+      if (row.event_type !== eventType) return 'الحدث اتحفظ بنوع مختلف. حدّث الصفحة وتحقق من سجل اليوم.';
+      return null;
+    });
     setBusy(false);
   };
-  const time = (iso?: string) => iso ? new Date(iso).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '—';
+  const time = (iso?: string) => fmtTime(iso);
   // The day itself. A branch has one shift with a start and an end the admin sets, and a return cannot be rung until
   // that day is open — so the control lives here, beside the punch, now that the shifts page is the office's alone.
   const [day, setDay] = useState<{ id: string; opened_at: string } | null>(null);
+  const [counting, setCounting] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [countError, setCountError] = useState('');
   useEffect(() => {
     if (!profile.branch_id) return;
     (async () => {
@@ -67,29 +97,94 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
       setDay(((data || [])[0] as any) || null);
     })();
   }, [db, profile.branch_id, refresh]);
-  const openDay = async () => {
+  // The opening float is the drawer's starting cash, and it is part of the day's expected cash at close: a branch that
+  // starts with 2,000 EGP of change and records 0 shows that 2,000 as a surplus at the end of the day. The number is
+  // asked for (0 is one tap away), never assumed.
+  const openDay = async (openingMinor: number) => {
     setBusy(true);
-    await call('تم فتح يوم الفرع.', () => db.rpc('console_open_cash_shift', { p_branch: profile.branch_id, p_opening_cash_minor: 0, p_cashier: null, p_device_id: 'admin-web' }));
+    await call('تم فتح يوم الفرع.', () => db.rpc('console_open_cash_shift', { p_branch: profile.branch_id, p_opening_cash_minor: openingMinor, p_cashier: null, p_device_id: 'admin-web' }), undefined, async (id) => {
+      // The day is a cash shift row that has to be open on this branch: without it the till refuses a return.
+      if (!id) return MISSING_ROW;
+      const { row, error } = await readBack(db, 'cash_shifts', { id: String(id) }, 'id,branch_id,closed_at');
+      if (error) return UNCONFIRMED;
+      if (!row) return 'يوم الفرع مش مفتوح: مفيش وردية. ' + MISSING_ROW;
+      if (row.closed_at) return 'الوردية اتقفلت بعد الفتح مباشرة. حدّث الصفحة وتحقق.';
+      if (row.branch_id !== profile.branch_id) return 'الوردية اتفتحت على فرع تاني. حدّث الصفحة وتحقق.';
+      return null;
+    });
     setBusy(false);
   };
-  const closeDay = async () => {
+  // Closing the day is a cash count, not a switch: close_cash_shift records the counted amount and works out the
+  // variance against the day's takings. This screen used to send a hard-coded zero, so every day a branch closed from
+  // here reported a shortfall equal to the whole day's cash (a 4,040 EGP day read as -4,040). The amount is asked for,
+  // and the dialog says what the number is used for.
+  const closeDay = async (actualMinor: number) => {
+    if (!day) return;
     setBusy(true);
-    await call('تم إغلاق يوم الفرع.', () => db.rpc('close_cash_shift', { p_actual_cash_minor: 0, p_device_id: 'admin-web' }));
+    await call('تم إغلاق يوم الفرع.', () => db.rpc('close_cash_shift', { p_shift: day.id, p_actual_cash_minor: actualMinor }), undefined, async () => {
+      // A closed day is a shift row with a closing time: read it, because a return rung after this needs it closed.
+      const { row, error } = await readBack(db, 'cash_shifts', { id: day.id }, 'id,closed_at');
+      if (error) return UNCONFIRMED;
+      if (!row) return 'مفيش وردية على الفرع بعد الإغلاق. حدّث الصفحة وتحقق.';
+      if (!row.closed_at) return 'الوردية لسه مفتوحة بعد طلب الإغلاق. حدّث الصفحة وتحقق.';
+      return null;
+    });
     setBusy(false);
   };
-  return <section className="data-panel" style={{ marginBottom: 16 }}>
-    <div className="panel-heading"><div><b>حضورك اليوم</b><small>تسجيل حضورك وانصرافك أنت فقط. تسجيل حضور بقية الموظفين من المكتب.</small></div></div>
-    <div style={{ padding: 16, display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-      <span>حضور: <b>{time(mine.in)}</b></span>
-      <span>انصراف: <b>{time(mine.out)}</b></span>
-      <button type="button" className="primary-action" disabled={busy || !!mine.in} onClick={() => void punch('clock_in')}>تسجيل الحضور</button>
-      <button type="button" className="primary-action" disabled={busy || !mine.in || !!mine.out} onClick={() => void punch('clock_out')}>تسجيل الانصراف</button>
-      <span style={{ marginInlineStart: 'auto' }} />
-      {day
-        ? <><span>يوم الفرع مفتوح منذ <b>{time(day.opened_at)}</b></span><button type="button" className="primary-action" disabled={busy} onClick={() => void closeDay()}>إغلاق اليوم</button></>
-        : <><span>يوم الفرع مغلق</span><button type="button" className="primary-action" disabled={busy} onClick={() => void openDay()}>فتح اليوم</button></>}
-    </div>
-  </section>;
+  return <div className="att-ops-top">
+    {opening && <PromptModal
+      title="فتح يوم الفرع"
+      label="النقدية الافتتاحية في الدرج (ج.م)"
+      hint="المبلغ اللي بيبدأ بيه الدرج النهاردة (فكة). بيتضاف للمتوقع وقت الإغلاق، فلو الدرج بيبدأ فاضي سيبها 0."
+      confirmLabel="فتح اليوم"
+      minLength={1}
+      maxLength={12}
+      initial="0"
+      onCancel={() => { setOpening(false); setCountError(''); }}
+      onSubmit={(value) => {
+        const amount = Number(value.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/,/g, '.'));
+        if (!Number.isFinite(amount) || amount < 0) { setCountError('اكتب مبلغًا صحيحًا بالأرقام، مثال: 0 أو 2000.'); return; }
+        setOpening(false); setCountError('');
+        void openDay(Math.round(amount * 100));
+      }}
+    />}
+    {counting && <PromptModal
+      title="إغلاق يوم الفرع"
+      label="النقدية المعدودة في الدرج (ج.م)"
+      hint="اكتب المبلغ الموجود في الدرج فعلًا. الفرق بينه وبين المتوقع بيتسجل كفرق في تقرير الوردية، فلو الدرج فاضي اكتب 0."
+      confirmLabel="إغلاق اليوم"
+      minLength={1}
+      maxLength={12}
+      onCancel={() => { setCounting(false); setCountError(''); }}
+      onSubmit={(value) => {
+        const amount = Number(value.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/,/g, '.'));
+        if (!Number.isFinite(amount) || amount < 0) { setCountError('اكتب مبلغًا صحيحًا بالأرقام، مثال: 4040 أو 4040.50.'); return; }
+        setCounting(false); setCountError('');
+        void closeDay(Math.round(amount * 100));
+      }}
+    />}
+    {countError && <div className="inline-error" role="alert">{countError}</div>}
+    <section className="data-panel att-punch">
+      <div className="panel-heading"><div><b>حضورك اليوم</b><small>تسجيل حضورك وانصرافك أنت فقط. تسجيل حضور بقية الموظفين من شاشة «الحضور والانصراف» بزر «إجراء جديد».</small></div></div>
+      <div className="att-punch-body">
+        <div className="att-punch-item"><span>الحضور</span><b dir="ltr">{time(mine.in)}</b></div>
+        <div className="att-punch-item"><span>الانصراف</span><b dir="ltr">{time(mine.out)}</b></div>
+        <div className="att-punch-actions">
+          <button type="button" className="primary-action" disabled={busy || !!mine.in} onClick={() => void punch('clock_in')}>تسجيل الحضور</button>
+          <button type="button" className="secondary-action" disabled={busy || !mine.in || !!mine.out} onClick={() => void punch('clock_out')}>تسجيل الانصراف</button>
+        </div>
+      </div>
+    </section>
+    {profile.branch_id && <section className="data-panel att-day">
+      <div className="panel-heading"><div><b>يوم الفرع</b><small>المرتجع النقدي لا يُسجَّل قبل فتح يوم الفرع. افتحه في بداية اليوم وأغلقه في نهايته.</small></div></div>
+      <div className="att-punch-body">
+        <div className="att-punch-item"><span>الحالة</span><b>{day ? `مفتوح منذ ${time(day.opened_at)}` : 'مغلق'}</b></div>
+        {day
+          ? <button type="button" className="primary-action" disabled={busy} onClick={() => setCounting(true)}>إغلاق اليوم</button>
+          : <button type="button" className="primary-action" disabled={busy} onClick={() => setOpening(true)}>فتح اليوم</button>}
+      </div>
+    </section>}
+  </div>
 }
 
 export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: Profile }) {
@@ -113,7 +208,7 @@ export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: 
   useEffect(() => {
     (async () => {
       const scope=attendanceScope(profile);
-      let people=db.from('profiles').select('id,full_name,branch_id').eq('company_id',profile.company_id).eq('active',true).order('full_name');
+      let people=db.from('profiles_directory').select('id,full_name,branch_id').eq('company_id',profile.company_id).eq('active',true).order('full_name');
       if(scope.branchId)people=people.eq('branch_id',scope.branchId);
       else if(!scope.admin)people=people.eq('id',profile.id);
       let branches=db.from('branches').select('id,name,code,kind').eq('company_id',profile.company_id).eq('active',true).order('name');
@@ -127,10 +222,17 @@ export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: 
     })();
   }, [db, profile.id, profile.company_id, profile.role, profile.branch_id]);
 
-  const call = useCallback(async (ok: string, fn: () => Promise<any>) => {
+  // The refusal is reported twice on purpose: once in the panel's banner, and once to whoever asked, because a form
+  // inside a modal covers that banner. A leave request refused for an overlapping date used to look like a button
+  // that did nothing.
+  // A screen that changes a row reads it back before it says «تم»: `verify` returns the sentence to show instead
+  // when the row did not end up holding what was asked for.
+  const call = useCallback(async (ok: string, fn: () => Promise<any>, onError?: (message: string) => void, verify?: (data: any) => Promise<string | null>) => {
     setError(''); setFlash('');
     const res = await fn();
-    if (res?.error) { setError(msg(res.error.message)); return false; }
+    if (res?.error) { const message = msg(res.error.message); setError(message); onError?.(message); return false; }
+    const problem = verify ? await verify(res?.data) : null;
+    if (problem) { setError(problem); onError?.(problem); setRefresh((n) => n + 1); return false; }
     setFlash(ok); setRefresh((n) => n + 1); return res?.data ?? true;
   }, []);
 
@@ -154,13 +256,14 @@ export default function AttendanceOpsPanel({ db, profile }: { db: any; profile: 
   );
 }
 
-type Call = (ok: string, fn: () => Promise<any>) => Promise<any>;
+type Call = (ok: string, fn: () => Promise<any>, onError?: (message: string) => void, verify?: (data: any) => Promise<string | null>) => Promise<any>;
 
 /* ---------------------------------------------------------------- Leaves */
 function Leaves({ db, profile, employees, isManager, call, refresh }: { db: any; profile: Profile; employees: any[]; isManager: boolean; call: Call; refresh: number }) {
   const [show, setShow] = useState(false);
   const [decide, setDecide] = useState<{ row: any; approve: boolean } | null>(null);
   const [reason, setReason] = useState('');
+  const [issue, setIssue] = useState('');
   const [form, setForm] = useState({ employee: profile.id, kind: 'leave', from: todayIso(), to: todayIso(), start: '10:00', end: '12:00', reason: '' });
   const [bump, setBump] = useState(0);
   const base = scopedAttendanceFilters(profile);
@@ -178,7 +281,7 @@ function Leaves({ db, profile, employees, isManager, call, refresh }: { db: any;
   ];
   return (
     <>
-      <Panel title="الإجازات والأذونات" sub="الإجازة المعتمدة تُحتسب غيابًا بعذر بلا نقاط. الإذن المعتمد يُعفي التأخير أو الانصراف المبكر ضمن وقته فقط (للأحداث المسجلة بعد الاعتماد)." tools={<button type="button" className="primary-action compact" onClick={() => setShow(true)}><Plus size={15} /> طلب جديد</button>}>
+      <Panel title="الإجازات والأذونات" sub="الإجازة المعتمدة تُحتسب غيابًا بعذر بلا نقاط. الإذن المعتمد يُعفي التأخير أو الانصراف المبكر ضمن وقته فقط (للأحداث المسجلة بعد الاعتماد)." tools={<button type="button" className="primary-action compact" onClick={() => { setIssue(''); setShow(true); }}><Plus size={15} /> طلب جديد</button>}>
         <ServerTable db={db} table="attendance_leaves" select="id,employee_id,kind,date_from,date_to,start_time,end_time,status,reason,decision_reason,employee:profiles!attendance_leaves_employee_id_fkey(full_name)" base={base}
           columns={columns} filters={filters} defaultSort={{ column: 'date_from', asc: false }} refreshKey={refresh + bump} emptyTitle="لا توجد طلبات" emptyHint="أنشئ طلب إجازة أو إذن." />
       </Panel>
@@ -192,9 +295,11 @@ function Leaves({ db, profile, employees, isManager, call, refresh }: { db: any;
               <Field label="من الساعة"><input type="time" value={form.start} onChange={(e) => setForm((f) => ({ ...f, start: e.target.value }))} /></Field>
               <Field label="إلى الساعة"><input type="time" value={form.end} onChange={(e) => setForm((f) => ({ ...f, end: e.target.value }))} /></Field></>}
           </div>
-          <Field label="السبب"><input value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} /></Field>
+          <Field label="السبب"><input value={form.reason} aria-invalid={!!issue} onChange={(e) => { setIssue(''); setForm((f) => ({ ...f, reason: e.target.value })); }} /></Field>
+          {issue && <p className="inline-error" role="alert">{issue}</p>}
           <button type="button" className="primary-action" disabled={form.reason.trim().length < 3} onClick={async () => {
-            const ok = await call('تم إرسال الطلب.', () => db.rpc('request_attendance_leave', { p_employee: isManager ? form.employee : profile.id, p_kind: form.kind, p_from: form.from, p_to: form.kind === 'permission' ? form.from : form.to, p_start: form.kind === 'permission' ? form.start : null, p_end: form.kind === 'permission' ? form.end : null, p_reason: form.reason.trim() }));
+            setIssue('');
+            const ok = await call('تم إرسال الطلب.', () => db.rpc('request_attendance_leave', { p_employee: isManager ? form.employee : profile.id, p_kind: form.kind, p_from: form.from, p_to: form.kind === 'permission' ? form.from : form.to, p_start: form.kind === 'permission' ? form.start : null, p_end: form.kind === 'permission' ? form.end : null, p_reason: form.reason.trim() }), setIssue);
             if (ok) { setShow(false); setBump((n) => n + 1); }
           }}>إرسال الطلب</button>
         </Modal>
@@ -203,8 +308,10 @@ function Leaves({ db, profile, employees, isManager, call, refresh }: { db: any;
         <Modal title={decide.approve ? 'اعتماد الطلب' : 'رفض الطلب'} onClose={() => setDecide(null)}>
           <p className="form-hint">{dash(decide.row.employee?.full_name)} — {decide.row.reason}</p>
           <Field label={decide.approve ? 'ملاحظة' : 'سبب الرفض'}><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          {issue && <p className="inline-error" role="alert">{issue}</p>}
           <button type="button" className="primary-action" disabled={!decide.approve && reason.trim().length < 3} onClick={async () => {
-            const ok = await call(decide.approve ? 'تم اعتماد الطلب.' : 'تم رفض الطلب.', () => db.rpc('decide_attendance_leave', { p_id: decide.row.id, p_approve: decide.approve, p_reason: reason.trim() || null }));
+            setIssue('');
+            const ok = await call(decide.approve ? 'تم اعتماد الطلب.' : 'تم رفض الطلب.', () => db.rpc('decide_attendance_leave', { p_id: decide.row.id, p_approve: decide.approve, p_reason: reason.trim() || null }), setIssue);
             if (ok) { setDecide(null); setBump((n) => n + 1); }
           }}>تأكيد</button>
         </Modal>
@@ -218,6 +325,7 @@ function Disputes({ db, profile, isManager, call, refresh }: { db: any; profile:
   const [show, setShow] = useState(false);
   const [events, setEvents] = useState<any[]>([]);
   const [form, setForm] = useState({ event: '', reason: '' });
+  const [pickDay, setPickDay] = useState('');
   const [decide, setDecide] = useState<any>(null);
   const [dform, setDform] = useState({ accept: true, delta: '', reason: '' });
   const [bump, setBump] = useState(0);
@@ -246,7 +354,19 @@ function Disputes({ db, profile, isManager, call, refresh }: { db: any; profile:
       </Panel>
       {show && (
         <Modal title="اعتراض على سجل حضور" onClose={() => setShow(false)}>
-          <Field label="السجل (آخر ٣٠ يومًا)"><select value={form.event} onChange={(e) => setForm((f) => ({ ...f, event: e.target.value }))}><option value="">اختر السجل…</option>{events.map((e) => <option key={e.id} value={e.id}>{e.event_type === 'clock_in' ? 'حضور' : 'انصراف'} · {when(e.occurred_at)} · {Number(e.points)} نقطة</option>)}</select></Field>
+          <p className="form-hint">اختر اليوم ثم اضغط على السجل الذي تريد الاعتراض عليه. تظهر آخر ٣٠ يومًا فقط.</p>
+          <Field label="اليوم"><input type="date" lang="ar-EG" dir="rtl" value={pickDay} onChange={(e) => setPickDay(e.target.value)} /></Field>
+          <div className="pick-list" role="listbox" aria-label="السجل المعترض عليه">
+            {events.filter((e) => !pickDay || new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date(e.occurred_at)) === pickDay).map((e) => (
+              <button key={e.id} type="button" role="option" aria-selected={form.event === e.id} className={`pick-row ${form.event === e.id ? 'is-picked' : ''}`} onClick={() => setForm((f) => ({ ...f, event: e.id }))}>
+                <span className={`state ${e.event_type === 'clock_in' ? 'green' : 'grey'}`}>{e.event_type === 'clock_in' ? 'حضور' : 'انصراف'}</span>
+                <b>{when(e.occurred_at)}</b>
+                <small>{Number(e.points)} نقطة</small>
+                {form.event === e.id && <Check size={15} />}
+              </button>
+            ))}
+            {!events.filter((e) => !pickDay || new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date(e.occurred_at)) === pickDay).length && <p className="form-hint">لا توجد أحداث مسجلة في هذا اليوم.</p>}
+          </div>
           <Field label="سبب الاعتراض"><textarea value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} /></Field>
           <button type="button" className="primary-action" disabled={!form.event || form.reason.trim().length < 5} onClick={async () => { const ok = await call('تم إرسال الاعتراض.', () => db.rpc('dispute_attendance', { p_event: form.event, p_reason: form.reason.trim() })); if (ok) { setShow(false); setForm({ event: '', reason: '' }); setBump((n) => n + 1); } }}>إرسال الاعتراض</button>
         </Modal>
@@ -282,7 +402,16 @@ function Holidays({ db, profile, branches, call, refresh }: { db: any; profile: 
         <label className="srv-filter"><span>التاريخ</span><input type="date" lang="ar-EG" dir="rtl" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} /></label>
         <label className="srv-filter grow"><span>الاسم</span><input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="مثال: عيد الفطر" /></label>
         <label className="srv-filter"><span>الفرع</span><select value={form.branch} onChange={(e) => setForm((f) => ({ ...f, branch: e.target.value }))}><option value="">كل الفروع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
-        <button type="button" className="primary-action compact" disabled={form.name.trim().length < 2} onClick={async () => { const ok = await call('تمت إضافة العطلة.', () => db.rpc('save_attendance_holiday', { p_date: form.date, p_name: form.name.trim(), p_branch: form.branch || null })); if (ok) { setForm((f) => ({ ...f, name: '' })); setBump((n) => n + 1); } }}><Plus size={15} /> إضافة</button>
+        <button type="button" className="primary-action compact" disabled={form.name.trim().length < 2} onClick={async () => { const ok = await call('تمت إضافة العطلة، وهي ظاهرة في الجدول.', () => db.rpc('save_attendance_holiday', { p_date: form.date, p_name: form.name.trim(), p_branch: form.branch || null }), undefined, async (id) => {
+            // The row that came back is the holiday the branch will actually get: a date that stored a different
+            // name, or a save that left no row, is not an added holiday.
+            const { row, error } = await readBack(db, 'attendance_holidays', { id: String(id ?? '') }, 'id,holiday_date,name');
+            if (error) return UNCONFIRMED;
+            if (!row) return 'العطلة مش موجودة بعد الحفظ. ' + MISSING_ROW;
+            if (row.name !== form.name.trim()) return `العطلة اتحفظت باسم «${row.name}» مش «${form.name.trim()}». حدّث الصفحة وتحقق.`;
+            if (String(row.holiday_date).slice(0, 10) !== form.date) return `العطلة اتحفظت بتاريخ ${row.holiday_date} مش ${form.date}. حدّث الصفحة وتحقق.`;
+            return null;
+          }); if (ok) { setForm((f) => ({ ...f, name: '' })); setBump((n) => n + 1); } }}><Plus size={15} /> إضافة</button>
       </div>
       <ServerTable db={db} table="attendance_holidays" select="id,holiday_date,name,branch_id,branches(name)" base={[['company_id', 'eq', profile.company_id]]} columns={columns}
         filters={[{ key: 'from', label: 'من', kind: 'date_from', column: 'holiday_date' }, { key: 'to', label: 'إلى', kind: 'date_to', column: 'holiday_date' }]}
@@ -320,7 +449,7 @@ function Absences({ db, profile, branches, isAdmin, call, refresh }: { db: any; 
         }}>{busy ? 'جارٍ التوليد…' : 'توليد الغياب للفترة'}</button>
         {last !== null && <span className="soft-tag">أُنشئ {last} سجل جديد</span>}
       </div>
-      <ServerTable db={db} table="attendance_absences" select="id,absence_date,kind,points,reason,employee:profiles!attendance_absences_employee_id_fkey(full_name),branches(name)" base={[['company_id', 'eq', profile.company_id]]}
+      <ServerTable db={db} table="attendance_absences" select="id,absence_date,kind,points,reason,employee:profiles!attendance_absences_employee_id_fkey(full_name),branches(name)" base={scopedAttendanceFilters(profile)}
         columns={columns} filters={[{ key: 'kind', label: 'النوع', kind: 'select', column: 'kind', options: Object.entries(ABS_KIND).map(([value, label]) => ({ value, label })) }, { key: 'from', label: 'من', kind: 'date_from', column: 'absence_date' }, { key: 'to', label: 'إلى', kind: 'date_to', column: 'absence_date' }]}
         defaultSort={{ column: 'absence_date', asc: false }} refreshKey={refresh + bump} exportName="absences" canExport emptyTitle="لا توجد سجلات غياب" />
     </Panel>
@@ -345,7 +474,8 @@ function ScopedRules({ db, profile, employees, branches, empName, branchName, ca
   return (
     <>
       <Panel title="قواعد النقاط حسب النطاق والتاريخ" sub="الأكثر تخصيصًا يغلب (موظف ← فرع ← شركة)، وفي نفس النطاق يغلب أحدث إصدار. تغيير القاعدة يسري على الأحداث الجديدة فقط ولا يغيّر النتائج السابقة.">
-        <div className="form-grid rules-form">
+        <div className="att-form-head"><b>إضافة إصدار جديد</b><small>اختر القاعدة والنقاط ثم النطاق الذي تسري عليه، ثم احفظ.</small></div>
+        <div className="att-pad"><div className="form-grid att-rules-grid">
           <Field label="القاعدة"><select value={form.key} onChange={(e) => setForm((f) => ({ ...f, key: e.target.value }))}>{Object.entries(RULE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
           <Field label="اللون"><select value={form.color} onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))}>{Object.entries(COLORS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
           <Field label="النقاط"><input type="number" step="0.5" min="-50" max="50" value={form.points} onChange={(e) => setForm((f) => ({ ...f, points: e.target.value }))} /></Field>
@@ -357,9 +487,20 @@ function ScopedRules({ db, profile, employees, branches, empName, branchName, ca
           <Field label="الحالة"><select value={form.active ? '1' : '0'} onChange={(e) => setForm((f) => ({ ...f, active: e.target.value === '1' }))}><option value="1">مفعّلة</option><option value="0">معطّلة (تُلغي القاعدة في هذا النطاق)</option></select></Field>
         </div>
         <button type="button" className="primary-action compact" disabled={form.scope !== 'company' && !form.target} onClick={async () => {
-          const ok = await call('تم حفظ إصدار جديد من القاعدة.', () => db.rpc('save_attendance_rule_scoped', { p_rule_key: form.key, p_color: form.color, p_points: Number(form.points), p_active: form.active, p_scope_kind: form.scope, p_scope_id: form.scope === 'company' ? null : form.target, p_effective_from: form.from || null, p_effective_to: form.to || null }));
+          const ok = await call('تم حفظ إصدار جديد من القاعدة.', () => db.rpc('save_attendance_rule_scoped', { p_rule_key: form.key, p_color: form.color, p_points: Number(form.points), p_active: form.active, p_scope_kind: form.scope, p_scope_id: form.scope === 'company' ? null : form.target, p_effective_from: form.from || null, p_effective_to: form.to || null }), undefined, async (id) => {
+            // save_attendance_rule_scoped answers with the VERSION it wrote, not a row id: reading by id found no
+            // row and reported a failure over a rule that had in fact been saved. The version plus the key is the row.
+            if (!id) return MISSING_ROW;
+            const { row, error } = await readBack(db, 'attendance_point_rules', { rule_key: form.key, version: Number(id) }, 'rule_key,color,points,active,scope_kind,version');
+            if (error) return UNCONFIRMED;
+            if (!row) return 'إصدار القاعدة مش موجود بعد الحفظ. ' + MISSING_ROW;
+            if (Number(row.points) !== Number(form.points)) return `الإصدار اتحفظ بـ ${row.points} نقطة مش ${form.points}. حدّث الصفحة وتحقق.`;
+            if (String(row.color).toLowerCase() !== String(form.color).toLowerCase()) return `لون الإصدار اتحفظ «${row.color}» مش «${form.color}». حدّث الصفحة وتحقق.`;
+            if (String(row.scope_kind) !== form.scope) return `نطاق الإصدار اتحفظ «${row.scope_kind}» مش «${form.scope}». حدّث الصفحة وتحقق.`;
+            return null;
+          });
           if (ok) setBump((n) => n + 1);
-        }}>حفظ كإصدار جديد</button>
+        }}>حفظ كإصدار جديد</button></div>
         <ServerTable db={db} table="attendance_point_rules" select="id,rule_key,color,points,active,version,scope_kind,scope_id,effective_from,effective_to" base={[['company_id', 'eq', profile.company_id]]} columns={columns}
           filters={[{ key: 'rule', label: 'القاعدة', kind: 'select', column: 'rule_key', options: Object.entries(RULE_LABELS).map(([value, label]) => ({ value, label })) }, { key: 'scope', label: 'النطاق', kind: 'select', column: 'scope_kind', options: [{ value: 'company', label: 'الشركة' }, { value: 'branch', label: 'فرع' }, { value: 'employee', label: 'موظف' }] }]}
           defaultSort={{ column: 'version', asc: false }} refreshKey={refresh + bump} emptyTitle="لا توجد قواعد" />

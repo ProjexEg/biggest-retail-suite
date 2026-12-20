@@ -1,9 +1,8 @@
 // The shop server's own database: the same schema the cloud runs, on a Postgres in the shop.
 //
 // The migrations in supabase/migrations are written for Supabase, so a plain Postgres needs two stand-ins
-// before they apply: the auth schema and its roles, and (on Postgres 14) the security_invoker view option
-// that only exists from 15. Everything else applies unchanged - proven on Postgres 14.25, all 45
-// migrations, from an empty database.
+// before they apply: the auth schema and its roles, and (from Postgres 15) the security_invoker view option.
+// Everything else applies unchanged - proven on Postgres 14.25, all 45 migrations, from an empty database.
 //
 // This module is additive: it creates a schema in a database it is pointed at and records what it applied.
 // It never touches a database that already holds the app's tables without being asked, and it is only
@@ -49,8 +48,24 @@ export type SchemaReport = {
   serverVersion: string;
   applied: string[];
   skipped: string[];
+  /** True when an existing database was written down as already migrated instead of replayed. */
+  adopted?: boolean;
   error?: string;
 };
+
+/**
+ * What a database must already hold before it may be written down as migrated.
+ *
+ * "Adopt" is for the one real case: a database restored from a dump, carrying the app's tables but none of the
+ * migration record. Stamping the whole chain onto it without looking is how a database that was missing half the
+ * schema - or carried a different app's tables with three matching names - ends up recorded as complete, and every
+ * later migration then skips past the gap. So the shapes below are checked first, and a missing one stops it.
+ */
+const ADOPT_EXPECTED_TABLES = [
+  'companies', 'branches', 'profiles', 'locations', 'models', 'variants', 'customers', 'sales', 'sale_lines',
+  'stock_movements', 'change_log', 'sync_devices', 'outbox', 'audit_logs', 'cashboxes', 'settings_versions',
+];
+const ADOPT_EXPECTED_FUNCTIONS = ['current_company_id', 'write_change_log', 'ingest_outbox_batch', 'process_branch_outbox'];
 
 function migrationsDirectory(): string {
   const candidates = [
@@ -65,16 +80,36 @@ function migrationsDirectory(): string {
   throw new Error('لم يتم العثور على مجلد الترحيلات (supabase/migrations).');
 }
 
-/** Postgres 15 added the security_invoker view option; on 14 the view is created without it. */
-function forServerVersion(sql: string, major: number): string {
+/**
+ * Postgres 15 added the security_invoker view option. On 14 a view is created with the view owner's rights, so
+ * every row of every table behind it is readable by anyone the view is granted to - the row-level policies are
+ * not applied. Quietly deleting the option is how a database ends up believing it is protected when it is not,
+ * so a 14 server stops here instead, with the version named. (The program ships PostgreSQL 17.)
+ */
+export function forServerVersion(sql: string, major: number): string {
   if (major >= 15) return sql;
-  return sql
-    .replace(/with\s*\(\s*security_invoker\s*(=\s*[a-z]+\s*)?\)/gi, '')
-    .replace(/security_invoker\s*=\s*true\s*,?/gi, '')
-    .replace(/,\s*security_invoker\s*=\s*true/gi, '');
+  if (/security_invoker/i.test(sql)) {
+    throw new Error(`PG15_REQUIRED: هذا الملف بيستخدم security_invoker اللي محتاج PostgreSQL 15 أو أحدث، والسيرفر اللي متوصل بيه إصدار ${major}. ` +
+      'شيل الخيار معناه إن الـview هيقرأ كل الصفوف بدون RLS، فالتطبيق مش هيكمل. رقّي قاعدة البيانات المحلية لـ15+ أو استخدم القاعدة اللي جوه البرنامج.');
+  }
+  return sql;
 }
 
-export async function applyLocalSchema(pool: Pool): Promise<SchemaReport> {
+/** Which of the expected objects the database is missing. Empty means it is the app's schema. */
+async function missingObjects(client: { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> }): Promise<string[]> {
+  const tables = await client.query(
+    `select name from unnest($1::text[]) as wanted(name)
+      where not exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = wanted.name)`,
+    [ADOPT_EXPECTED_TABLES]);
+  const functions = await client.query(
+    `select name from unnest($1::text[]) as wanted(name)
+      where not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                         where n.nspname = 'public' and p.proname = wanted.name)`,
+    [ADOPT_EXPECTED_FUNCTIONS]);
+  return [...tables.rows, ...functions.rows].map((row: any) => String(row.name));
+}
+
+export async function applyLocalSchema(pool: Pool, options: { adopt?: boolean } = {}): Promise<SchemaReport> {
   const client = await pool.connect();
   const applied: string[] = [];
   const skipped: string[] = [];
@@ -89,19 +124,39 @@ export async function applyLocalSchema(pool: Pool): Promise<SchemaReport> {
     const dir = migrationsDirectory();
     const files = fs.readdirSync(dir).filter((file) => /^\d+.*\.sql$/.test(file)).sort();
     // A database that already carries the app's tables but no record of the migrations (one restored from a
-    // dump, for instance) is adopted rather than replayed: stamp what is there and change nothing.
+    // dump, for instance) is adopted rather than replayed - but only when it is asked for and only after the
+    // objects the chain would have created are actually there. Stamping without looking records a database as
+    // complete when it may be missing half of the schema, and every later migration then skips past the gap.
     if (!done.size) {
       const existing = await client.query(`select count(*)::int as n from information_schema.tables where table_schema='public' and table_name in ('companies','sales','sync_devices')`);
       if (existing.rows[0].n === 3) {
+        if (options.adopt !== true) {
+          return { ok: false, serverVersion, applied: [], skipped: files, adopted: false,
+            error: 'SCHEMA_NOT_RECORDED: القاعدة فيها جداول النظام لكن مفيش سجل بالترحيلات اللي اتطبقت. مفيش حاجة هتتغيّر من غير موافقة صريحة: أعد الطلب و«adopt» مفعّل، وبعدها هيتحقق من شكل القاعدة قبل ما تتسجّل.' };
+        }
+        const missing = await missingObjects(client);
+        if (missing.length) {
+          return { ok: false, serverVersion, applied: [], skipped: files, adopted: false,
+            error: `SCHEMA_ADOPT_REFUSED: القاعدة ناقصة ${missing.length} كائن (${missing.slice(0, 12).join(', ')}${missing.length > 12 ? '…' : ''}). مش هتتسجّل كأنها مكتملة؛ استورد نسخة كاملة أو طبّق الترحيلات على قاعدة فاضية.` };
+        }
         await client.query('begin');
         for (const file of files) await client.query('insert into public.local_schema_migrations(name) values($1) on conflict do nothing', [file]);
         await client.query('commit');
-        return { ok: true, serverVersion, applied: [], skipped: files, error: undefined };
+        return { ok: true, serverVersion, applied: [], skipped: files, adopted: true };
       }
     }
+    // pg_cron is not part of the PostgreSQL the shop server carries, and 0211 creates it and schedules with it
+    // unguarded: on that server the file failed and the schema stopped at 0210, so the program never finished
+    // setting itself up. The statements are lifted out when the server does not offer the extension; the check
+    // function the file defines still exists, it simply has no scheduler to call it (0162 and 0204 guard themselves).
+    let cronAvailable = true;
+    try { cronAvailable = ((await client.query("select 1 from pg_available_extensions where name='pg_cron'")).rowCount ?? 0) > 0; } catch { cronAvailable = false; }
     for (const file of files) {
       if (done.has(file)) { skipped.push(file); continue; }
-      const sql = forServerVersion(fs.readFileSync(path.join(dir, file), 'utf8'), major);
+      let sql = forServerVersion(fs.readFileSync(path.join(dir, file), 'utf8'), major);
+      if (!cronAvailable) {
+        sql = sql.replace(/create\s+extension[^;]*pg_cron[^;]*;/gi, '').replace(/select\s+cron\.schedule\s*\([^;]*;/gi, '');
+      }
       // A value added to an enum cannot be used in the transaction that adds it, and a Supabase migration
       // that adds a role and then grants it is written to run statement by statement. Those statements run
       // first, on their own, so the rest of the file can use the value.

@@ -29,27 +29,41 @@ function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
  * service opens the database, so nothing is read or written while it is being copied. If the target
  * already holds a database the move is skipped rather than overwriting a branch's records.
  */
+function copyTree(from, to) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const source = path.join(from, entry.name);
+    const target = path.join(to, entry.name);
+    if (entry.isDirectory()) copyTree(source, target);
+    else if (entry.isFile()) fs.copyFileSync(source, target);
+  }
+}
+
 function applyPendingDataMove() {
   const pending = currentSettings.pendingDataMove;
   if (!pending || !pending.from || !pending.to || pending.from === pending.to) return;
-  const names = ['branch.sqlite', 'branch.sqlite-wal', 'branch.sqlite-shm', 'printer-config.json'];
-  try {
-    fs.mkdirSync(pending.to, { recursive: true });
-    if (fs.existsSync(path.join(pending.to, 'branch.sqlite'))) {
-      dialog.showMessageBox({ type: 'warning', title: 'لم يتم نقل البيانات', message: 'المجلد الجديد فيه قاعدة بيانات بالفعل، فتم الاحتفاظ بالمجلد القديم.' });
-    } else {
-      for (const name of names) {
-        const from = path.join(pending.from, name);
-        if (fs.existsSync(from)) fs.copyFileSync(from, path.join(pending.to, name));
-      }
-    }
-  } catch (error) {
-    dialog.showMessageBox({ type: 'error', title: 'تعذر نقل البيانات', message: String(error?.message || error) });
-  } finally {
+  const clearPending = () => {
     const next = { ...currentSettings };
     delete next.pendingDataMove;
     settingsStore.save(app, next);
     currentSettings = next;
+  };
+  try {
+    if (!fs.existsSync(pending.from)) { clearPending(); return; }
+    if (fs.existsSync(path.join(pending.to, 'branch.sqlite'))) {
+      dialog.showMessageBox({ type: 'warning', title: 'لم يتم نقل البيانات', message: 'المجلد الجديد فيه قاعدة بيانات بالفعل، فتم الاحتفاظ بالمجلد القديم.' });
+      clearPending();
+      return;
+    }
+    // The whole folder, not a fixed list of file names: the service log, the media and any snapshot saved beside the
+    // database belong to this branch too. The move used to copy four names and leave the rest behind, then forget the
+    // request in a finally block - so a copy that failed still pointed the program at a folder missing its data. Now the
+    // request is cleared only once the new folder actually holds everything; otherwise it stays pending and is retried
+    // on the next start, with the old folder untouched.
+    copyTree(pending.from, pending.to);
+    clearPending();
+  } catch (error) {
+    dialog.showMessageBox({ type: 'error', title: 'تعذر نقل البيانات', message: String(error?.message || error) });
   }
 }
 
@@ -57,9 +71,17 @@ function isAllowedLocalPath(pathname, method) {
   if (method === 'GET') return [
     /^\/v1\/summary$/,
     /^\/v1\/catalog\/search(?:\?.*)?$/,
+    // The catalogue screen («المنتجات والصور»): the list it draws and the one product its editor opens. Without these
+    // two the whole screen answered LOCAL_ROUTE_NOT_ALLOWED in the installed program - the local service served them
+    // all along, and only the bridge refused them.
+    /^\/v1\/catalog\/models(?:\?[^#]*)?$/,
+    /^\/v1\/catalog\/models\/[0-9a-f-]{36}$/i,
+    // What this till actually enforces and where it came from; the receipt's return-window line reads it.
+    /^\/v1\/settings\/state$/,
     /^\/v1\/customers\/search(?:\?.*)?$/,
     /^\/v1\/sales(?:\?[^#]*)?$/,
     /^\/v1\/sales\/[0-9a-f-]{36}\/receipt$/i,
+    /^\/v1\/sales\/lookup(?:\?[^#]*)?$/,
     /^\/v1\/shifts\/current$/,
     /^\/v1\/sync\/outbox$/,
     /^\/v1\/receipt\/template$/,
@@ -96,10 +118,17 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/auth\/(?:login|logout)$/,
     /^\/v1\/cloud\/(?:transfers|warehouse-request|mirror)$/,
     /^\/v1\/backup\/snapshot$/,
-    /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/(?:receive|refuse|approve|dispatch)$/i,
+    // `return` was missing here while the screen offered the button: a shipment that never arrived could not be sent
+    // back from the installed program.
+    /^\/v1\/cloud\/transfers\/[0-9a-f-]{36}\/(?:receive|refuse|approve|dispatch|return)$/i,
     /^\/v1\/cloud\/shifts\/[0-9a-f-]{36}\/(?:review|force-close)$/i,
     /^\/v1\/cloud\/orders\/[0-9a-f-]{36}\/status$/i,
     /^\/v1\/cloud\/permission-requests$/,
+    // The catalogue editor: a new product, a save, a size's own price, a delete, a picture order.
+    /^\/v1\/catalog\/models$/,
+    /^\/v1\/catalog\/models\/[0-9a-f-]{36}\/(?:save|delete)$/i,
+    /^\/v1\/catalog\/models\/[0-9a-f-]{36}\/images\/order$/i,
+    /^\/v1\/catalog\/size-price$/,
     /^\/v1\/labels\/printer$/,
     /^\/v1\/labels\/printed$/,
     /^\/v1\/prints\/record$/,
@@ -120,7 +149,10 @@ ipcMain.handle('branch:request', async (event, input) => {
       return { ok: false, status: 403, data: { error: 'UNTRUSTED_RENDERER' } };
     }
     const pathValue = typeof input?.path === 'string' ? input.path : '';
-    const method = input?.method === 'POST' ? 'POST' : 'GET';
+    // The preload used to turn every method that was not POST into GET, so a DELETE arrived at the service as a read.
+    // Whatever the page asks for now has to be one of the two the allowlist below is written for.
+    const method = String(input?.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'POST') return { ok: false, status: 405, data: { error: 'METHOD_NOT_ALLOWED', message: 'الطريقة دي مش مسموحة على الخدمة المحلية.' } };
     if (!pathValue.startsWith('/v1/') || pathValue.length > 500 || !isAllowedLocalPath(pathValue, method)) {
       return { ok: false, status: 400, data: { error: 'LOCAL_ROUTE_NOT_ALLOWED', message: 'المسار المطلوب غير مسموح.' } };
     }
@@ -172,17 +204,19 @@ ipcMain.handle('print:document', async (event, payload) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'biggest-doc-'));
   const file = path.join(dir, 'document.html');
   fs.writeFileSync(file, html, 'utf8');
-  const printer = BrowserWindow.getAllWindows().length;
   const printWindow = new BrowserWindow({
     show: false, width: 900, height: 1000, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   try {
     await printWindow.loadFile(file);
     const pageSize = payload?.format === 'receipt' ? { width: 80000, height: 297000 } : 'A4';
+    // A4 goes straight to the printer. The print dialog put a second window in front of the cashier for every invoice,
+    // and «مطبعش» in the shop usually meant that window was still open behind the till screen. The roll keeps its own
+    // path, so this is the office paper only.
     const done = await new Promise((resolve) => {
-      printWindow.webContents.print({ silent: false, printBackground: true, pageSize }, (success, reason) => resolve({ success, reason }));
+      printWindow.webContents.print({ silent: true, printBackground: true, pageSize }, (success, reason) => resolve({ success, reason }));
     });
-    return { ok: done.success !== false, reason: done.reason || null, printer };
+    return { ok: done.success !== false, reason: done.reason || null };
   } catch (error) {
     return { ok: false, error: error?.message || 'PRINT_FAILED' };
   } finally {
@@ -309,6 +343,12 @@ ipcMain.handle('backup:apply', async (event, filePath) => {
       const live = path.join(dir, name);
       if (fs.existsSync(live)) fs.renameSync(live, `${live}.before-import-${stamp}`);
     }
+    // SQLite's write-ahead log and shared-memory file belong to the database that is being replaced. Renaming only the
+    // database left them in place, and SQLite then replayed the old branch's latest writes over the imported file.
+    for (const name of ['branch.sqlite-wal', 'branch.sqlite-shm']) {
+      const live = path.join(dir, name);
+      if (fs.existsSync(live)) fs.renameSync(live, `${live}.before-import-${stamp}`);
+    }
     fs.writeFileSync(path.join(dir, 'branch.sqlite'), Buffer.from(backup.files['branch.sqlite'], 'base64'));
     if (backup.files['printer-config.json']) fs.writeFileSync(path.join(dir, 'printer-config.json'), backup.files['printer-config.json'], 'utf8');
     // Keep the queued events exactly as they were (their ids are what stops the server applying them
@@ -328,7 +368,9 @@ ipcMain.handle('backup:apply', async (event, filePath) => {
   } catch (error) { return { ok: false, error: String(error?.message || error) }; }
 });
 
-async function waitForServer(timeoutMs = 20000) {
+// A branch machine can be slow: the first start writes the mirror database and the catalogue, and 20 seconds was not
+// enough on a real one - the app quit before the service answered and looked like a program that does not open.
+async function waitForServer(timeoutMs = 60000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     try {
@@ -355,7 +397,28 @@ ipcMain.handle('settings:save', (event, payload) => {
   if (!settingsSenderOk(event)) return { ok: false, error: 'UNTRUSTED_RENDERER' };
   try {
     const fresh = settingsStore.load(app);
-    if (fresh.adminPinHash && !settingsStore.verifyPin(String(payload?.pin || ''), fresh.adminPinHash)) return { ok: false, error: 'رمز المسؤول غير صحيح.' };
+    // One counter for reading and writing: guessing the PIN is not cheaper just because it is the save button.
+    if (settingAttempts.until > Date.now()) return { ok: false, error: 'محاولات كثيرة، انتظر دقيقة.' };
+    if (fresh.adminPinHash) {
+      if (!settingsStore.verifyPin(String(payload?.pin || ''), fresh.adminPinHash)) {
+        if (++settingAttempts.count >= 5) { settingAttempts.until = Date.now() + 60000; settingAttempts.count = 0; }
+        return { ok: false, error: 'رمز المسؤول غير صحيح.' };
+      }
+      settingAttempts.count = 0;
+    } else {
+      // A machine with no PIN yet accepts exactly one thing: the PIN that creates it. Before this, the first person to
+      // open this screen could set a PIN and repoint cloudApiUrl and the device token in the same save, which handed
+      // them the branch's data. The screen already offers this as "إنشاء رمز المسؤول" with no other values.
+      const wanted = String(payload?.newPin || '');
+      if (wanted.length < 6) return { ok: false, error: 'الجهاز ده لسه من غير رمز مسؤول. حدّد رمزًا (6 خانات على الأقل) الأول.' };
+      const values = payload?.values || {};
+      const changed = Object.keys(values).filter((key) => {
+        const value = values[key];
+        if (value === undefined || value === null || value === '') return false;
+        return String(value) !== String(fresh?.[key] ?? '');
+      });
+      if (changed.length) return { ok: false, error: 'أول مرة: احفظ رمز المسؤول لوحده، وبعدها عدّل بقية الإعدادات.' };
+    }
     const next = settingsStore.validate(payload?.values || {}, fresh);
     // A folder change is applied on the next start, by copying, not by re-downloading anything.
     if (next.dataDir !== fresh.dataDir) next.pendingDataMove = { from: fresh.dataDir, to: next.dataDir };
@@ -370,6 +433,33 @@ ipcMain.handle('settings:pick-folder', async (event) => {
   if (!settingsSenderOk(event)) return null;
   const result = await dialog.showOpenDialog(settingsWin, { properties: ['openDirectory', 'createDirectory'] });
   return result.canceled ? null : result.filePaths[0];
+});
+/** Ask the local service something on the settings screen's behalf. The page has no token and no route to the
+ *  service, so these two calls went to handlers that did not exist: the printer card stayed empty and the test-print
+ *  button disabled itself, printed nothing and re-enabled without a word. */
+async function callLocalService(pathname, method = 'GET') {
+  const response = await fetch(new URL(pathname, api), {
+    method,
+    headers: { 'content-type': 'application/json', 'x-branch-token': process.env.BRANCH_LOCAL_TOKEN },
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = await response.json().catch(() => ({}));
+  return { ok: response.ok, status: response.status, data };
+}
+ipcMain.handle('settings:print-status', async (event) => {
+  if (!settingsSenderOk(event)) return { ok: false, error: 'UNTRUSTED_RENDERER' };
+  try {
+    const result = await callLocalService('/v1/print/status');
+    if (!result.ok) return { ok: false, error: 'تعذر قراءة حالة الطابعة من الخدمة المحلية.' };
+    return { ok: true, status: result.data };
+  } catch { return { ok: false, error: 'الخدمة المحلية مش شغالة.' }; }
+});
+ipcMain.handle('settings:test-print', async (event) => {
+  if (!settingsSenderOk(event)) return { ok: false, error: 'UNTRUSTED_RENDERER' };
+  try {
+    const result = await callLocalService('/v1/print/test', 'POST');
+    return result.ok ? { ok: true, result: result.data } : { ok: false, error: result.data?.message || 'فشلت الطباعة التجريبية.' };
+  } catch { return { ok: false, error: 'الخدمة المحلية مش شغالة.' }; }
 });
 ipcMain.handle('settings:relaunch', (event) => { if (!settingsSenderOk(event)) return; app.relaunch(); quitting = true; app.exit(0); });
 // The admin screen had no way in: nothing called openSettings(). A gear in the till's header and a
@@ -388,11 +478,24 @@ function openSettings() {
   settingsWin.on('closed', () => { settingsWin = null; });
 }
 function showWindow() { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+// While the local service starts, a window says so. Before this the program simply did not appear for the first
+// seconds, and on a slow machine it quit before it ever did.
+let splash = null;
+function showSplash(text) {
+  const body = encodeURIComponent(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><body style="margin:0;height:100vh;display:grid;place-items:center;background:#14261d;color:#e7eee9;font:15px/1.9 Arial,sans-serif;text-align:center"><div><div style="font:800 20px Arial;letter-spacing:2px;margin-bottom:10px">BIGGEST</div><div>${text}</div></div></body></html>`);
+  if (splash && !splash.isDestroyed()) { splash.loadURL(`data:text/html;charset=utf-8,${body}`); splash.show(); return; }
+  splash = new BrowserWindow({ width: 420, height: 200, frame: false, resizable: false, center: true, backgroundColor: '#14261d', webPreferences: { sandbox: true } });
+  splash.loadURL(`data:text/html;charset=utf-8,${body}`);
+  splash.show();
+}
+function closeSplash() { if (splash && !splash.isDestroyed()) splash.close(); splash = null; }
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 920, minWidth: 900, minHeight: 650, show: false,
     autoHideMenuBar: true, icon: iconPath, backgroundColor: '#f4f5f2',
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs') },
+    // The page fetches each product picture from the local service (preload.cjs reads --branch-api). Without this the
+    // address was empty, every mediaUrl came back '', and the catalogue showed no pictures at all.
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs'), additionalArguments: [`--branch-api=${api}`] },
   });
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   win.once('ready-to-show', () => win.show());
@@ -401,11 +504,27 @@ function createWindow() {
   win.webContents.on('will-navigate', (event, url) => { if (!url.startsWith('file://')) event.preventDefault(); });
 }
 
+// Two copies of the program - the installed one and a standalone build, or a double click on the icon - both open the
+// same database and both bind port 4317, and the second one loses that race after it has already started writing.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => { showWindow(); });
+}
 app.whenReady().then(async () => {
   applyPendingDataMove();
   settingsStore.applyToEnv(currentSettings);
   if (!process.env.BRANCH_LOCAL_TOKEN || process.env.BRANCH_LOCAL_TOKEN.length < 32) {
-    await dialog.showMessageBox({ type: 'warning', title: 'إعداد الحماية مطلوب', message: 'أضف BRANCH_LOCAL_TOKEN بطول 32 حرفًا على الأقل إلى ملف .env قبل تشغيل نقطة البيع.' });
+    // The installer writes this value; it is missing on a machine where the program was copied by hand or the .env was
+    // deleted. The sentence says what to do and where, instead of naming a variable to someone who has never seen one.
+    await dialog.showMessageBox({
+      type: 'warning', title: 'البرنامج محتاج إعداد لمرة واحدة',
+      message: 'ملف إعدادات البرنامج ناقص أو تالف، فمش هيقدر يفتح.',
+      detail: `شغّل مسطّب البرنامج (Retail Suite Branch Setup) تاني على الجهاز ده — هو بيكتب الملف لوحده.\n\n`
+        + `ولو بتفتح نسخة منقولة، الملف المطلوب اسمه .env جنب البرنامج، وفيه BRANCH_LOCAL_TOKEN (32 حرف على الأقل).\n`
+        + `مسار بيانات البرنامج: ${currentSettings.dataDir || app.getPath('userData')}`,
+      buttons: ['حسنًا'],
+    });
     app.quit(); return;
   }
   app.setLoginItemSettings({ openAtLogin: true });
@@ -435,8 +554,28 @@ app.whenReady().then(async () => {
     server = startService(null);
   }
   server.on('exit', (code) => { if (!quitting && code !== 0) dialog.showMessageBox({ type: 'error', title: 'توقفت خدمة الفرع', message: `تم إيقاف الخدمة المحلية برمز ${code ?? 'غير معروف'}.` }); });
+  const startServiceAndWait = async () => {
+    showSplash('جارٍ تشغيل خدمة الفرع…');
+    try {
+      await waitForServer();
+      return true;
+    } catch (error) {
+      closeSplash();
+      const { response } = await dialog.showMessageBox({
+        type: 'error', title: 'تعذر تشغيل خدمة الفرع', message: 'خدمة الفرع المحلية ما اشتغلتش في الوقت المتوقع.',
+        detail: `${error.message}\n\nالبرنامج سجّل التفاصيل في service.log. جرّب تاني، ولو بتتكرر ابعت لنا الملف ده.`,
+        buttons: ['حاول تاني', 'إغلاق البرنامج'], defaultId: 0, cancelId: 1,
+      });
+      if (response !== 0) return false;
+      try { server?.kill(); } catch {}
+      server = startService(logStream);
+      server.on('exit', (code) => { if (!quitting && code !== 0) dialog.showMessageBox({ type: 'error', title: 'توقفت خدمة الفرع', message: `تم إيقاف الخدمة المحلية برمز ${code ?? 'غير معروف'}.` }); });
+      return startServiceAndWait();
+    }
+  };
   try {
-    await waitForServer();
+    if (!await startServiceAndWait()) { quitting = true; app.quit(); return; }
+    closeSplash();
     createWindow();
     const icon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
     tray = new Tray(icon);
@@ -449,6 +588,7 @@ app.whenReady().then(async () => {
     ]));
     tray.on('double-click', showWindow);
   } catch (error) {
+    closeSplash();
     await dialog.showMessageBox({ type: 'error', title: 'تعذر تشغيل الفرع', message: error.message });
     quitting = true; app.quit();
   }

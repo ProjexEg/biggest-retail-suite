@@ -23,8 +23,15 @@ function start() {
     dialog.showMessageBox({ type: 'error', title: 'ملفات غير مكتملة', message: 'لم يتم العثور على dist/server.js.' });
     return;
   }
-  child = spawn(process.execPath, [entry], { cwd: ROOT, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_ENV: 'production' }, stdio: 'ignore', windowsHide: true });
-  child.on('exit', (code) => { if (!quitting) dialog.showMessageBox({ type: 'error', title: 'توقفت خدمة الفرع', message: `توقفت الخدمة المحلية برمز ${code ?? 'غير معروف'}.` }); });
+  const proc = spawn(process.execPath, [entry], { cwd: ROOT, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_ENV: 'production' }, stdio: 'ignore', windowsHide: true });
+  child = proc;
+  // Only the service that is still the current one reports a crash. «إعادة تشغيل الخدمة» kills the old process and
+  // starts a new one in the same click, so without this check every deliberate restart ended with an error box saying
+  // the service had stopped - over a service that was already running again.
+  proc.on('exit', (code) => {
+    if (quitting || child !== proc) return;
+    dialog.showMessageBox({ type: 'error', title: 'توقفت خدمة الفرع', message: `توقفت الخدمة المحلية برمز ${code ?? 'غير معروف'}.` });
+  });
 }
 
 async function status() {

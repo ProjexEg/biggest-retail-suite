@@ -75,23 +75,32 @@ function dropForeignIdentity() {
 
 export async function ensureDeviceRegistered(session: StaffSession): Promise<{ registered: boolean; id: string | null; error?: string; reidentified?: boolean }> {
   const reidentified = dropForeignIdentity();
-  const existing = loadDeviceIdentity();
+  const storedBranch = meta('branch_id');
   // The branch the device belongs to: its own for a branch account, the place it works from for a company-wide one.
   const deviceBranch = workingBranchId(session);
+  // The same PC signing in to another branch is a different till. Keeping the first branch device token pushed this
+  // branch sales up under the first branch name, and the device screen said it was registered and fine.
+  const branchChanged = Boolean(deviceBranch && storedBranch && deviceBranch !== storedBranch);
+  if (branchChanged) {
+    db.prepare("delete from meta where key in ('device_id','device_token','device_registered_at','device_enrolment')").run();
+  }
+  const existing = loadDeviceIdentity();
   if (deviceBranch) {
     setMeta('branch_id', deviceBranch);
     if (!process.env.BRANCH_ID) process.env.BRANCH_ID = deviceBranch;
   }
-  if (existing.id && existing.token) { signalSync(); return { registered: true, id: existing.id }; }
+  if (existing.id && existing.token) { signalSync(); return { registered: true, id: existing.id, reidentified: reidentified || branchChanged }; }
   if (!session.accessToken) return { registered: false, id: null, error: 'CLOUD_OFFLINE' };
   const deviceId = existing.id || newDeviceId();
   const token = crypto.randomBytes(32).toString('hex');
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
   try {
     if (syncTarget() === 'lan') {
-      // The shop server registers the PC itself: no cloud account needed, no redeploy when a branch is added.
+      // The shop server registers the PC itself: no cloud account needed, no redeploy when a branch is added. It still
+      // wants to know who is asking - a server that accepts any machine on the network would enrol a stranger's PC on
+      // the branch - so the account session behind this registration rides along with the request.
       const response = await fetch(`${lanUrl()}/v1/lan/devices/register`, {
-        method: 'POST', headers: { 'content-type': 'application/json' },
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session.accessToken}` },
         body: JSON.stringify({ deviceId, token, branchId: deviceBranch, deviceName: readableName() }),
         signal: AbortSignal.timeout(8000),
       });
@@ -105,12 +114,15 @@ export async function ensureDeviceRegistered(session: StaffSession): Promise<{ r
     setMeta('device_registered_at', new Date().toISOString());
     // A machine that came from a provisioning bundle is enrolled-pending until this moment.
     setMeta('device_enrolment', 'enrolled');
+    // Events the old identity had refused go up again now that this PC is registered: 'rejected' was a dead end, and a
+    // machine that has just been enrolled is exactly when those sales can finally be accepted.
+    db.prepare("update outbox set status='pending', attempts=0, last_error=null, next_attempt_at=null where status='rejected'").run();
     process.env.BRANCH_DEVICE_ID = deviceId;
     process.env.BRANCH_DEVICE_TOKEN = token;
     if (!process.env.BRANCH_ID && deviceBranch) process.env.BRANCH_ID = deviceBranch;
     // Start downloading the catalogue now instead of waiting for the next idle tick.
     signalSync();
-    return { registered: true, id: deviceId, reidentified };
+    return { registered: true, id: deviceId, reidentified: reidentified || branchChanged };
   } catch (error) {
     setMeta('device_registration_error', (error instanceof Error ? error.message : 'REGISTER_FAILED').slice(0, 300));
     return { registered: false, id: null, error: error instanceof Error ? error.message : 'REGISTER_FAILED' };

@@ -8,7 +8,21 @@ export const dynamic = 'force-dynamic';
 // health endpoint because that reads the database with the service key: the publishable
 // key the browser uses is not granted SELECT on the catalogue tables, so pinging those
 // would come back 401 even though the project is healthy.
-export async function GET() {
+//
+// The route is not a public read of the database's state. Vercel's cron sends
+// `Authorization: Bearer $CRON_SECRET` when that variable is set, so a scheduled call is the
+// only caller that gets an answer; while it is unset, the Vercel cron user agent is the only
+// accepted caller, which keeps the daily ping working on a deployment nobody has configured
+// yet without leaving the health of the database readable by anyone who asks for it.
+const isCronCaller = (request: Request) => {
+  const secret = (process.env.CRON_SECRET || '').trim();
+  const authorization = request.headers.get('authorization') || '';
+  if (secret) return authorization === `Bearer ${secret}`;
+  return (request.headers.get('user-agent') || '').includes('vercel-cron');
+};
+
+export async function GET(request: Request) {
+  if (!isCronCaller(request)) return NextResponse.json({ ok: false, reason: 'not a scheduled call' }, { status: 401 });
   const apiUrl = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
   const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim().replace(/\/+$/, '');
   const started = Date.now();
@@ -24,7 +38,7 @@ export async function GET() {
         database: Boolean((body as any)?.ok),
         ms: Date.now() - started,
       });
-    } catch (error) {
+    } catch {
       // fall through to the direct ping below
     }
   }
@@ -35,7 +49,8 @@ export async function GET() {
   try {
     const res = await fetch(`${supabaseUrl}/rest/v1/`, { cache: 'no-store' });
     return NextResponse.json({ ok: res.ok, via: 'supabase', status: res.status, ms: Date.now() - started });
-  } catch (error) {
-    return NextResponse.json({ ok: false, reason: (error as Error).message }, { status: 502 });
+  } catch {
+    // The reason stays in the server log: an unreachable database is not something to describe to a caller.
+    return NextResponse.json({ ok: false, reason: 'database unreachable' }, { status: 502 });
   }
 }

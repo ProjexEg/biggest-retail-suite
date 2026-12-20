@@ -9,6 +9,8 @@ import { Search, X } from 'lucide-react';
 import { safeSearch } from '../lib/table-utils';
 
 export const DbContext = createContext<{ db: any; companyId: string } | null>(null);
+/** Whether the panel is loading: a table reads it to show the skeleton instead of an empty list. */
+export const BusyContext = createContext<boolean>(false);
 
 type VariantRow = { id: string; model_id?: string; sku: string; size?: string; color_name?: string; barcode?: string | null; models?: { name?: string; code?: string } | null };
 const PAGE = 20;
@@ -24,17 +26,23 @@ export async function searchVariants(db: any, companyId: string, term: string, f
     if (error) throw new Error(error.message);
     return { rows: (data || []).slice(0, size), more: (data || []).length > size };
   }
-  // two server-side queries (own columns / model columns) — merged and de-duplicated; paging offsets apply to each
-  const [own, byModel] = await Promise.all([
-    base().or(`sku.ilike.%${q}%,barcode.ilike.%${q}%`).order('sku').order('id').range(from, from + take - 1),
-    base().or(`name.ilike.%${q}%,code.ilike.%${q}%`, { referencedTable: 'models' }).order('sku').order('id').range(from, from + take - 1),
-  ]);
-  if (own.error) throw new Error(own.error.message);
-  if (byModel.error) throw new Error(byModel.error.message);
-  const seen = new Set<string>(); const merged: VariantRow[] = [];
-  for (const row of [...(own.data || []), ...(byModel.data || [])] as VariantRow[]) if (!seen.has(row.id)) { seen.add(row.id); merged.push(row); }
-  merged.sort((a, b) => a.sku.localeCompare(b.sku));
-  return { rows: merged.slice(0, size), more: (own.data || []).length > size || (byModel.data || []).length > size || merged.length > size };
+  // The models whose name or code matches are resolved first, and the variants are then read by ONE ordered query.
+  // Two parallel queries merged per page could not page: each one's offset started somewhere else in its own result,
+  // so a row could appear on two pages or fall between them. One ordered list means an offset means the same thing
+  // to the screen and to the database.
+  // The ids go into the URL of the variant query, so the list is capped where the console caps it elsewhere (200): a
+  // thousand UUIDs is a 37 KB query string that the API refuses, and a refused search reads as «مفيش نتائج» on a
+  // catalogue that has them. A term matching more models than that still matches on SKU and barcode.
+  const MODEL_CAP = 200;
+  const { data: models, error: modelError } = await db.from('models').select('id').eq('company_id', companyId)
+    .or(`name.ilike.%${q}%,code.ilike.%${q}%`).limit(MODEL_CAP);
+  if (modelError) throw new Error(modelError.message);
+  const modelIds = ((models || []) as { id: string }[]).map((row) => row.id);
+  const filter = [`sku.ilike.%${q}%`, `barcode.ilike.%${q}%`].concat(modelIds.length ? [`model_id.in.(${modelIds.join(',')})`] : []).join(',');
+  const { data, error } = await base().or(filter).order('sku').order('id').range(from, from + take - 1);
+  if (error) throw new Error(error.message);
+  const found = (data || []) as VariantRow[];
+  return { rows: found.slice(0, size), more: found.length > size };
 }
 
 export default function VariantPicker({ value, onChange, placeholder = 'ابحث بالـ SKU أو الباركود أو اسم الموديل', autoFocus = false }: { value: string; onChange: (id: string, row?: VariantRow) => void; placeholder?: string; autoFocus?: boolean }) {
@@ -63,6 +71,22 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
       .finally(() => { if (id === req.current) setLoading(false); });
   }, [open, debounced, ctx]);
   useEffect(() => { if (!value) setChosen(null); }, [value]);
+  // Closing the results leaves no search behind: the next attempt used to open on the previous code (a scanned
+  // barcode, a half-typed sku) and found nothing, which reads as «البحث مش شغال» rather than «الحقل فيه نص قديم».
+  useEffect(() => { if (!open) { setTerm(''); setRows([]); setMore(false); setError(''); } }, [open]);
+  // A form can carry a chosen item from somewhere else - a transfer started from the availability card, or a dialog
+  // reopened on the same selection. The id alone used to be printed in the field, which is not something a person can
+  // read. The label is looked up once instead, and until it arrives the field says what it is doing.
+  const [resolving, setResolving] = useState(false);
+  useEffect(() => {
+    if (!value || chosen || !ctx?.db) return;
+    let alive = true;
+    setResolving(true);
+    ctx.db.from('variants').select(SELECT).eq('id', value).maybeSingle()
+      .then(({ data }: any) => { if (alive && data) setChosen(data as VariantRow); })
+      .finally(() => { if (alive) setResolving(false); });
+    return () => { alive = false; };
+  }, [value, chosen, ctx]);
   // The results panel closes when the person is done with it: a click anywhere outside, or Escape, or leaving the
   // field. Without this it stayed open over the page after the search was finished with.
   useEffect(() => {
@@ -92,7 +116,7 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
     <div className="variant-picker" ref={box} style={{ position: 'relative' }}>
       {chosen || value ? (
         <div className="variant-picked" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <span dir="auto" style={{ flex: 1 }}>{chosen ? variantLabel(chosen) : value}</span>
+          <span dir="auto" style={{ flex: 1 }}>{chosen ? variantLabel(chosen) : (resolving ? 'جارٍ تحديد الصنف…' : value)}</span>
           <button type="button" className="table-action" onClick={() => { setChosen(null); onChange(''); }} aria-label="تغيير الصنف"><X size={13} /></button>
         </div>
       ) : (
@@ -109,8 +133,8 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
               {!loading && !error && !debounced.trim() && <div className="empty-row"><small>اكتب كود الصنف أو اسم الموديل لعرض النتائج</small></div>}
               {!loading && !error && !!debounced.trim() && rows.length === 0 && <div className="empty-row"><small>لا توجد أصناف مطابقة</small></div>}
               {loading && <div className="loading-line"><span />جارٍ البحث…</div>}
-              {more && !loading && <button type="button" className="table-action" style={{ width: '100%' }} onClick={() => void loadMore()}>تحميل المزيد</button>}
-              <button type="button" className="table-action" style={{ width: '100%' }} onClick={() => setOpen(false)}>إغلاق</button>
+              {more && !loading && <button type="button" className="table-action w-full" onClick={() => void loadMore()}>تحميل المزيد</button>}
+              <button type="button" className="table-action w-full" onClick={() => setOpen(false)}>إغلاق</button>
             </div>
           )}
         </>
@@ -118,6 +142,3 @@ export default function VariantPicker({ value, onChange, placeholder = 'ابحث
     </div>
   );
 }
-
-import { createContext as __cc } from 'react';
-export const BusyContext = __cc<boolean>(false);

@@ -8,12 +8,21 @@
 // style-src keeps 'unsafe-inline' on purpose: the storefront writes inline style attributes from settings an
 // admin enters, and the console's tables and charts set inline widths. That is a known, accepted exception,
 // not an oversight. script-src has no 'unsafe-inline'.
-import { readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync, statSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 
 const app = process.argv[2];
 if (!app) { console.error('usage: csp-hashes.mjs <app-dir>'); process.exit(1); }
+
+// .env.local is Next's file, not this script's, so the build's public values are read from it directly.
+const envFile = join(resolve(app), '.env.local');
+if (existsSync(envFile)) {
+  for (const line of readFileSync(envFile, 'utf8').split('\n')) {
+    const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim();
+  }
+}
 
 const COMMON = {
   store: [
@@ -33,6 +42,22 @@ const COMMON = {
     "script-src 'self'",
   ],
 };
+// The hosts come from the build's environment, so the same source serves a local stack, a staging project or
+// production; the production values stay the defaults.
+const origin = (value, fallback) => { try { const u = new URL(value || fallback); return u.origin; } catch { return new URL(fallback).origin; } };
+const wsOrigin = (value, fallback) => { const o = origin(value, fallback); return o.startsWith('https:') ? 'wss:' + o.slice(6) : 'ws:' + o.slice(5); };
+const SUPA_ORIGIN = origin(process.env.NEXT_PUBLIC_SUPABASE_URL, 'https://xegpvzfdrcreufgkuzzg.supabase.co');
+const SUPA_WS = wsOrigin(process.env.NEXT_PUBLIC_SUPABASE_URL, 'https://xegpvzfdrcreufgkuzzg.supabase.co');
+const API_ORIGIN = origin(process.env.NEXT_PUBLIC_API_URL, 'https://retail-suite-api.biggest.workers.dev');
+const STORE_ORIGIN = origin(process.env.NEXT_PUBLIC_STORE_URL, 'https://biggest-store.vercel.app');
+for (const key of Object.keys(COMMON)) {
+  COMMON[key] = COMMON[key].map(line => line
+    .replaceAll('wss://xegpvzfdrcreufgkuzzg.supabase.co', SUPA_WS)
+    .replaceAll('https://xegpvzfdrcreufgkuzzg.supabase.co', SUPA_ORIGIN)
+    .replaceAll('https://retail-suite-api.biggest.workers.dev', API_ORIGIN)
+    .replaceAll('https://biggest-store.vercel.app', STORE_ORIGIN));
+}
+
 const kind = resolve(app).includes('/apps/admin') ? 'admin' : 'store';
 
 function htmlFiles(dir, out = []) {

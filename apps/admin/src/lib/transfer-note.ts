@@ -4,6 +4,7 @@
  * to match the paper against the screen when the goods arrive.
  */
 import { printHtml } from './invoice-document';
+import { fmt, fmtLongDateTime } from '@/lib/format';
 export type TransferNoteLine = { sku?: string | null; name?: string | null; size?: string | null; color?: string | null; sent?: number | null; received?: number | null };
 export type TransferNote = {
   documentNo: string;
@@ -22,8 +23,8 @@ export const TRANSFER_STATUS_AR: Record<string, string> = {
 const statusAr = (v?: string | null) => TRANSFER_STATUS_AR[String(v || '')] || String(v || '—');
 
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
-const num = (v: unknown) => new Intl.NumberFormat('ar-EG').format(Number(v || 0));
-const date = (v: unknown) => v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(String(v))) : '—';
+const num = (v: unknown) => fmt(v);
+const date = (v: unknown) => fmtLongDateTime(v);
 
 export function transferNoteHtml(note: TransferNote, companyName = 'إذن تحويل مخزني'): string {
   const totalSent = note.lines.reduce((sum, line) => sum + Number(line.sent || 0), 0);
@@ -56,7 +57,8 @@ export function transferNoteHtml(note: TransferNote, companyName = 'إذن تح�
   th { background: #f0f0f0; }
   .c { text-align: center; } .b { font-weight: 700; } .mono { font-family: Consolas, monospace; direction: ltr; }
   .check { width: 40px; }
-  .status { display: inline-block; margin-top: 4px; border: 1px solid #111; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
+  .no .date { display: block; }
+  .status { display: block; width: fit-content; margin-top: 4px; border: 1px solid #111; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
   tfoot td { font-weight: 700; background: #f7f7f7; }
   .signs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 22px; }
   .sign { border-top: 1px solid #111; padding-top: 6px; font-size: 11px; }
@@ -66,7 +68,7 @@ export function transferNoteHtml(note: TransferNote, companyName = 'إذن تح�
 </style></head><body>
   <div class="head">
     <div><h1>${esc(companyName)}</h1><div class="sub">إذن تحويل بين المواقع — يُرافق البضاعة ويُوقَّع عند الاستلام</div></div>
-    <div class="no"><span class="sub" style="white-space:nowrap">رقم التحويل</span><b>${esc(note.documentNo)}</b><span class="sub">${esc(date(note.createdAt))}</span><span class="status">الحالة: ${esc(statusAr(note.status))}</span></div>
+    <div class="no"><span class="sub" style="white-space:nowrap">رقم التحويل</span><b>${esc(note.documentNo)}</b><span class="sub date">${esc(date(note.createdAt))}</span><span class="status">الحالة: ${esc(statusAr(note.status))}</span></div>
   </div>
   <div class="parties">
     <div class="party"><span>من (الموقع المرسل)</span><b>${esc(note.from || '—')}</b></div>

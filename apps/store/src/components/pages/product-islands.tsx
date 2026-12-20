@@ -3,8 +3,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Heart, Minus, Plus } from 'lucide-react';
-import { useCatalog } from '@/lib/use-catalog';
-import { money, discountPercent, savingMinor, formatNumber } from '@/lib/catalog';
+import { getPublicApiBase } from '@/lib/store-env';
+import { money, moneyNumber, currencyLabelOf, discountPercent, savingMinor, formatNumber } from '@/lib/catalog';
 import styles from '@/components/offers.module.css';
 import { useStore } from '@/components/store-provider';
 import type { Product } from '@/lib/catalog';
@@ -20,10 +20,42 @@ export function ProductMedia({ images, name, badge }: { images: string[]; name: 
 }
 
 // Everything that changes with the chosen colour, size or quantity. It keeps the live availability
-// refresh the page always had: the catalog is re-read once on mount, for this product only.
+// refresh the page always had, but asks only about this product's own sizes: the page used to download the
+// whole catalogue in the browser to re-read one piece. /v1/store/availability answers for up to twenty
+// variants a call, so a product with more sizes is asked about in as many calls as it needs.
 export function ProductBuyBox({ product, live: initialLive }: { product: Product; live: boolean }) {
-  const { products, live } = useCatalog({ products: [product], categories: [], live: initialLive });
-  const fresh = products.find(p => p.id === product.id) || product;
+  const [fresh, setFresh] = useState<Product>(product);
+  const [live, setLive] = useState(initialLive);
+  useEffect(() => {
+    const base = getPublicApiBase();
+    const ids = (product.variants || []).map(variant => variant.id).filter(Boolean);
+    if (!base || !ids.length) return;
+    const controller = new AbortController();
+    // `AbortSignal.any` is newer than the phones this shop is read on (Chrome 116, Safari 17.4). Where it is missing the
+    // call threw inside this effect, and on the product page that took the whole buy box down with it - the one screen a
+    // shopper cannot lose. A plain timeout on the controller does the same job on every browser: the stock refresh is
+    // what gets skipped, never the page.
+    const timeout = setTimeout(() => controller.abort(), 12_000);
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 20) chunks.push(ids.slice(i, i + 20));
+    Promise.all(chunks.map(chunk => fetch(`${base}/v1/store/availability?variant=${chunk.join(',')}`, {
+      signal: controller.signal,
+      headers: { accept: 'application/json' },
+    }).then(async response => {
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !Array.isArray(body.items)) throw new Error(`AVAILABILITY_HTTP_${response.status}`);
+      return body.items as { variantId: string; available: number }[];
+    })))
+      .then(groups => {
+        const stock = new Map<string, number>();
+        for (const items of groups) for (const item of items) stock.set(item.variantId, Number(item.available) || 0);
+        setFresh(previous => ({ ...previous, variants: (previous.variants || []).map(variant => stock.has(variant.id) ? { ...variant, available: stock.get(variant.id) } : variant) }));
+        setLive(true);
+      })
+      .catch(reason => { if (!controller.signal.aborted) { console.error('[store] availability unavailable', reason); setLive(false); } })
+      .finally(() => clearTimeout(timeout));
+    return () => { clearTimeout(timeout); controller.abort(); };
+  }, [product.id]);
   const variants = fresh.variants || [];
   const [variantId, setVariantId] = useState('');
   const [quantity, setQuantity] = useState(1);
@@ -51,7 +83,7 @@ export function ProductBuyBox({ product, live: initialLive }: { product: Product
     const s = String(size || '').trim().toUpperCase();
     const xl = /^(\d*)XL$/.exec(s);
     if (xl) return 100 + (xl[1] ? Number(xl[1]) : 1);
-    const letter: Record<string, number> = { 'XXS': 90, 'XS': 91, 'S': 92, 'M': 93, 'L': 94 };
+    const letter: Record<string, number> = { 'XXS': 90, 'XS': 91, 'S': 92, 'M': 93, 'L': 94, 'XXL': 102, 'XXXL': 103, 'XXXXL': 104 };
     if (s in letter) return letter[s];
     const n = Number(s);
     if (!Number.isNaN(n) && s !== '') return n;
@@ -78,7 +110,7 @@ export function ProductBuyBox({ product, live: initialLive }: { product: Product
   const shownPrice = selected?.priceMinor ?? fresh.priceMinor;
   const detailOff = discountPercent(shownPrice, fresh.compareAtMinor);
   return <>
-    <div className="detail-price"><b>{money(shownPrice)}</b>{detailOff > 0 && <del>{money(Number(fresh.compareAtMinor))}</del>}{detailOff > 0 && <span className={styles.detailBadge}>خصم {formatNumber(detailOff)}%</span>}</div>
+    <div className="detail-price"><b>{money(shownPrice)}</b>{detailOff > 0 && <><del>{moneyNumber(Number(fresh.compareAtMinor))}</del> {currencyLabelOf()}</>}{detailOff > 0 && <span className={styles.detailBadge}>خصم {formatNumber(detailOff)}%</span>}</div>
     {detailOff > 0 && <p className={styles.detailSave}>وفّر {money(savingMinor(shownPrice, fresh.compareAtMinor))} عن السعر قبل الخصم</p>}
     <p className="detail-description">{fresh.description || 'قطعة مختارة بعناية لتكون جزءًا من إطلالتك اليومية.'}</p>
     <div className="detail-option-head"><b>اللون</b><span>{currentColor}</span></div>
@@ -89,7 +121,7 @@ export function ProductBuyBox({ product, live: initialLive }: { product: Product
     <div className="detail-buy-row">
       <div className="detail-quantity"><button aria-label="تقليل الكمية" onClick={() => setQuantity(q => Math.max(1, q - 1))}><Minus size={15} /></button><b aria-live="polite">{quantity}</b><button aria-label="زيادة الكمية" onClick={() => setQuantity(q => Math.min(selected?.available ?? 10, q + 1))} disabled={selected?.available !== undefined && quantity >= selected.available}><Plus size={15} /></button></div>
       <button className="fashion-button dark" onClick={handleAdd} disabled={!selected || (live && (selected.available || 0) <= 0)}>أضف إلى الحقيبة <ArrowLeft size={16} /></button>
-      <button className={`detail-save ${saved ? 'active' : ''}`} onClick={() => toggleWishlist(fresh.id)} aria-label="المفضلة"><Heart fill={saved ? 'currentColor' : 'none'} /></button>
+      <button className={`detail-save ${saved ? 'active' : ''}`} onClick={() => toggleWishlist(fresh)} aria-label="المفضلة"><Heart fill={saved ? 'currentColor' : 'none'} /></button>
     </div>
     {notice && <div className="detail-notice">{notice}</div>}
   </>;

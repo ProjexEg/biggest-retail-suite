@@ -29,6 +29,21 @@ test('search text cannot break a PostgREST or() filter', () => {
   assert.equal(safeSearch(' a%,b(c)*d\\e '), 'a b c d e');
 });
 
+test('a pasted row is cut to a search term, not carried into the query', () => {
+  // A spreadsheet cell pasted into a search box arrives with tabs, a price and a note attached. The whole thing
+  // used to travel to the server on every keystroke pause.
+  const pasted = 'SKU-0001\tمنتج رقم 1\t1200.00\tملاحظة\t' + 'x'.repeat(200);
+  const term = safeSearch(pasted);
+  assert.ok(term.length <= 80, 'the term is cut at eighty characters');
+  assert.ok(term.startsWith('SKU-0001 منتج رقم 1'));
+});
+
+test('a wildcard or a quote in the typed term cannot widen or end the filter', () => {
+  assert.equal(safeSearch('هودي_قطن'), 'هودي قطن');
+  assert.equal(safeSearch('say "hi"'), 'say hi');
+  assert.equal(safeSearch("it's"), 'it s');
+});
+
 test('page window always includes first, last, current and neighbours', () => {
   assert.deepEqual(pageWindow(1, 5), [1, 2, 3, 4, 5]);
   assert.deepEqual(pageWindow(10, 100), [1, '…', 9, 10, 11, '…', 100]);

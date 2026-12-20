@@ -1,8 +1,11 @@
 'use client';
 
+import { useDismissable } from '@/lib/dismissable';
+import { withSessionRetry } from '@/lib/supabase-call';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Archive, Bell, Check, CheckCheck, RotateCcw } from 'lucide-react';
-import { fmt } from '@/lib/format';
+import { fmt, fmtDateTime } from '@/lib/format';
+import { friendlyDbError } from '@/lib/errors';
 
 type Item = {
   id: string; kind: string; severity: 'info' | 'warning' | 'critical'; title: string; body: string | null;
@@ -10,8 +13,10 @@ type Item = {
 };
 type Tab = 'all' | 'unread' | 'archived';
 
-const CHECK_ROLES = ['super_admin', 'admin', 'stock_keeper', 'branch'];
-const when = (v: string) => new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(v));
+// Every role that reads the bell: the online manager watches waiting orders, the stock keeper and the branch watch
+// stock and devices, and the office watches everything.
+const CHECK_ROLES = ['super_admin', 'admin', 'stock_keeper', 'branch', 'online_manager'];
+const when = (v: string) => fmtDateTime(v);
 
 export default function NotificationBell({ db, role, validModules, onNavigate }: {
   db: any; role: string; validModules: string[]; onNavigate: (moduleKey: string) => void;
@@ -23,11 +28,13 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
   const [shown, setShown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const box = useRef<HTMLDivElement>(null);
+  // The bell used its own outside-click and Escape handlers. It uses the shared one now, so every click-open surface in
+  // the console behaves the same way and the next menu cannot be written without it.
+  const box = useDismissable<HTMLDivElement>({ open, onClose: () => setOpen(false) });
 
   const refreshCount = useCallback(async () => {
     if (!db) return;
-    const { data, error: e } = await db.rpc('unread_notification_count');
+    const { data, error: e } = await withSessionRetry(db, () => db.rpc('unread_notification_count'));
     if (!e && typeof data === 'number') setUnread(data);
   }, [db]);
 
@@ -39,7 +46,7 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
     if (!db) return;
     setLoading(true); setError('');
     const { data, error: e } = await db.rpc('my_notifications', { p_limit: PAGE, p_offset: offset, p_unread_only: tab === 'unread', p_archived: tab === 'archived' });
-    if (e) setError(e.message);
+    if (e) setError(friendlyDbError(e.message));
     else {
       const page = (data || []) as typeof items;
       setItems((current) => offset === 0 ? page : [...current, ...page]);
@@ -74,22 +81,14 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
   }, [db, open, refreshCount, refreshList]);
 
   useEffect(() => { if (open) void refreshList(0); }, [open, tab, refreshList]);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', close); document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
-  }, [open]);
-
   async function markRead(ids: string[] | null) {
     const { error: e } = await db.rpc('mark_notifications_read', { p_ids: ids });
-    if (e) setError(e.message);
+    if (e) setError(friendlyDbError(e.message));
     await Promise.all([refreshCount(), refreshList(0)]);
   }
   async function archive(id: string, restore = false) {
     const { error: e } = await db.rpc('archive_notifications', { p_ids: [id], p_restore: restore });
-    if (e) setError(e.message);
+    if (e) setError(friendlyDbError(e.message));
     await Promise.all([refreshCount(), refreshList(0)]);
   }
   async function openItem(item: Item) {

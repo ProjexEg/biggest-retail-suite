@@ -12,11 +12,14 @@ import crypto from 'node:crypto';
 import * as clock from './clock.js';
 import { db } from './db.js';
 import { supabaseAnonKey, supabaseUrl, userAgent } from './config.js';
+import { workingBranchId } from './device.js';
 
 export type StaffIdentity = {
   userId: string; email: string; displayName: string | null; role: string; branchId: string | null; companyId: string | null;
   /** What this account may actually do, from the company's own role matrix — never a hardcoded role list. */
   permissions?: string[];
+  /** The company's trial switch: this session was let in although the account belongs to another branch. */
+  allowAnyAccount?: boolean;
 };
 
 export type StaffSession = {
@@ -54,11 +57,14 @@ export function rememberCredential(staff: StaffIdentity, password: string) {
   const salt = crypto.randomBytes(16).toString('hex');
   const iterations = 16384;
   const hash = hashPassword(password, salt, iterations);
-  db.prepare(`insert into staff_credentials(user_id,email,display_name,role,branch_id,password_hash,salt,iterations,verified_at)
-    values(?,?,?,?,?,?,?,?,?)
+  // The matrix travels with the credential: an offline sign-in has no other way to know what this person may do,
+  // and a session with no keys is a session that can do nothing.
+  db.prepare(`insert into staff_credentials(user_id,email,display_name,role,branch_id,password_hash,salt,iterations,verified_at,permissions)
+    values(?,?,?,?,?,?,?,?,?,?)
     on conflict(user_id) do update set email=excluded.email,display_name=excluded.display_name,role=excluded.role,
-      branch_id=excluded.branch_id,password_hash=excluded.password_hash,salt=excluded.salt,iterations=excluded.iterations,verified_at=excluded.verified_at`)
-    .run(staff.userId, staff.email.toLowerCase(), staff.displayName, staff.role, staff.branchId, hash, salt, iterations, new Date().toISOString());
+      branch_id=excluded.branch_id,password_hash=excluded.password_hash,salt=excluded.salt,iterations=excluded.iterations,
+      verified_at=excluded.verified_at,permissions=excluded.permissions`)
+    .run(staff.userId, staff.email.toLowerCase(), staff.displayName, staff.role, staff.branchId, hash, salt, iterations, new Date().toISOString(), JSON.stringify(staff.permissions || []));
 }
 
 export type CachedCredential = StaffIdentity & { credentialAgeDays?: number; credentialExpired?: boolean };
@@ -68,13 +74,36 @@ export function hasCachedCredential(email: string): boolean {
   return Boolean(db.prepare('select 1 from staff_credentials where email=?').get(email.toLowerCase()));
 }
 
+// An offline till checks the password against a hash it holds itself, with nobody in the middle to slow a guesser
+// down. Five wrong answers lock that email for a minute; the count is per account, not per machine, so one person
+// mistyping does not lock the shop out of the till.
+const LOGIN_LOCK_AFTER = 5;
+const LOGIN_LOCK_MS = 60_000;
+const attemptKey = (email: string) => `login_fail:${email.toLowerCase()}`;
+function attemptState(email: string): { count: number; until: number } {
+  const row = db.prepare('select value from meta where key=?').get(attemptKey(email)) as any;
+  try { const parsed = JSON.parse(row?.value || '{}'); return { count: Number(parsed.count || 0), until: Number(parsed.until || 0) }; } catch { return { count: 0, until: 0 }; }
+}
+function noteFailedAttempt(email: string) {
+  const state = attemptState(email);
+  const count = state.count + 1;
+  const until = count >= LOGIN_LOCK_AFTER ? Date.now() + LOGIN_LOCK_MS : 0;
+  db.prepare('insert into meta(key,value) values(?,?) on conflict(key) do update set value=excluded.value').run(attemptKey(email), JSON.stringify({ count: until ? 0 : count, until }));
+  if (until) console.warn('[staff-auth] too many wrong passwords for', email, '- locked for a minute');
+}
+function clearFailedAttempts(email: string) { db.prepare('delete from meta where key=?').run(attemptKey(email)); }
+
 export function verifyCachedCredential(email: string, password: string): CachedCredential | null {
   const row = db.prepare('select * from staff_credentials where email=?').get(email.toLowerCase()) as any;
   if (!row) return null;
+  if (attemptState(email).until > Date.now()) return null;
   const candidate = Buffer.from(hashPassword(password, row.salt, Number(row.iterations)), 'hex');
   const expected = Buffer.from(row.password_hash, 'hex');
-  if (candidate.length !== expected.length || !crypto.timingSafeEqual(candidate, expected)) return null;
-  const identity: StaffIdentity = { userId: row.user_id, email: row.email, displayName: row.display_name, role: row.role, branchId: row.branch_id, companyId: null };
+  if (candidate.length !== expected.length || !crypto.timingSafeEqual(candidate, expected)) { noteFailedAttempt(email); return null; }
+  clearFailedAttempts(email);
+  let permissions: string[] = [];
+  try { permissions = JSON.parse(row.permissions || '[]'); } catch { permissions = []; }
+  const identity: StaffIdentity = { userId: row.user_id, email: row.email, displayName: row.display_name, role: row.role, branchId: row.branch_id, companyId: null, permissions };
   const verifiedAt = Date.parse(row.verified_at || '');
   const ageDays = Number.isFinite(verifiedAt) ? (Date.now() - verifiedAt) / 86_400_000 : null;
   if (ageDays !== null && ageDays > offlineDays()) {
@@ -96,6 +125,11 @@ export function openSession(staff: StaffIdentity, tokens?: Tokens) {
   const token = crypto.randomBytes(32).toString('hex');
   const id = crypto.randomUUID();
   const now = clock.now();
+  // A row per sign-in, each carrying the account's access and refresh token. Nothing ever deleted them, so a till that
+  // had been running for months held every session it had ever opened - with the tokens - in its own database file.
+  // Revoked and expired rows go, and each account keeps its two newest.
+  db.prepare("delete from staff_sessions where revoked_at is not null or expires_at <= ?").run(new Date(now.getTime() - 86_400_000).toISOString());
+  db.prepare(`delete from staff_sessions where user_id=? and id not in (select id from staff_sessions where user_id=? order by created_at desc limit 2)`).run(staff.userId, staff.userId);
   db.prepare(`insert into staff_sessions(id,user_id,email,display_name,role,branch_id,company_id,permissions,token_hash,access_token,refresh_token,access_expires_at,created_at,expires_at,offline_until,revoked_at)
     values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,null)`)
     .run(id, staff.userId, staff.email, staff.displayName, staff.role, staff.branchId, staff.companyId, JSON.stringify(staff.permissions || []),
@@ -182,6 +216,44 @@ async function loadPermissions(accessToken: string, userId: string, profile: any
   return [...keys];
 }
 
+/**
+ * May this account open the till?
+ *
+ * The device belongs to one branch, and an account from another branch is turned away. A company that is trying the
+ * program turns that rule off for a while ("any active account"), and any active account in its own company may look
+ * around. An inactive account is refused either way - the switch is about which branch, never about who is still hired.
+ */
+export function signInAllowed(input: { active?: boolean | null; profileBranch?: string | null; deviceBranch?: string | null; allowAny?: boolean }): { ok: true } | { ok: false; error: 'ACCOUNT_INACTIVE' | 'WRONG_BRANCH' | 'BRANCH_NOT_SET' } {
+  if (input.active === false) return { ok: false, error: 'ACCOUNT_INACTIVE' };
+  if (input.allowAny) return { ok: true };
+  const deviceBranch = String(input.deviceBranch || '');
+  const profileBranch = String(input.profileBranch || '');
+  // A PC with no branch of its own is not a licence for every branch: it used to accept an account from any branch at
+  // all, so a machine that was never set up could trade as anyone. It says so and waits to be set up.
+  if (!deviceBranch && profileBranch) return { ok: false, error: 'BRANCH_NOT_SET' };
+  if (deviceBranch && profileBranch && profileBranch !== deviceBranch) return { ok: false, error: 'WRONG_BRANCH' };
+  return { ok: true };
+}
+
+/**
+ * The company's switch, read with the account's own token the same way the profile is. Anything other than a clear
+ * "true" counts as closed: a switch nobody could read must never be the reason every account walks into the till.
+ */
+async function readAllowAnyAccount(accessToken: string, companyId: string | null | undefined): Promise<boolean> {
+  if (!companyId) return false;
+  try {
+    const response = await fetch(`${supabaseUrl()}/rest/v1/branch_program_settings?select=allow_any_account&company_id=eq.${encodeURIComponent(String(companyId))}`, {
+      headers: { apikey: supabaseAnonKey(), Authorization: `Bearer ${accessToken}`, 'user-agent': userAgent() },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return false;
+    const rows = await response.json().catch(() => []);
+    return Array.isArray(rows) && rows[0]?.allow_any_account === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Check the password with Supabase the way the website does, then read the person's profile. */
 export async function verifyOnline(email: string, password: string): Promise<{ staff?: StaffIdentity; tokens?: Tokens; error?: string; offline?: boolean }> {
   if (!supabaseUrl() || !supabaseAnonKey()) return { offline: true };
@@ -204,16 +276,20 @@ export async function verifyOnline(email: string, password: string): Promise<{ s
     const rows = await profileResponse.json() as any[];
     const profile = rows?.[0];
     if (!profile) return { error: 'NO_PROFILE' };
-    if (profile.active === false) return { error: 'ACCOUNT_INACTIVE' };
-    const deviceBranch = process.env.BRANCH_ID || '';
-    if (deviceBranch && profile.branch_id && profile.branch_id !== deviceBranch) return { error: 'WRONG_BRANCH' };
+    const allowAny = await readAllowAnyAccount(session.access_token, profile.company_id);
+    // The branch this PC works from, resolved the way the rest of the app resolves it. Reading BRANCH_ID alone made a
+    // till that was set up company-wide refuse every branch account with BRANCH_NOT_SET - the machine had a branch
+    // (its context names one, and the sync registers under it), but this check could not see it, so the shop could
+    // not be signed into at all.
+    const verdict = signInAllowed({ active: profile.active, profileBranch: profile.branch_id, deviceBranch: workingBranchId(null) || '', allowAny });
+    if (!verdict.ok) return { error: verdict.error };
     // No hardcoded role names: a company-wide account is allowed, a branch account must match this PC.
     // What it may do is decided by the company's permission matrix, read below.
     const permissions = await loadPermissions(session.access_token, session.user.id, profile);
     return {
       staff: {
         userId: session.user.id, email: email.toLowerCase(), displayName: profile.full_name || null,
-        role: String(profile.role), branchId: profile.branch_id || null, companyId: profile.company_id || null, permissions,
+        role: String(profile.role), branchId: profile.branch_id || null, companyId: profile.company_id || null, permissions, allowAnyAccount: allowAny,
       },
       tokens: {
         accessToken: session.access_token,

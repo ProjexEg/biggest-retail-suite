@@ -7,13 +7,13 @@
 import { Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Download, RefreshCw, Search, X } from 'lucide-react';
 import { cairoNextDay, cairoStartOfDay, csvCell, pageWindow, safeSearch } from '../lib/table-utils';
-import { buildXlsx, type Cell } from '../lib/xlsx';
+import { buildXlsx, exportCell, type Cell } from '../lib/xlsx';
 import { friendlyDbError } from '../lib/errors';
 import { fmt } from '@/lib/format';
 import { parseDay, toDisplay } from '@/lib/dates';
 
 
-function DateFilterInput({ label, value, onChange }: { label: string; value: string; onChange: (iso: string) => void }) {
+export function DateFilterInput({ label, value, onChange }: { label: string; value: string; onChange: (iso: string) => void }) {
   const [text, setText] = useState(value ? toDisplay(value) : '');
   const [bad, setBad] = useState(false);
   useEffect(() => { setText(value ? toDisplay(value) : ''); setBad(false); }, [value]);
@@ -25,7 +25,7 @@ function DateFilterInput({ label, value, onChange }: { label: string; value: str
     setBad(false); onChange(iso);
   };
   return <>
-    <input type="text" inputMode="numeric" dir="ltr" placeholder="dd/mm/yyyy" aria-label={label}
+    <input type="text" inputMode="numeric" dir="ltr" placeholder="يوم/شهر/سنة" aria-label={label}
       value={text} aria-invalid={bad || undefined}
       onChange={(e) => { setText(e.target.value); if (bad) setBad(false); }}
       onBlur={() => commit(text)}
@@ -44,6 +44,8 @@ export type Col<T = any> = {
   exportValue?: (row: T) => string | number | null | undefined;
   /** shown in the CSV but not as a column, for facts that moved into the row expander */
   exportOnly?: boolean;
+  /** keep the cell on one line (dates, amounts) instead of letting the column squeeze it */
+  nowrap?: boolean;
 };
 
 export type FilterDef = {
@@ -82,6 +84,9 @@ type Props<T> = {
   onRowClick?: (row: T) => void;
   refreshKey?: number;
   emptyTitle?: string;
+  /** False while the filters this table depends on are still loading. The table then shows «جارٍ التحميل…» and asks
+   * nothing, instead of running a query whose scope is not known yet and rendering its empty answer as «لا توجد أرصدة». */
+  ready?: boolean;
   emptyHint?: string;
   exportName?: string;
   canExport?: boolean;
@@ -109,11 +114,18 @@ const queryStore: { recent: Map<string, { at: number; rows: any[]; total: number
   ((globalThis as any).__biggestQueryStore ||= { recent: new Map(), inFlight: new Map() });
 const recentResults = queryStore.recent;
 const inFlight = queryStore.inFlight;
+/** Remember one answer for the few seconds it is useful, and drop the ones that have aged out: the map otherwise kept
+ *  every query the console ever ran for the life of the tab, rows and all. */
+const rememberResult = (key: string, value: { at: number; rows: any[]; total: number }) => {
+  const now = Date.now();
+  for (const [stale, entry] of recentResults) if (now - entry.at > RECENT_MS) recentResults.delete(stale);
+  recentResults.set(key, value);
+};
 
 export default function ServerTable<T extends Record<string, any>>(props: Props<T>) {
   const {
     db, table, select, columns, base = [], filters = [], searchColumns = [], searchRelation, resolveSearchIds, searchIdColumn, searchPlaceholder = 'بحث…', defaultSort,
-    pageSizes = [10, 25, 50, 100], rowKey, onRowClick, refreshKey = 0, emptyTitle = 'لا توجد سجلات مطابقة',
+    pageSizes = [10, 25, 50, 100], rowKey, onRowClick, refreshKey = 0, emptyTitle = 'لا توجد سجلات مطابقة', ready = true,
     emptyHint = 'غيّر البحث أو الفلاتر، أو أضف أول سجل.', exportName = 'export', canExport = false, bulkActions = [], toolbar, rowClassName, tieBreakers = ['id'], detail,
   } = props;
 
@@ -204,8 +216,17 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
   // table, filters, sort and page), which showed up as every list in the console costing two round trips instead of one.
   const lastQuery = useRef('');
   useEffect(() => {
-    if (!db) { setLoading(false); return; }
-    const queryKey = [table, select, baseKey, JSON.stringify(values), debounced, JSON.stringify(sort), page, pageSize, reload, refreshKey].join('|');
+    // No client yet is not "no rows": the console builds its client a moment after mount, and saying «لا توجد أرصدة»
+    // in that gap is the same lie as asking a question whose scope is not known. Keep saying it is loading.
+    if (!db) { setLoading(true); return; }
+    // The scope of the query is not known yet: wait, and keep saying so. Running it here is what made a stock keeper's
+    // screen announce «لا توجد أرصدة» for six seconds and then fill in.
+    if (!ready) { setLoading(true); return; }
+    // The resolved ids belong in the key: a search that resolves to variant ids first answers after the table has already
+    // asked its question, and without them here the answer was thrown away as a duplicate query - so typing a SKU alone
+    // showed an empty table until some other field changed and made the key different.
+    const resolvedKey = resolved ? `${resolved.term}:${resolved.ids.length}` : '';
+    const queryKey = [table, select, baseKey, JSON.stringify(values), debounced, JSON.stringify(sort), page, pageSize, reload, refreshKey, resolvedKey].join('|');
     if (lastQuery.current === queryKey) return;
     lastQuery.current = queryKey;
     const id = ++requestId.current;
@@ -233,7 +254,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         // the page no longer exists (e.g. its last row was deleted): go back to the last valid page and let that request render
         const pageCount = Math.max(1, Math.ceil(out.total / pageSize));
         if (page > pageCount) { setTotal(out.total); setPage(pageCount); return; }
-        recentResults.set(queryKey, { at: Date.now(), rows: out.rows, total: out.total });
+        rememberResult(queryKey, { at: Date.now(), rows: out.rows, total: out.total });
         setRows(out.rows as T[]); setTotal(out.total);
       } catch (e: any) {
         if (id !== requestId.current) return;
@@ -242,7 +263,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         if (id === requestId.current) setLoading(false);
       }
     })();
-  }, [db, build, page, pageSize, refreshKey, reload]);
+  }, [db, build, page, pageSize, refreshKey, reload, ready]);
 
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const keyOf = useCallback((row: T) => (rowKey ? rowKey(row) : String(row.id)), [rowKey]);
@@ -287,16 +308,6 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
     setExporting(true); setWarning('');
     try {
       const exportable = columns.filter((c) => c.exportValue);
-      const toCell = (value: unknown): Cell => {
-        if (value === null || value === undefined) return '';
-        if (value instanceof Date) return value;
-        if (typeof value === 'number') return value;
-        const text = String(value);
-        const bare = text.replace(/,/g, '').trim();
-        if (/^-?\d+(\.\d+)?$/.test(bare)) return Number(bare);
-        if (/^\d{4}-\d{2}-\d{2}/.test(text)) { const d = new Date(text); if (!Number.isNaN(d.getTime())) return d; }
-        return text;
-      };
       const out: Cell[][] = [];
       const chunk = 1000; const ceiling = 500_000;
       for (let from = 0; ; from += chunk) {
@@ -304,7 +315,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         const res: any = await build(false).range(from, from + chunk - 1);
         if (res.error) throw new Error(res.error.message);
         const batch: T[] = res.data || [];
-        for (const row of batch) out.push(exportable.map((c) => toCell(c.exportValue!(row))));
+        for (const row of batch) out.push(exportable.map((c) => exportCell(c.exportValue!(row))));
         if (batch.length < chunk) break;
       }
       const blob = buildXlsx(exportable.map((c) => c.header), out, exportName);
@@ -355,6 +366,12 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         {activeFilters && <button type="button" className="secondary-action srv-reset" onClick={() => { setValues({}); setSearch(''); }}>إعادة ضبط الفلاتر</button>}
         <span className="srv-spacer" />
         {toolbar}
+      </div>
+
+      {/* Refresh and the exports act on the table, not on the filters, so they sit on the table's own bar. In the
+          filter row they read as two more filters, which is what the sweep flagged on the invoices screen. */}
+      <div className="srv-table-head">
+        <span className="srv-spacer" />
         <button type="button" className="secondary-action" onClick={() => setReload((n) => n + 1)} disabled={loading} aria-label="تحديث"><RefreshCw size={14} /></button>
         {canExport && <><button type="button" className="secondary-action" onClick={exportXlsx} disabled={exporting || total === 0}><Download size={14} /> {exporting ? 'جارٍ التصدير…' : 'تصدير Excel'}</button><button type="button" className="secondary-action" onClick={exportCsv} disabled={exporting || total === 0}><Download size={14} /> تصدير CSV</button></>}
       </div>
@@ -374,8 +391,8 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
           <thead><tr>
             {detail && <th className="srv-expand" aria-label="تفاصيل" />}
             {bulkActions.length > 0 && <th className="srv-check"><input type="checkbox" checked={allOnPage} onChange={toggleAll} aria-label="تحديد الكل" /></th>}
-            {shown.map((c) => (
-              <th key={c.key} aria-sort={c.sort && sort.column === c.sort ? (sort.asc ? 'ascending' : 'descending') : undefined}>
+            {shown.map((c, ci) => (
+              <th key={c.key} className={ci >= 5 ? 'col-secondary' : undefined} style={c.nowrap ? { whiteSpace: 'nowrap' } : undefined} aria-sort={c.sort && sort.column === c.sort ? (sort.asc ? 'ascending' : 'descending') : undefined}>
                 {c.sort ? <button type="button" className="srv-sort" onClick={() => setSort((s) => ({ column: c.sort!, asc: s.column === c.sort ? !s.asc : true }))}>{c.header}{sort.column === c.sort ? (sort.asc ? ' ▲' : ' ▼') : ''}</button> : c.header}
               </th>
             ))}
@@ -386,10 +403,12 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
               const open = openDetail === rowId;
               return (
                 <Fragment key={rowId}>
-                  <tr className={`${onRowClick ? 'srv-clickable' : ''} ${rowClassName?.(row) || ''}`} onClick={onRowClick ? () => onRowClick(row) : undefined}>
+                  <tr className={`${onRowClick ? 'srv-clickable' : ''} ${rowClassName?.(row) || ''}`} onClick={onRowClick ? () => onRowClick(row) : undefined}
+                    tabIndex={onRowClick ? 0 : undefined} role={onRowClick ? 'button' : undefined}
+                    onKeyDown={onRowClick ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onRowClick(row); } } : undefined}>
                     {detail && <td className="srv-expand"><button type="button" className={open ? 'open' : ''} aria-expanded={open} aria-label={open ? 'إخفاء التفاصيل' : 'عرض التفاصيل'} onClick={(e) => { e.stopPropagation(); setOpenDetail(open ? null : rowId); }}><ChevronDown size={14} /></button></td>}
                     {bulkActions.length > 0 && <td className="srv-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={!!selected[rowId]} onChange={() => toggleOne(row)} aria-label="تحديد السجل" /></td>}
-                    {shown.map((c) => <td key={c.key} data-label={c.header}>{c.render(row)}</td>)}
+                    {shown.map((c, ci) => <td key={c.key} className={ci >= 5 ? 'col-secondary' : undefined} data-label={c.header} style={c.nowrap ? { whiteSpace: 'nowrap' } : undefined}>{c.render(row)}</td>)}
                   </tr>
                   {detail && open && <tr className="srv-detail"><td className="srv-detail-cell" colSpan={shown.length + (bulkActions.length > 0 ? 1 : 0) + 1}>{detail(row)}</td></tr>}
                 </Fragment>
@@ -398,11 +417,12 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
           </tbody>
         </table>
         {!loading && !error && rows.length === 0 && <div className="empty-row"><b>{emptyTitle}</b><small>{emptyHint}</small></div>}
+        {!loading && error && rows.length === 0 && <div className="empty-row" role="alert"><b>تعذر تحميل البيانات</b><small>{error}</small></div>}
         {loading && rows.length === 0 && <div className="loading-line"><span />{slowLoad ? 'الاستعلام بياخد وقت أطول من المعتاد… الصفحة شغالة، استنى شوية.' : 'جارٍ التحميل…'}</div>}
       </div>
 
-      <div className="srv-pager">
-        <small>{loading && total === 0 ? 'جارٍ التحميل…' : total === 0 ? 'لا توجد سجلات' : `عرض ${fmt(from)}–${fmt(to)} من ${fmt(total)} · صفحة ${fmt(page)} من ${fmt(pages)}`}</small>
+      {total > 0 && <div className="srv-pager">
+        <small>{`عرض ${fmt(from)}–${fmt(to)} من ${fmt(total)} · صفحة ${fmt(page)} من ${fmt(pages)}`}</small>
         <div className="srv-pages">
           <button type="button" className="table-action" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)} aria-label="السابق"><ChevronRight size={14} /> السابق</button>
           {pageWindow(page, pages).map((p, i) => p === '…' ? <span key={`g${i}`} className="srv-gap">…</span> : (
@@ -413,7 +433,7 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
         <label className="srv-size"><span>في الصفحة</span>
           <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>{pageSizes.map((s) => <option key={s} value={s}>{s}</option>)}</select>
         </label>
-      </div>
+      </div>}
     </div>
   );
 }

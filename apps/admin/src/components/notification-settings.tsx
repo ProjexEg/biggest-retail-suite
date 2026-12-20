@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Bell, BellOff } from 'lucide-react';
 import { Panel } from './dashboard-panels';
+import { readBack, UNCONFIRMED } from '@/lib/read-back';
 
 type CatalogRow = {
   kind: string;
@@ -32,16 +33,21 @@ export default function NotificationSettings({ db }: { db: any }) {
     setError('');
     setRows((current) => (current || []).map((item) => (item.kind === row.kind ? { ...item, enabled: next } : item)));
     const { error: saveError } = await db.rpc('set_notification_setting', { p_kind: row.kind, p_enabled: next });
-    if (saveError) { setError(saveError.message); await load(); }
+    if (saveError) { setError(saveError.message); await load(); setBusy(null); return; }
+    // The switch is drawn from the stored flag, not from the click: it used to stay flipped on screen while the row
+    // still held the old answer, so the next notification arrived exactly as before.
+    const { row: saved, error: readError } = await readBack(db, 'notification_settings', { event_kind: row.kind }, 'event_kind,enabled');
+    if (readError) setError(UNCONFIRMED);
+    else if (!saved) setError('الإعداد مش محفوظ: مفيش صف للإشعار ده. أعد المحاولة بعد تحديث الصفحة.');
+    else if (saved.enabled !== next) { setError(`الإعداد ما اتغيّرش: الصف لسه بيقول ${saved.enabled ? 'مفعّل' : 'مقفول'}. حدّث الصفحة وتحقق.`); await load(); }
     setBusy(null);
   };
 
-  const groups: { name: string; items: CatalogRow[] }[] = [];
-  for (const row of rows || []) {
-    const last = groups[groups.length - 1];
-    if (last && last.name === row.group_ar) last.items.push(row);
-    else groups.push({ name: row.group_ar, items: [row] });
-  }
+  // Collected by name: the catalogue does not promise that a group's rows arrive next to each other, and the old
+  // neighbour check split one group into several panels whenever they did not.
+  const byGroup = new Map<string, CatalogRow[]>();
+  for (const row of rows || []) byGroup.set(row.group_ar, [...(byGroup.get(row.group_ar) || []), row]);
+  const groups: { name: string; items: CatalogRow[] }[] = [...byGroup].map(([name, items]) => ({ name, items }));
 
   const offCount = (rows || []).filter((row) => !row.enabled).length;
 
@@ -70,9 +76,11 @@ export default function NotificationSettings({ db }: { db: any }) {
                 </span>
                 <button
                   type="button"
+                  role="switch"
                   className={`notif-switch${row.enabled ? ' on' : ''}`}
+                  aria-checked={row.enabled}
                   aria-pressed={row.enabled}
-                  aria-label={row.label_ar}
+                  aria-label={`إشعار: ${row.label_ar}`}
                   disabled={busy === row.kind}
                   onClick={() => toggle(row)}
                 >

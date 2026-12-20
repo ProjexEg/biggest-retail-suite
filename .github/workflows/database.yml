@@ -1,0 +1,57 @@
+name: Database
+
+# Runs every migration, then the SQL test suite and the demo seed, against a throw-away PostgreSQL.
+# Nothing here touches Supabase: scripts/test-db.mjs creates and drops its own database.
+#
+# The migrations schedule jobs with pg_cron (0162, 0204, 0211, 0219) and Supabase has the extension, but the plain
+# PostgreSQL image this job runs does not, so the job installs the stand-in from .github/pg-cron-stub first.
+
+on:
+  push:
+    branches: [release-dec18, main]
+  pull_request:
+    branches: [release-dec18, main]
+  workflow_dispatch:
+
+jobs:
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the pg_cron stand-in
+        run: |
+          set -euo pipefail
+          id=$(docker ps --filter "ancestor=postgres:17" --format '{{.ID}}' | head -1)
+          if [ -z "$id" ]; then echo "the postgres service container is not running"; exit 1; fi
+          dir=$(docker exec "$id" bash -c 'ls -d /usr/share/postgresql/*/extension | head -1')
+          docker cp .github/pg-cron-stub/pg_cron.control "$id:$dir/pg_cron.control"
+          docker cp .github/pg-cron-stub/pg_cron--1.0.sql "$id:$dir/pg_cron--1.0.sql"
+          psql -X -tA -d postgres -c "select 1 from pg_available_extensions where name = 'pg_cron'" | grep -qx 1
+          echo "pg_cron is available to the server"
+
+      - name: Migrations, tests and the demo seed
+        run: node scripts/test-db.mjs

@@ -1,6 +1,10 @@
 'use client';
 
+import { workerFetch } from '@/lib/authed-fetch';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { TablePager, usePager } from './table-pager';
+import { fmtDateTime } from '@/lib/format';
+import { readBack, UNCONFIRMED } from '@/lib/read-back';
 
 /**
  * Account sign-in management: the email and the password of an account, and the custom role attached to it.
@@ -10,9 +14,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
  */
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787';
+// The roles an account can hold today. Retired labels (accountant, cashier, branch_manager) are not offered or named:
+// an account that still carries one shows its stored value, which is a data problem to fix, not a role to describe.
 const ROLE_LABEL: Record<string, string> = {
   super_admin: 'سوبر أدمن', admin: 'مدير نظام', branch: 'فرع', stock_keeper: 'مسؤول مخزون',
-  accountant: 'محاسب', cashier: 'كاشير', online_manager: 'مسؤول أونلاين', server_operator: 'مسؤول السيرفر',
+  online_manager: 'مسؤول أونلاين', server_operator: 'مسؤول السيرفر المحلي',
 };
 const ERRORS: Record<string, string> = {
   SUPER_ADMIN_REQUIRED: 'هذا الحساب لا يعدّله إلا السوبر أدمن.',
@@ -27,9 +33,12 @@ const ERRORS: Record<string, string> = {
   AUTH_REQUIRED: 'انتهت جلسة الدخول. سجّل الدخول من جديد.',
   INVALID_SESSION: 'انتهت جلسة الدخول. سجّل الدخول من جديد.',
   NOTHING_TO_CHANGE: 'لم يتم إدخال بريد أو كلمة مرور جديدة.',
+  CANNOT_DELETE_SELF: 'لا يمكنك حذف حسابك أنت. اطلب من مدير آخر حذفه.',
+  LOGIN_DELETE_FAILED: 'تعذر حذف بيانات الدخول، فالحساب ما زال يقدر يسجّل. أعد المحاولة.',
+  PROFILE_DELETE_FAILED: 'اتشال الدخول، لكن سجل الموظف مااتحذفش. أوقف الحساب من شاشة الموظفين.',
 };
 const explain = (code: string | undefined, fallback: string) => (code && ERRORS[code]) || fallback;
-const when = (v: string | null) => (v ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(v)) : '—');
+const when = (v: string | null) => fmtDateTime(v);
 
 type Props = { db: any; profile: { id: string; company_id: string; role: string }; notify: (m: string) => void };
 
@@ -45,16 +54,11 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
   const [customRole, setCustomRole] = useState<string>('');
   useEffect(() => { setCustomRole(selected?.customRoleId || ''); }, [selected]);
 
-  const token = useCallback(async () => {
-    const { data } = await db.auth.getSession();
-    return data.session?.access_token || '';
-  }, [db]);
-
   const load = useCallback(async () => {
     setErr('');
     let response: Response;
     try {
-      response = await fetch(`${API}/v1/admin/staff/accounts`, { signal: AbortSignal.timeout(20_000), headers: { Authorization: `Bearer ${await token()}` } });
+      response = await workerFetch(db, `${API}/v1/admin/staff/accounts`, { signal: AbortSignal.timeout(20_000) });
     } catch {
       setErr('تعذر الوصول إلى خدمة الحسابات. تحقق من الاتصال ثم أعد المحاولة.');
       return;
@@ -68,7 +72,7 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
     ]);
     setRoles(roleRes.data || []);
     setBranches(branchRes.data || []);
-  }, [db, profile.company_id, token]);
+  }, [db, profile.company_id]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -79,14 +83,23 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
   async function post(payload: Record<string, unknown>, okMessage: string) {
     setBusy(true); setErr('');
     try {
-      const response = await fetch(`${API}/v1/admin/staff/credentials`, {
+      const response = await workerFetch(db, `${API}/v1/admin/staff/credentials`, {
         method: 'POST',
         signal: AbortSignal.timeout(20_000),
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) { setErr(explain(String(body.error || ''), body.message || 'تعذر تنفيذ التغيير.')); return false; }
+      if (!response.ok) {
+        // The toast used to blame the data for every failure, including a 401 from the worker, which is why a session
+        // problem read as "check the form". The status decides the message now.
+        const code = String(body.error || '');
+        if (response.status === 401) { setErr('انتهت جلسة الدخول ولم يتم حفظ التغيير. سجّل الدخول من جديد ثم أعد المحاولة.'); return false; }
+        if (response.status === 403) { setErr('حسابك لا يملك صلاحية تعديل بيانات الدخول. اطلب من مدير النظام منحك الصلاحية.'); return false; }
+        if (response.status >= 500) { setErr(`تعذر حفظ التغيير بسبب خطأ في الخادم (${response.status}${code ? ` · ${code}` : ''}). لم يُحفظ أي تغيير — أعد المحاولة، ولو تكرر أبلغ مدير النظام.`); return false; }
+        setErr(explain(code, body.message || 'تعذر تنفيذ التغيير.'));
+        return false;
+      }
       notify(body.passwordChanged && body.sessionsRevoked ? `${okMessage} — وتم إنهاء جلسات الحساب المفتوحة (${body.sessionsRevoked}).` : okMessage);
       setForm({ email: '', confirmEmail: '', password: '', currentPassword: '' });
       await load();
@@ -100,24 +113,52 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
     try {
       const { error } = await db.rpc('assign_custom_role', { p_user: selected.id, p_role: customRole || null });
       if (error) { setErr(explain(String(error.message || ''), 'تعذر تعيين الدور المخصص.')); return; }
+      // The link is the row on the profile: the screen says the role changed only once the account carries it.
+      const { row: linked, error: linkRead } = await readBack(db, 'profiles', { id: selected.id }, 'id,custom_role_id');
+      if (linkRead) { setErr(UNCONFIRMED); return; }
+      if (String(linked?.custom_role_id || '') !== String(customRole || '')) {
+        setErr(customRole ? 'الدور المخصص ما اتربطش بالحساب. حدّث الصفحة وتحقق قبل إعادة المحاولة.' : 'الدور المخصص لسه مربوط بالحساب. حدّث الصفحة وتحقق قبل إعادة المحاولة.');
+        return;
+      }
       notify(customRole ? 'تم تعيين الدور المخصص' : 'تم إزالة الدور المخصص');
       setSelected({ ...selected, customRoleId: customRole || null });
       await load();
     } finally { setBusy(false); }
   }
 
+  // Removing an account is the only way back from a mistake, so it says what it removes before it removes it, and it
+  // never offers itself for your own account.
+  async function removeAccount() {
+    if (!selected) return;
+    const ok = window.confirm(`حذف حساب «${selected.fullName}» نهائيًا؟\n\nهيتشال الدخول والصلاحيات، ومابقاش يقدر يسجّل دخول. الفواتير والحركات اللي عملها بتفضل في السجلات. العملية مالهاش رجوع.`);
+    if (!ok) return;
+    setBusy(true); setErr('');
+    try {
+      const response = await workerFetch(db, `${API}/v1/admin/staff/${selected.id}`, { method: 'DELETE', signal: AbortSignal.timeout(20_000) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) { setErr(explain(String(body.error || ''), body.message || 'تعذر حذف الحساب.')); return; }
+      notify('تم حذف الحساب.');
+      setSelected(null);
+      await load();
+    } catch {
+      setErr('تعذر الوصول إلى خدمة الحسابات. تحقق من الاتصال ثم أعد المحاولة.');
+    } finally { setBusy(false); }
+  }
+
   const isSelf = selected?.id === profile.id;
+  // The accounts table pages like every other list in the console.
+  const pager = usePager(filtered);
 
   return <>
     <section className="data-panel">
       <div className="panel-heading"><div><b>حسابات الدخول (البريد وكلمة المرور)</b><small>البريد وكلمة المرور يُداران من نظام الدخول مباشرة. تغيير كلمة المرور ينهي كل جلسات ذلك الحساب. لا يُعرض أي كلمة مرور هنا أبدًا.</small></div></div>
-      {err && <div className="notice error" role="alert">{err}</div>}
+      {err && !selected && <div className="notice error" role="alert">{err}</div>}
       <label className="table-search" style={{ display: 'inline-flex', gap: 8, marginBottom: 12 }}>
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث بالاسم أو البريد…" />
       </label>
       <div className="table-scroll"><table className="pro-table">
         <thead><tr><th>الاسم</th><th>البريد</th><th>الدور</th><th>الفرع</th><th>دور مخصص</th><th>الحالة</th><th>آخر دخول</th><th /></tr></thead>
-        <tbody>{filtered.length ? filtered.map((r) => <tr key={r.id}>
+        <tbody>{filtered.length ? pager.slice.map((r) => <tr key={r.id}>
           <td>{r.fullName}</td>
           <td><span dir="ltr">{r.email || '—'}</span></td>
           <td>{ROLE_LABEL[r.role] || r.role}</td>
@@ -128,13 +169,14 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
           <td><button className="secondary-action" onClick={() => { setSelected(r); setErr(''); }}>إدارة الدخول</button></td>
         </tr>) : <tr><td colSpan={8}>لا توجد حسابات.</td></tr>}</tbody>
       </table></div>
+      {filtered.length > 0 && <TablePager pager={pager} label="حساب"/>}
     </section>
 
     {selected && <section className="data-panel">
       <div className="panel-heading"><div><b>إدارة دخول: {selected.fullName}</b><small>{ROLE_LABEL[selected.role] || selected.role} · {selected.email || 'بلا بريد'} {isSelf ? '· هذا حسابك، ويلزم إدخال كلمة المرور الحالية' : ''}</small></div>
         <button className="secondary-action" onClick={() => setSelected(null)}>إغلاق</button></div>
       {err && <div className="notice error" role="alert">{err}</div>}
-      <form className="form-grid" style={{ display: 'grid', gap: 12 }} onSubmit={(event) => event.preventDefault()}>
+      <form className="form-grid stack-12" onSubmit={(event) => event.preventDefault()}>
         <input type="text" name="username" autoComplete="username" value={selected.email || ''} readOnly hidden />
         <label className="form-field"><span>البريد الإلكتروني الجديد</span><input dir="ltr" type="email" autoComplete="username" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={selected.email || 'name@company.com'} /></label>
         {isSelf && <label className="form-field"><span>اكتب البريد الجديد مرة أخرى</span><input dir="ltr" type="email" autoComplete="username" value={form.confirmEmail} onChange={(e) => setForm({ ...form, confirmEmail: e.target.value })} /></label>}
@@ -152,6 +194,10 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
         </label>
         <div><button type="button" className="secondary-action" disabled={busy || isSelf} onClick={() => void saveCustomRole()}>حفظ الدور المخصص</button>
           {isSelf && <small className="form-hint" style={{ marginInlineStart: 8 }}>لا يمكنك تعديل دورك المخصص بنفسك.</small>}</div>
+        <div className="danger-zone">
+          <div><b>حذف الحساب</b><small>يشيل الدخول والصلاحيات نهائيًا. الحركات والفواتير اللي عملها بتفضل زي ما هي.</small></div>
+          <button type="button" className="danger-action" disabled={busy || isSelf} onClick={() => void removeAccount()}>حذف الحساب</button>
+        </div>
       </form>
     </section>}
   </>;

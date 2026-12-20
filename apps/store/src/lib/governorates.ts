@@ -15,7 +15,7 @@ export function normalizeGovernorate(value: string): string {
   if (direct) return direct;
   const aliases: Record<string, EgyptGovernorate> = {
     cairo: 'القاهرة', giza: 'الجيزة', alexandria: 'الإسكندرية', dakahlia: 'الدقهلية', 'red sea': 'البحر الأحمر',
-    behira: 'البحيرة', beheira: 'البحيرة', fayoum: 'الفيوم', fayoum_: 'الفيوم', gharbia: 'الغربية', ismailia: 'الإسماعيلية',
+    behira: 'البحيرة', beheira: 'البحيرة', fayoum: 'الفيوم', gharbia: 'الغربية', ismailia: 'الإسماعيلية',
     menoufia: 'المنوفية', minya: 'المنيا', qaliubiya: 'القليوبية', 'new valley': 'الوادي الجديد', suez: 'السويس',
     aswan: 'أسوان', assiut: 'أسيوط', 'beni suef': 'بني سويف', 'port said': 'بورسعيد', damietta: 'دمياط', sharqia: 'الشرقية',
     'south sinai': 'جنوب سيناء', 'kafr el-sheikh': 'كفر الشيخ', matrouh: 'مطروح', luxor: 'الأقصر', qena: 'قنا',

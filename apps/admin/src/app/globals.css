@@ -15,7 +15,7 @@
 .secondary-action{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border:1px solid var(--line,#dce2df);border-radius:12px;background:#fff;color:#174b3d;font:inherit;font-weight:700;cursor:pointer;transition:background .2s,border-color .2s,transform .2s}
 .secondary-action:hover{background:#f2f7f4;border-color:#b7c9c0;transform:translateY(-1px)}
 .template-summary{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding:20px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(135deg,#f8faf7,#fff);margin-bottom:18px}.template-summary h3{font-size:19px;margin:8px 0 5px;color:var(--ink)}.template-summary p{font-size:12px;color:var(--muted);margin:0;line-height:1.8}.template-part{display:grid;grid-template-columns:110px 1fr 1fr;gap:12px;align-items:end;padding:13px 0;border-bottom:1px solid var(--line)}.template-part>b{padding-bottom:12px;font-size:13px}@media(max-width:600px){.template-summary{flex-direction:column}.template-part{grid-template-columns:1fr 1fr}.template-part>b{grid-column:1/-1;padding-bottom:0}}
-.model-row-actions{display:flex;align-items:center;gap:8px}.upload-control{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;padding:7px 9px;border:1px solid #dce8de;border-radius:8px;background:#f4f8f4;color:#356b49;font-size:12px;font-weight:700;cursor:pointer}.upload-control input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.template-check{display:flex;align-items:center;gap:9px;font-size:12px;color:#58695d}.template-check input{width:16px;height:16px;accent-color:#285b45}
+.model-row-actions{display:flex;align-items:center;gap:8px;justify-content:flex-start;margin:4px 0 10px}.upload-control{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;padding:7px 9px;border:1px solid #dce8de;border-radius:8px;background:#f4f8f4;color:#356b49;font-size:12px;font-weight:700;cursor:pointer}.upload-control input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.template-check{display:flex;align-items:center;gap:9px;font-size:12px;color:#58695d}.template-check input{width:16px;height:16px;accent-color:#285b45}
 
 .model-images{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:100px}.model-image-thumb{position:relative;width:34px;height:40px;border:1px solid #e0e7df;border-radius:7px;overflow:hidden;background:#f3f5f0}.model-image-thumb img{width:100%;height:100%;object-fit:cover}.model-image-thumb>span{display:grid;place-items:center;height:100%;font-size:12px;color:#7c8a80}.model-image-thumb{display:flex;flex-direction:column;align-items:center;gap:2px;height:auto;overflow:visible;border:0;background:transparent}.model-image-thumb img{width:34px;height:40px;object-fit:cover;border:1px solid #e0e7df;border-radius:7px;background:#f3f5f0}.model-image-thumb>span{border:1px solid #e0e7df;border-radius:7px;width:34px;height:40px}.model-image-thumb button{position:static;width:34px;height:16px;border:1px solid #e6d5d2;border-radius:4px;background:#fdf3f2;color:#a33c34;display:grid;place-items:center;padding:0;cursor:pointer;box-shadow:none}.model-images .muted{font-size:12px;color:#8a968d}
 
@@ -54,11 +54,15 @@
 .srv-table-wrap{display:grid;gap:0}
 .srv-toolbar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;padding:14px 18px;border-bottom:1px solid #eef1ed}
 .srv-spacer{flex:1}
-.srv-filter{display:grid;gap:5px;font-size:12px;color:#66736a}
+.srv-filter{display:grid;gap:5px;font-size:12px;color:#66736a;flex:1 1 120px;min-width:104px}
+.srv-toolbar .table-search{flex:1 1 190px;min-width:150px}
+.srv-toolbar .srv-filter input,.srv-toolbar .srv-filter select{width:100%;min-width:0}
+.srv-toolbar .srv-filter-caption{white-space:nowrap}
 .srv-filter input,.srv-filter select,.srv-size select{border:1px solid #e1e7e1;border-radius:8px;padding:8px 10px;font-size:12px;background:#fff;min-width:120px;color:#303932}
 .srv-filter.grow{flex:1;min-width:180px}
 .srv-clear{border:0;background:none;display:grid;place-items:center;color:#87928a;padding:0}
 .srv-reset{align-self:flex-end;padding:8px 11px;font-size:12px}
+.srv-table-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 18px 0}
 .srv-bulk{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 18px;background:#f1f6f1;border-bottom:1px solid #e0e9e1;font-size:12px}
 .srv-sort{border:0;background:none;font:inherit;color:inherit;font-weight:600;cursor:pointer;padding:0}
 .srv-check{width:34px}
@@ -320,7 +324,7 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
    the toggle and a repeated save button collided on one line. */
 .branch-head-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .storefront-branch-list{display:grid;gap:0;padding:4px 0}
-.storefront-branch-list article{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:16px;padding:14px 19px;border-bottom:1px solid #f0f2ef}
+.storefront-branch-list article{display:grid;grid-template-columns:auto minmax(160px,320px) auto;justify-content:start;align-items:center;gap:12px;padding:12px 19px;border-bottom:1px solid #f0f2ef}
 .storefront-branch-list article:last-child{border-bottom:0}
 .storefront-branch-list label{display:grid;gap:6px;font-size:12px;color:#66736a;min-width:0}
 .storefront-branch-list input[type=text],.storefront-branch-list label>input:not([type=checkbox]){width:100%;border:1px solid #e1e7e1;border-radius:8px;padding:10px 12px;font-size:12px;color:#303932;background:#fff}
@@ -542,7 +546,7 @@ html{color-scheme:only light;background:#f4f5f2;forced-color-adjust:none}
 
 .auth-checking{display:none}html[data-session="1"] .auth-pre{display:none}html[data-session="1"] .auth-checking{display:flex;flex-direction:column;gap:14px;align-items:center;color:#6d7a71;font-size:12px}
 
-.clamp-cell{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;max-width:38ch;line-height:1.7;word-break:break-word;text-align:right}.kv dd{overflow-wrap:anywhere}
+.clamp-cell{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;max-width:38ch;line-height:1.7;word-break:break-word;text-align:right}.kv dd{overflow-wrap:anywhere}
 
 /* --- Phone ergonomics: measured at 320px on the live console. Text that carries meaning was below
    WCAG AA on the dark sidebar (1.76:1 to 2.82:1) and seventeen controls were under the 44px thumb
@@ -587,6 +591,34 @@ input[aria-invalid="true"]{border-color:#a33d37}
 .permission-picker legend{padding:0 6px;font-weight:700;color:#254934}
 .permission-choice{display:flex;align-items:flex-start;gap:10px;padding:8px;border-bottom:1px solid #edf2ee;cursor:pointer}
 .permission-choice input{flex:none;margin-block-start:4px}
+.srv-table .pro-table{width:100%;table-layout:auto}
+.srv-table .pro-table th,.srv-table .pro-table td{padding-inline:8px}
+.srv-table .pro-table td .secondary-action{padding:4px 7px;font-size:12px;min-height:28px}
+.srv-table .pro-table td .model-row-actions{flex-wrap:wrap;gap:4px}
+.receipt-preview-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px;margin-top:14px}
+@media (max-width:900px){.receipt-preview-grid{grid-template-columns:1fr}}
+.receipt-preview{width:100%;border:1px solid #dfe6e0;border-radius:10px;background:#fff}
+.receipt-preview.a4{height:760px}
+.receipt-preview.roll{height:520px;max-width:340px;margin-inline:auto;display:block}
+.delete-product{display:grid;gap:12px}
+.delete-product-head{display:flex;gap:14px;align-items:center}
+.delete-product-image{width:96px;height:120px;object-fit:cover;border-radius:10px;border:1px solid #e6ebe6;background:#f7f9f7}
+.delete-product-image.empty{display:grid;place-items:center;font-size:12px;color:#8d968f}
+.delete-product-head b{display:block;font-size:15px}
+.delete-product-head small{display:block;color:#5c6f63;font-size:12px;margin-top:3px}
+.danger-zone{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #e6cdc7;background:#fdf5f3;border-radius:10px;padding:10px 12px;margin-top:4px}
+.danger-zone b{display:block;color:#8a3a2e}
+.danger-zone small{display:block;color:#7c5a52;font-size:12px;margin-top:2px}
+.perm-actions{justify-content:flex-start;margin:2px 0 12px}
+.perm-table{table-layout:fixed;width:100%}
+.perm-table th,.perm-table td{padding:12px 14px;vertical-align:top;text-align:start;border-bottom:1px solid #eef1ed}
+.perm-table thead th{background:#f4f8f4;color:#3c5346;font-weight:700;font-size:12px}
+.perm-table tbody tr:nth-child(even){background:#fbfdfb}
+.perm-table .permission-meaning{display:grid;gap:5px;min-inline-size:0;line-height:1.7}
+.perm-table .permission-meaning b{font-size:13px}
+.perm-table .permission-meaning>span{font-size:12px;color:#5c6f63}
+.perm-table .permission-sensitive{color:#774719}
+.perm-table td:nth-child(2),.perm-table td:nth-child(3),.perm-table td:nth-child(4){white-space:nowrap}
 .permission-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:560px;gap:12px;padding:12px}
 .permission-filters .form-field{min-width:0}
 
@@ -644,7 +676,7 @@ input[aria-invalid="true"]{border-color:#a33d37}
 .perm-admin-table .srv-table{table-layout:auto}
 .perm-admin-table .srv-table th,.perm-admin-table .srv-table td{white-space:normal}
 .perm-admin-table .permission-meaning{display:flex;flex-direction:column;gap:2px;line-height:1.5}
-.perm-admin-table .permission-meaning > span{font-size:11.5px;color:#7d8177}
+.perm-admin-table .permission-meaning > span{font-size:12px;color:#7d8177}
 /* Real column widths: short columns get room for one line, السبب takes what is left, nothing breaks mid-word. */
 .perm-admin-table .srv-table{table-layout:fixed;width:100%}
 .perm-admin-table .srv-table th{white-space:nowrap;font-size:12px;letter-spacing:0}
@@ -701,7 +733,7 @@ input[aria-invalid="true"]{border-color:#a33d37}
 .label-results button{display:flex;align-items:center;gap:10px;width:100%;text-align:right;border:1px solid #e7eee7;border-radius:10px;padding:10px 12px;background:#fff;cursor:pointer}
 .label-results button:hover{border-color:#14251d;background:#f6faf7}
 .label-results b{font-size:14px;color:#14251d}
-.label-results em{margin-inline-start:auto;font-size:11px;color:#a35b2f;font-style:normal}
+.label-results em{margin-inline-start:auto;font-size:12px;color:#a35b2f;font-style:normal}
 .label-sizes{display:flex;flex-wrap:wrap;gap:8px;padding:0 18px 6px}
 .label-size{display:flex;align-items:center;gap:7px;border:1px solid #dfe7df;border-radius:999px;padding:7px 12px;background:#fff;font-size:12.5px;cursor:pointer}
 .label-size.on{border-color:#14251d;background:#eef5ef}
@@ -747,3 +779,180 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
 .notif-switch{position:relative}
 .notif-switch::after{content:'';position:absolute;inset:-9px -6px;border-radius:24px}
 @media(max-width:800px){.admin-main select{min-height:44px}}
+
+/* Custom roles screen: a plain form under a plain table, so an admin sees what a role holds and who holds it. */
+.custom-roles-panel{display:grid;gap:18px}
+.custom-roles-panel .panel-heading.sub{margin-top:6px}
+.custom-roles-panel .row-actions{display:flex;gap:6px;flex-wrap:wrap}
+.custom-roles-panel .custom-role-form{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));padding:14px;border:1px solid #edf0ec;border-radius:12px;background:#fbfcfb}
+.custom-roles-panel .permissions-picker{grid-column:1/-1}
+.custom-roles-panel .permission-list{display:grid;gap:10px;max-height:280px;overflow:auto;padding:8px;border:1px solid #edf0ec;border-radius:10px;background:#fff}
+.custom-roles-panel .permission-list fieldset{border:0;margin:0;padding:0;display:grid;gap:6px}
+.custom-roles-panel .permission-list legend{font-size:12px;font-weight:700;color:#4b5b50;padding:2px 0}
+.custom-roles-panel .permission-item{display:flex;align-items:flex-start;gap:6px;font-size:12px;min-width:210px}
+.custom-roles-panel .permission-item input[type=checkbox]{width:16px;height:16px;flex:none;margin:3px 0 0;accent-color:#285b45}
+.custom-roles-panel .permission-item>span{display:flex;flex-direction:column;gap:1px}
+.custom-roles-panel .permission-item small{font-size:12px;color:#8a8d84;line-height:1.6}
+.custom-roles-panel .form-actions{grid-column:1/-1;display:flex;gap:8px}
+.custom-roles-panel .notice.error{display:flex;align-items:center;gap:10px}
+@media(max-width:760px){
+  .custom-roles-panel .custom-role-form{grid-template-columns:1fr;padding:10px}
+  .custom-roles-panel .permission-item{min-width:0;width:100%}
+  .custom-roles-panel .row-actions{justify-content:flex-start}
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Spacing and text utilities.
+   The console used to set the same few things - a top margin here, a muted colour there, a two-item
+   row - as inline styles on each screen, which is why the same block sat differently page to page.
+   They live here once so one change moves every screen, and a screen file reads as structure.
+   Only spacing, alignment and colour: nothing here changes behaviour.
+------------------------------------------------------------------------------------------------ */
+.mt-8{margin-top:8px}
+.mt-10{margin-top:10px}
+.mt-12{margin-top:12px}
+.mt-14{margin-top:14px}
+.mt-16{margin-top:16px}
+.mb-12{margin-bottom:12px}
+.mb-16{margin-bottom:16px}
+.m0{margin:0}
+.block{display:block}
+.block-spaced{display:block;margin-top:8px}
+.block-indent{display:block;margin-inline-start:26px}
+.row-8{display:flex;align-items:center;gap:8px}
+.row-8-wrap{margin-bottom:16px;display:flex;flex-wrap:wrap;gap:8px}
+.stack-12{display:grid;gap:12px}
+.w-full{width:100%}
+.muted-ink{color:#8a938b}
+.mt-12-stack{display:grid;gap:10px;margin-top:12px}
+.form-row-3{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px;align-items:flex-end}
+.row-10-wrap{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row-10-wrap.mt-12{margin-top:12px}
+.pad-20{padding:20px}
+.pad-16{padding:16px}
+.pad-13{border:1px solid #dce4dc;border-radius:10px;padding:13px}
+.w-90{width:90px}
+.auto-grid-160{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+@media(max-width:760px){.form-row-3{grid-template-columns:1fr}}
+/* ---- Attendance area: day board, punch, pick lists, report legend ---- */
+.att-toolbar{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.att-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;flex:1 1 520px}
+.att-tile{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;box-shadow:var(--shadow)}
+.att-tile b{font-size:26px;font-weight:700;letter-spacing:-1px;line-height:1.1}
+.att-tile span{font-size:12px;color:#6d7a71}
+.att-tile.is-in{border-color:#bfd8c7;background:#f4faf5}
+.att-tile.is-none{border-color:#ecdcb9;background:#fdf9f0}
+.att-toolbar-side{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.att-updated{font-size:12px;color:#87938b}
+.att-me-strip{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#fff;border:1px solid #d9e6dc;border-radius:14px;padding:12px 16px;box-shadow:var(--shadow)}
+.att-me-timer{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.att-me-meta{font-size:12px;color:#5c6960}
+.att-me-hint{font-size:12px;color:#8a938b;margin-inline-start:auto}
+.att-grid-pad{padding:16px 18px}
+.att-person-timer-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.att-person-timer-row small{font-size:12px;color:#8b968d}
+.att-counts{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.att-count{display:inline-flex;align-items:center;gap:5px;font-size:12px;border-radius:999px;padding:4px 9px;background:#f3f5f2;color:#5d6a61}
+.att-count b{font-size:12px}
+.att-count.green{background:#eaf4ed;color:#38714d}
+.att-count.blue{background:#e9f0fa;color:#2b5a94}
+.att-count.red{background:#faecea;color:#984a43}
+.att-count.grey{background:#eef0ed;color:#6d776f}
+.att-ops-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:14px;margin-bottom:16px}
+.att-punch-body{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 18px}
+.att-punch-item{display:grid;gap:3px}
+.att-punch-item span{font-size:12px;color:#87938b}
+.att-punch-item b{font-size:15px}
+.att-punch-actions{display:flex;gap:8px;margin-inline-start:auto}
+.att-form-head{padding:14px 18px 0;display:grid;gap:4px}
+.att-form-head b{font-size:12px}
+.att-form-head small{font-size:12px;color:#89948c}
+.att-pad{padding:16px 18px;display:grid;gap:12px}
+.att-close-month{grid-template-columns:150px 150px auto;align-items:end}
+.pick-list{display:grid;gap:6px;max-height:260px;overflow:auto;border:1px solid #eef1ed;border-radius:10px;padding:8px;margin:12px 0}
+.pick-row{display:flex;align-items:center;gap:10px;border:1px solid #eef1ed;background:#fff;border-radius:9px;padding:9px 11px;text-align:right;font-size:12px;color:#3f4a43}
+.pick-row:hover{border-color:#c9dbce;background:#fafcf9}
+.pick-row.is-picked{border-color:#7fab8c;background:#f2f8f3}
+.pick-row b{font-size:12px}
+.pick-row small{font-size:12px;color:#87938b;margin-inline-start:auto}
+.att-report-legend{display:flex;flex-wrap:wrap;gap:8px 18px;padding:14px 18px 10px}
+.att-report-legend span{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#5d6a61}
+.att-report-legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.att-report-note{padding:0 18px 16px;font-size:12px;color:#8a938b;line-height:1.9;margin:0}
+@media(max-width:800px){.att-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.att-me-hint{margin-inline-start:0}.att-toolbar-side{align-items:stretch;width:100%}.att-close-month{grid-template-columns:1fr}}
+.att-picker{display:grid;gap:8px}
+.att-picker-search{display:flex;gap:8px;flex-wrap:wrap}
+.att-picker-search input{flex:1 1 200px;border:1px solid #e1e7e1;border-radius:8px;padding:10px 12px;font-size:12px;background:#fff}
+.att-pad > .primary-action,.att-pad > .secondary-action{justify-self:start;padding-inline:24px}
+.att-more{justify-self:start}
+.att-rules-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:900px){.att-rules-grid{grid-template-columns:1fr}}
+
+/* ---- Pagination for the console's tables. Appended only: no rule above is touched.
+   One pager for every hand-built table: the count, the page numbers, and the page size. ---- */
+.tpager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 14px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+.tpager-info{white-space:nowrap}
+.tpager-pages{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.tpager-btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:7px;padding:5px 9px;font-size:12px;line-height:1.4;transition:.15s}
+.tpager-btn:hover:not(:disabled){border-color:#b8cabc;background:#fafcf9}
+.tpager-btn.current{background:var(--green);border-color:var(--green);color:#fff;font-weight:700}
+.tpager-btn:disabled{opacity:.45;cursor:default}
+.tpager-gap{color:var(--muted);padding:0 2px}
+.tpager-size{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.tpager-size select{border:1px solid var(--line);border-radius:7px;padding:4px 6px;font-size:12px;background:#fff;color:var(--ink)}
+/* A table keeps its own scroll box so a long list does not stretch the page; the pager stays in view under it. */
+.table-scroll{max-height:min(52vh,520px)}
+@media(max-width:700px){.tpager{padding:8px 10px}.tpager-info{font-size:12px}.table-scroll{max-height:60vh}}
+/* The server-driven tables (ServerTable) keep their pager in view the same way. */
+.srv-table-wrap{max-height:min(52vh,520px);overflow:auto}
+/* Compacting the console's big blocks: the header, the stat cards, the panel heads and the empty states.
+   Appended overrides only. */
+.admin-content{padding-top:24px}
+.page-intro{margin-bottom:16px}
+.page-intro h1{font-size:23px;margin:4px 0 3px}
+.metric-card{padding:14px 16px;border-radius:13px}
+.metric-card>b{font-size:22px;margin:8px 0 2px}
+.metric-top i{width:30px;height:30px;border-radius:10px}
+.panel-heading{min-height:56px;padding:12px 16px}
+.empty-row{min-height:120px}
+.pro-table th{padding:10px 14px}
+.pro-table td{padding:10px 14px}
+/* The collapsed form/panel header button. Appended only. */
+.collapse-toggle{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:8px 12px;font-size:12px;font-weight:600;transition:.15s}
+.collapse-toggle:hover{border-color:#b8cabc;background:#fafcf9}
+.collapse-toggle .chev{transition:transform .18s}
+.collapse-toggle .chev.open{transform:rotate(180deg)}
+
+/* Phones: the table stops being a scroll box inside a scrolling page. With the filters stacked above it the fixed
+   52vh box left the rows below the fold while the pager sat in view, so the screen looked like an empty table. */
+@media(max-width:700px){
+  /* The wrap is a grid with a max-height and its own overflow, and the table inside it is another scroll box with a
+     max-height. Nested that way the inner box computed 8px: the table had 3791px of rows and the container showed
+     none of them. One scroll box only - the page's. */
+  .srv-table-wrap{display:block;max-height:none;overflow:visible}
+  .table-scroll,.table-scroll.srv-table,.srv-table-wrap .srv-table{max-height:none;min-height:0;overflow:visible}
+  .srv-toolbar .secondary-action,.srv-toolbar .primary-action,.srv-table-head .secondary-action,.srv-table-head .primary-action{white-space:nowrap;flex:0 0 auto;padding:8px 10px;font-size:12px}
+  .srv-table-head{flex-wrap:wrap;row-gap:6px}
+}
+/* A long amount must never be cut in a stat card on a narrow phone. */
+@media(max-width:430px){
+  .metric-card>b{font-size:19px;line-height:1.25;overflow-wrap:anywhere}
+  .metric-card>small{overflow-wrap:anywhere}
+}
+
+/* Tablet: drop the secondary columns (6th onward) instead of squeezing eight columns into a 768px screen.
+   Phones keep every column because the table becomes stacked cards there. */
+@media(min-width:761px) and (max-width:1050px){
+  .srv-table .col-secondary{display:none}
+}
+/* Touch targets: row actions and sort headers stay at least 32px so they can be tapped */
+.srv-table td button,.srv-table th button{min-width:32px;min-height:32px;display:inline-flex;align-items:center;justify-content:center}
+/* Chart axis labels were 9px, below the 12px floor */
+.ov-chart-box svg text{font-size:12px}
+/* No console text below 12px: the toolbar counters and panel notes inherited a smaller step. */
+.admin-shell small,.admin-shell .subtle-note,.admin-shell .loading-line,.admin-shell .panel-note{font-size:12px!important;line-height:1.6}
+
+/* A refusal must be readable while the form that caused it is open. The dialog covers the screen's banner, so the
+   banner rises above the dialog instead of hiding behind it: a refused save that looked like a button doing nothing
+   was the same bug on the expenses form, the leave request and the return screen. */
+body.modal-open .admin-content>.notice.error{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:80;max-width:min(92vw,620px);margin:0;box-shadow:0 16px 44px #0f1b1440}

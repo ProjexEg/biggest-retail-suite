@@ -76,3 +76,80 @@ test('a till sale whose header discount is still zero still prints its discount,
   assert.equal(amounts(html, 'الخصم'), '350 ج.م');
   assert.equal(amounts(html, 'الإجمالي'), '1,650 ج.م');
 });
+
+/**
+ * The branch block: the name always, the address and phone only when the branch has them. Both papers, because a
+ * receipt reprinted on the roll has to say what the A4 says.
+ */
+test('a branch with an address and a phone prints all three, on the A4 and on the roll', () => {
+  const inv = make({ branchAddress: '٢٧ شارع الجلاء، القاهرة', branchPhone: '0100 000 0000' });
+  const a4 = invoiceHtml(inv);
+  assert.match(a4, /فرع الإسكندرية/);
+  assert.match(a4, /٢٧ شارع الجلاء، القاهرة/);
+  assert.match(a4, /0100 000 0000/);
+  const roll = invoiceReceiptHtml(inv);
+  assert.match(roll, /فرع الإسكندرية/);
+  assert.match(roll, /٢٧ شارع الجلاء، القاهرة/);
+  assert.match(roll, /0100 000 0000/);
+});
+
+test('a branch with no address and no phone prints no line for them on either paper', () => {
+  const inv = make({ branchAddress: null, branchPhone: null });
+  const a4 = invoiceHtml(inv);
+  assert.doesNotMatch(a4, /class="wrap"/);
+  assert.doesNotMatch(a4, /class="phone"/);
+  const roll = invoiceReceiptHtml(inv);
+  assert.doesNotMatch(roll, /<div class="sub"><\/div>/);
+  assert.doesNotMatch(roll, /<div class="sub" dir="ltr"><\/div>/);
+});
+
+test('a branch whose address was saved as blanks is treated as one with no address', () => {
+  const inv = make({ branchAddress: '   ', branchPhone: '  ' });
+  const a4 = invoiceHtml(inv);
+  assert.doesNotMatch(a4, /class="wrap"/);
+  assert.doesNotMatch(a4, /class="phone"/);
+  assert.doesNotMatch(invoiceReceiptHtml(inv), /<div class="sub">\s*<\/div>/);
+});
+
+test('one of the two filled in prints that one and leaves the other off', () => {
+  const a4 = invoiceHtml(make({ branchAddress: 'شارع الجلاء، القاهرة', branchPhone: null }));
+  assert.match(a4, /class="wrap"/);
+  assert.doesNotMatch(a4, /class="phone"/);
+});
+
+test('a sale that carries tax prints it as its own row, and the discount is measured without it', () => {
+  // The goods cost 1,700 after the offer; 50 of tax sits on top of that, so the paper must read
+  // before 2,000 - discount 300 + tax 50 = total 1,750. Measuring the discount against 1,750 swallowed the tax into it.
+  const html = invoiceHtml(make({ taxMinor: 5000, totalMinor: 175000, paidMinor: 175000 }));
+  assert.equal(amounts(html, 'الإجمالي قبل الخصم'), '2,000 ج.م');
+  assert.equal(amounts(html, 'الخصم'), '300 ج.م');
+  assert.equal(amounts(html, 'الضريبة'), '50 ج.م');
+  assert.equal(amounts(html, 'الإجمالي'), '1,750 ج.م');
+});
+
+test('tax larger than the discount never eats the discount, and the 80mm receipt shows the same rows', () => {
+  const invoice = make({ lines: [line({ compareAtMinor: null })], subtotalMinor: 170000, discountMinor: 0, taxMinor: 17000, totalMinor: 187000, paidMinor: 187000 });
+  for (const html of [invoiceHtml(invoice), invoiceReceiptHtml(invoice)]) {
+    assert.equal(amounts(html, 'الإجمالي قبل الخصم'), '1,700 ج.م');
+    assert.equal(amounts(html, 'الخصم'), '0 ج.م');
+    assert.equal(amounts(html, 'الضريبة'), '170 ج.م');
+    assert.equal(amounts(html, 'الإجمالي'), '1,870 ج.م');
+  }
+});
+
+test('a sale with no tax prints no tax row at all', () => {
+  assert.doesNotMatch(invoiceHtml(make()), /الضريبة/);
+  assert.doesNotMatch(invoiceReceiptHtml(make()), /الضريبة/);
+});
+
+test('the paper names the cashier who rang the sale, and the office can turn that line off', () => {
+  const invoice = make({ cashier: 'محمد سامي' });
+  for (const html of [invoiceHtml(invoice), invoiceReceiptHtml(invoice)]) assert.match(html, /الكاشير: <b>محمد سامي<\/b>/);
+  assert.doesNotMatch(invoiceHtml(invoice, 'BIGGEST', { showCashier: false }), /الكاشير/);
+  assert.doesNotMatch(invoiceReceiptHtml(invoice, 'BIGGEST', { showCashier: false }), /الكاشير/);
+});
+
+test('a sale recorded before the cashier was stored prints no empty label', () => {
+  assert.doesNotMatch(invoiceHtml(make()), /الكاشير/);
+  assert.doesNotMatch(invoiceReceiptHtml(make()), /الكاشير/);
+});

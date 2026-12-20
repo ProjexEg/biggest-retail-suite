@@ -7,18 +7,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { db, addOutbox, getBranchLocationId, setting } from './db.js';
+import { db, addOutbox, getBranchLocationId, setting, writePendingCountFile } from './db.js';
 import { createSale, createReturn } from './sales.js';
 import { startSync } from './sync.js';
 import { startLocalBackup } from './backup.js';
 import { printerConfig, buildReceiptJob, buildTestJob, sendJob, listPrinterQueues, savePrinterConfig, saveLabelPrinter } from './printer.js';
 import { STAFF_SIGNIN_ENABLED, closeSession, hasCachedCredential, openSession, rememberCredential, resolveStaff, verifyCachedCredential, verifyOnline, type StaffSession } from './staff-auth.js';
 import { CloudError, q, rpc, selectRows } from './cloud.js';
+import { cacheStats, ensurePicture } from './media.js';
 import { buildBundle, importBundle } from './provision.js';
 import { mirrorAge, mirrorRefreshWindowMs, pendingReplayCount, queueTransfer, queueTransferAction, queueWarehouseRequest, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
-import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity } from './device.js';
+import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity, workingBranchId } from './device.js';
+import { shiftIdToUse } from './shift-identity.js';
 import { heartbeatBody, sendHeartbeat, settingsBlock } from './heartbeat.js';
-import { apiUrl, supabaseReady } from './config.js';
+import { apiUrl, supabaseReady, userAgent } from './config.js';
 import * as oplog from './oplog.js';
 import * as clock from './clock.js';
 
@@ -26,6 +28,23 @@ const app = express();
 app.disable('x-powered-by');
 app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(express.json({ limit: '256kb' }));
+// The till's own page is opened from file://, so its requests arrive with «Origin: null» and the browser throws the
+// answer away unless the service says who may read it. Without this header the screen said «تعذر الاتصال» while
+// /health answered 200 to curl on the same machine, and signing in failed for the same reason. Only the packaged page
+// (null) and a page served from this machine are allowed; anything else gets no CORS answer at all.
+const localOrigin = (origin: string) => origin === 'null' || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+app.use((req, res, next) => {
+  const origin = String(req.get('origin') || '');
+  if (origin && localOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Branch-Token, Authorization');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Max-Age', '600');
+    if (req.method === 'OPTIONS') { res.status(204).end(); return; }
+  }
+  next();
+});
 const token = process.env.BRANCH_LOCAL_TOKEN || '';
 if (process.env.NODE_ENV === 'production' && token.length < 32) {
   console.error('BRANCH_LOCAL_TOKEN must contain at least 32 characters before production use');
@@ -33,6 +52,10 @@ if (process.env.NODE_ENV === 'production' && token.length < 32) {
 }
 app.use((req, res, next) => {
   if (req.path === '/health') return next();
+  // A picture cannot carry a header: an <img> asks for its address and nothing else. This one route is answered
+  // without the token, and what that can expose is bounded by construction - it is bound to loopback, and the only
+  // thing it can ever return is a picture file from this machine's own cache folder, named by a storage key.
+  if (req.path === '/v1/media') return next();
   if (!token || !req.get('x-branch-token') || !safeEqual(req.get('x-branch-token')!, token)) return res.status(401).json({ error: 'UNAUTHORIZED' });
   next();
 });
@@ -57,6 +80,17 @@ function getTodayStart() { return clock.dayStart(); }
 const STAFF_ROUTES = [/^\/v1\/(sales|returns|customers|shifts|attendance|summary|catalog|cloud|stock|cash|auth\/session)/];
 const sessionToken = (req: express.Request) => req.get('x-session-token') || undefined;
 
+/**
+ * Who the till is for.
+ *
+ * Two jobs use this program: the branch account at the counter and the stock keeper in the warehouse. The office's
+ * own accounts - an admin, the online account, an accountant - work on the website, and letting them in here would
+ * give them a half-menu of somebody else's work. They are refused at the door with a sentence that says where to go.
+ */
+const TILL_ROLES = new Set(['branch', 'stock_keeper', 'cashier']);
+const notATillAccount = (role: string | null | undefined) =>
+  (role && !TILL_ROLES.has(String(role)) ? { error: 'ACCOUNT_NOT_FOR_TILL', message: 'الحساب ده للويب. برنامج الفرع بيستخدمه حساب الفرع أو حساب المخزن بس — افتح الموقع بالحساب ده.' } : null);
+
 app.post('/v1/auth/login', async (req, res) => {
   const parsed = z.object({ email: z.string().trim().email().max(200), password: z.string().min(1).max(200) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_SIGN_IN', message: 'أدخل البريد وكلمة المرور.' });
@@ -65,6 +99,8 @@ app.post('/v1/auth/login', async (req, res) => {
   await clock.measureFromServer();
   const online = await verifyOnline(parsed.data.email, parsed.data.password);
   if (online.staff) {
+    const refused = notATillAccount(online.staff.role);
+    if (refused) return res.status(403).json(refused);
     // The offline copy of this person is a convenience, never a condition of signing in: a cache that
     // cannot be written must not turn a good password into a 500 page in English.
     try { rememberCredential(online.staff, parsed.data.password); }
@@ -90,8 +126,10 @@ app.post('/v1/auth/login', async (req, res) => {
   if (online.error === 'INVALID_CREDENTIALS') return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'البريد أو كلمة المرور غير صحيحة.' });
   if (online.error === 'ACCOUNT_INACTIVE') return res.status(403).json({ error: 'ACCOUNT_INACTIVE', message: 'الحساب موقوف — كلم الإدارة.' });
   if (online.error === 'WRONG_BRANCH') return res.status(403).json({ error: 'WRONG_BRANCH', message: 'هذا الحساب مش تابع لفرع البرنامج.' });
+  if (online.error === 'BRANCH_NOT_SET') return res.status(403).json({ error: 'BRANCH_NOT_SET', message: 'الجهاز ده لسه مش متسجل على فرع. اضبط فرع الجهاز من الإعدادات الأول، وبعدها ادخل بأي حساب فرع.' });
   if (online.error === 'NO_PROFILE') return res.status(403).json({ error: 'NO_PROFILE', message: 'الحساب مالوش ملف موظف — كلم الإدارة.' });
   const cached = verifyCachedCredential(parsed.data.email, parsed.data.password);
+  if (cached) { const refused = notATillAccount(cached.role); if (refused) return res.status(403).json(refused); }
   if (cached && !process.env.BRANCH_ID && cached.branchId) process.env.BRANCH_ID = cached.branchId;
   if (!cached) {
     // A machine that knows this person and refused the password is a wrong password, not a missing
@@ -118,6 +156,8 @@ app.use(async (req, res, next) => {
   if (!STAFF_SIGNIN_ENABLED || !STAFF_ROUTES.some((pattern) => pattern.test(req.path))) return next();
   const session = await resolveStaff(sessionToken(req));
   if (!session) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع.' });
+  const wrongJob = notATillAccount(session.staff.role);
+  if (wrongJob) return res.status(403).json(wrongJob);
   (req as any).staff = session;
   rememberSession(session);
   next();
@@ -132,8 +172,25 @@ const staffOf = (req: express.Request) => (req as any).staff as StaffSession | u
  */
 function mayTakeReturn(staff: { permissions?: string[] }): boolean {
   const held = staff.permissions;
-  if (!Array.isArray(held) || held.length === 0) return true;
+  // No matrix is not permission: it is an account the office gave no keys to, or a session that never read them.
+  // The credential carries the matrix now, so an offline sign-in arrives with its real keys.
+  if (!Array.isArray(held) || held.length === 0) return false;
   return held.includes('sales.return');
+}
+
+/**
+ * May this account ring a sale? 0215 created `sales.create` for exactly this question ("until now 'who may sell'
+ * was a role name inside the server, so the matrix could not answer it at all") and nothing ever read it: the
+ * selling route only required an open shift, so an account the office gave no selling key still rang invoices.
+ *
+ * A matrix that never arrived fails open, the way the discount cap does: refusing a sale because a setting never
+ * synced leaves the cashier stuck in front of a customer, which is worse than a key that was withheld. A matrix
+ * that DID arrive is enforced exactly - an account without `sales.create` is told which key it is missing.
+ */
+function mayRingSale(staff: { permissions?: string[] }): boolean {
+  const held = staff.permissions;
+  if (!Array.isArray(held) || held.length === 0) return true;
+  return held.includes('sales.create');
 }
 
 // The newest session seen on this PC, so the replay timer has a token to work with.
@@ -148,14 +205,30 @@ app.get('/v1/auth/session', async (req, res) => {
     const device = await ensureDeviceRegistered(session);
     if (device.registered) void refreshMirror(session, { force: true }).catch(() => null);
   }
-  res.json({ staff: session.staff, expiresAt: session.expiresAt, offline: session.offline, cloud: supabaseReady(), device: deviceStatus() });
+  // Whether this PC can sign this person in with no internet. A machine that never saw them online cannot, and the
+  // screen has to say that rather than show an empty menu that looks like a broken program.
+  let credentialCached = false;
+  try { credentialCached = hasCachedCredential(session.staff.email); } catch { credentialCached = false; }
+  res.json({ staff: session.staff, expiresAt: session.expiresAt, offline: session.offline, credentialCached, cloud: supabaseReady(), device: deviceStatus() });
 });
 
 // --- The website's own data, read with the signed-in person's token ---------------------
+// The database raises refusals as bare codes, and a code was reaching the counter as the sentence
+// («INVALID_RECEIVED_QUANTITY»), which the person receiving stock cannot act on.
+const CLOUD_CODE_TEXT: Record<string, string> = {
+  INVALID_RECEIVED_QUANTITY: 'الكمية المستلمة أكبر من الكمية المرسلة — راجع العدّ وأعد الاستلام.',
+  TRANSFER_MUST_BE_APPROVED_FIRST: 'التحويل لسه ما اتوافقش عليه — لازم يتعتمد قبل الإرسال.',
+  TRANSFER_SIDE_NOT_YOURS: 'التحويل ده مش تابع لفرعك.',
+  TRANSFER_FROM_OWN_BRANCH: 'التحويل من نفس الفرع — اختار فرع تاني.',
+  TRANSFER_NOT_FOUND: 'التحويل مش موجود — حدّث الشاشة.',
+  INVALID_TRANSFER_STATE: 'التحويل في حالة مش بتسمح بالخطوة دي — حدّث الشاشة وشوف حالته.',
+};
+// Whatever the database raises, the counter reads a sentence: a bare code is not something a cashier can act on.
+const cloudSentence = (code: string, message: string) => (message && message !== code ? message : CLOUD_CODE_TEXT[code] || `السحابة رفضت العملية (${code}) — راجع البيانات وأعد المحاولة.`);
 function cloudFailure(res: express.Response, error: unknown) {
   if (error instanceof CloudError) {
     const offline = error.status >= 500 || error.code === 'CLOUD_NOT_CONFIGURED' || /fetch failed|timed out|network/i.test(error.code);
-    return res.status(offline ? 503 : error.status).json({ error: offline ? 'CLOUD_UNREACHABLE' : error.code, message: offline ? 'تعذر الوصول للخادم. اتأكد من الإنترنت.' : error.message });
+    return res.status(offline ? 503 : error.status).json({ error: offline ? 'CLOUD_UNREACHABLE' : error.code, message: offline ? 'تعذر الوصول للخادم. اتأكد من الإنترنت.' : cloudSentence(error.code, error.message) });
   }
   // A failure that is really "no internet" must not reach the operator as the runtime's English "fetch failed".
   const offline = error instanceof Error && /fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|network|timed out/i.test(error.message);
@@ -186,7 +259,7 @@ async function fetchContext(session: StaffSession) {
   const companyId = profile?.company_id || session.staff.companyId;
   const [company, branches, locations] = await Promise.all([
     companyId ? selectRows(`companies?select=id,name&id=eq.${q(companyId)}`, at) : Promise.resolve([]),
-    companyId ? selectRows(`branches?select=id,code,name,active&company_id=eq.${q(companyId)}&order=name.asc`, at) : Promise.resolve([]),
+    companyId ? selectRows(`branches?select=id,code,name,active,address,phone&company_id=eq.${q(companyId)}&order=name.asc`, at) : Promise.resolve([]),
     companyId ? selectRows(`locations?select=id,name,kind,branch_id&company_id=eq.${q(companyId)}&active=eq.true&order=name.asc`, at) : Promise.resolve([]),
   ]);
   const branchId = profile?.branch_id || session.staff.branchId;
@@ -310,6 +383,25 @@ function localRowsFor(table: string): any[] {
       local: true,
     }));
   }
+  if (table === 'balances') {
+    // The shelf this machine holds. The stock screen used to depend on a downloaded copy alone, so a device that had
+    // never synced showed nothing offline even though it knew every balance it was holding.
+    const rows = db.prepare('select variant_id, location_id, on_hand, reserved from stock_balances order by variant_id').all() as any[];
+    const variant = db.prepare('select v.sku, v.size, v.color, p.name, p.model_code, p.price_minor from variants v left join products p on p.id = v.product_id where v.id = ?');
+    return rows.map((row) => {
+      const v = (variant.get(row.variant_id) as any) || {};
+      return {
+        id: `${row.variant_id}:${row.location_id}`,
+        variant_id: row.variant_id,
+        location_id: row.location_id,
+        on_hand: row.on_hand,
+        reserved: row.reserved,
+        available_quantity: Number(row.on_hand || 0) - Number(row.reserved || 0),
+        variants: { sku: v.sku || null, size: v.size || null, color_name: v.color || null, models: { name: v.name || null, code: v.model_code || null } },
+        local: true,
+      };
+    });
+  }
   if (table === 'shifts') {
     const rows = db.prepare('select id,cashier_id,cashier_name,opened_at,closed_at,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor from shifts order by opened_at desc limit 500').all() as any[];
     return rows.map((row) => ({ ...row, profiles: { full_name: row.cashier_name || null }, local: true }));
@@ -321,14 +413,24 @@ function localRowsFor(table: string): any[] {
 async function serveMirror(req: express.Request, res: express.Response, table: 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees' | 'schedule' | 'points') {
   const session = requireStaff(req, res); if (!session) return;
   rememberSession(session);
-  const refresh = session.accessToken ? await refreshMirror(session, { force: req.query.refresh === '1' }) : { ok: false, error: 'CLOUD_OFFLINE' };
+  // A refresh that throws is the same answer as a refresh that says no: the screen draws the copy on the device.
+  // Without this, one unreachable cloud blanked a screen that already had every row it needed.
+  let refresh: { ok: boolean; error?: string };
+  try {
+    refresh = session.accessToken ? await refreshMirror(session, { force: req.query.refresh === '1' }) : { ok: false, error: 'CLOUD_OFFLINE' };
+  } catch (error) {
+    refresh = { ok: false, error: (error as Error).message };
+  }
   // We just talked to the cloud, so anything the branch accepted while offline goes now, not on the tick.
   if (refresh.ok && session.accessToken && pendingReplayCount() > 0) void replayNow(session).catch(() => null);
   const local = localRowsFor(table);
   const mirrored = readMirror(table) as any[];
-  // The branch's own rows win: a sale made here is in front of the copy even before the cloud has it.
-  const seen = new Set(local.map((row) => String(row.id)));
-  const rows = local.concat(mirrored.filter((row) => !seen.has(String(row.id))));
+  // The branch's own rows win: a sale made here is in front of the copy even before the cloud has it. A balance has
+  // no id of its own - it is a quantity per item per place - so it is matched on that pair, or the same shelf appears
+  // twice, once from the device and once from the copy.
+  const keyOf = (row: any) => (table === 'balances' ? `${row.variant_id}:${row.location_id}` : String(row.id));
+  const seen = new Set(local.map(keyOf));
+  const rows = local.concat(mirrored.filter((row) => !seen.has(keyOf(row))));
   const age = mirrorAge();
   if (!rows.length && !refresh.ok) {
     return res.status(503).json({ error: 'MIRROR_EMPTY', message: 'مفيش نسخة محفوظة من البيانات دي على الجهاز، والإنترنت مش متاح. اتصل بالنت مرة واحدة.', fetchedAt: age.fetchedAt, ageMs: age.ageMs, lastError: age.error });
@@ -472,6 +574,27 @@ for (const [action, rpcName] of [['approve', 'approve_stock_transfer'], ['dispat
     }
   });
 }
+
+// A shipment that never arrives: the outstanding quantity goes back to the shelf it left (0260). The sender calls it
+// when the goods come back, the receiver when they never turned up; the part already received stays where it is.
+app.post('/v1/cloud/transfers/:id/return', async (req, res) => {
+  const session = requireCloud(req, res); if (!session) return;
+  const id = String(req.params.id || '');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'INVALID_TRANSFER' });
+  const reason = String(req.body?.reason || '').slice(0, 300) || null;
+  try {
+    await rpc('return_stock_transfer', { p_transfer: id, p_reason: reason }, session.accessToken);
+    await refreshMirror(session, { force: true });
+    res.json({ ok: true, action: 'return', queued: false });
+  } catch (error) {
+    const offline = !(error instanceof CloudError) || error.status >= 500 || /fetch failed|timed out|network|CLOUD_/i.test(error.code);
+    if (offline) {
+      queueTransferAction('return', id, { reason: reason || undefined });
+      return res.status(202).json({ queued: true, message: 'الإرجاع محفوظ على الجهاز وهيتنفذ أول ما النت يرجع.' });
+    }
+    cloudFailure(res, error);
+  }
+});
 
 app.post('/v1/cloud/transfers/:id/receive', async (req, res) => {
   const session = requireCloud(req, res); if (!session) return;
@@ -789,7 +912,7 @@ app.get('/v1/summary', (_req, res) => {
   const today = db.prepare("select count(*) invoices, coalesce(sum(total_minor),0) total_minor from sales where occurred_at>=? and status<>'void'").get(start) as any;
   // A voided invoice is not a sale, but the shop still wants to know it happened: counted, never summed.
   const voidsToday = db.prepare("select count(*) n, coalesce(sum(total_minor),0) total_minor from sales where occurred_at>=? and status='void'").get(start) as any;
-  const pending = db.prepare("select count(*) n from outbox where status in ('pending','failed','blocked')").get() as any;
+  const pending = db.prepare("select count(*) n from outbox where status in ('pending','failed','blocked','rejected')").get() as any;
   const failed = db.prepare("select count(*) n from outbox where status='failed'").get() as any;
   const blocked = db.prepare("select count(*) n from outbox where status='blocked'").get() as any;
   const shift = db.prepare('select id,opened_at,opening_cash_minor from shifts where closed_at is null order by opened_at desc limit 1').get() || null;
@@ -810,7 +933,274 @@ app.get('/v1/summary', (_req, res) => {
     : (db.prepare("select value from sync_state where key='bootstrapped'").get() as any)?.value === '1'
       ? 'مفيش أي صنف ليه رصيد للبيع من غير إنترنت — لو النت قطع الكاشير مش هيقدر يبيع. اطلب من الإدارة تنزيل كوتة الفرع.'
       : null;
-  res.json({ today: { ...today, voids: Number(voidsToday.n), voidedMinor: Number(voidsToday.total_minor) }, pending: Number(pending.n), failed: Number(failed.n), blocked: Number(blocked.n), shift, products: Number(products.n), flagged: Number(flagged.n), deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured', recovery: bootRecovery, clockSkewMinutes: clock.skewMinutes(), syncIssues, quotaWarning });
+  // The shop's hour, from the shop's own clock correction: a greeting must follow the counter's morning, not the
+  // browser's idea of the time zone.
+  const shopHour = new Date(Date.now() + clock.offsetMs()).getHours();
+  res.json({ shopHour, today: { ...today, voids: Number(voidsToday.n), voidedMinor: Number(voidsToday.total_minor) }, pending: Number(pending.n), failed: Number(failed.n), blocked: Number(blocked.n), shift, products: Number(products.n), flagged: Number(flagged.n), deviceId: process.env.BRANCH_DEVICE_ID || 'not-configured', recovery: bootRecovery, clockSkewMinutes: clock.skewMinutes(), syncIssues, quotaWarning });
+});
+
+/**
+ * The products screen: the catalogue with its pictures, page by page, read with the signed-in person's own token.
+ *
+ * The pictures are not in the answer. Each image is named by the key the office stores it under, and the page points
+ * an <img> at /v1/media?key=..., which fetches that one picture the first time it is looked at and keeps it inside
+ * the cache budget. Nothing here downloads the catalogue's pictures in bulk.
+ */
+app.get('/v1/catalog/models', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل لعرض المنتجات وصورها.' });
+  const page = Math.max(1, Math.min(500, Number(req.query.page || 1) || 1));
+  const size = 24;
+  const text = String(req.query.q || '').trim().slice(0, 80);
+  const select = 'select=id,code,name,base_price_minor,active,model_images(id,storage_key,sort_order),variants(id,sku,size,active,price_minor)';
+  const filter = text ? `&or=(name.ilike.*${q(text)}*,code.ilike.*${q(text)}*)` : '';
+  try {
+    const rows = await selectRows(`models?${select}&active=eq.true${filter}&order=code.asc&offset=${(page - 1) * size}&limit=${size}`, session.accessToken) as any[];
+    const models = (rows || []).map((row) => {
+      const images = [...(row.model_images || [])].sort((a: any, b: any) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+      const variants = (row.variants || []).filter((variant: any) => variant.active !== false);
+      return {
+        id: row.id, code: row.code, name: row.name, price_minor: Number(row.base_price_minor || 0),
+        sizes: [...new Set(variants.map((variant: any) => String(variant.size || '')).filter(Boolean))],
+        variants: variants.map((variant: any) => ({ id: variant.id, sku: variant.sku, size: variant.size, price_minor: variant.price_minor == null ? null : Number(variant.price_minor) })),
+        images: images.map((image: any, index: number) => ({ key: String(image.storage_key || '').replace(/^\/+/, ''), cover: index === 0 })),
+      };
+    });
+    res.json({ page, size, models, hasMore: models.length === size, cache: cacheStats() });
+  } catch (error) {
+    if (error instanceof CloudError) return cloudFailure(res, error);
+    throw error;
+  }
+});
+
+/**
+ * One picture from the cache, fetched on first use. Served without a token on purpose: an <img> cannot carry one.
+ * What that exposes is limited by construction - the address is this machine's loopback only, and the only thing this
+ * route can ever return is a picture file from the cache folder, named by the office's own storage key.
+ */
+app.get('/v1/media', async (req, res) => {
+  const key = String(req.query.key || '').slice(0, 400);
+  if (!key) return res.status(400).json({ error: 'KEY_REQUIRED', message: 'مفيش صورة محددة' });
+  const result = await ensurePicture(key, { cover: req.query.cover === '1' });
+  if (!result.ok) {
+    const status = result.reason === 'NO_ROOM' ? 507 : result.reason === 'TOO_BIG' ? 413 : result.reason === 'NOT_CONFIGURED' ? 501 : 404;
+    return res.status(status).json({ error: result.reason, message: result.message });
+  }
+  res.setHeader('content-type', result.contentType);
+  res.setHeader('cache-control', 'private, max-age=86400');
+  fs.createReadStream(result.file).pipe(res);
+});
+
+/** A call to the company's own API (the worker), with the signed-in person's token: the same door the website uses. */
+async function callApi(path: string, accessToken: string, init: RequestInit = {}) {
+  const base = apiUrl();
+  if (!base) throw new CloudError('CLOUD_NOT_CONFIGURED', 503, 'لم تُضبط بيانات الاتصال بالخادم.');
+  const response = await fetch(`${base}${path}`, {
+    ...init,
+    headers: { authorization: `Bearer ${accessToken}`, 'user-agent': userAgent(), 'content-type': 'application/json', ...(init.headers || {}) },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const text = await response.text();
+  let body: any = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = text; }
+  if (!response.ok) throw new CloudError(String(body?.error || `HTTP_${response.status}`), response.status, String(body?.message || body?.error || 'تعذر تنفيذ العملية.'));
+  return body;
+}
+
+/**
+ * One product, as the edit form needs it: every field the office's own editor sends back, so a save cannot blank a
+ * field the person never saw.
+ */
+app.get('/v1/catalog/models/:id', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  try {
+    const rows = await selectRows(`models?select=id,code,name,slug,description,category_id,base_price_minor,compare_at_minor,seo_title,seo_description,published,featured,is_new_arrival,active,updated_at,model_images(id,storage_key,sort_order),variants(id,sku,size,color_name,active,price_minor)&id=eq.${q(String(req.params.id))}`, session.accessToken) as any[];
+    const row = (rows || [])[0];
+    if (!row) return res.status(404).json({ error: 'MODEL_NOT_FOUND', message: 'المنتج مش موجود — حدّث القائمة.' });
+    res.json({ model: row });
+  } catch (error) {
+    if (error instanceof CloudError) return cloudFailure(res, error);
+    throw error;
+  }
+});
+
+/**
+ * Save one product. The person's screen carries the updated_at it loaded; if the row has moved on since, nothing is
+ * written and the current row comes back, so the screen can show what changed instead of overwriting a colleague.
+ */
+// POST, not PATCH: the program's bridge carries GET and POST only, and one transport for every screen is simpler than
+// two. The route does the same thing either way.
+app.post('/v1/catalog/models/:id/save', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const body = (req.body || {}) as any;
+  const expected = String(body.expectedUpdatedAt || '');
+  if (!expected) return res.status(400).json({ error: 'EXPECTED_VERSION_REQUIRED', message: 'محتاج تحمّل المنتج قبل ما تعدّله.' });
+  try {
+    const rows = await selectRows(`models?select=id,code,name,slug,description,category_id,base_price_minor,compare_at_minor,seo_title,seo_description,published,featured,is_new_arrival,active,updated_at&id=eq.${q(String(req.params.id))}`, session.accessToken) as any[];
+    const current = (rows || [])[0];
+    if (!current) return res.status(404).json({ error: 'MODEL_NOT_FOUND', message: 'المنتج مش موجود — حدّث القائمة.' });
+    if (String(current.updated_at) !== expected) {
+      return res.status(409).json({ error: 'CATALOG_CONFLICT', message: 'المنتج اتغيّر من مكان تاني بعد ما فتحته. شوف اللي اتغيّر وقرر.', model: current });
+    }
+    // Everything the office's editor sends, built from the row that was just read, with the person's changes on top.
+    const next = {
+      name: String(body.name ?? current.name).trim(),
+      slug: current.slug,
+      description: body.description === undefined ? current.description : (String(body.description).trim() || null),
+      category_id: current.category_id ?? null,
+      base_price_minor: Number(body.base_price_minor ?? current.base_price_minor),
+      compare_at_minor: body.compare_at_minor === undefined ? (current.compare_at_minor ?? null) : (body.compare_at_minor === null ? null : Number(body.compare_at_minor)),
+      seo_title: current.seo_title ?? null,
+      seo_description: current.seo_description ?? null,
+      published: body.published === undefined ? current.published === true : body.published === true,
+      featured: current.featured === true,
+      is_new_arrival: current.is_new_arrival === true,
+      active: body.active === undefined ? current.active === true : body.active === true,
+    };
+    const saved = await callApi(`/v1/admin/models/${encodeURIComponent(String(req.params.id))}`, session.accessToken, { method: 'PATCH', body: JSON.stringify(next) });
+    res.json({ ok: true, model: saved?.model || saved || null });
+  } catch (error) {
+    if (error instanceof CloudError) {
+      if (error.status === 409) return res.status(409).json({ error: 'CATALOG_CONFLICT', message: 'المنتج اتغيّر من مكان تاني. حدّث القائمة وشوف.' });
+      return res.status(400).json({ error: error.code, message: error.message });
+    }
+    throw error;
+  }
+});
+
+/** Remove a product. The office decides whether it may go; its refusal is shown, never swallowed. */
+app.post('/v1/catalog/models/:id/delete', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  try {
+    const answer = await callApi(`/v1/admin/models/${encodeURIComponent(String(req.params.id))}`, session.accessToken, { method: 'DELETE' });
+    res.json({ ok: true, answer });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
+});
+
+/** A size with its own price, or back to the product's price when the price is null. The website's own call. */
+app.post('/v1/catalog/size-price', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const body = (req.body || {}) as any;
+  const modelId = String(body.modelId || '');
+  const size = String(body.size || '').trim();
+  if (!modelId || !size) return res.status(400).json({ error: 'SIZE_PRICE_INCOMPLETE', message: 'اختار المنتج والمقاس.' });
+  const priceMinor = body.price_minor === null || body.price_minor === undefined ? null : Number(body.price_minor);
+  if (priceMinor !== null && (!Number.isInteger(priceMinor) || priceMinor < 0)) return res.status(400).json({ error: 'SIZE_PRICE_INVALID', message: 'السعر لازم يكون رقم صحيح.' });
+  try {
+    await rpc('set_size_price', { p_model: modelId, p_size: size, p_price_minor: priceMinor }, session.accessToken);
+    res.json({ ok: true });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
+});
+
+/** Put one picture first, or move it along. The office's own ordering call, so both surfaces agree on the order. */
+app.post('/v1/catalog/models/:id/images/order', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const order = Array.isArray((req.body || {}).imageIds) ? (req.body.imageIds as unknown[]).map(String) : [];
+  if (!order.length) return res.status(400).json({ error: 'ORDER_EMPTY', message: 'مفيش صور ترتبها.' });
+  try {
+    await rpc('set_model_image_order', { p_model: String(req.params.id), p_image_ids: order }, session.accessToken);
+    res.json({ ok: true });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
+});
+
+/** Remove one picture from a product and from the office's storage. */
+app.post('/v1/catalog/models/:id/images/:imageId/delete', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  try {
+    await callApi(`/v1/admin/models/${encodeURIComponent(String(req.params.id))}/images/${encodeURIComponent(String(req.params.imageId))}`, session.accessToken, { method: 'DELETE' });
+    res.json({ ok: true });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
+});
+
+/**
+ * Add pictures to a product. The page cannot read a file from the disk - it is sandboxed on purpose - so the shell
+ * picks the files and hands their bytes here, and this builds the multipart body the office's upload expects.
+ */
+app.post('/v1/catalog/models/:id/images', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const files = Array.isArray((req.body || {}).files) ? (req.body.files as any[]).slice(0, 8) : [];
+  if (!files.length) return res.status(400).json({ error: 'NO_FILES', message: 'مفيش صور مختارة.' });
+  const base = apiUrl();
+  if (!base) return res.status(503).json({ error: 'CLOUD_NOT_CONFIGURED', message: 'لم تُضبط بيانات الاتصال بالخادم.' });
+  const saved: string[] = [];
+  const failed: { name: string; message: string }[] = [];
+  for (const file of files) {
+    const name = String(file?.name || 'image.jpg').slice(0, 120);
+    const bytes = Buffer.from(String(file?.base64 || ''), 'base64');
+    if (!bytes.byteLength) { failed.push({ name, message: 'ملف فاضي' }); continue; }
+    if (bytes.byteLength > 8 * 1024 * 1024) { failed.push({ name, message: 'أكبر من 8 ميجا' }); continue; }
+    try {
+      const form = new FormData();
+      form.append('files', new Blob([bytes], { type: String(file?.type || 'image/jpeg') }), name);
+      const response = await fetch(`${base}/v1/admin/models/${encodeURIComponent(String(req.params.id))}/images`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${session.accessToken}`, 'user-agent': userAgent() },
+        body: form,
+        signal: AbortSignal.timeout(30_000),
+      });
+      const text = await response.text();
+      if (!response.ok) {
+        let message = `تعذر رفع الصورة (${response.status})`;
+        try { const parsed = JSON.parse(text); message = String(parsed?.message || parsed?.error || message); } catch { /* the status is enough */ }
+        failed.push({ name, message });
+        continue;
+      }
+      saved.push(name);
+    } catch (error) {
+      failed.push({ name, message: /timed out|aborted/i.test(String((error as Error).message)) ? 'الرفع خد وقت أطول من المسموح' : 'تعذر رفع الصورة' });
+    }
+  }
+  res.json({ ok: failed.length === 0, saved, failed });
+});
+
+/**
+ * A new product. The office creates one through its own function with the size x colour matrix, so the same rules
+ * apply here: a code, a name, a price, and the variants it makes. Nothing is written twice.
+ */
+app.post('/v1/catalog/models', async (req, res) => {
+  const session = staffOf(req);
+  if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
+  const body = (req.body || {}) as any;
+  const code = String(body.code || '').trim().toUpperCase().slice(0, 40);
+  const name = String(body.name || '').trim().slice(0, 160);
+  const priceMinor = Number(body.price_minor);
+  const sizes = [...new Set((Array.isArray(body.sizes) ? body.sizes : []).map((size: any) => String(size).trim().toUpperCase()).filter(Boolean))].slice(0, 30);
+  const colors = [...new Set((Array.isArray(body.colors) ? body.colors : []).map((color: any) => String(color).trim()).filter(Boolean))].slice(0, 20);
+  if (code.length < 2 || name.length < 2) return res.status(400).json({ error: 'MODEL_INCOMPLETE', message: 'كود الموديل والاسم مطلوبين.' });
+  if (!Number.isInteger(priceMinor) || priceMinor < 1) return res.status(400).json({ error: 'MODEL_PRICE_INVALID', message: 'السعر لازم يكون أكبر من صفر.' });
+  if (!sizes.length || !colors.length) return res.status(400).json({ error: 'MODEL_MATRIX_EMPTY', message: 'أضف مقاسًا ولونًا واحدًا على الأقل.' });
+  if (sizes.length * colors.length > 500) return res.status(400).json({ error: 'MODEL_MATRIX_TOO_BIG', message: 'عدد المتغيرات يتجاوز 500.' });
+  try {
+    const created = await rpc('create_model_with_variants', {
+      p_code: code, p_name: name, p_price_minor: priceMinor,
+      p_description: String(body.description || '').trim() || null,
+      p_category: null,
+      p_variants: sizes.flatMap((size) => colors.map((colorName) => ({ size, colorName }))),
+    }, session.accessToken);
+    res.json({ ok: true, model: created });
+  } catch (error) {
+    if (error instanceof CloudError) return res.status(400).json({ error: error.code, message: error.message });
+    throw error;
+  }
 });
 
 app.get('/v1/catalog/search', async (req, res) => {
@@ -832,7 +1222,7 @@ app.get('/v1/catalog/search', async (req, res) => {
   if (!session?.accessToken) return res.json([]);
   try {
     const locationId = await ownLocationId(session);
-    const select = `select=id,sku,size,color_name,barcode,price_minor,models!inner(id,code,name,base_price_minor,active),inventory_balances(location_id,on_hand,reserved)${locationId ? `&inventory_balances.location_id=eq.${q(locationId)}` : ''}&active=eq.true&models.active=eq.true&limit=40`;
+    const select = `select=id,sku,size,color_name,barcode,price_minor,models!inner(id,code,name,base_price_minor,active),stock_balances(location_id,on_hand,reserved)${locationId ? `&stock_balances.location_id=eq.${q(locationId)}` : ''}&active=eq.true&models.active=eq.true&limit=40`;
     const needle = q(text);
     // A scan matches the barcode or the SKU; typing a name needs the model. Two cheap queries beat one
     // clever one that PostgREST cannot combine across an embedded table.
@@ -847,7 +1237,7 @@ app.get('/v1/catalog/search', async (req, res) => {
       rows = await rowsFor(`variants?${select}&models.or=(name.ilike.*${needle}*,code.ilike.*${needle}*)`);
     }
     res.json((rows || []).map((row: any) => {
-      const balance = (row.inventory_balances || []).find((b: any) => !locationId || b.location_id === locationId) || {};
+      const balance = (row.stock_balances || []).find((b: any) => !locationId || b.location_id === locationId) || {};
       const onHand = Number(balance.on_hand || 0);
       const reserved = Number(balance.reserved || 0);
       return {
@@ -902,7 +1292,17 @@ app.post('/v1/sales', (req, res) => {
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_SALE', message: validationMessage(parsed.error, 'بيانات الفاتورة غير مكتملة أو غير صحيحة.'), details: parsed.error.flatten() });
   if (!db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_REQUIRED', message: 'يجب فتح وردية قبل تسجيل البيع.' });
-  const staff = staffOf(req)?.staff;
+  // The cashier on the invoice is a person, never an empty column: a sale that carries nobody wrecks the reports the
+  // office reads. A request with no session is recorded against the last person who signed in on this device; a device
+  // that never saw a sign-in at all refuses the sale instead of writing an anonymous one. The selling key is asked of
+  // whichever account is about to be named, so the fallback cannot be used to sell as somebody who may not sell.
+  const staff = staffOf(req)?.staff || lastActiveSession?.staff || null;
+  if (!staff) {
+    return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'الجهاز ده ما سجّلش دخول ولا مرة — سجّل دخول قبل ما تسجل أي بيع، عشان الفاتورة يبقى عليها اسم اللي باع.' });
+  }
+  if (!mayRingSale(staff)) {
+    return res.status(403).json({ error: 'FORBIDDEN', key: 'sales.create', message: 'الحساب ده مالوش صلاحية تسجيل بيع (sales.create) — سجّل الدخول بحساب كاشير أو اطلب الصلاحية من المكتب.' });
+  }
   const cashier = staff ? { id: staff.userId, name: staff.displayName || undefined } : undefined;
   oplog.begin('sale', parsed.data.invoiceNo, { lines: parsed.data.lines.length, paidMinor: parsed.data.paidMinor, cashier: cashier?.name || null });
   try {
@@ -927,6 +1327,43 @@ app.get('/v1/sales', (req, res) => {
   res.json(rows);
 });
 
+/**
+ * The branch this till works from, as the office keeps it on the branch row: the context fetch caches it in
+ * `branch_context`, so the paper names the same branch, address and phone the office typed. `branch_info` and the
+ * environment stay as overrides for a PC provisioned before the branch carried them.
+ */
+function branchIdentity(): { name: string; address: string; phone: string } {
+  const meta = (key: string) => {
+    try { const row = db.prepare('select value from meta where key=?').get(key) as any; return row ? JSON.parse(row.value) : {}; } catch { return {}; }
+  };
+  const info = meta('branch_info') || {};
+  const row = (meta('branch_context') || {}).branch || {};
+  return {
+    name: String(info.name || row.name || process.env.BRANCH_NAME || 'BIGGEST'),
+    address: String(info.address || row.address || process.env.BRANCH_ADDRESS || ''),
+    phone: String(info.phone || row.phone || process.env.BRANCH_PHONE || ''),
+  };
+}
+
+/**
+ * Whether an invoice exists, and whether this till is the one that can return it. A return is rung on the device that
+ * holds the invoice: `createReturn` reads the local sale, the local stock ledger and the local drawer, so a till that
+ * never rang the invoice cannot post a return for it. The office can, from «المرتجعات والاستبدال». The counter still
+ * has to answer the customer standing in front of it, and «لا توجد فاتورة بهذا الرقم» for an invoice the branch really
+ * did issue is a wrong answer — so this asks the mirror the device already holds.
+ */
+app.get('/v1/sales/lookup', (req, res) => {
+  const want = String(req.query.invoiceNo || '').trim().toUpperCase();
+  if (!want) return res.status(400).json({ error: 'INVOICE_NO_REQUIRED', message: 'اكتب رقم الفاتورة.' });
+  const local = db.prepare('select id, invoice_no, total_minor, occurred_at from sales where upper(invoice_no)=?').get(want) as any;
+  if (local) return res.json({ found: 'local', sale: local });
+  const mirrored = (db.prepare("select payload from cloud_rows where table_name='sales'").all() as any[])
+    .map((row) => { try { return JSON.parse(row.payload); } catch { return null; } })
+    .find((sale) => String(sale?.invoice_no || '').toUpperCase() === want);
+  if (mirrored) return res.json({ found: 'other-device', invoiceNo: mirrored.invoice_no, occurredAt: mirrored.occurred_at, totalMinor: mirrored.total_minor });
+  return res.json({ found: 'none' });
+});
+
 app.get('/v1/sales/:id/receipt', (req, res) => {
   const sale = db.prepare('select * from sales where id=?').get(req.params.id) as any;
   if (!sale) return res.sendStatus(404);
@@ -935,14 +1372,7 @@ app.get('/v1/sales/:id/receipt', (req, res) => {
   // is voided if it is.
   const lines = db.prepare('select sl.quantity,sl.unit_price_minor,sl.discount_minor,sl.list_price_minor,sl.compare_at_minor,v.id as variant_id,v.sku,v.size,v.color,p.name from sale_lines sl join variants v on v.id=sl.variant_id join products p on p.id=v.product_id where sl.sale_id=?').all(sale.id);
   const payments = db.prepare('select method,amount_minor,reference from sale_payments where sale_id=?').all(sale.id);
-  let info: any = {};
-  try { const row = db.prepare("select value from meta where key='branch_info'").get() as any; info = row ? JSON.parse(row.value) : {}; } catch { info = {}; }
-  const branch = {
-    name: info.name || process.env.BRANCH_NAME || 'BIGGEST',
-    address: info.address || process.env.BRANCH_ADDRESS || '',
-    phone: info.phone || process.env.BRANCH_PHONE || '',
-    cashier: sale.cashier_name || '',
-  };
+  const branch = { ...branchIdentity(), cashier: sale.cashier_name || '' };
   const voidRow = db.prepare('select reason,created_at,cashier_name from sale_voids where sale_id=?').get(sale.id) as any;
   res.json({ ...sale, customer, lines, payments, branch, voidReason: voidRow?.reason || null, voidedAt: voidRow?.created_at || null, voidedBy: voidRow?.cashier_name || null });
 });
@@ -1034,23 +1464,115 @@ app.get('/v1/shifts/current', (_req, res) => {
   const shift = db.prepare('select * from shifts where closed_at is null order by opened_at desc limit 1').get();
   res.json(shift || null);
 });
-app.post('/v1/shifts/open', (req, res) => {
+/**
+ * The branch's open shift, as the office holds it. One shift per branch per day (0147), so a second till works on
+ * the shift the branch already has open instead of opening a drawer of its own that the cloud will refuse.
+ * Returns null when there is none, or when the line is down: the till then opens its own, as it always did offline.
+ */
+async function cloudOpenShift(accessToken: string, branchId: string) {
+  try {
+    const rows = await selectRows(`cash_shifts?select=id,cashier_id,opened_at,opening_cash_minor&branch_id=eq.${q(branchId)}&closed_at=is.null&order=opened_at.desc&limit=1`, accessToken);
+    return (rows || [])[0] || null;
+  } catch { return null; }
+}
+
+/**
+ * Before a close, make sure this till is working under the shift id the office holds. A drawer opened while the line
+ * was down has an id the cloud never saw; the close would be refused as SHIFT_NOT_FOUND and the money would never
+ * reach the office. The local shift - its row, the sales and cash movements that name it, and the events still
+ * queued for it - is re-pointed to the office's own id.
+ */
+async function alignShiftWithCloud(session: StaffSession | null | undefined, localId: string): Promise<string> {
+  const branchId = workingBranchId(session);
+  if (!session?.accessToken || !branchId) return localId;
+  const cloudId = shiftIdToUse(localId, await cloudOpenShift(session.accessToken, branchId));
+  if (cloudId === localId) return localId;
+  const tx = db.transaction(() => {
+    db.prepare('update sales set shift_id=? where shift_id=?').run(cloudId, localId);
+    db.prepare('update cash_movements set shift_id=? where shift_id=?').run(cloudId, localId);
+    // A copy of the office's shift may already be here from an adopted open; the till's own row is the duplicate.
+    if (db.prepare('select id from shifts where id=?').get(cloudId)) db.prepare('delete from shifts where id=?').run(localId);
+    else db.prepare('update shifts set id=? where id=?').run(cloudId, localId);
+    // The office already has this shift, so an open for our own id would only be refused; a queued close must name
+    // the shift that exists.
+    db.prepare("delete from outbox where event_type='shift.opened' and json_extract(payload,'$.shiftId')=? and status in ('pending','failed','blocked')").run(localId);
+    for (const type of ['shift.closed', 'cash.moved']) {
+      const rows = db.prepare("select id,payload from outbox where event_type=? and json_extract(payload,'$.shiftId')=? and status in ('pending','failed','blocked')").all(type, localId) as any[];
+      const upd = db.prepare('update outbox set payload=? where id=?');
+      for (const row of rows) { const payload = JSON.parse(row.payload); payload.shiftId = cloudId; upd.run(JSON.stringify(payload), row.id); }
+    }
+  });
+  tx();
+  return cloudId;
+}
+
+/**
+ * The branch's shift for today, open or closed. The office keeps one shift per branch per day (the unique index
+ * cash_shifts_one_per_branch_day), so a till that opens a second one gets a shift the cloud will never accept: its
+ * sales are pushed against an id the office does not hold, and its close is refused as SHIFT_NOT_FOUND - the day's
+ * cash never reaches the office. Asking first is what turns that into a sentence the cashier can act on.
+ */
+async function cloudShiftToday(accessToken: string, branchId: string) {
+  try {
+    const start = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));
+    start.setHours(0, 0, 0, 0);
+    const from = start.toISOString();
+    const rows = await selectRows(`cash_shifts?select=id,opened_at,closed_at,opening_cash_minor&branch_id=eq.${q(branchId)}&opened_at=gte.${q(from)}&order=opened_at.desc&limit=1`, accessToken);
+    return (rows || [])[0] || null;
+  } catch { return null; }
+}
+
+app.post('/v1/shifts/open', async (req, res) => {
   const staff = staffOf(req)?.staff;
   const cashierId = staff?.userId || process.env.BRANCH_CASHIER_ID;
   if (!cashierId) return res.status(503).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع أولًا.' });
   const parsed = z.object({ openingCashMinor: z.number().int().nonnegative().max(100000000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_OPENING_CASH' });
-  if (db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_ALREADY_OPEN' });
+  if (db.prepare('select id from shifts where closed_at is null').get()) {
+    return res.status(409).json({ error: 'SHIFT_ALREADY_OPEN', message: 'في وردية مفتوحة على الجهاز ده — اقفلها الأول قبل ما تفتح غيرها.' });
+  }
+  // One shift per branch per day: if the branch already has one open on another device, this till works on that
+  // shift. It is copied here under the office's own id so the sales it rings belong to the same day and drawer, and
+  // no shift.opened event is queued - the cloud already holds this one.
+  const session = staffOf(req);
+  const branchId = workingBranchId(session);
+  if (session?.accessToken && branchId) {
+    const open = await cloudOpenShift(session.accessToken, branchId);
+    if (open && shiftIdToUse('', open)) {
+      db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name) values(?,?,?,?,?) on conflict(id) do nothing')
+        .run(shiftIdToUse('', open), open.cashier_id || null, String(open.opened_at), Number(open.opening_cash_minor || 0), null);
+      return res.status(200).json({
+        id: shiftIdToUse('', open), openedAt: String(open.opened_at), openingCashMinor: Number(open.opening_cash_minor || 0), adopted: true,
+        message: 'الفرع عنده وردية مفتوحة على جهاز تاني — الجهاز ده بيسجل عليها نفس الوردية. اقفلها من الجهاز اللي فتحها.',
+      });
+    }
+  }
+  // The branch's one shift for today may already be closed. Opening another gives the cashier a drawer the office
+  // cannot hold, so it is refused here with the hour it was closed instead of hours later at the close.
+  if (session?.accessToken && branchId) {
+    const today = await cloudShiftToday(session.accessToken, branchId);
+    if (today?.closed_at) {
+      const at = new Date(String(today.closed_at)).toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
+      return res.status(409).json({ error: 'SHIFT_CLOSED_FOR_TODAY', shiftId: today.id, closedAt: today.closed_at,
+        message: `وردية النهاردة على الفرع اتقفلت الساعة ${at} — مفيش وردية تانية في نفس اليوم. البيع يتسجل من الجهاز اللي فتحها، أو افتح وردية بكرة.` });
+    }
+  }
   const id = crypto.randomUUID(); const openedAt = clock.nowIso();
   db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name) values(?,?,?,?,?)').run(id,cashierId,openedAt,parsed.data.openingCashMinor,staff?.displayName || process.env.BRANCH_CASHIER_NAME || null);
   addOutbox('shift.opened',{shiftId:id,cashierId,deviceId:process.env.BRANCH_DEVICE_ID||'device-local',openedAt,openingCashMinor:parsed.data.openingCashMinor});
   res.status(201).json({ id, openedAt, openingCashMinor: parsed.data.openingCashMinor });
 });
-app.post('/v1/shifts/close', (req, res) => {
+app.post('/v1/shifts/close', async (req, res) => {
   const parsed = z.object({ actualCashMinor: z.number().int().nonnegative().max(100000000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_ACTUAL_CASH' });
-  const shift = db.prepare('select * from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
+  let shift = db.prepare('select * from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
   if (!shift) return res.status(409).json({ error: 'NO_OPEN_SHIFT' });
+  // The close has to name the shift the office holds, or it is refused as SHIFT_NOT_FOUND and the drawer's money never
+  // arrives. A till that opened its own while the line was down is re-pointed here, before anything is counted.
+  try {
+    const aligned = await alignShiftWithCloud(staffOf(req), String(shift.id));
+    if (aligned !== shift.id) shift = { ...shift, id: aligned };
+  } catch { /* the line is down: close under our own id, and the queue keeps it until it can be sent */ }
   // Counted by the shift the sale was taken in, not by the clock. Two shifts back to back on one till can
   // overlap in the same second, and a time window would then tell this drawer it took money it never took.
   // Rows written before sales carried a shift id keep the old time rule so an upgrade does not lose them.
@@ -1063,8 +1585,10 @@ app.post('/v1/shifts/close', (req, res) => {
     where kind='refund' and (shift_id=? or (shift_id is null and created_at>=?))`).get(shift.id, shift.opened_at) as any;
   const localExpenses = db.prepare(`select coalesce(sum(amount_minor),0) total from cash_movements
     where kind in ('expense','drop','payout') and (shift_id=? or (shift_id is null and created_at>=?))`).get(shift.id, shift.opened_at) as any;
-  // Expenses recorded in the console arrive here as mirrored rows; they left the same drawer.
-  const mirroredExpenses = db.prepare("select coalesce(sum(json_extract(payload,'$.amountMinor')),0) total from cloud_rows where table_name='expenses' and coalesce(json_extract(payload,'$.occurredAt'),json_extract(payload,'$.createdAt'),'')>=?").get(shift.opened_at) as any;
+  // Expenses recorded in the console arrive here as mirrored rows; they left the same drawer. The column names are
+  // the ones the mirror stores (amount_minor, created_at): reading camelCase here summed nothing, so the money the
+  // office spent from this drawer was never taken off the expected cash and the cashier closed short by it.
+  const mirroredExpenses = db.prepare("select coalesce(sum(json_extract(payload,'$.amount_minor')),0) total from cloud_rows where table_name='expenses' and coalesce(json_extract(payload,'$.created_at'),'')>=?").get(shift.opened_at) as any;
   const expensesTotal = Number(localExpenses.total) + Number(mirroredExpenses.total);
   const topups = db.prepare(`select coalesce(sum(amount_minor),0) total from cash_movements
     where kind='topup' and (shift_id=? or (shift_id is null and created_at>=?))`).get(shift.id, shift.opened_at) as any;
@@ -1099,9 +1623,17 @@ app.post('/v1/shifts/close', (req, res) => {
     openedBy: shift.cashier_name || null,
     closedBy: closedByName,
     cashTopUpsMinor: Number(topups.total),
-    // What left the drawer without a sale, so the paper can show it rather than only its effect on the total.
-    cashMovements: db.prepare(`select kind,amount_minor,reference_id,created_at from cash_movements
-      where kind in ('drop','payout','topup','expense') and (shift_id=? or (shift_id is null and created_at>=?)) order by created_at`).all(shift.id, shift.opened_at) });
+    // What left the drawer without a sale, so the paper can show it rather than only its effect on the total. The
+    // office's own expenses are in that list too: they are subtracted from the expected cash, and a printed report whose
+    // lines do not add up to its variance is a paper the cashier cannot defend at the end of the day.
+    cashMovements: [
+      ...(db.prepare(`select kind,amount_minor,reference_id,created_at from cash_movements
+        where kind in ('drop','payout','topup','expense') and (shift_id=? or (shift_id is null and created_at>=?)) order by created_at`).all(shift.id, shift.opened_at) as any[]),
+      ...(db.prepare(`select json_extract(payload,'$.id') reference_id, json_extract(payload,'$.amount_minor') amount_minor,
+          json_extract(payload,'$.created_at') created_at from cloud_rows where table_name='expenses'
+          and coalesce(json_extract(payload,'$.created_at'),'')>=?`).all(shift.opened_at) as any[])
+        .map((row) => ({ kind: 'expense', amount_minor: Number(row.amount_minor || 0), reference_id: row.reference_id, created_at: row.created_at })),
+    ].sort((left, right) => String(left.created_at || '').localeCompare(String(right.created_at || ''))) });
 });
 
 // --- Receiving stock at the branch ---------------------------------------------------------
@@ -1200,10 +1732,14 @@ app.post('/v1/stock/supplier-return', (req, res) => {
   const tx = db.transaction(() => {
     // The header row is what keeps the document number unique; the lines hang off it.
     db.prepare('insert into stock_documents(document_no,kind,created_at,cashier_id,cashier_name,note) values(?,?,?,?,?,?)').run(parsed.data.documentNo, 'supplier_return', now, staff?.userId || null, staff?.displayName || null, reason);
+    // Per variant, not per line: the same size listed twice passed each check on its own and took the shelf negative.
+    const goingBack = new Map<string, number>();
     for (const line of parsed.data.lines) {
       const balance = db.prepare('select on_hand from stock_balances where variant_id=? and location_id=?').get(line.variantId, locationId) as any;
       const onHand = Number(balance?.on_hand || 0);
-      if (line.quantity > onHand) throw Object.assign(new Error(`المتاح في المخزن ${onHand} بس.`), { status: 409, code: 'INSUFFICIENT_STOCK' });
+      const already = goingBack.get(line.variantId) || 0;
+      if (already + line.quantity > onHand) throw Object.assign(new Error(`المتاح في المخزن ${onHand} بس.`), { status: 409, code: 'INSUFFICIENT_STOCK' });
+      goingBack.set(line.variantId, already + line.quantity);
       const id = crypto.randomUUID();
       db.prepare('update stock_balances set on_hand=on_hand-? where variant_id=? and location_id=?').run(line.quantity, line.variantId, locationId);
       db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)').run(crypto.randomUUID(), line.variantId, locationId, -line.quantity, 'supplier_return', id, now);
@@ -1258,14 +1794,12 @@ app.get('/v1/returns/:id/receipt', (req, res) => {
   const lines = db.prepare('select rl.quantity,rl.refund_minor,v.sku,v.size,v.color,p.name from return_lines rl join variants v on v.id=rl.variant_id join products p on p.id=v.product_id where rl.return_id=?').all(ret.id);
   const cash = Number(ret.refund_cash_minor || 0);
   const card = Number(ret.refund_minor || 0) - cash;
-  let info: any = {};
-  try { const row = db.prepare("select value from meta where key='branch_info'").get() as any; info = row ? JSON.parse(row.value) : {}; } catch { info = {}; }
   res.json({
     ...ret,
     original: original ? { invoiceNo: original.invoice_no, totalMinor: original.total_minor, occurredAt: original.occurred_at } : null,
     lines,
     refund: { totalMinor: Number(ret.refund_minor || 0), cashMinor: cash, cardMinor: card > 0 ? card : 0 },
-    branch: { name: info.name || process.env.BRANCH_NAME || 'BIGGEST', address: info.address || '', phone: info.phone || '', cashier: ret.cashier_name || '' },
+    branch: { ...branchIdentity(), cashier: ret.cashier_name || '' },
   });
 });
 
@@ -1337,17 +1871,36 @@ function localCounts() {
   };
 }
 
-app.get('/v1/sync/outbox', (_req, res) => res.json(db.prepare("select * from outbox where status in ('pending','failed') order by created_at limit 100").all()));
+// Every event that has not been acknowledged, blocked and rejected included: a list that hides the ones the server
+// refused reads as "nothing is stuck" while those are exactly the ones somebody has to look at.
+app.get('/v1/sync/outbox', (_req, res) => res.json(db.prepare("select * from outbox where status in ('pending','failed','blocked','rejected') order by created_at limit 100").all()));
 
 
 // --- ESC/POS printing -------------------------------------------------------------------
+/** The office's return window as this till last received it, so the paper can say it without a number of its own. */
+function returnWindowDays(): number {
+  const row = db.prepare("select value from settings where key='returns.window_days'").get() as any;
+  const def = db.prepare("select default_value from setting_definitions where key='returns.window_days'").get() as any;
+  const raw = String(row?.value ?? def?.default_value ?? '14').trim().replace(/^"(.*)"$/, '$1');
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 14;
+}
+
 // The screen rasterises the receipt (576 dots, 203dpi) and posts the packed bitmap here; the agent
 // builds the ESC/POS job and sends it straight to the printer. No browser print dialog.
 app.get('/v1/receipt/template', (_req, res) => {
   const row = db.prepare("select value from meta where key='receipt_template'").get() as any;
   let template: any = null;
   try { template = row ? JSON.parse(row.value) : null; } catch { template = null; }
-  res.json({ template });
+  // The office's own receipt design, one for the whole company, arrives as the `receipt.design` setting. Absent or
+  // unreadable is the built-in layout: a receipt must print on the worst morning, not refuse to print.
+  let design: any = null;
+  let designError: string | null = null;
+  try {
+    const raw = setting('receipt.design', '');
+    if (raw) design = JSON.parse(raw);
+  } catch (error) { designError = (error as Error).message; design = null; }
+  res.json({ template, design, designError, returnWindowDays: returnWindowDays() });
 });
 
 app.post('/v1/receipt/template', (req, res) => {
@@ -1422,7 +1975,9 @@ app.get('/v1/labels/products', (req, res) => {
 app.get('/v1/labels/sizes', (req, res) => {
   const product = String(req.query.product || '').trim();
   if (!product) return res.json([]);
-  const rows = db.prepare(`select v.id, v.sku, v.size, v.color, v.barcode, p.price_minor
+  // The size's own price when the office set one, exactly the figure the till charges: the label used to print the
+  // product's base price, so a size priced on its own carried a label that disagreed with the receipt for that piece.
+  const rows = db.prepare(`select v.id, v.sku, v.size, v.color, v.barcode, coalesce(v.price_minor, p.price_minor) price_minor
     from variants v join products p on p.id = v.product_id
     where v.product_id = ? and v.active = 1 order by v.size, v.sku`).all(product);
   res.json(rows);
@@ -1462,6 +2017,7 @@ app.post('/v1/prints/record', (req, res) => {
   res.json({ ok: true, prints: previous + 1, reprint, staff: staff?.staff.displayName || null });
 });
 
+/** What came out of which printer, when, and by whose hand: the log the office reads when a copy is questioned. */
 app.get('/v1/prints/recent', (req, res) => {
   const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
   const kind = String(req.query.kind || '').trim();
@@ -1480,7 +2036,11 @@ app.post('/v1/prints/invoice', (req, res) => {
     reprint: z.boolean().optional(),
   }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_PRINT_RECORD' });
+  // The same counter and the same cap as the thermal receipt: a duplicate A4 invoice is the same duplicate paper, and
+  // leaving this path open meant the cap could be stepped around by printing the other sheet.
   const printed = printsSoFar(parsed.data.invoiceNo);
+  const cap = reprintCap();
+  if (cap !== null && printed >= cap) return res.status(409).json(reprintRefusal(parsed.data.invoiceNo, printed, cap));
   const staff = staffOf(req);
   db.prepare('insert into sale_prints(id,invoice_no,sale_id,printed_at,reprint,printed_by,printed_name) values(?,?,?,?,?,?,?)')
     .run(crypto.randomUUID(), parsed.data.invoiceNo, parsed.data.saleId || null, new Date().toISOString(),
@@ -1526,18 +2086,6 @@ app.get('/v1/labels/last', (_req, res) => {
   res.json({ set, prints });
 });
 
-/** What came out of which printer, when, and by whose hand: the log the office reads when a copy is questioned. */
-app.get('/v1/prints/recent', (req, res) => {
-  const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
-  const invoices = db.prepare('select invoice_no as ref, printed_at as at, printed_name as who, reprint from sale_prints order by printed_at desc limit ?').all(limit) as any[];
-  const labels = db.prepare("select (coalesce(product_name,'') || ' · ' || copies || ' نسخة') as ref, printed_at as at, printed_name as who, reprint from label_prints order by printed_at desc limit ?").all(limit) as any[];
-  const merged = [
-    ...invoices.map((row) => ({ kind: 'invoice', ...row })),
-    ...labels.map((row) => ({ kind: 'label', ...row })),
-  ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, limit);
-  res.json(merged);
-});
-
 app.get('/v1/print/status', (_req, res) => {
   const cfg = printerConfig();
   if (!cfg) return res.json({ configured: false });
@@ -1580,7 +2128,7 @@ app.post('/v1/print/receipt', async (req, res) => {
   if (!sale) return res.status(404).json({ error: 'SALE_NOT_FOUND' });
   const printed = printsSoFar(sale.invoice_no);
   const cap = reprintCap();
-  if (cap !== null && printed > cap) return res.status(409).json(reprintRefusal(sale.invoice_no, printed, cap));
+  if (cap !== null && printed >= cap) return res.status(409).json(reprintRefusal(sale.invoice_no, printed, cap));
   try {
     const job = buildReceiptJob(parsed.data.bitmap, cfg, { qr: sale.invoice_no });
     const result = await sendJob(job, cfg);
@@ -1614,7 +2162,7 @@ app.post('/v1/print/bitmap', async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_PRINT_JOB' });
   const printed = printsSoFar(parsed.data.invoiceNo);
   const cap = reprintCap();
-  if (cap !== null && printed > cap) return res.status(409).json(reprintRefusal(parsed.data.invoiceNo, printed, cap));
+  if (cap !== null && printed >= cap) return res.status(409).json(reprintRefusal(parsed.data.invoiceNo, printed, cap));
   try {
     const job = buildReceiptJob(parsed.data.bitmap, cfg, { qr: parsed.data.invoiceNo });
     const result = await sendJob(job, cfg);
@@ -1662,6 +2210,8 @@ app.post('/v1/print/test', async (_req, res) => {
 const port = Number(process.env.BRANCH_PORT || 4317);
 // Whatever the branch accepted offline goes out on the first chance, not on the ten-minute mirror tick.
 setInterval(() => {
+  // The number the uninstaller reads before it offers to delete this branch's data: keep it fresh, not just at start-up.
+  writePendingCountFile();
   const session = lastActiveSession;
   if (!session?.accessToken || pendingReplayCount() === 0) return;
   void replayNow(session).catch(() => null);
@@ -1670,6 +2220,7 @@ setInterval(() => {
 app.listen(port, '127.0.0.1', () => {
   console.log(`Branch Agent listening on 127.0.0.1:${port}`);
   loadDeviceIdentity();
+  writePendingCountFile();
   startSync();
   startLocalBackup();
 });

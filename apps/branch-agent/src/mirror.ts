@@ -23,7 +23,7 @@ create table if not exists mirror_state(key text primary key, value text not nul
 const state = (key: string) => (db.prepare('select value from mirror_state where key=?').get(key) as any)?.value as string | undefined;
 const setState = (key: string, value: string) => db.prepare('insert into mirror_state(key,value) values(?,?) on conflict(key) do update set value=excluded.value').run(key, value);
 
-type MirrorTable = 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees' | 'schedule' | 'points';
+type MirrorTable = 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees' | 'schedule' | 'points' | 'expenses';
 
 /** Today's rota: which shift each person is on, so the attendance card can show its window. */
 export function scheduleQuery(weekday: number) {
@@ -42,16 +42,31 @@ export function balancesQuery(locationId: string, withSizePrice = true) {
   // No location means a company-wide account with no place of its own yet: read every location the account is
   // allowed to see rather than `location_id = ''`, which is no stock on any screen.
   const scope = locationId ? `&location_id=eq.${locationId}` : '';
-  return `inventory_balances?select=location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants(id,sku,size,color_name,barcode,${sizePrice}models(id,code,name,base_price_minor))${scope}&order=on_hand.asc&limit=2000`;
+  return `stock_balances?select=location_id,variant_id,on_hand,reserved,available_quantity,locations(name),variants(id,sku,size,color_name,barcode,${sizePrice}models(id,code,name,base_price_minor))${scope}&order=on_hand.asc&limit=2000`;
 }
+/**
+ * The branch's own expenses, so closing the drawer subtracts the money that left it.
+ *
+ * The close has always had a clause for "expenses recorded in the console", and nothing ever wrote those rows: the
+ * expenses screen reads them live, so offline the sum was zero. A shop that records an expense in the console during
+ * the day then closed short by that amount - a variance the cashier could not explain and the office could not see.
+ */
+export function expensesQuery(branchId: string) {
+  const base = 'expenses?select=id,branch_id,amount_minor,description,created_at';
+  const scope = branchId ? `&branch_id=eq.${branchId}` : '';
+  return `${base}${scope}&order=created_at.desc&limit=500`;
+}
+
 /** A website whose schema has no per-size price yet answers 400 on that column; the product price still works. */
 const missingSizePrice = (error: unknown) => /price_minor/i.test(error instanceof Error ? error.message : String(error));
 function ownLocation(): string {
   return (db.prepare("select value from meta where key='branch_location_id'").get() as any)?.value || '';
 }
 
-const QUERIES: Record<MirrorTable, string> = {
-  sales: 'sales?select=id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,branches(name),customers(name,phone_last4),sale_lines(quantity,unit_price_minor,discount_minor,list_price_minor,compare_at_minor,variants(sku,size,color_name,models(name))),sale_payments(method,amount_minor)&order=occurred_at.desc&limit=200',
+// Exported so a test can hold every query against the website's own schema: a column this device has and the
+// website does not (list_price_minor) answered 42703 and, with the reads batched, emptied every list.
+export const QUERIES: Record<MirrorTable, string> = {
+  sales: 'sales?select=id,invoice_no,total_minor,paid_minor,discount_minor,status,occurred_at,branches(name),customers(name,phone_last4),sale_lines(quantity,unit_price_minor,discount_minor,compare_at_minor,variants(sku,size,color_name,models(name))),sale_payments(method,amount_minor)&order=occurred_at.desc&limit=200',
   returns: 'returns?select=id,document_no,reason,created_at,original_sale_id,branches(name),sales!returns_original_sale_id_fkey(invoice_no),return_lines(quantity,refund_minor,variants(sku,size,color_name,models(name)))&order=created_at.desc&limit=200',
   attendance: 'attendance_events?select=id,employee_id,event_type,occurred_at,clock_source,points,reason,profiles:profiles!attendance_events_employee_id_fkey(full_name),branches(name)&order=occurred_at.desc&limit=200',
   shifts: 'cash_shifts?select=id,cashier_id,opened_at,closed_at,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor,reviewed_at,review_note,force_closed,profiles!cash_shifts_cashier_id_fkey(full_name),branches(name)&order=opened_at.desc&limit=100',
@@ -60,6 +75,7 @@ const QUERIES: Record<MirrorTable, string> = {
   employees: '', // built per branch at refresh time: employeesQuery(branchId)
   schedule: '', // built per day at refresh time: scheduleQuery(weekday)
   points: '', // read through the attendance_month_report function, not a select
+  expenses: '', // built per branch at refresh time: expensesQuery(branchId)
 };
 
 // A screen that only ever sees the newest 200 rows is not the same screen as the website: the branch's
@@ -113,14 +129,18 @@ export function readMirrorOne<T = any>(table: MirrorTable, id: string): T | null
   try { return JSON.parse(found.payload) as T; } catch { return null; }
 }
 
-function store(table: MirrorTable, rows: any[]) {
+export function store(table: MirrorTable, rows: any[]) {
   const insert = db.prepare('insert into cloud_rows(table_name,id,payload) values(?,?,?) on conflict(table_name,id) do update set payload=excluded.payload');
   const clear = db.prepare('delete from cloud_rows where table_name=?');
+  // An empty answer is not the same as "this branch has nothing": a scoped account, a filter or a permissions
+  // change can answer with no rows while the device already holds a perfectly good copy. Wiping it here is what
+  // left a synced till saying "مفيش نسخة محفوظة" the moment the network dropped.
+  if (!rows.length && (db.prepare('select count(*) n from cloud_rows where table_name=?').get(table) as any)?.n) return;
   db.transaction(() => {
     clear.run(table);
     rows.forEach((row, index) => {
       if (!row) return;
-      // inventory_balances has no id column: key it by location+variant so it still mirrors.
+      // stock_balances has no id column: key it by location+variant so it still mirrors.
       const key = row.id || (row.variant_id ? `${row.location_id || ''}|${row.variant_id}` : `row-${index}`);
       insert.run(table, String(key), JSON.stringify(row));
     });
@@ -137,6 +157,7 @@ async function replayQueued(session: StaffSession): Promise<{ sent: number; reje
       if (item.kind === 'transfer.request.warehouse') await rpc('request_from_warehouse', { p_variant: payload.variantId, p_quantity: payload.quantity }, session.accessToken);
       else if (item.kind === 'transfer.approve') await rpc('approve_stock_transfer', { p_transfer: payload.transferId }, session.accessToken);
       else if (item.kind === 'transfer.dispatch') await rpc('dispatch_stock_transfer', { p_transfer: payload.transferId }, session.accessToken);
+      else if (item.kind === 'transfer.return') await rpc('return_stock_transfer', { p_transfer: payload.transferId, p_reason: payload.reason || null }, session.accessToken);
       else if (item.kind === 'transfer.receive') await rpc('receive_stock_transfer', { p_transfer: payload.transferId, p_lines: payload.lines }, session.accessToken);
       else if (item.kind === 'transfer.refuse') await rpc('refuse_stock_transfer', { p_transfer: payload.transferId, p_reason: payload.reason || null }, session.accessToken);
       else await rpc('create_stock_transfer', {
@@ -195,7 +216,9 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
       const weekday = new Date().getDay();
       // balances and employees are always mirrored now: with no branch or no place they are read unscoped, not skipped.
       const tables = (Object.keys(QUERIES) as MirrorTable[]).filter((table) => (table !== 'balances' || locationId || !session.staff.branchId) && (table !== 'employees' || branchId || !session.staff.branchId));
-      const results = await Promise.all(tables.map(async (table) => {
+      // One table the website cannot answer must not blank the other screens: each read fails on its own,
+      // and the ones that worked are still stored. (A single wrong column used to empty every list.)
+      const settled = await Promise.allSettled(tables.map(async (table) => {
         if (table === 'points') {
           // The month's points come from the website's own report function: same numbers, same meaning.
           const now = new Date();
@@ -207,6 +230,7 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
         const query = table === 'balances' ? balancesQuery(session.staff.branchId ? locationId : '')
           : table === 'employees' ? employeesQuery(branchId)
           : table === 'schedule' ? scheduleQuery(weekday)
+          : table === 'expenses' ? expensesQuery(branchId)
           : QUERIES[table];
         let rows: any;
         try {
@@ -218,11 +242,14 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
         if (!Array.isArray(rows)) throw new Error(`MIRROR_BAD_RESPONSE:${table}`);
         return { table, rows };
       }));
+      const results = settled.filter((r) => r.status === 'fulfilled').map((r) => (r as PromiseFulfilledResult<any>).value);
+      const failures = settled.filter((r) => r.status === 'rejected').map((r) => `${tables[settled.indexOf(r)]}: ${(r as PromiseRejectedResult).reason?.message || 'failed'}`);
       db.transaction(() => {
         for (const result of results) store(result.table, result.rows);
       })();
-      setState('last_ok', new Date().toISOString());
-      setState('last_error', '');
+      if (results.length) setState('last_ok', new Date().toISOString());
+      setState('last_error', failures.join(' | ').slice(0, 300));
+      if (!results.length) return { ok: false, error: failures.join(' | ').slice(0, 300) || 'MIRROR_FAILED' };
       if (replayed.sent || replayed.rejected) setState('last_replay', JSON.stringify(replayed));
       return { ok: true };
     } catch (error) {
@@ -240,7 +267,7 @@ export function refreshMirror(session: StaffSession, options: { force?: boolean 
  * refusing are here too - a branch that cannot record what arrived has to open a paper book, which is
  * exactly what this program exists to replace.
  */
-export function queueTransferAction(action: 'approve' | 'dispatch' | 'receive' | 'refuse', transferId: string, extra: { lines?: Array<{ variantId: string; quantity: number }>; reason?: string } = {}) {
+export function queueTransferAction(action: 'approve' | 'dispatch' | 'receive' | 'refuse' | 'return', transferId: string, extra: { lines?: Array<{ variantId: string; quantity: number }>; reason?: string } = {}) {
   const id = crypto.randomUUID();
   db.prepare("insert into cloud_outbox(id,kind,payload,created_at) values(?,?,?,?)")
     .run(id, `transfer.${action}`, JSON.stringify({ transferId, ...extra }), new Date().toISOString());

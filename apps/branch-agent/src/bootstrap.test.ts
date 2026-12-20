@@ -22,7 +22,7 @@ function fakeServer(counts: Partial<Counts>, opts: { failAtPage?: number; mismat
   const calls = { start: 0, pages: 0, complete: 0 };
   // The snapshot carries six entities now: the office's settings and cashboxes joined the four the till used to
   // download, so a fixture that knows only four throws instead of exercising what the code does with the other two.
-  const all: Counts = { models: 0, variants: 0, customers: 0, quotas: 0, settings: 0, cashboxes: 0, ...counts };
+  const all: Counts = { models: 0, variants: 0, customers: 0, quotas: 0, settings: 0, cashboxes: 0, setting_definitions: 0, settings_versions: 0, ...counts };
   const rows = {
     models: Array.from({ length: all.models }, (_, i) => ({ id: id(i + 1), code: `M${i}`, name: `Model ${i}`, base_price_minor: 1000 + i, active: true, created_at: '2026-01-01T00:00:00Z' })),
     variants: Array.from({ length: all.variants }, (_, i) => ({ id: id(i + 1), model_id: id((i % all.models) + 1), sku: `SKU-${i}`, size: 'XL', color_name: 'Black', barcode: `BC${i}`, active: true })),
@@ -30,6 +30,8 @@ function fakeServer(counts: Partial<Counts>, opts: { failAtPage?: number; mismat
     quotas: Array.from({ length: all.quotas }, (_, i) => ({ variantId: id(i + 1), quantity: 5, validUntil: '2027-01-01T00:00:00Z', version: 1 })),
     settings: Array.from({ length: all.settings }, (_, i) => ({ key: `setting.${i}`, value: String(i), version: 1, value_type: 'number', default_value: '0', updated_at: '2026-01-01T00:00:00Z' })),
     cashboxes: Array.from({ length: all.cashboxes }, (_, i) => ({ id: id(i + 1), name: `Box ${i}`, branch_id: 'b-1', active: true })),
+    setting_definitions: Array.from({ length: all.setting_definitions }, (_, i) => ({ key: `setting.${i}`, value_type: 'number', min_value: null, max_value: null, default_value: '0' })),
+    settings_versions: Array.from({ length: all.settings_versions }, (_, i) => ({ id: id(i + 1), key: `setting.${i}`, value: String(i), version: 1, created_at: '2026-01-01T00:00:00Z' })),
   } as const;
   const keyOf = (entity: string, r: any) => (entity === 'quotas' ? r.variantId : entity === 'settings' ? r.key : r.id);
   const request = async (p: string, init?: { method?: string; body?: any }) => {
@@ -68,7 +70,8 @@ test('loads far past the old 2000/3000/10000/20000 caps, verified and complete',
   assert.equal(getState(db, 'cursor'), '777');
   assert.equal(getState(db, 'bootstrap_session'), undefined);
   assert.equal(server.calls.start, 1);
-  assert.deepEqual(readProgress(db).received, sizes);
+  // readProgress reports every entity either server can serve, so the cloud-only names sit at zero on a LAN run.
+  assert.deepEqual(readProgress(db).received, { ...sizes, setting_definitions: 0, settings_versions: 0 });
 });
 
 test('resumes after a network failure without restarting or duplicating rows', async () => {
@@ -112,6 +115,19 @@ test('quota pages subtract sales that are still unsynced so the branch cannot ov
   assert.equal(q(id(3)), 5);
 });
 
+
+test('a second bootstrap refreshes the quota without writing over the shelf', async () => {
+  wipe(); resetBootstrapProgress(db);
+  const sizes = { models: 1, variants: 2, customers: 1, quotas: 2, settings: 0, cashboxes: 0 };
+  await runBootstrap({ db, request: fakeServer(sizes).request, deviceId: 'd', branchId: 'b' });
+  // The branch has been selling since the first bootstrap: on_hand is the shelf it actually holds.
+  db.prepare('update stock_balances set on_hand=1 where variant_id=?').run(id(1));
+  resetBootstrapProgress(db);
+  await runBootstrap({ db, request: fakeServer(sizes).request, deviceId: 'd', branchId: 'b' });
+  const row = (v: string) => db.prepare('select on_hand, offline_quota from stock_balances where variant_id=?').get(v) as any;
+  assert.equal(row(id(1)).on_hand, 1, 'the shelf the branch counted must survive a re-bootstrap');
+  assert.equal(row(id(1)).offline_quota, 5, 'the quota still comes down from the cloud');
+});
 
 test('an older server that has never heard of settings or cashboxes does not fail the bootstrap', async () => {
   wipe(); resetBootstrapProgress(db);

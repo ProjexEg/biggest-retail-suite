@@ -36,10 +36,22 @@ export type CartLine = { product: Product; variant: Variant; quantity: number };
 const integerFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const decimalFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 export const formatNumber = (value: number) => integerFormat.format(Number.isFinite(Number(value)) ? Number(value) : 0);
-export const money = (minor: number) => {
-  const amount = (Number(minor) || 0) / 100;
-  return `${Number.isInteger(amount) ? integerFormat.format(amount) : decimalFormat.format(amount)} ج.م`;
+/** The currency the office sets in the storefront settings, as the label the store prints. */
+const CURRENCY_LABELS: Record<string, string> = { EGP: 'ج.م', SAR: 'ر.س', AED: 'د.إ', USD: '$', EUR: '€' };
+// One shop, one currency. The label is set by the server render and by the settings hook, so no page
+// carries its own copy of «ج.م» and changing the currency in the console changes every price on the store.
+let currencyLabel = CURRENCY_LABELS.EGP;
+export const setCurrency = (code?: string) => {
+  const value = String(code || '').trim();
+  currencyLabel = CURRENCY_LABELS[value.toUpperCase()] || value || CURRENCY_LABELS.EGP;
 };
+export const currencyLabelOf = () => currencyLabel;
+/** The amount alone, with no currency: an old price is struck through on its digits, and the currency stays clean. */
+export const moneyNumber = (minor: number) => {
+  const amount = (Number(minor) || 0) / 100;
+  return Number.isInteger(amount) ? integerFormat.format(amount) : decimalFormat.format(amount);
+};
+export const money = (minor: number) => `${moneyNumber(minor)} ${currencyLabel}`;
 /**
  * The discount a product actually carries, as a whole percent. It is derived from the two prices and nothing else,
  * so a card can never advertise a discount the shop is not giving: no old price, or an old price that is not
@@ -59,8 +71,24 @@ export function savingMinor(priceMinor: number, compareAtMinor?: number | null):
   return before > now && now > 0 ? before - now : 0;
 }
 
-export const formatDateTime = (value: string | number | Date) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+/**
+ * One date shape for the whole store: 18/12/2026 6:05 م. Day first, Latin digits, written out rather than left to the
+ * browser's locale - the tracking card and the confirmation beside it were showing two different orders of the same
+ * three numbers.
+ */
+export const formatDateTime = (value: string | number | Date) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const hour24 = date.getHours();
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${hour24 % 12 || 12}:${pad(date.getMinutes())} ${hour24 < 12 ? 'ص' : 'م'}`;
+};
 export const slugify = (value: string) => value.trim().toLocaleLowerCase('ar').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+
+// A piece with no usable image still has to reach the store: hiding it costs a sale the shop never hears about.
+const PLACEHOLDER_IMAGE = '/placeholder-product.svg';
+/** A real photo, not the fallback: the home page picks a category's cover from the photos that exist. */
+const hasRealPhoto = (product: Product) => product.images.some((src) => src !== PLACEHOLDER_IMAGE);
 
 export function normalizeProducts(data: unknown): Product[] {
   if (!Array.isArray(data)) return [];
@@ -72,7 +100,10 @@ export function normalizeProducts(data: unknown): Product[] {
     priceMinor: Number(item.priceMinor || 0),
     compareAtMinor: item.compareAtMinor == null ? undefined : Number(item.compareAtMinor),
     description: String(item.description || ''),
-    images: Array.isArray(item.images) ? item.images.filter((value: unknown) => typeof value === 'string' && /^https:\/\//i.test(value)) : [],
+    // A picture is either absolute (R2) or a path this site serves itself (/demo-media/...). The second kind used to be
+    // thrown away here, and a product with no picture left is dropped further down - so a shop whose pictures live in
+    // its own public folder showed an empty grid while the catalogue said it had 28 pieces.
+    images: Array.isArray(item.images) ? item.images.filter((value: unknown) => typeof value === 'string' && (/^https:\/\//i.test(value) || /^\/(?!\/)/.test(value))) : [],
     badge: typeof item.badge === 'string' ? item.badge : undefined,
     featured: Boolean(item.featured), isNewArrival: Boolean(item.isNewArrival),
     createdAt: typeof item.createdAt === 'string' ? item.createdAt : undefined,
@@ -84,7 +115,8 @@ export function normalizeProducts(data: unknown): Product[] {
       color: String(v.color || ''), colorCode: typeof v.colorCode === 'string' ? v.colorCode : undefined,
       available: Number(v.available ?? 0), priceMinor: v.priceMinor == null ? undefined : Number(v.priceMinor),
     })) : [],
-  })).filter((product: Product) => product.id && product.name && product.slug && product.images.length > 0 && product.variants.length > 0);
+  })).map((product: Product) => (product.images.length ? product : { ...product, images: [PLACEHOLDER_IMAGE] }))
+     .filter((product: Product) => product.id && product.name && product.slug && product.variants.length > 0);
 }
 
 export function normalizeCategories(data: unknown): StoreCategory[] {
@@ -187,7 +219,8 @@ export function homeCatalogSlice(products: Product[]): Product[] {
   products.filter(product => product.isNewArrival).slice(0, 4).forEach(add);
   const covered = new Set<string>();
   for (const product of products) {
-    if (!product.images.length || covered.has(product.categorySlug)) continue;
+    // The fallback picture is not a photo: a category whose only candidate has none gets no cover from it.
+    if (!hasRealPhoto(product) || covered.has(product.categorySlug)) continue;
     covered.add(product.categorySlug);
     add(product);
   }

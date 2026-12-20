@@ -15,14 +15,6 @@ export type SaleInput = {
 
 export const createSale = db.transaction((input: SaleInput) => {
   if (!input.lines.length) throw new Error('الفاتورة فارغة');
-  // A retry after a timeout, or a double tap on the save button, must not reach the unique invoice number as a raw
-  // database error. The invoice number the till minted identifies the sale, so a repeat of it answers with the sale
-  // that already exists.
-  const alreadySold = db.prepare('select id,total_minor,paid_minor,occurred_at from sales where invoice_no=?').get(input.invoiceNo) as any;
-  if (alreadySold) {
-    return { saleId: alreadySold.id, totalMinor: Number(alreadySold.total_minor), paidMinor: Number(alreadySold.paid_minor),
-      occurredAt: alreadySold.occurred_at, overQuota: false, overQuotaUnits: 0, duplicate: true };
-  }
   if (input.lines.length > 100) throw new Error('عدد الأصناف أكبر من المسموح');
   if (!Number.isSafeInteger(input.paidMinor) || input.paidMinor < 0) throw new Error('قيمة الدفع غير صحيحة');
   let total = 0;
@@ -45,6 +37,8 @@ export const createSale = db.transaction((input: SaleInput) => {
   let overQuotaUnits = 0;
   const listPrices = new Map<string, number | null>();
   const comparePrices = new Map<string, number | null>();
+  // How many of each variant the sale has rung up so far, so two lines of one size answer to one shelf.
+  const rungByVariant = new Map<string, number>();
   const perVariant = new Map<string, number>();
   for (const line of lines) perVariant.set(line.variantId, (perVariant.get(line.variantId) || 0) + line.quantity);
   for (const line of lines) {
@@ -90,9 +84,14 @@ export const createSale = db.transaction((input: SaleInput) => {
     // Nothing is conditioned here: whether it is worth printing is the renderer's decision, and a record quietly trimmed
     // at write time is one nobody can audit afterwards.
     comparePrices.set(line.variantId, stock.compare_at === null || stock.compare_at === undefined ? null : Number(stock.compare_at));
-    if (stock.on_hand - stock.reserved < wanted) throw new Error('الكمية غير كافية في مخزون الفرع');
+    // Per variant, not per line: the same size rung up twice as two lines (a second price, a second scan) passed each
+    // check on its own and sold more than the shelf or the quota held.
+    const alreadyRung = rungByVariant.get(line.variantId) || 0;
+    if (Number(stock.on_hand) - Number(stock.reserved) < alreadyRung + line.quantity) throw new Error('الكمية غير كافية في مخزون الفرع');
+    rungByVariant.set(line.variantId, alreadyRung + line.quantity);
     const quotaLeft = Math.max(0, Number(stock.offline_quota || 0));
-    if (line.quantity > quotaLeft) { overQuota = true; overQuotaUnits += line.quantity - quotaLeft; }
+    const beyondQuota = alreadyRung + line.quantity - quotaLeft;
+    if (beyondQuota > 0) { overQuota = true; overQuotaUnits += beyondQuota; }
     total += line.quantity * line.unitPriceMinor;
   }
   if (!Number.isSafeInteger(total)) throw new Error('قيمة الفاتورة أكبر من الحد الآمن');
@@ -103,6 +102,36 @@ export const createSale = db.transaction((input: SaleInput) => {
   if (input.paidMinor < total) throw new Error('الفاتورة غير مسددة بالكامل؛ لا يمكن ترحيل البيع بهذه الإعدادات');
   if (input.customerId && !db.prepare('select id from customers where id=?').get(input.customerId)) throw new Error('العميل غير موجود محليًا');
 
+  // The invoice number the till minted identifies the sale, so a genuine retry - a timeout, a double tap on the save
+  // button - answers with the sale that already exists instead of reaching the unique index as a raw database error.
+  //
+  // But two invoices can draw the same number by chance: BG-YYMMDD plus five random digits is only 80,000 values a
+  // day, and at a few hundred invoices a day a collision is likely. A second, different sale must never be answered
+  // with the first one's row: that is money taken, stock moved and no record of it. So a number that is already taken
+  // by a different sale is replaced with a free one, and if no free one can be found the sale is refused out loud.
+  let invoiceNo = String(input.invoiceNo);
+  const takenBy = db.prepare('select id,total_minor,paid_minor,occurred_at from sales where invoice_no=?').get(invoiceNo) as any;
+  if (takenBy) {
+    const storedLines = db.prepare('select variant_id,quantity,unit_price_minor,discount_minor from sale_lines where sale_id=?').all(takenBy.id) as any[];
+    const asKey = (l: any) => `${l.variantId || l.variant_id}|${l.quantity}|${l.unitPriceMinor ?? l.unit_price_minor}|${l.discountMinor ?? l.discount_minor ?? 0}`;
+    const wanted = lines.map(asKey).sort().join(';');
+    const stored = storedLines.map(asKey).sort().join(';');
+    if (Number(takenBy.total_minor) === total && Number(takenBy.paid_minor) === input.paidMinor && wanted === stored) {
+      return { saleId: takenBy.id, invoiceNo, totalMinor: Number(takenBy.total_minor), paidMinor: Number(takenBy.paid_minor),
+        occurredAt: takenBy.occurred_at, overQuota: false, overQuotaUnits: 0, duplicate: true };
+    }
+    // A different sale wearing a number that is already used: mint a fresh one in the same shape, bounded.
+    const dash = invoiceNo.lastIndexOf('-');
+    const prefix = dash > 0 ? invoiceNo.slice(0, dash + 1) : `${invoiceNo}-`;
+    let free = '';
+    for (let attempt = 0; attempt < 50 && !free; attempt++) {
+      const candidate = `${prefix}${Math.floor(10000 + Math.random() * 89999)}`;
+      if (!db.prepare('select 1 from sales where invoice_no=?').get(candidate)) free = candidate;
+    }
+    if (!free) throw Object.assign(new Error('رقم الفاتورة مستخدم ومفيش رقم فاضي — البيع ما اتسجلش، جرّب تاني.'), { code: 'INVOICE_NUMBER_UNAVAILABLE' });
+    invoiceNo = free;
+  }
+
   const saleId = crypto.randomUUID();
   const now = clock.nowIso();
   const shiftRow = db.prepare('select id,cashier_name,cashier_id from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
@@ -110,7 +139,7 @@ export const createSale = db.transaction((input: SaleInput) => {
   const cashierName = input.cashier?.name || (shiftRow && shiftRow.cashier_name) || process.env.BRANCH_CASHIER_NAME || null;
   const cashierId = input.cashier?.id || (shiftRow && shiftRow.cashier_id) || process.env.BRANCH_CASHIER_ID || null;
   db.prepare('insert into sales(id,invoice_no,customer_id,total_minor,paid_minor,status,training,occurred_at,cashier_name,cashier_id,over_quota,shift_id) values(?,?,?,?,?,?,?,?,?,?,?,?)')
-    .run(saleId, input.invoiceNo, input.customerId || null, total, input.paidMinor, 'posted', 0, now, cashierName, cashierId, overQuota ? 1 : 0, shiftId);
+    .run(saleId, invoiceNo, input.customerId || null, total, input.paidMinor, 'posted', 0, now, cashierName, cashierId, overQuota ? 1 : 0, shiftId);
   const insertLine = db.prepare('insert into sale_lines(id,sale_id,variant_id,quantity,unit_price_minor,list_price_minor,discount_minor,compare_at_minor) values(?,?,?,?,?,?,?,?)');
   const insertPayment = db.prepare('insert into sale_payments(id,sale_id,method,amount_minor,reference) values(?,?,?,?,?)');
   const move = db.prepare('insert into stock_ledger(id,variant_id,location_id,delta,kind,reference_id,created_at) values(?,?,?,?,?,?,?)');
@@ -124,20 +153,22 @@ export const createSale = db.transaction((input: SaleInput) => {
   }
   for (const payment of payments) insertPayment.run(crypto.randomUUID(), saleId, payment.method, payment.amountMinor, payment.reference || null);
   // Cash into the drawer, recorded the way the cloud records its cashbox movement.
-  const movement = db.prepare('insert into cash_movements(id,kind,amount_minor,reference_type,reference_id,created_at) values(?,?,?,?,?,?)');
+  const movement = db.prepare('insert into cash_movements(id,kind,amount_minor,reference_type,reference_id,created_at,shift_id) values(?,?,?,?,?,?,?)');
   for (const payment of payments) {
-    if (payment.method === 'cash') movement.run(crypto.randomUUID(), 'sale', Number(payment.amountMinor), 'sale', saleId, now);
+    // Without the shift the drawer's takings never reach that shift's report: the close-of-shift expected cash was
+    // short by every cash sale, because the refunds carried a shift id and the sales did not.
+    if (payment.method === 'cash') movement.run(crypto.randomUUID(), 'sale', Number(payment.amountMinor), 'sale', saleId, now, shiftId);
   }
   // A test hook, and only a test hook: it proves what a kill in the middle of writing a sale leaves
   // behind. Nothing in a shop sets it.
   if (process.env.BRANCH_TEST_CRASH_POINT === 'sale.during_write') process.kill(process.pid, 'SIGKILL');
   addOutbox('sale.posted', {
-    saleId, invoiceNo: input.invoiceNo, totalMinor: total, paidMinor: input.paidMinor, customerId: input.customerId || null,
+    saleId, invoiceNo, totalMinor: total, paidMinor: input.paidMinor, customerId: input.customerId || null,
     lines: lines.map((line) => ({ ...line, listPriceMinor: listPrices.get(line.variantId) ?? null, compareAtMinor: comparePrices.get(line.variantId) ?? null })),
     payments, occurredAt: now, cashierName, cashierId, overQuota, overQuotaUnits,
   });
   noteSaleForBackup();
-  return { saleId, totalMinor: total, paidMinor: input.paidMinor, occurredAt: now, overQuota, overQuotaUnits };
+  return { saleId, invoiceNo, totalMinor: total, paidMinor: input.paidMinor, occurredAt: now, overQuota, overQuotaUnits };
 });
 
 export const createReturn = db.transaction((input: { saleId: string; documentNo: string; reason: string; lines: { variantId: string; quantity: number; saleLineId?: string }[]; cashier?: { id?: string; name?: string } }) => {
@@ -145,9 +176,14 @@ export const createReturn = db.transaction((input: { saleId: string; documentNo:
   // time is the identity of this return, so a second attempt with it returns what already exists.
   const documentNo = String(input.documentNo || '').trim();
   const existingReturn = documentNo
-    ? db.prepare('select id,refund_minor,created_at from returns where document_no=?').get(documentNo) as any
+    ? db.prepare('select id,refund_minor,created_at,original_sale_id from returns where document_no=?').get(documentNo) as any
     : null;
   if (existingReturn) {
+    // The number identifies this return only together with the invoice it belongs to. Answering a retry of one return
+    // with another sale's return handed the cashier a document for money that never moved on this invoice.
+    if (existingReturn.original_sale_id && input.saleId && existingReturn.original_sale_id !== input.saleId) {
+      throw Object.assign(new Error('رقم المرتجع ده مسجّل على فاتورة تانية — راجع الرقم قبل ما تسجّل.'), { code: 'RETURN_NUMBER_UNAVAILABLE' });
+    }
     return { returnId: existingReturn.id, refundMinor: Number(existingReturn.refund_minor), occurredAt: existingReturn.created_at, duplicate: true };
   }
   const sale = db.prepare('select * from sales where id=?').get(input.saleId) as any;
@@ -239,7 +275,13 @@ export const createReturn = db.transaction((input: { saleId: string; documentNo:
     const stock = db.prepare('select variant_id from stock_balances where variant_id=? and location_id=?').get(line.variantId, getBranchLocationId());
     if (!stock) throw new Error('رصيد الصنف غير موجود في مخزن الفرع');
     insert.run(crypto.randomUUID(), returnId, line.variantId, line.quantity, line.refundMinor, line.saleLineId || null);
-    db.prepare('update stock_balances set on_hand=on_hand+?,offline_quota=offline_quota+? where variant_id=? and location_id=?')
+    // The unit comes back to the shelf, and to the quota only as far as the allocation goes: the quota is what head
+    // office said this branch may sell, and a branch cannot hand itself more of it by ringing a return. A shelf that
+    // was already past its allocation stays where it is instead of climbing.
+    db.prepare(`update stock_balances
+        set on_hand=on_hand+?,
+            offline_quota=min(offline_quota+?, coalesce(offline_quota_allocated, offline_quota))
+      where variant_id=? and location_id=?`)
       .run(line.quantity, line.quantity, line.variantId, getBranchLocationId());
     move.run(crypto.randomUUID(), line.variantId, getBranchLocationId(), line.quantity, 'return', returnId, now);
   }

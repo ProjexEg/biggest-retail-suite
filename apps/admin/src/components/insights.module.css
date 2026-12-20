@@ -17,7 +17,7 @@
 .rank { width: 100%; border-collapse: collapse; table-layout: fixed; margin-block-start: 10px; font-size: .82rem; }
 .rank th, .rank td { padding: 8px 4px; border-block-end: 1px solid var(--line, #dbe3ea); text-align: end; vertical-align: middle; overflow-wrap: anywhere; }
 .rank th:first-child { width: 50%; text-align: start; }
-.rank thead th { color: var(--muted, #576778); font-size: .73rem; }
+.rank thead th { color: var(--muted, #576778); font-size: .75rem; }
 .rank tbody tr:last-child > * { border-block-end: 0; }
 .path { display: block; font-weight: 500; overflow-wrap: anywhere; unicode-bidi: isolate; }
 .daily { overflow-y: auto; max-height: 320px; }

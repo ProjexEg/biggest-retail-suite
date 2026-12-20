@@ -1,10 +1,12 @@
 import { db } from './db.js';
-import { runBootstrap, readProgress } from './bootstrap.js';
+import { entitiesFor, runBootstrap, readProgress } from './bootstrap.js';
 import { apiUrl, lanUrl, syncBaseUrl, syncTarget, userAgent } from './config.js';
 import { onSyncSignal } from './sync-signal.js';
-import { loadDeviceIdentity } from './device.js';
+import { refusalOutcomes } from './refusal.js';
+import { loadDeviceIdentity, workingBranchId } from './device.js';
 import { noteServerTime } from './clock.js';
 import { sendHeartbeat } from './heartbeat.js';
+import { pushPathFor, syncPathFor } from './sync-url.js';
 
 // The API address ships inside the installer (cloud.config.json), so a fresh install syncs with no setup.
 // Read on every cycle, not once at import: the PC registers itself at first sign-in, after the
@@ -17,16 +19,19 @@ const identity = () => ({
 let running = false;
 
 // The same two calls, addressed at the cloud or at the shop server on the local network.
-const syncPath = (suffix: string) => (syncTarget() === 'lan' ? `${syncBaseUrl()}/v1/lan${suffix}` : `${syncBaseUrl()}${suffix}`);
+const syncPath = (suffix: string) => syncPathFor(syncBaseUrl(), syncTarget(), suffix);
 
 /**
  * Where a push may go, in order. cloud: the internet only, as always. lan: the shop server only.
  * auto: the internet first, then the shop server - so a branch with a dead internet line but a working
  * LAN keeps reporting until the line comes back, and one with neither simply queues as it does now.
  */
-function pushTargets(): Array<{ base: string; prefix: string }> {
-  const cloud = { base: apiUrl(), prefix: '' };
-  const lan = { base: lanUrl(), prefix: '/v1/lan' };
+function pushTargets(): Array<{ base: string; kind: 'cloud' | 'lan' }> {
+  // The cloud serves the sync contract under /v1 (see sync-url.ts). The push used to be built as `${base}/sync/push`,
+  // which the API answers 404 NOT_FOUND: the sale stayed on the PC, went to `failed` and then `blocked`, and the till
+  // never pulled either because that throw came before the pull. One rule for both calls now.
+  const cloud = { base: apiUrl(), kind: 'cloud' as const };
+  const lan = { base: lanUrl(), kind: 'lan' as const };
   if (syncTarget() === 'lan') return lan.base ? [lan] : [];
   if (syncTarget() === 'auto') return [cloud, ...(lan.base ? [lan] : [])].filter((t) => t.base);
   return cloud.base ? [cloud] : [];
@@ -97,6 +102,9 @@ async function bootstrap() {
 async function runBootstrapOnce(base: string, deviceId: string, branchId: string) {
   await runBootstrap({
     db, deviceId, branchId,
+    // Which entity names this server serves: the LAN server says `settings`, the cloud says `setting_definitions`
+    // plus `settings_versions`. Asking the wrong one is answered 400 and the till quietly comes up with no settings.
+    entities: entitiesFor(base),
     // The shop server serves the same bootstrap under /v1/lan/sync/bootstrap; the cloud serves it under
     // /v1/sync/bootstrap. The base says which one this is, so the path is adjusted rather than duplicated.
     request: (path, init) => {
@@ -150,8 +158,8 @@ function recordFailedEvents(events: any[], error: Error) {
 const PUSH_BATCH = 100;
 const PUSH_BATCHES_PER_CYCLE = 20;
 
-async function pushBatchTo(target: { base: string; prefix: string }, events: any[]): Promise<any> {
-  const answer: any = await jsonRequest(`${target.base}${target.prefix}/sync/push`, {
+async function pushBatchTo(target: { base: string; kind: 'cloud' | 'lan' }, events: any[]): Promise<any> {
+  const answer: any = await jsonRequest(pushPathFor(target.base, target.kind), {
     method: 'POST',
     body: JSON.stringify({ deviceId: identity().deviceId, branchId: identity().branchId, events: events.map((e) => {
       const payload = JSON.parse(e.payload);
@@ -173,6 +181,14 @@ export function recordFlags(answer: any): number {
   const flags = Array.isArray(answer?.flags) ? answer.flags : [];
   const mark = db.prepare('insert into sale_flags(invoice_no,reason,flagged_at) values(?,?,?) on conflict(invoice_no) do update set reason=excluded.reason,flagged_at=excluded.flagged_at');
   let recorded = 0;
+  // The cloud names the invoice itself (`conflicts`), the shop server names the event that raised it (`flags`).
+  // Reading only one of the two shapes left a sale the cloud had flagged with nothing on the till's screen.
+  for (const conflict of (Array.isArray(answer?.conflicts) ? answer.conflicts : [])) {
+    const invoice = String(conflict?.invoiceNo || '').trim();
+    if (!invoice) continue;
+    mark.run(invoice, String(conflict?.reason || 'الفاتورة اتعلّمت عند المزامنة — راجعها مع الإدارة.').slice(0, 200), new Date().toISOString());
+    recorded += 1;
+  }
   for (const flag of flags) {
     const eventId = String(flag?.eventId || flag?.event_id || flag?.id || '').trim();
     if (!eventId) continue;
@@ -214,17 +230,22 @@ async function pushBatch(): Promise<{ sent: number; more: boolean }> {
     // An answer is only an acknowledgement for what the server actually applied. Anything it refused -
     // an event type it has no handler for, a sale it cannot find, a table it does not have - stays in the
     // queue with the server's own reason, so the till shows it in the issues bar instead of forgetting it.
-    const refused = new Map<string, string>();
-    for (const entry of (Array.isArray(answer?.refused) ? answer.refused : [])) {
-      const id = String(entry?.eventId || '').trim();
-      if (id) refused.set(id, String(entry?.reason || 'NOT_APPLIED').slice(0, 200));
-    }
+    // A refusal that no amount of waiting will fix is kept on the issues bar as 'rejected' and taken out of the
+    // retry loop; everything else keeps its hourly retry, because the office may still fix what stopped it.
+    // An answer that does not say what was refused is not an answer that everything was applied. Both servers build
+    // this list (the cloud API and the shop server), so its absence means the contract drifted - and reading that as
+    // «all delivered» is how a queue empties over work that never landed. The batch stays queued and the till says so.
+    if (!Array.isArray(answer?.refused)) throw Object.assign(new Error('رد السيرفر مش بيقول إيه اللي اتطبق — الدفعة هتفضل في الطابور.'), { status: 502, code: 'SYNC_ANSWER_INCOMPLETE' });
+    const refused = refusalOutcomes(answer.refused);
     const mark = db.prepare("update outbox set status='synced',last_error=null,next_attempt_at=null where id=?");
     const keep = db.prepare("update outbox set status='blocked',last_error=?,attempts=attempts+1,next_attempt_at=? where id=?");
+    const reject = db.prepare("update outbox set status='rejected',last_error=?,attempts=attempts+1,next_attempt_at=null where id=?");
     const retryAt = new Date(Date.now() + 3_600_000).toISOString();
     const tx = db.transaction(() => events.forEach((event) => {
-      if (refused.has(event.id)) keep.run(refused.get(event.id), retryAt, event.id);
-      else mark.run(event.id);
+      const refusal = refused.get(event.id);
+      if (!refusal) mark.run(event.id);
+      else if (refusal.permanent) reject.run(refusal.reason, event.id);
+      else keep.run(refusal.reason, retryAt, event.id);
     }));
     tx();
     return { sent: events.length - refused.size, more: events.length === PUSH_BATCH };
@@ -265,8 +286,9 @@ export function applyChanges(changes: any[], locationId: string) {
     on conflict(id) do update set product_id=excluded.product_id,sku=excluded.sku,size=excluded.size,color=excluded.color,barcode=excluded.barcode,active=excluded.active,price_minor=excluded.price_minor`);
   // The downloaded figure seeds a new row and afterwards only moves the quota. The physical count on the
   // branch's own shelf belongs to the branch: a pull must not put back stock already sold offline.
-  const stock = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota) values(?,?,?,0,?)
-    on conflict(variant_id,location_id) do update set offline_quota=excluded.offline_quota`);
+  // The third number is the allocation itself: the ceiling a return may restore the quota back up to.
+  const stock = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved,offline_quota,offline_quota_allocated) values(?,?,?,0,?,?)
+    on conflict(variant_id,location_id) do update set offline_quota=excluded.offline_quota, offline_quota_allocated=excluded.offline_quota_allocated`);
   const supplier = db.prepare(`insert into suppliers(id,name,phone,active,updated_at) values(?,?,?,?,?)
     on conflict(id) do update set name=excluded.name,phone=excluded.phone,active=excluded.active,updated_at=excluded.updated_at`);
   const customer = db.prepare(`insert into customers(id,name,phone_normalized,phone_last4,updated_at) values(?,?,?,?,?)
@@ -323,8 +345,19 @@ export function applyChanges(changes: any[], locationId: string) {
         variant.run(p.id,p.model_id,p.sku,p.size,p.color_name,p.barcode||null,p.active?1:0,Number.isFinite(sizePrice as number) ? sizePrice : null);
       }
     } else if (change.entity === 'branch_offline_quotas') {
-      if (change.operation === 'DELETE' || (p.valid_until && new Date(p.valid_until).getTime()<=Date.now())) stock.run(p.variant_id,locationId,0,0);
-      else { const remaining=Math.max(0,Number(p.allocated||0)-Number(p.consumed||0)-(unsynced.get(p.variant_id)||0)); stock.run(p.variant_id,locationId,remaining,remaining); }
+      // The feed is the whole company's, and a quota belongs to ONE branch. Applying another branch's row here wrote
+      // its remaining quantity onto this till's shelf: a variant this branch never received became sellable with the
+      // other branch's number, and the sale then reached the cloud against a location that never held it.
+      //
+      // The branch is resolved the way the rest of the app resolves it (the sign-in's branch, then the cached
+      // context, then the provisioned identity) - reading meta.branch_id alone left the guard switched off on a
+      // till that was set up company-wide, which is exactly when the wrong row used to land. A till that still
+      // cannot name its branch skips the quota instead of applying one: a quota is stock it may sell, and skipping
+      // leaves the shelf as it was.
+      const ownBranch = workingBranchId(null);
+      if (!ownBranch || !p.branch_id || String(p.branch_id) !== ownBranch) continue;
+      if (change.operation === 'DELETE' || (p.valid_until && new Date(p.valid_until).getTime()<=Date.now())) stock.run(p.variant_id,locationId,0,0,0);
+      else { const remaining=Math.max(0,Number(p.allocated||0)-Number(p.consumed||0)-(unsynced.get(p.variant_id)||0)); stock.run(p.variant_id,locationId,remaining,remaining,Math.max(0,Number(p.allocated||0))); }
     } else if (change.entity === 'cashboxes') {
       if (change.operation === 'DELETE') db.prepare('update cashboxes set active=0,updated_at=? where id=?').run(new Date().toISOString(), change.entity_id);
       else db.prepare(`insert into cashboxes(id,name,branch_id,active,updated_at) values(?,?,?,?,?)
@@ -393,7 +426,9 @@ async function syncOnce(): Promise<boolean> {
     console.error('[sync]',(error as Error).message);
     setState('last_error',(error as Error).message.slice(0,500));
     setState('last_attempt',new Date().toISOString());
-    return true;
+    // Not "work was done": returning true here reset the backoff and re-armed the fast tick, so a branch that could
+    // not reach the website tried again every 15 seconds for as long as the outage lasted.
+    return false;
   } finally { running = false; }
 }
 

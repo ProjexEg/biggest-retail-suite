@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { RefreshCw, Users, MousePointer2, Eye, ShoppingBag } from 'lucide-react';
 import styles from './insights.module.css';
+import { fmt } from '@/lib/format';
 
-const fmt = new Intl.NumberFormat('en-US');
 const dayFmt = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 type Path = { path: string; visitors: number; views?: number; visits?: number; id?: string; name?: string; code?: string };
 type Summary = { visitors: number; visits: number; views: number; productViews: number; daily: { day: string; views: number; visitors: number }[]; entries: Path[]; pages: Path[]; products: Path[] };
@@ -18,7 +18,7 @@ function Rank({ title, caption, rows, entry = false }: { title: string; caption:
       <thead><tr><th scope="col">{rows.some(row => row.id) ? 'المنتج' : 'الصفحة'}</th><th scope="col">{entry ? 'الزيارات' : 'المشاهدات'}</th><th scope="col">الزوار</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.id || row.path}>
         <th scope="row">{row.name ? <><span>{row.name}</span>{row.code && <bdi className={styles.path}>{row.code}</bdi>}</> : <bdi className={styles.path} dir="ltr">{row.path}</bdi>}</th>
-        <td>{fmt.format((entry ? row.visits : row.views) ?? 0)}</td><td>{fmt.format(row.visitors)}</td>
+        <td>{fmt((entry ? row.visits : row.views) ?? 0)}</td><td>{fmt(row.visitors)}</td>
       </tr>)}</tbody>
     </table>}
   </section>;
@@ -59,7 +59,7 @@ export default function StoreInsightsPanel({ db }: { db: SupabaseClient }) {
     </div>
     <p className={styles.notice}>الزائر هو متصفح، مش حساب أو شخص مؤكد. الزيارات اللي المتصفح بيمنع تسجيلها مش بتظهر. الفترات بتوقيت القاهرة.</p>
     {!current ? <p className={styles.empty} role="status">جارٍ تحميل إحصائيات المتجر…</p> : current.error ? <p className={styles.empty} role="alert">{current.error}</p> : summary && <>
-      <div className={styles.stats} aria-label="ملخص الفترة">{stats.map(({ label, value, Icon }) => <div className={styles.stat} key={label}><div><Icon size={16} aria-hidden="true"/><span>{label}</span></div><strong>{fmt.format(value)}</strong></div>)}</div>
+      <div className={styles.stats} aria-label="ملخص الفترة">{stats.map(({ label, value, Icon }) => <div className={styles.stat} key={label}><div><Icon size={16} aria-hidden="true"/><span>{label}</span></div><strong>{fmt(value)}</strong></div>)}</div>
       <div className={styles.two}>
         <Rank title="صفحات الدخول" caption="أول صفحة لكل زيارة نشطت في الفترة. أعلى ٢٥ صفحة." rows={summary.entries} entry/>
         <Rank title="المنتجات اللي اتشافت" caption="أعلى ٢٥ منتج حسب مشاهدات صفحة المنتج." rows={summary.products}/>
@@ -69,7 +69,7 @@ export default function StoreInsightsPanel({ db }: { db: SupabaseClient }) {
         <section className={styles.panel}>
           <h2>حركة المتجر يوم بيوم</h2><p className={styles.muted}>عدد المشاهدات والزوار الفريدين لكل يوم.</p>
           <div className={styles.daily}><table className={styles.rank}><thead><tr><th scope="col">اليوم</th><th scope="col">المشاهدات</th><th scope="col">الزوار</th></tr></thead><tbody>
-            {summary.daily.map(day => <tr key={day.day}><th scope="row"><time dateTime={day.day}>{dayFmt.format(new Date(`${day.day}T00:00:00Z`))}</time></th><td><div className={styles.bar} aria-hidden="true"><span style={{ width: `${day.views / dailyMax * 100}%` }}/></div>{fmt.format(day.views)}</td><td>{fmt.format(day.visitors)}</td></tr>)}
+            {summary.daily.map(day => <tr key={day.day}><th scope="row"><time dateTime={day.day}>{dayFmt.format(new Date(`${day.day}T00:00:00Z`))}</time></th><td><div className={styles.bar} aria-hidden="true"><span style={{ width: `${day.views / dailyMax * 100}%` }}/></div>{fmt(day.views)}</td><td>{fmt(day.visitors)}</td></tr>)}
           </tbody></table></div>
         </section>
       </div>

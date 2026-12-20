@@ -5,23 +5,31 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Check, Clock3, Eye, RefreshCw, Save, ShieldCheck, Store, UserPlus, X } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
+import { changedFields, fieldList, sameText } from '@/lib/row-verify';
+import { readBack, UNCONFIRMED } from '@/lib/read-back';
+import { fmtDateTime } from '@/lib/format';
 import { ProductImportPanel } from '@/components/product-import-panel';
-import { CollectionRatingsAdmin } from '@/components/collection-ratings-admin';
 import { MarketingEditor, NavigationEditor, SeoEditor, SizeGuideEditor, ThemeEditor } from '@/components/storefront-editors';
+import { OnlinePaymentsPanel } from '@/components/online-payments-panel';
+import { INVENTORY_MODES } from '@/lib/inventory-modes';
+import { friendlyDbError } from '@/lib/errors';
 
 type SettingKey = 'brand'|'homepage'|'contact'|'policies'|'seo'|'size_guide'|'navigation'|'branches'|'catalog'|'theme'|'marketing';
 type Profile = { id: string; company_id: string; full_name: string; role: string };
 type SettingRow = { id: string; setting_key: SettingKey; value: any; version: number; published: boolean; updated_at: string };
 type GrantRow = { id: string; profile_id: string; setting_key: SettingKey; expires_at: string; revoked_at: string | null; profiles?: { full_name: string; role: string } };
-type BranchRow = { id: string; code: string; name: string; active: boolean };
+type BranchRow = { id: string; code: string; name: string; active: boolean; address: string | null; phone: string | null };
+/** The names a person sees when a save comes back holding something else. */
+const CATEGORY_FIELD_LABELS: Record<string, string> = { name: 'الاسم', slug: 'الرابط', description: 'الوصف', cover_image_url: 'صورة التصنيف', storefront_visible: 'الظهور في المتجر', sort_order: 'الترتيب', active: 'الحالة' };
+const BRANCH_FIELD_LABELS: Record<string, string> = { name: 'اسم الفرع', active: 'حالة الفرع', address: 'عنوان الفرع', phone: 'تليفون الفرع' };
 const groups: Array<{ key: SettingKey; title: string; description: string; example: any }> = [
   { key: 'catalog', title: 'كتالوج وتصنيفات الملابس', description: 'إدارة تصنيفات المتجر وروابطها وصورها وترتيبها وظهورها العام. تحرير تفاصيل كل موديل يتم من وحدة المنتجات.', example: {} },
   { key: 'brand', title: 'هوية البراند', description: 'الاسم التجاري، الشعار، الوصف، العبارة التعريفية وبيانات البلد والعملة.', example: { name: 'BIGGEST', tagline: 'ملابس رجالي بمقاسات كبيرة', description: 'الوصف الرسمي للعلامة التجارية.', aboutTitle: 'BIGGEST — ملابس رجالي بمقاسات كبيرة', aboutIntro: 'نبذة مختصرة عن البراند.', brandStory: 'قصة BIGGEST وتخصصها في الملابس الرجالي الكبيرة.', mission: 'رسالة البراند وما يقدمه للعملاء.', logoUrl: '/brand/logo-black.png', country: 'مصر', currency: 'EGP' } },
-  { key: 'homepage', title: 'الصفحة الرئيسية', description: 'الشريط الإعلاني، عنوان وصورة الواجهة، عناوين الأقسام ورسائل الثقة.', example: { announcement: 'رسالة الشريط العلوي', heroEyebrow: 'BIG & TALL MENSWEAR', heroTitle: 'العنوان الرئيسي', heroDescription: 'وصف الواجهة', heroImageUrl: 'https://your-image-domain/hero.webp', featuredTitle: 'اختيارات BIGGEST', newArrivalsTitle: 'أحدث الموديلات', trustLine: 'رسالة موجزة عن المتجر', promiseOneTitle: 'تفاصيل التوصيل', promiseOneText: 'راجع سياسة الشحن المعتمدة قبل الطلب', promiseTwoTitle: 'دليل المقاسات', promiseTwoText: 'قارن قياسات القطعة قبل الاختيار', promiseThreeTitle: 'توفر واضح', promiseThreeText: 'تحقق من المقاس واللون قبل الطلب', featureTitle: 'المقاس المناسب جزء من الأناقة', featureDescription: 'اكتب وصفًا حقيقيًا لفلسفة البراند', newsletterTitle: 'ملابس رجالي بمقاسات كبيرة', newsletterDescription: 'تواصل مع فريق خدمة العملاء للاستفسار عن المقاس أو التوفر' } },
+  { key: 'homepage', title: 'الصفحة الرئيسية', description: 'الشريط الإعلاني، عنوان وصورة الواجهة، عناوين الأقسام ورسائل الثقة.', example: { announcement: 'رسالة الشريط العلوي', heroEyebrow: 'BIG & TALL MENSWEAR', heroTitle: 'العنوان الرئيسي', heroDescription: 'وصف الواجهة', heroImageUrl: 'https://your-image-domain/hero.webp', featuredTitle: 'اختيارات BIGGEST', newArrivalsTitle: 'أحدث الموديلات', trustLine: 'رسالة موجزة عن المتجر', promiseOneTitle: 'تفاصيل التوصيل', promiseOneText: 'راجع سياسة الشحن المعتمدة قبل الطلب', promiseTwoTitle: 'دليل المقاسات', promiseTwoText: 'قارن قياسات القطعة قبل الاختيار', promiseThreeTitle: 'توفر واضح', promiseThreeText: 'تحقق من المقاس واللون قبل الطلب', featureTitle: 'المقاس المناسب جزء من الأناقة', featureDescription: 'اكتب وصفًا حقيقيًا لفلسفة البراند', newsletterTitle: 'ملابس رجالي بمقاسات كبيرة', newsletterDescription: 'تواصل مع فريق خدمة العملاء للاستفسار عن المقاس أو التوفر', announcementSecondary: 'رسالة ثانية في الشريط العلوي (اتركها فارغة لإخفائها)', collectionsTitle: 'عنوان قسم التصفح حسب النوع', collectionsDescription: 'وصف قسم التصفح حسب النوع.', collectionsPageTitle: 'عنوان صفحة المجموعات', collectionsPageIntro: 'مقدمة صفحة المجموعات.', featuredDescription: 'وصف قسم المنتجات المميزة.', newArrivalsDescription: 'وصف قسم الجديد.', heroFootPrimary: 'السطر الأول أسفل الواجهة', heroFootSecondary: 'السطر الثاني أسفل الواجهة', featureMarkPrimary: 'السطر الأول على صورة القسم التعريفي', featureMarkSecondary: 'السطر الثاني على صورة القسم التعريفي', footerTrustLine: 'سطر الثقة في التذييل (الدفع والشحن والاسترجاع)' } },
   { key: 'contact', title: 'التواصل والحسابات الرسمية', description: 'الهاتف، واتساب، البريد، فيسبوك، إنستجرام، تيك توك، يوتيوب والخرائط.', example: { phone: '+20...', whatsapp: '+20...', email: 'support@your-domain.com', facebookUrl: 'https://facebook.com/your-page', instagramUrl: 'https://instagram.com/your-page', tiktokUrl: '', youtubeUrl: '', mapsUrl: '' } },
-  { key: 'policies', title: 'الشحن والاستبدال والاسترجاع', description: 'نصوص السياسات الفعلية التي تظهر للعملاء. لا تُنشر شروط غير معتمدة.', example: { shipping: 'سياسة الشحن المعتمدة', exchange: 'سياسة الاستبدال المعتمدة', returns: 'سياسة الاسترجاع المعتمدة', payment: 'طرق الدفع المعتمدة', lastUpdated: '2026-11-28' } },
+  { key: 'policies', title: 'الشحن والاستبدال والاسترجاع', description: 'نصوص السياسات الفعلية التي تظهر للعملاء. لا تُنشر شروط غير معتمدة.', example: { shipping: 'سياسة الشحن المعتمدة', exchange: 'سياسة الاستبدال المعتمدة', returns: 'سياسة الاسترجاع المعتمدة', payment: 'طرق الدفع المعتمدة', lastUpdated: '2026-11-28', pageTitle: 'الشحن والاستبدال والاسترجاع', pageIntro: 'مقدمة صفحة السياسات كما تُكتب للعميل.', trackingTitle: 'كيف أتابع طلبي؟', trackingBody: 'نص متابعة الطلب كما يُكتب للعميل.', checkoutNote: 'ملاحظة تظهر أسفل بيانات التوصيل في صفحة إتمام الطلب.', shippingLine: 'سطر الشحن في ملخص الطلب (الشحن يُحدد ويُبلغ به قبل الإرسال)' } },
   { key: 'seo', title: 'SEO وبيانات البحث', description: 'عنوان الموقع والوصف وصورة Open Graph وحساب X. تُستخدم أيضًا في خرائط الموقع وبيانات المشاركة.', example: { siteTitle: 'BIGGEST | ملابس رجالي مقاسات كبيرة', description: 'وصف حقيقي للمنتجات والخدمات التي يقدمها المتجر.', ogImageUrl: 'https://your-image-domain/og.webp', twitterHandle: '@biggest' } },
-  { key: 'size_guide', title: 'دليل المقاسات الرجالي الكبيرة', description: 'المقاسات والقياسات بالسنتيمتر. أدخل القياسات التي تم أخذها من عينات الملابس الفعلية فقط.', example: { unit: 'cm', note: 'طريقة قياس القطعة', sizes: ['2XL','3XL','4XL','5XL','6XL','7XL','8XL'], rows: [{ size: '2XL', chest: '', waist: '', length: '', shoulder: '' }] } },
+  { key: 'size_guide', title: 'دليل المقاسات الرجالي الكبيرة', description: 'المقاسات والقياسات بالسنتيمتر. أدخل القياسات التي تم أخذها من عينات الملابس الفعلية فقط.', example: { unit: 'cm', note: 'طريقة قياس القطعة', guideIntro: 'مقدمة دليل المقاسات.', helpNote: 'سطر المساعدة أسفل خطوات القياس.', tips: [{ title: 'الصدر', text: 'قِس حول أعرض جزء من الصدر.' }], sizes: ['2XL','3XL','4XL','5XL','6XL','7XL','8XL'], rows: [{ size: '2XL', chest: '', waist: '', length: '', shoulder: '' }] } },
   { key: 'theme', title: 'ألوان المتجر', description: 'ألوان بصيغة HEX مكونة من 6 خانات (مثل #b58a63). القيم غير الصحيحة تُتجاهل ويُستخدم اللون الافتراضي.', example: { accent: '#b58a63', ink: '#171916', paper: '#fbfaf7', dark: '#191c18', themeColor: '#191c18' } },
   { key: 'marketing', title: 'التسويق والتتبع', description: 'معرّف Meta Pixel (أرقام فقط) وكود التحقق من Google Search Console. اتركهما فارغين لإيقاف التتبع.', example: { metaPixelId: '', googleSiteVerification: '' } },
   { key: 'navigation', title: 'قائمة التنقل', description: 'الروابط الظاهرة في رأس المتجر. يجب أن يبدأ الرابط الداخلي بعلامة /.', example: { links: [{ label: 'الرئيسية', href: '/' }, { label: 'كل المنتجات', href: '/shop' }, { label: 'المجموعات', href: '/collections' }, { label: 'دليل المقاسات', href: '/size-guide' }, { label: 'من نحن', href: '/about' }], footerLinks: [{ label: 'كل المنتجات', href: '/shop', group: 'shop' }, { label: 'تواصل معنا', href: '/contact', group: 'service' }, { label: 'من نحن', href: '/about', group: 'brand' }] } },
@@ -37,7 +45,7 @@ export default function StorefrontSettingsPage() {
   const [grants, setGrants] = useState<GrantRow[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [branchRecords, setBranchRecords] = useState<BranchRow[]>([]);
-  const [branchEdits, setBranchEdits] = useState<Record<string, { name: string; active: boolean }>>({});
+  const [branchEdits, setBranchEdits] = useState<Record<string, { name: string; active: boolean; address: string; phone: string }>>({});
   const [categoryForm, setCategoryForm] = useState<any>({ id: '', name: '', slug: '', description: '', cover_image_url: '', storefront_visible: true, sort_order: '100', active: true });
   const [selected, setSelected] = useState<SettingKey>('brand');
   const [jsonText, setJsonText] = useState('');
@@ -49,6 +57,8 @@ export default function StorefrontSettingsPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(true);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = window.setTimeout(() => setSlow(true), 12000); return () => window.clearTimeout(t); }, []);
   const [canEdit, setCanEdit] = useState<Record<string, boolean>>({});
 
   const selectedGroup = useMemo(() => groups.find(group => group.key === selected)!, [selected]);
@@ -69,9 +79,9 @@ export default function StorefrontSettingsPage() {
       const [{ data: settingRows, error: settingsError }, { data: grantRows, error: grantsError }, { data: employeeRows, error: employeesError }, { data: categoryRows, error: categoriesError }, { data: branchRows, error: branchesError }] = await Promise.all([
         db.from('storefront_settings').select('id,setting_key,value,version,published,updated_at').eq('company_id', me.company_id).order('setting_key'),
         db.from('storefront_edit_grants').select('id,profile_id,setting_key,expires_at,revoked_at,profiles:profiles!storefront_edit_grants_profile_id_fkey(full_name,role)').eq('company_id', me.company_id).order('created_at', { ascending: false }),
-        db.from('profiles').select('id,full_name,role').eq('company_id', me.company_id).eq('active', true).order('full_name'),
+        db.from('profiles_directory').select('id,full_name,role').eq('company_id', me.company_id).eq('active', true).order('full_name'),
         db.from('categories').select('id,name,slug,description,cover_image_url,storefront_visible,sort_order,active').eq('company_id', me.company_id).order('sort_order').order('name'),
-        db.from('branches').select('id,code,name,active').eq('company_id', me.company_id).order('name'),
+        db.from('branches').select('id,code,name,active,address,phone').eq('company_id', me.company_id).order('name'),
       ]);
       if (settingsError) throw settingsError;
       if (grantsError) throw grantsError;
@@ -80,14 +90,18 @@ export default function StorefrontSettingsPage() {
       if (branchesError) throw branchesError;
       setSettings(settingRows || []); setGrants((grantRows || []) as unknown as GrantRow[]); setEmployees(employeeRows || []); setCategories(categoryRows || []);
       setBranchRecords(branchRows || []);
-      setBranchEdits(Object.fromEntries((branchRows || []).map((branch: BranchRow) => [branch.id, { name: branch.name, active: branch.active }])));
+      setBranchEdits(Object.fromEntries((branchRows || []).map((branch: BranchRow) => [branch.id, { name: branch.name, active: branch.active, address: branch.address || '', phone: branch.phone || '' }])));
       const activeGrantRows = (grantRows || []).filter((grant: any) => grant.profile_id === userId && !grant.revoked_at && new Date(grant.expires_at).getTime() > Date.now());
       const permissions: Record<string, boolean> = {};
+      // The per-group answer comes from the database's own rule, not from the permission list. `storefront.<group>`
+      // is a sensitive-action key that no role holds as a permission, so asking the permission list answered "no"
+      // for every group and every account, the super admin included — the editor was read-only on every screen.
       const rpcResults = await Promise.all(groups.map(async group => {
         const { data: allowed } = await db.rpc('can_edit_storefront_setting', { p_company: me.company_id, p_key: group.key });
         return [group.key, allowed === true] as const;
       }));
-      for (const [key, allowed] of rpcResults) permissions[key] = allowed || activeGrantRows.some((grant: any) => grant.setting_key === key);
+      for (const [key, allowed] of rpcResults) permissions[key] = allowed;
+      for (const group of groups) if (activeGrantRows.some((grant: any) => grant.setting_key === group.key)) permissions[group.key] = true;
       setCanEdit(permissions);
     } catch (reason) {
       console.error('[storefront] settings read failed',reason);
@@ -160,8 +174,21 @@ export default function StorefrontSettingsPage() {
       }
       const { error: saveError } = await db.from('storefront_settings').upsert({ company_id: profile.company_id, setting_key: selected, value, published: true, created_by: profile.id, updated_by: profile.id }, { onConflict: 'company_id,setting_key' });
       if (saveError) throw saveError;
+      // The call coming back is not the save: read the row that was left behind and say what it holds. A row that
+      // did not change - because a trigger rewrote it, or because it is not the row this company owns - has to be
+      // told as a failure, not as «تم الحفظ ونشر».
+      const { data: saved, error: readBackError } = await db.from('storefront_settings')
+        .select('value,published').eq('company_id', profile.company_id).eq('setting_key', selected).maybeSingle();
+      if (readBackError) throw new CatalogActionMessage('تم إرسال الحفظ، لكن تعذر التأكد من البيانات المحفوظة. أعد تحميل الصفحة قبل تكرار الحفظ.');
+      if (!saved) throw new CatalogActionMessage('لم يتم حفظ بيانات المتجر: لم أجد صفًا محفوظًا لهذه المجموعة. أعد المحاولة، وإن تكرر الأمر راجع صلاحيتك على المتجر.');
+      if (saved.published !== true) throw new CatalogActionMessage('البيانات لم تُنشر: الصف محفوظ لكنه غير منشور. أعد الحفظ، وإن تكرر الأمر راجع الصلاحيات.');
+      const notStored = changedFields(value, saved.value);
+      if (notStored.length) throw new CatalogActionMessage(`البيانات لم تُحفظ كما هي: ${fieldList(notStored)} رجعت بقيمة مختلفة. راجعها قبل إعادة الحفظ.`);
       // Clear the storefront cache now instead of waiting for its window: the publish is the moment the
       // shop is supposed to change, and the store proves the caller may publish before it clears anything.
+      // The API worker also caches the public catalogue at its edge, and a longer edge window only stays honest if the
+      // publish tells it the answer is old. Best effort: a failure here costs freshness, not the save.
+      void catalogRequest(db, '/v1/admin/storefront/purge', { method: 'POST' }, 'تعذر تحديث نسخة المتجر.').catch(() => null);
       const storeBase = (process.env.NEXT_PUBLIC_STORE_URL || 'https://biggest-store.vercel.app').replace(/\/$/, '');
       let live = false;
       try {
@@ -187,18 +214,40 @@ export default function StorefrontSettingsPage() {
   async function saveAllBranches() {
     const ids = Object.keys(branchEdits);
     if (!db || !ids.length) return;
-    for (const id of ids) await saveBranchRecord(id);
-    setBranchEdits({});
+    const failedIds: string[] = [];
+    const failures: string[] = [];
+    for (const id of ids) { const problem = await saveBranchRecord(id); if (problem) { failedIds.push(id); failures.push(problem); } }
+    // Only the branches that were actually saved lose their edit row: clearing every row on a partial save throws
+    // away what the person typed into the branches that failed, and the screen then shows one error over an empty form.
+    setBranchEdits(current => {
+      const next = { ...current };
+      for (const id of ids) if (!failedIds.includes(id)) delete next[id];
+      return next;
+    });
+    if (failures.length) setError(`لم يتم حفظ ${failures.length} من ${ids.length} فرع. ${failures[0]} تعديلات الفروع التي لم تُحفظ باقية في الجدول.`);
+    else setSuccess(ids.length === 1 ? 'تم حفظ الفرع، والصف المحفوظ مطابق لما أدخلته.' : `تم حفظ ${ids.length} فرع، وكل صف محفوظ مطابق لما أدخلته.`);
   }
 
-  async function saveBranchRecord(branchId: string) {
-    if (!db || !branchEdits[branchId]) return;
+  /** The reason the branch was not saved, or null when its row was left holding what was sent. */
+  async function saveBranchRecord(branchId: string): Promise<string | null> {
+    if (!db || !branchEdits[branchId]) return null;
     setBusy(true); setError(''); setSuccess('');
+    const sent = branchEdits[branchId];
     try {
-      const result = await catalogRequest(db,`/v1/admin/branches/${encodeURIComponent(branchId)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(branchEdits[branchId])},'تعذر حفظ بيانات الفرع. راجع الاسم وحالة الفرع ثم أعد المحاولة.');
-      setSuccess(`تم تحديث بيانات الفرع ${result.branch?.name || ''}.`);
+      const result = await catalogRequest(db,`/v1/admin/branches/${encodeURIComponent(branchId)}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(sent)},'تعذر حفظ بيانات الفرع. راجع الاسم وحالة الفرع ثم أعد المحاولة.');
+      // The branch that came back is the branch that is now in the shop: report that one. An empty address box is
+      // stored as null, which is the same «not filled in yet», so the two compare as equal.
+      const notStored = changedFields(sent, result?.branch ?? null, sameText);
+      if (notStored.length) throw new CatalogActionMessage(`بيانات الفرع لم تُحفظ كما هي: ${fieldList(notStored, BRANCH_FIELD_LABELS)} رجعت بقيمة مختلفة. حدّث الصفحة وتحقق من الفرع قبل إعادة الحفظ.`);
+      setSuccess(`تم تحديث بيانات الفرع ${result?.branch?.name || ''}، والصف المحفوظ مطابق لما أدخلته.`);
       await load();
-    } catch (reason) { if (!(reason instanceof CatalogActionMessage)) console.error('[storefront] branch update failed',reason);setError(reason instanceof CatalogActionMessage ? reason.message : 'تعذر حفظ بيانات الفرع. حدّث البيانات للتأكد قبل إعادة الحفظ.'); }
+      return null;
+    } catch (reason) {
+      if (!(reason instanceof CatalogActionMessage)) console.error('[storefront] branch update failed',reason);
+      const message = reason instanceof CatalogActionMessage ? reason.message : 'تعذر حفظ بيانات الفرع. حدّث البيانات للتأكد قبل إعادة الحفظ.';
+      setError(message);
+      return message;
+    }
     finally { setBusy(false); }
   }
 
@@ -219,6 +268,22 @@ export default function StorefrontSettingsPage() {
       setError(reason instanceof CatalogActionMessage ? reason.message : 'تعذر رفع الصورة. أعد المحاولة بعد قليل.');
     }
     finally { setBusy(false); }
+  }
+
+  async function uploadCategoryCover(file: File) {
+    if (!db) return;
+    setBusy(true); setError(''); setSuccess('');
+    try {
+      await validateCatalogImage(db, file, 'catalog');
+      const body = new FormData(); body.append('file', file); body.append('settingKey', 'catalog');
+      const result = await catalogRequest(db, '/v1/admin/storefront/media', { method: 'POST', body }, 'تعذر رفع صورة التصنيف. أعد المحاولة بعد قليل.');
+      if (typeof result.url !== 'string') throw new CatalogActionMessage('تعذر الحصول على رابط الصورة. أعد المحاولة.');
+      setCategoryForm((current: any) => ({ ...current, cover_image_url: result.url }));
+      setSuccess('تم رفع صورة التصنيف إلى التخزين. احفظ التصنيف لتظهر في المتجر.');
+    } catch (reason) {
+      if (!(reason instanceof CatalogActionMessage)) console.error('[storefront] category upload failed', reason);
+      setError(reason instanceof CatalogActionMessage ? reason.message : 'تعذر رفع صورة التصنيف. أعد المحاولة بعد قليل.');
+    } finally { setBusy(false); }
   }
 
   async function saveCategory() {
@@ -245,7 +310,13 @@ export default function StorefrontSettingsPage() {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new CatalogActionMessage(catalogFailure(result,'تعذر حفظ التصنيف. راجع الاسم والرابط ثم أعد المحاولة.'));
-      setSuccess(categoryForm.id ? 'تم تحديث التصنيف.' : 'تم إنشاء التصنيف.');
+      // The API answers with the row it wrote, so the screen reports that row and not the request: a category whose
+      // slug or visibility came back different is a save that did not happen, and saying «تم تحديث التصنيف» over it
+      // is how the list ends up disagreeing with what the person believes they saved.
+      const stored = result?.category ?? null;
+      const notStored = changedFields(payload, stored, sameText);
+      if (notStored.length) throw new CatalogActionMessage(`التصنيف لم يُحفظ كما هو: ${fieldList(notStored, CATEGORY_FIELD_LABELS)} رجعت بقيمة مختلفة. حدّث القائمة وتحقق من التصنيف قبل إعادة الحفظ.`);
+      setSuccess(categoryForm.id ? 'تم تحديث التصنيف، والصف المحفوظ مطابق لما أدخلته.' : 'تم إنشاء التصنيف، وهو ظاهر في القائمة الآن.');
       setCategoryForm({ id: '', name: '', slug: '', description: '', cover_image_url: '', storefront_visible: true, sort_order: '100', active: true });
       await load();
     } catch (reason) { if (!(reason instanceof CatalogActionMessage)) console.error('[storefront] category update failed',reason);setError(reason instanceof CatalogActionMessage ? reason.message : 'تعذر حفظ التصنيف. حدّث القائمة وتأكد من حالته قبل إعادة الحفظ.'); }
@@ -260,17 +331,29 @@ export default function StorefrontSettingsPage() {
       const expiresAt = new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
       const { error: grantError } = await db.from('storefront_edit_grants').upsert({ company_id: profile.company_id, profile_id: targetProfile, setting_key: grantKey, granted_by: profile.id, expires_at: expiresAt, revoked_at: null }, { onConflict: 'company_id,profile_id,setting_key' });
       if (grantError) throw grantError;
-      setSuccess('تم فتح صلاحية التعديل مؤقتًا للمجموعة المحددة.');
+      // The grant is open only if the row says so: a grant that landed revoked, or under another person, would read
+      // as «فتحنا الصلاحية» while the colleague still cannot edit a thing.
+      const { data: opened, error: openError } = await db.from('storefront_edit_grants')
+        .select('profile_id,setting_key,expires_at,revoked_at').eq('company_id', profile.company_id).eq('profile_id', targetProfile).eq('setting_key', grantKey).maybeSingle();
+      if (openError) throw new CatalogActionMessage('تم إرسال منح الصلاحية، لكن تعذر التأكد من الصف. أعد تحميل الصفحة قبل تكرار المنح.');
+      if (!opened || opened.revoked_at) throw new CatalogActionMessage('لم تُفتح الصلاحية: الصف غير موجود أو موقوف. أعد المحاولة بعد تحديث الصفحة.');
+      if (new Date(opened.expires_at).getTime() <= Date.now()) throw new CatalogActionMessage('لم تُفتح الصلاحية: تاريخ الانتهاء المحفوظ في الماضي. أعد المحاولة بعد تحديث الصفحة.');
+      setSuccess(`تم فتح صلاحية التعديل على «${grantKey}» حتى ${fmtDateTime(opened.expires_at)}.`);
       setTargetProfile(''); await load();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر منح الصلاحية.'); }
+    } catch (reason) { setError(reason instanceof Error ? friendlyDbError(reason.message) : 'تعذر منح الصلاحية.'); }
     finally { setBusy(false); }
   }
 
   async function revokeGrant(id: string) {
     if (!db) return;
     setBusy(true); setError(''); setSuccess('');
-    const { error: revokeError } = await db.from('storefront_edit_grants').update({ revoked_at: new Date().toISOString() }).eq('id', id);
-    if (revokeError) setError(revokeError.message); else { setSuccess('تم إيقاف صلاحية التعديل.'); await load(); }
+    // An update that matched no row returns no error, so «تم إيقاف الصلاحية» used to appear over a grant that was
+    // still open - already deleted, or belonging to another company. The row that comes back is the answer.
+    const { data: revoked, error: revokeError } = await db.from('storefront_edit_grants').update({ revoked_at: new Date().toISOString() }).eq('id', id).select('id,revoked_at').maybeSingle();
+    if (revokeError) setError(friendlyDbError(revokeError.message));
+    else if (!revoked) setError('لم يتم إيقاف الصلاحية: الصف غير موجود. حدّث الصفحة وتحقق من الجدول أدناه.');
+    else if (!revoked.revoked_at) setError('لم يتم إيقاف الصلاحية: الصف ما زال مفتوحًا. أعد المحاولة.');
+    else { setSuccess('تم إيقاف صلاحية التعديل.'); await load(); }
     setBusy(false);
   }
 
@@ -289,22 +372,29 @@ export default function StorefrontSettingsPage() {
   ];
   const canManageGrants = profile?.role === 'super_admin' || (profile?.role === 'admin' && canEdit[grantKey]);
   const visibleEmployees = employees.filter(employee => employee.id !== profile?.id);
-  if (loading) return <main className="admin-content"><div className="content-loading">جارٍ تحميل إعدادات المتجر والصلاحيات…</div></main>;
+  // The wait has a floor: after twelve seconds the screen opens with whatever arrived and says so, instead of sitting
+  // on a spinner that a person on a phone reads as a broken page.
+  if (loading && !slow) return <main className="admin-content"><div className="content-loading">جارٍ تحميل إعدادات المتجر والصلاحيات…</div></main>;
 
   return <main className="admin-content storefront-admin-page">
-    <div className="page-intro"><div><span className="eyebrow">BIGGEST STOREFRONT CONTROL</span><h1>بيانات المتجر والبراند</h1><p>إدارة هوية BIGGEST ومحتوى المتجر والفروع وروابط التواصل وبيانات SEO وصلاحيات التحرير.</p></div><div className="intro-actions"><Link href="/" className="secondary-action"><ArrowRight size={15}/> لوحة الإدارة</Link><button className="secondary-action" onClick={() => void load()}><RefreshCw size={15}/> تحديث البيانات</button></div></div>
-    {error && <div className="notice error">{error}</div>}{success && <div className="notice success"><Check size={15}/>{success}</div>}
-    {profile && <section className="data-panel storefront-branch-directory"><div className="panel-heading"><div><b>إدارة الفروع الأساسية</b><small>تعديل الاسم وحالة الفرع يتطلب صلاحية مجموعة الفروع. كود الفرع ثابت حتى لا تتأثر الأكواد والحركات المرتبطة به.</small></div><div className="branch-head-actions"><span className="soft-tag">{branchRecords.length} فروع مسجلة</span><button className="primary-action compact" disabled={busy || !canEdit.branches || !Object.keys(branchEdits).length} onClick={()=>void saveAllBranches()}><Save size={14}/> حفظ تعديلات الفروع</button></div></div>{branchRecords.length ? <div className="storefront-branch-list">{branchRecords.map(branch => <article key={branch.id}><span className="branch-code" dir="ltr">{branch.code}</span><label>اسم الفرع<input value={branchEdits[branch.id]?.name ?? branch.name} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...(current[branch.id]||{active:branch.active}),name:event.target.value}}))}/></label><label className="branch-active-toggle"><input type="checkbox" checked={branchEdits[branch.id]?.active ?? branch.active} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...(current[branch.id]||{name:branch.name}),active:event.target.checked}}))}/> فرع نشط</label></article>)}</div> : <p className="form-hint">لا توجد فروع مسجلة. أنشئ الفروع من وحدة إدارة الفروع أولًا.</p>}</section>}
-    {!profile && <div className="data-panel"><div className="panel-heading"><b>يلزم تسجيل الدخول</b></div><div style={{padding:20}}><Link href="/" className="primary-action">العودة إلى تسجيل الدخول</Link></div></div>}
+    {/* One title for the page: the console's own module header already says «إدارة المتجر الإلكتروني», so this
+        block keeps only the refresh action instead of restating the title and the sidebar. */}
+    <div className="page-intro storefront-toolbar"><div className="intro-actions"><button className="secondary-action" onClick={() => void load()}><RefreshCw size={15}/> تحديث البيانات</button></div></div>
+    {error && <div className="notice error" role="alert">{error}</div>}{success && <div className="notice success" role="status" aria-live="polite"><Check size={15}/>{success}</div>}
+    {profile && <section className="data-panel storefront-branch-directory"><div className="panel-heading"><div><b>إدارة الفروع الأساسية</b><small>تعديل الاسم والعنوان والتليفون وحالة الفرع يتطلب صلاحية مجموعة الفروع. العنوان والتليفون هما السطران اللي بيتطبعوا على الإيصال وفاتورة A4 تحت اسم الفرع. كود الفرع ثابت حتى لا تتأثر الأكواد والحركات المرتبطة به.</small></div><div className="branch-head-actions"><span className="soft-tag">{branchRecords.length} فروع مسجلة</span><button className="primary-action compact" disabled={busy || !canEdit.branches || !Object.keys(branchEdits).length} onClick={()=>void saveAllBranches()}><Save size={14}/> حفظ تعديلات الفروع</button></div></div>{branchRecords.length ? <div className="storefront-branch-list">{branchRecords.map(branch => <article key={branch.id}><span className="branch-code" dir="ltr">{branch.code}</span><label>اسم الفرع<input value={branchEdits[branch.id]?.name ?? branch.name} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...blankBranchEdit(branch),...(current[branch.id]||{}),name:event.target.value}}))}/></label><label>عنوان الفرع (يُطبع على الإيصال والفاتورة)<textarea value={branchEdits[branch.id]?.address ?? branch.address ?? ''} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...blankBranchEdit(branch),...(current[branch.id]||{}),address:event.target.value}}))}/></label><label>تليفون الفرع (يُطبع على الإيصال والفاتورة)<input dir="ltr" value={branchEdits[branch.id]?.phone ?? branch.phone ?? ''} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...blankBranchEdit(branch),...(current[branch.id]||{}),phone:event.target.value}}))}/></label><label className="branch-active-toggle"><input type="checkbox" checked={branchEdits[branch.id]?.active ?? branch.active} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...blankBranchEdit(branch),...(current[branch.id]||{}),active:event.target.checked}}))}/> فرع نشط</label></article>)}</div> : <p className="form-hint">لا توجد فروع مسجلة. أنشئ الفروع من وحدة إدارة الفروع أولًا.</p>}</section>}
+    {!profile && <div className="data-panel"><div className="panel-heading"><b>يلزم تسجيل الدخول</b></div><div className="pad-20"><Link href="/" className="primary-action">العودة إلى تسجيل الدخول</Link></div></div>}
     {profile && <StoreStockPolicy db={db} companyId={profile.company_id} notify={setSuccess} />}
+    {slow && loading && <div className="notice" role="status">التحميل بياخد وقت أطول من المعتاد. الصفحة بتعرض اللي وصل، وتقدر تضغط «تحديث البيانات» بعد شوية.</div>}
     {profile && <section className="data-panel readiness-panel"><div className="panel-heading"><div><b>جاهزية المتجر للنشر</b><small>فحص فعلي من البيانات المحفوظة</small></div><span className="soft-tag">{readiness.filter(item=>item.ok).length} / {readiness.length}</span></div>
       <ul className="readiness-list">{readiness.map(item=><li key={item.label} className={item.ok?'ok':'todo'}><span>{item.ok?'✓':'○'}</span><b>{item.label}</b>{!item.ok&&<button className="link-button" onClick={()=>selectGroup(item.group)}>أكمل الآن</button>}</li>)}</ul></section>}
     {profile && <>
+      {!canEdit[selected] && <div className="notice" role="status">مش عندك صلاحية تعديل بيانات المتجر — الحقول للعرض فقط. لو محتاج تعدّلها، اطلب من مدير النظام يمنحك صلاحية تحرير المتجر.</div>}
       <div className="storefront-control-grid">
         <aside className="data-panel storefront-groups"><div className="panel-heading"><div><b>مجموعات البيانات</b><small>الصلاحية حسب كل مجموعة</small></div></div>{groups.map(group=><button key={group.key} className={selected===group.key?'active':''} onClick={()=>selectGroup(group.key)} aria-current={selected===group.key}><span>{group.title}{settings.find(item=>item.setting_key===group.key)?.published ? '' : group.key==='catalog' ? '' : <small className="nav-badge">لم تُنشر</small>}</span>{canEdit[group.key] ? <Check size={15}/> : <ShieldCheck size={15}/>}</button>)}</aside>
-        <section className="data-panel storefront-editor"><div className="panel-heading"><div><b>{selectedGroup.title}</b><small>{selectedGroup.description}</small></div><span className={`soft-tag${canEdit[selected] ? '' : ' soft-tag-muted'}`}>{canEdit[selected] ? 'الصلاحية: تعديل هذه المجموعة متاح لك' : 'الصلاحية: تحتاج تصريح لهذه المجموعة'}</span></div>{selected==='catalog' ? <div className="storefront-editor-body"><div className="storefront-json-help"><Eye size={16}/><span>هذه التصنيفات هي التي تظهر للمتسوقين. لا تظهر التصنيفات المخفية أو غير النشطة. أضف اسمًا واضحًا ورابطًا إنجليزيًا وصورة مملوكة للعلامة أو مرخصة لها.</span></div><ProductImportPanel db={db} categories={categories} canEdit={!!canEdit.catalog} notify={setSuccess} onDone={()=>void load()}/><CollectionRatingsAdmin db={db}/><div className="category-admin-form"><label>اسم التصنيف<input value={categoryForm.name} onChange={event=>setCategoryForm({...categoryForm,name:event.target.value})} placeholder="تيشيرتات رجالي بمقاسات كبيرة" disabled={!canEdit.catalog}/></label><label>الرابط المختصر<input dir="ltr" value={categoryForm.slug} onChange={event=>setCategoryForm({...categoryForm,slug:event.target.value})} placeholder="mens-big-tall-tshirts" disabled={!canEdit.catalog}/></label><label>صورة التصنيف HTTPS<input dir="ltr" value={categoryForm.cover_image_url} onChange={event=>setCategoryForm({...categoryForm,cover_image_url:event.target.value})} placeholder="https://..." disabled={!canEdit.catalog}/></label><label>ترتيب الظهور<input type="number" min="0" max="10000" value={categoryForm.sort_order} onChange={event=>setCategoryForm({...categoryForm,sort_order:event.target.value})} disabled={!canEdit.catalog}/></label><label className="category-wide">وصف التصنيف<textarea value={categoryForm.description} onChange={event=>setCategoryForm({...categoryForm,description:event.target.value})} disabled={!canEdit.catalog}/></label><label className="category-toggle"><input type="checkbox" checked={categoryForm.storefront_visible} onChange={event=>setCategoryForm({...categoryForm,storefront_visible:event.target.checked})} disabled={!canEdit.catalog}/> إظهار للمتسوقين</label><label className="category-toggle"><input type="checkbox" checked={categoryForm.active} onChange={event=>setCategoryForm({...categoryForm,active:event.target.checked})} disabled={!canEdit.catalog}/> التصنيف نشط</label><div className="category-actions"><button className="primary-action" onClick={saveCategory} disabled={busy||!canEdit.catalog}><Save size={15}/>{categoryForm.id?'حفظ تعديل التصنيف':'إضافة تصنيف'}</button>{categoryForm.id&&<button className="secondary-action" onClick={()=>setCategoryForm({id:'',name:'',slug:'',description:'',cover_image_url:'',storefront_visible:true,sort_order:'100',active:true})}>إلغاء التعديل</button>}</div></div><div className="storefront-category-list">{categories.map(category=><article key={category.id}><div><b>{category.name}</b><small dir="ltr">/{category.slug} · ترتيب {category.sort_order}</small><p>{category.description || 'بدون وصف'}</p></div><span className={`state ${category.active&&category.storefront_visible?'green':'grey'}`}>{!category.active?'غير نشط':category.storefront_visible?'ظاهر':'مخفي'}</span><button className="secondary-action" disabled={!canEdit.catalog} onClick={()=>setCategoryForm({...categoryForm,...category,sort_order:String(category.sort_order??100)})}>تعديل</button></article>)}{!categories.length&&<p className="form-hint">لا توجد تصنيفات حاليًا. أضف أول تصنيف رجالي كبير من النموذج.</p>}</div></div> : <div className="storefront-editor-body"><div className="storefront-json-help"><Eye size={16}/><span>يتم تخزين هذه البيانات في Supabase وتظهر في المتجر عبر API. لا تضع كلمات مرور أو مفاتيح سرية هنا. يجب أن تكون روابط الصور والحسابات العامة HTTPS.</span></div>{selected==='branches' ? <BranchDetailsEditor jsonText={jsonText} onChange={setJsonText} disabled={!canEdit.branches} branches={branchRecords}/> : selected==='theme' ? <ThemeEditor jsonText={jsonText} onChange={setJsonText} disabled={!canEdit.theme}/> : selected==='seo' ? <><SeoEditor jsonText={jsonText} onChange={setJsonText} disabled={!canEdit.seo}/><SettingFields jsonText={jsonText} onChange={setJsonText} disabled={!canEdit.seo} settingKey="seo" onUpload={file=>void uploadStorefrontImage(file, 'seo')}/></> : selected==='navigation' ? <NavigationEditor jsonText={jsonText} onChange={setJsonText} disabled={!canEdit.navigation}/> : selected==='size_guide' ? <SizeGuideEditor jsonText={jsonText} onChange={setJsonText} disabled={!canEdit.size_guide}/> : selected==='marketing' ? <MarketingEditor jsonText={jsonText} onChange={setJsonText} disabled={!canEdit.marketing}/> : <SettingFields jsonText={jsonText} onChange={setJsonText} disabled={!canEdit[selected]} settingKey={selected} onUpload={file=>void uploadStorefrontImage(file, selected as 'brand'|'homepage'|'seo')}/>} <div className="storefront-editor-actions sticky-save"><small>{dirty ? <span className="dirty-dot">● تعديلات غير محفوظة</span> : 'لا توجد تعديلات'} · الإصدار {settings.find(item=>item.setting_key===selected)?.version || 0}</small><span className="row-actions">{dirty && <button className="secondary-action" onClick={()=>setJsonText(baseline)} disabled={busy}>تراجع</button>}{process.env.NEXT_PUBLIC_STORE_URL && <a className="secondary-action" href={process.env.NEXT_PUBLIC_STORE_URL} target="_blank" rel="noreferrer"><Eye size={14}/> فتح المتجر</a>}<button className="primary-action" onClick={saveSetting} disabled={busy||!canEdit[selected]||(!dirty&&settings.some(item=>item.setting_key===selected))}><Save size={16}/>{busy?'جارٍ الحفظ…':'حفظ ونشر'}</button></span></div><details><summary>عرض قالب البيانات الكامل (JSON)</summary><pre dir="ltr">{JSON.stringify(selectedGroup.example,null,2)}</pre></details></div>}</section>
+        <section className="data-panel storefront-editor"><div className="panel-heading"><div><b>{selectedGroup.title}</b><small>{selectedGroup.description}</small></div><span className={`soft-tag${canEdit[selected] ? '' : ' soft-tag-muted'}`} title={canEdit[selected] ? undefined : 'مش عندك صلاحية تعديل بيانات المتجر'} >{canEdit[selected] ? 'الصلاحية: تعديل هذه المجموعة متاح لك' : 'الصلاحية: تحتاج تصريح لهذه المجموعة'}</span></div>{selected==='catalog' ? <div className="storefront-editor-body"><div className="storefront-json-help"><Eye size={16}/><span>هذه التصنيفات هي التي تظهر للمتسوقين. لا تظهر التصنيفات المخفية أو غير النشطة. أضف اسمًا واضحًا ورابطًا إنجليزيًا وصورة مملوكة للعلامة أو مرخصة لها.</span></div><ProductImportPanel db={db} categories={categories} canEdit={!!canEdit.catalog} notify={setSuccess} onDone={()=>void load()}/><div className="category-admin-form"><label>اسم التصنيف<input value={categoryForm.name} onChange={event=>setCategoryForm({...categoryForm,name:event.target.value})} placeholder="تيشيرتات رجالي بمقاسات كبيرة" disabled={!canEdit.catalog}/></label><label>الرابط المختصر<input dir="ltr" value={categoryForm.slug} onChange={event=>setCategoryForm({...categoryForm,slug:event.target.value})} placeholder="mens-big-tall-tshirts" disabled={!canEdit.catalog}/></label><label>صورة التصنيف<input dir="ltr" value={categoryForm.cover_image_url} onChange={event=>setCategoryForm({...categoryForm,cover_image_url:event.target.value})} placeholder="https://..." disabled={!canEdit.catalog}/>{canEdit.catalog && <span className="upload-control"><input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event=>{const file=event.target.files?.[0]; if(file) void uploadCategoryCover(file); event.currentTarget.value='';}}/>رفع صورة من الجهاز</span>}</label><label>ترتيب الظهور<input type="number" min="0" max="10000" value={categoryForm.sort_order} onChange={event=>setCategoryForm({...categoryForm,sort_order:event.target.value})} disabled={!canEdit.catalog}/></label><label className="category-wide">وصف التصنيف<textarea value={categoryForm.description} onChange={event=>setCategoryForm({...categoryForm,description:event.target.value})} disabled={!canEdit.catalog}/></label><label className="category-toggle"><input type="checkbox" checked={categoryForm.storefront_visible} onChange={event=>setCategoryForm({...categoryForm,storefront_visible:event.target.checked})} disabled={!canEdit.catalog}/> إظهار للمتسوقين</label><label className="category-toggle"><input type="checkbox" checked={categoryForm.active} onChange={event=>setCategoryForm({...categoryForm,active:event.target.checked})} disabled={!canEdit.catalog}/> التصنيف نشط</label><div className="category-actions"><button className="primary-action" onClick={saveCategory} disabled={busy||!canEdit.catalog}><Save size={15}/>{categoryForm.id?'حفظ تعديل التصنيف':'إضافة تصنيف'}</button>{categoryForm.id&&<button className="secondary-action" onClick={()=>setCategoryForm({id:'',name:'',slug:'',description:'',cover_image_url:'',storefront_visible:true,sort_order:'100',active:true})}>إلغاء التعديل</button>}</div></div><div className="storefront-category-list">{categories.map(category=><article key={category.id}><div><b>{category.name}</b><small dir="ltr">/{category.slug} · ترتيب {category.sort_order}</small><p>{category.description || 'بدون وصف'}</p></div><span className={`state ${category.active&&category.storefront_visible?'green':'grey'}`}>{!category.active?'غير نشط':category.storefront_visible?'ظاهر':'مخفي'}</span><button className="secondary-action" disabled={!canEdit.catalog} onClick={()=>setCategoryForm({...categoryForm,...category,sort_order:String(category.sort_order??100)})}>تعديل</button></article>)}{!categories.length&&<p className="form-hint">لا توجد تصنيفات حاليًا. أضف أول تصنيف رجالي كبير من النموذج.</p>}</div></div> : <div className="storefront-editor-body"><div className="storefront-json-help"><Eye size={16}/><span>يتم تخزين هذه البيانات في Supabase وتظهر في المتجر عبر API. لا تضع كلمات مرور أو مفاتيح سرية هنا. يجب أن تكون روابط الصور والحسابات العامة HTTPS.</span></div>{selected==='branches' ? <BranchDetailsEditor jsonText={jsonText} onChange={setJsonText} disabled={!canEdit.branches} branches={branchRecords}/> : selected==='theme' ? <ThemeEditor jsonText={jsonText} onChange={setJsonText} disabled={!canEdit.theme}/> : selected==='seo' ? <><SeoEditor jsonText={jsonText} onChange={setJsonText} disabled={!canEdit.seo}/><SettingFields jsonText={jsonText} onChange={setJsonText} disabled={!canEdit.seo} settingKey="seo" onUpload={file=>void uploadStorefrontImage(file, 'seo')}/></> : selected==='navigation' ? <NavigationEditor jsonText={jsonText} onChange={setJsonText} disabled={!canEdit.navigation}/> : selected==='size_guide' ? <SizeGuideEditor jsonText={jsonText} onChange={setJsonText} disabled={!canEdit.size_guide}/> : selected==='marketing' ? <MarketingEditor jsonText={jsonText} onChange={setJsonText} disabled={!canEdit.marketing}/> : <SettingFields jsonText={jsonText} onChange={setJsonText} disabled={!canEdit[selected]} settingKey={selected} onUpload={file=>void uploadStorefrontImage(file, selected as 'brand'|'homepage'|'seo')}/>} <div className="storefront-editor-actions sticky-save"><small>{dirty ? <span className="dirty-dot">● تعديلات غير محفوظة</span> : 'لا توجد تعديلات'} · الإصدار {settings.find(item=>item.setting_key===selected)?.version || 0}</small><span className="row-actions">{dirty && <button className="secondary-action" onClick={()=>setJsonText(baseline)} disabled={busy}>تراجع</button>}{process.env.NEXT_PUBLIC_STORE_URL && <a className="secondary-action" href={process.env.NEXT_PUBLIC_STORE_URL} target="_blank" rel="noreferrer"><Eye size={14}/> فتح المتجر</a>}<button className="primary-action" onClick={saveSetting} disabled={busy||!canEdit[selected]||(!dirty&&settings.some(item=>item.setting_key===selected))}><Save size={16}/>{busy?'جارٍ الحفظ…':'حفظ ونشر'}</button></span></div>{canEdit[selected] && <details><summary>عرض قالب البيانات الكامل (JSON)</summary><pre dir="ltr">{JSON.stringify(selectedGroup.example,null,2)}</pre></details>}</div>}</section>
       </div>
-      <section className="data-panel storefront-grant-panel"><div className="panel-heading"><div><b>صلاحيات تعديل بيانات المتجر</b><small>امنح صلاحية مؤقتة لمجموعة واحدة، بحد أقصى 24 ساعة.</small></div><span className="soft-tag">{activeGrants.length} صلاحية نشطة</span></div><div className="storefront-grant-form"><label>الموظف<select value={targetProfile} onChange={event=>setTargetProfile(event.target.value)}><option value="">اختر الموظف</option>{visibleEmployees.map(employee=><option key={employee.id} value={employee.id}>{employee.full_name} · {employee.role}</option>)}</select></label><label>مجموعة البيانات<select value={grantKey} onChange={event=>setGrantKey(event.target.value as SettingKey)}>{groups.map(group=><option key={group.key} value={group.key}>{group.title}</option>)}</select></label><label>المدة بالساعات<input type="number" min="1" max="24" value={grantHours} onChange={event=>setGrantHours(event.target.value)}/></label><button className="primary-action" onClick={grantEdit} disabled={busy||!targetProfile||!canManageGrants}><UserPlus size={15}/> فتح صلاحية التعديل</button></div>{!canManageGrants&&<p className="form-hint">السوبر أدمن يستطيع منح الصلاحيات. مدير النظام يمكنه منح صلاحية داخل المجموعة المسموح له بتعديلها فقط.</p>}<div className="storefront-grants-list">{grants.map(grant=><div key={grant.id}><span><b>{grant.profiles?.full_name || 'موظف'}</b><small>{groups.find(group=>group.key===grant.setting_key)?.title || grant.setting_key} · ينتهي {new Date(grant.expires_at).toLocaleString('ar-EG')}</small></span><span className={`state ${!grant.revoked_at&&new Date(grant.expires_at).getTime()>Date.now()?'green':'grey'}`}>{grant.revoked_at?'موقوف':new Date(grant.expires_at).getTime()>Date.now()?'نشط':'منتهي'}</span>{!grant.revoked_at&&new Date(grant.expires_at).getTime()>Date.now()&&(profile.role==='super_admin'||profile.role==='admin')&&<button onClick={()=>void revokeGrant(grant.id)} disabled={busy} aria-label="إيقاف الصلاحية"><X size={15}/></button>}</div>)}</div></section>
+      {profile && <OnlinePaymentsPanel db={db} profile={profile}/>}
+      <section className="data-panel storefront-grant-panel"><div className="panel-heading"><div><b>صلاحيات تعديل بيانات المتجر</b><small>امنح صلاحية مؤقتة لمجموعة واحدة، بحد أقصى 24 ساعة.</small></div><span className="soft-tag">{activeGrants.length} صلاحية نشطة</span></div><div className="storefront-grant-form"><label>الموظف<select value={targetProfile} onChange={event=>setTargetProfile(event.target.value)}><option value="">اختر الموظف</option>{visibleEmployees.map(employee=><option key={employee.id} value={employee.id}>{employee.full_name} · {employee.role}</option>)}</select></label><label>مجموعة البيانات<select value={grantKey} onChange={event=>setGrantKey(event.target.value as SettingKey)}>{groups.map(group=><option key={group.key} value={group.key}>{group.title}</option>)}</select></label><label>المدة بالساعات<input type="number" min="1" max="24" value={grantHours} onChange={event=>setGrantHours(event.target.value)}/></label><button className="primary-action" onClick={grantEdit} disabled={busy||!targetProfile||!canManageGrants}><UserPlus size={15}/> فتح صلاحية التعديل</button></div>{!canManageGrants&&<p className="form-hint">السوبر أدمن يستطيع منح الصلاحيات. مدير النظام يمكنه منح صلاحية داخل المجموعة المسموح له بتعديلها فقط.</p>}<div className="storefront-grants-list">{grants.map(grant=><div key={grant.id}><span><b>{grant.profiles?.full_name || 'موظف'}</b><small>{groups.find(group=>group.key===grant.setting_key)?.title || grant.setting_key} · ينتهي {fmtDateTime(grant.expires_at)}</small></span><span className={`state ${!grant.revoked_at&&new Date(grant.expires_at).getTime()>Date.now()?'green':'grey'}`}>{grant.revoked_at?'موقوف':new Date(grant.expires_at).getTime()>Date.now()?'نشط':'منتهي'}</span>{!grant.revoked_at&&new Date(grant.expires_at).getTime()>Date.now()&&(profile.role==='super_admin'||profile.role==='admin')&&<button onClick={()=>void revokeGrant(grant.id)} disabled={busy} aria-label="إيقاف الصلاحية"><X size={15}/></button>}</div>)}</div></section>
     </>}
     <footer className="page-footer"><span>BIGGEST · STOREFRONT CONTENT MANAGEMENT</span><span><Clock3 size={12}/> الصلاحيات تنتهي تلقائيًا في الموعد المحدد.</span></footer>
   </main>;
@@ -317,7 +407,10 @@ const fieldLabels: Record<string, string> = {
   phone: 'رقم الهاتف', whatsapp: 'رقم واتساب الطلبات — كل طلب من الموقع يُفتح على هذا الرقم للتأكيد (بصيغة دولية، مثال +201000000000)', email: 'البريد الإلكتروني', facebookUrl: 'رابط Facebook', instagramUrl: 'رابط Instagram', tiktokUrl: 'رابط TikTok', youtubeUrl: 'رابط YouTube', mapsUrl: 'رابط خرائط Google',
   shipping: 'سياسة الشحن', exchange: 'سياسة الاستبدال', returns: 'سياسة الاسترجاع', payment: 'طرق الدفع', lastUpdated: 'تاريخ آخر تحديث',
   siteTitle: 'عنوان الموقع في Google', ogImageUrl: 'صورة المشاركة Open Graph', twitterHandle: 'حساب X', unit: 'وحدة القياس', note: 'ملاحظات دليل المقاسات',
-  links: 'روابط القائمة الرئيسية JSON', footerLinks: 'روابط التذييل JSON', showBranches: 'إظهار الفروع', intro: 'مقدمة صفحة الفروع', items: 'بيانات الفروع JSON', sizes: 'المقاسات المعتمدة (افصل بينها بفاصلة)', rows: 'جدول قياسات الملابس JSON',
+  links: 'روابط القائمة الرئيسية JSON', footerLinks: 'روابط التذييل JSON', footerGroups: 'عناوين أعمدة التذييل JSON (تسوق / خدمة العملاء / عن البراند)', showBranches: 'إظهار الفروع', intro: 'مقدمة صفحة الفروع', items: 'بيانات الفروع JSON', sizes: 'المقاسات المعتمدة (افصل بينها بفاصلة)', rows: 'جدول قياسات الملابس JSON',
+  announcementSecondary: 'رسالة الشريط الإعلاني الثانية', collectionsTitle: 'عنوان قسم التصفح حسب النوع', collectionsDescription: 'وصف قسم التصفح حسب النوع', collectionsPageTitle: 'عنوان صفحة المجموعات', collectionsPageIntro: 'مقدمة صفحة المجموعات', collectionKicker: 'السطر الصغير على كارت التصنيف', featuredDescription: 'وصف قسم المنتجات المميزة', newArrivalsDescription: 'وصف قسم الجديد', heroFootPrimary: 'السطر الأول أسفل الواجهة', heroFootSecondary: 'السطر الثاني أسفل الواجهة', featureMarkPrimary: 'السطر الأول على صورة القسم التعريفي', featureMarkSecondary: 'السطر الثاني على صورة القسم التعريفي', footerTrustLine: 'سطر الثقة في التذييل',
+  pages: 'عناوين ووصف الصفحات JSON (about / contact / sizeGuide / collections / newArrivals / account)',
+  pageTitle: 'عنوان صفحة السياسات', pageIntro: 'مقدمة صفحة السياسات', trackingTitle: 'عنوان قسم متابعة الطلب', trackingBody: 'نص قسم متابعة الطلب', checkoutNote: 'ملاحظة صفحة إتمام الطلب', shippingLine: 'سطر الشحن في ملخص الطلب', guideIntro: 'مقدمة دليل المقاسات', helpNote: 'سطر المساعدة أسفل خطوات القياس', tips: 'خطوات القياس JSON',
 };
 function SettingFields({ jsonText, onChange, disabled, settingKey, onUpload }: { jsonText: string; onChange: (value: string) => void; disabled: boolean; settingKey: SettingKey; onUpload: (file: File) => void }) {
   let value: Record<string, any> = {};
@@ -340,6 +433,9 @@ function SettingFields({ jsonText, onChange, disabled, settingKey, onUpload }: {
 
 const branchDays = ['saturday','sunday','monday','tuesday','wednesday','thursday','friday'] as const;
 const branchDayLabels: Record<(typeof branchDays)[number], string> = { saturday: 'السبت', sunday: 'الأحد', monday: 'الإثنين', tuesday: 'الثلاثاء', wednesday: 'الأربعاء', thursday: 'الخميس', friday: 'الجمعة' };
+/** The edit row's starting point: every field of the branch, so a handler that changes one keeps the rest. */
+const blankBranchEdit = (branch: BranchRow) => ({ name: branch.name, active: branch.active, address: branch.address || '', phone: branch.phone || '' });
+
 function BranchDetailsEditor({ jsonText, onChange, disabled, branches }: { jsonText: string; onChange: (value: string) => void; disabled: boolean; branches: BranchRow[] }) {
   const [selectedCode, setSelectedCode] = useState('');
   let config: Record<string, any> = {};
@@ -409,42 +505,51 @@ function StoreStockPolicy({ db, companyId, notify }: { db: any; companyId: strin
       const minutes = holdUnit === 'days' ? Number(holdValue) * 1440 : holdUnit === 'hours' ? Number(holdValue) * 60 : Number(holdValue);
       const { error: holdError } = await db.rpc('set_order_hold_policy', { p_mode: holdMode, p_minutes: holdMode === 'timed' ? Math.round(minutes || 0) : null });
       if (holdError) { setError(holdError.message.includes('GRANT_REQUIRED') ? 'تغيير سياسة الحجز عملية حساسة وتحتاج تصريحًا من السوبر أدمن.' : holdError.message); return; }
-      notify('تم حفظ إعداد مخزون المتجر وسياسة حجز الطلبات');
+      // Two settings were written in a row, so both rows are read: the mode decides which stock the shop sells from,
+      // and a save that landed half way leaves the shop selling from a source nobody chose.
+      const { row: policyRow, error: policyRead } = await readBack(db, 'inventory_policy', { company_id: companyId }, 'mode,included_locations,allow_preorder,hide_unavailable');
+      if (policyRead) { setError(UNCONFIRMED); return; }
+      if (!policyRow) { setError('إعداد مخزون المتجر مش محفوظ: مفيش صف للشركة. أعد المحاولة.'); return; }
+      if (Number(policyRow.mode) !== Number(mode)) { setError(`مصدر المخزون اتحفظ ${policyRow.mode} مش ${mode}. حدّث الصفحة وتحقق.`); return; }
+      notify(`تم حفظ إعداد مخزون المتجر (الوضع ${policyRow.mode}) وسياسة حجز الطلبات`);
     } finally { setBusy(false); }
   }
   const onlineLocations = locs.filter((l) => l.kind === 'online');
-  const options: [string, string, string][] = [
-    ['5', 'مخزون كل الفروع مجتمعًا', 'المتجر يبيع من مخزون كل الفروع معًا، والطلب يحجز ويخصم من مخزون الفرع الذي يحتوي القطعة. المخزن الرئيسي لا يدخل في الحساب.'],
-    ['1', 'مخزون المخزن الرئيسي', 'المتجر يبيع من المخزن الرئيسي فقط. مخزون الفروع لا يظهر في المتجر ولا يُخصم منه.'],
-    ['4', 'مخزون مخصص للمتجر الإلكتروني', 'المتجر يبيع من مخزون المتجر الإلكتروني وحده، ولا يمس مخزون الفروع ولا المخزن.'],
-  ];
+  // One list for the whole product (lib/inventory-modes): the office screen offers the same five modes with the same
+  // words, so a mode chosen here can always be seen and changed there.
+  const options: [string, string, string][] = INVENTORY_MODES.map((option) => [String(option.mode), option.label, option.note]);
+  // The tag used to carry a short name while the descriptions below belonged to whichever mode sat next to it, so the
+  // current mode read as the one described underneath. It now names the saved mode in full and says what that mode does.
+  const currentMode = String(policy?.mode ?? 4);
+  const currentOption = options.find(([value]) => value === currentMode);
   return <section className="data-panel">
-    <div className="panel-heading"><div><b>مصدر مخزون المتجر الإلكتروني</b><small>يحدد من أين يقرأ المتجر الرصيد الظاهر، ومن أين يخصم الطلب. التغيير يُسجل في سجل النشاط ويمكن الرجوع عنه بتغيير الخيار.</small></div>
-      <span className="soft-tag">الوضع الحالي: {({ '1': 'المخزن الرئيسي', '2': 'مواقع محددة', '3': 'كل المواقع', '4': 'مخصص للمتجر', '5': 'كل الفروع' } as Record<string,string>)[String(policy?.mode ?? 4)]}</span></div>
+    <div className="panel-heading"><div><b>مصدر مخزون المتجر الإلكتروني</b><small>يحدد من أين يقرأ المتجر الرصيد الظاهر، ومن أين يخصم الطلب. التغيير يُسجل في سجل النشاط ويمكن الرجوع عنه بتغيير الخيار.</small>
+      <small className="form-hint" style={{ display: 'block', marginTop: 4 }}>{currentOption ? currentOption[2] : ''}</small></div>
+      <span className="soft-tag">الوضع الحالي: {currentOption ? currentOption[1] : currentMode}</span></div>
     {error && <div className="notice error" role="alert">{error}</div>}
     <div className="storefront-editor-body">
       {options.map(([value, label, note]) => <label key={value} style={{ display: 'block', marginBottom: 10 }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="stock-source" checked={mode === value} onChange={() => setMode(value)} /> <b>{label}</b></span>
-        <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>{note}</small>
+        <span className="row-8"><input type="radio" name="stock-source" checked={mode === value} onChange={() => setMode(value)} /> <b>{label}</b></span>
+        <small className="form-hint block-indent">{note}</small>
       </label>)}
       {mode === '4' && <label className="form-field"><span>موقع مخزون المتجر</span>
         <select value={online} onChange={(e) => setOnline(e.target.value)}>
           <option value="">اختر الموقع</option>
           {onlineLocations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select></label>}
-      <div style={{ marginTop: 14 }}>
+      <div className="mt-14">
         <b>عند نفاد المقاس</b>
-        <label style={{ display: 'block', marginTop: 8 }}><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="oos" checked={!hide} onChange={() => setHide(false)} /> <span>يظهر المنتج ومكتوب عليه «خلصان» ولا يمكن طلبه</span></span>
-          <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>يبقى المنتج في المتجر ويُرى السعر، لكن زر الشراء معطّل.</small></label>
-        <label style={{ display: 'block', marginTop: 8 }}><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="oos" checked={hide} onChange={() => setHide(true)} /> <span>يختفي المنتج من المتجر تمامًا</span></span>
-          <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>المقاس النافد لا يظهر في صفحة المنتج ولا في نتائج البحث.</small></label>
+        <label className="block-spaced"><span className="row-8"><input type="radio" name="oos" checked={!hide} onChange={() => setHide(false)} /> <span>يظهر المنتج ومكتوب عليه «خلصان» ولا يمكن طلبه</span></span>
+          <small className="form-hint block-indent">يبقى المنتج في المتجر ويُرى السعر، لكن زر الشراء معطّل.</small></label>
+        <label className="block-spaced"><span className="row-8"><input type="radio" name="oos" checked={hide} onChange={() => setHide(true)} /> <span>يختفي المنتج من المتجر تمامًا</span></span>
+          <small className="form-hint block-indent">المقاس النافد لا يظهر في صفحة المنتج ولا في نتائج البحث.</small></label>
       </div>
-      <div style={{ marginTop: 16 }}>
+      <div className="mt-16">
         <b>حجز مخزون الطلبات الإلكترونية</b>
-        <label style={{ display: 'block', marginTop: 8 }}><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="hold" checked={holdMode === 'until_closed'} onChange={() => setHoldMode('until_closed')} /> <span>الحجز يفضل لحد ما الطلب يتأكد ويتسلّم أو يتلغي</span></span>
-          <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>المقاس يفضل محجوز للعميل مهما طال الوقت، والمخزون مبيتحرّرش لوحده. لو الطلب اتساب مفتوح، هتلاقي تنبيه في شاشة الطلبات بعد 48 ساعة.</small></label>
-        <label style={{ display: 'block', marginTop: 8 }}><span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="radio" name="hold" checked={holdMode === 'timed'} onChange={() => setHoldMode('timed')} /> <span>الحجز ينتهي بعد مدة تحددها</span></span>
-          <small className="form-hint" style={{ display: 'block', marginInlineStart: 26 }}>لو الطلب لسه متأكدش في المدة دي، المخزون يرجع للبيع والطلب يفضل «جديد» لحد ما حد يأكده أو يلغيه.</small></label>
+        <label className="block-spaced"><span className="row-8"><input type="radio" name="hold" checked={holdMode === 'until_closed'} onChange={() => setHoldMode('until_closed')} /> <span>الحجز يفضل لحد ما الطلب يتأكد ويتسلّم أو يتلغي</span></span>
+          <small className="form-hint block-indent">المقاس يفضل محجوز للعميل مهما طال الوقت، والمخزون مبيتحرّرش لوحده. لو الطلب اتساب مفتوح، هتلاقي تنبيه في شاشة الطلبات بعد 48 ساعة.</small></label>
+        <label className="block-spaced"><span className="row-8"><input type="radio" name="hold" checked={holdMode === 'timed'} onChange={() => setHoldMode('timed')} /> <span>الحجز ينتهي بعد مدة تحددها</span></span>
+          <small className="form-hint block-indent">لو الطلب لسه متأكدش في المدة دي، المخزون يرجع للبيع والطلب يفضل «جديد» لحد ما حد يأكده أو يلغيه.</small></label>
         {holdMode === 'timed' && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, marginInlineStart: 26 }}>
           <span className="form-hint">المدة</span>
           <input type="number" min="1" dir="ltr" value={holdValue} onChange={(e) => setHoldValue(e.target.value)} style={{ width: 90, border: '1px solid #d9e2d8', borderRadius: 6, padding: '4px 8px' }} />
@@ -454,7 +559,7 @@ function StoreStockPolicy({ db, companyId, notify }: { db: any; companyId: strin
           <span className="form-hint">حتى 30 يومًا</span>
         </div>}
       </div>
-      <div style={{ marginTop: 14 }}><button className="primary-action" disabled={busy || (mode === '4' && !online) || (holdMode === 'timed' && !(Number(holdValue) > 0))} onClick={() => void save()}>{busy ? 'جارٍ الحفظ…' : 'حفظ إعداد المخزون'}</button></div>
+      <div className="mt-14"><button className="primary-action" disabled={busy || (mode === '4' && !online) || (holdMode === 'timed' && !(Number(holdValue) > 0))} onClick={() => void save()}>{busy ? 'جارٍ الحفظ…' : 'حفظ إعداد المخزون'}</button></div>
     </div>
   </section>;
 }

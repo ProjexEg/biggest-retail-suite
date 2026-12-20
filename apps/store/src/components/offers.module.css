@@ -9,4 +9,4 @@
 .hero b { font-size: 15px; }
 .hero span { font-size: 13px; color: #6b6e66; }
 .note { margin: 0 0 22px; font-size: 13px; color: #6b6e66; }
-@media (max-width: 760px) { .badge { top: 9px; right: 8px; padding: 6px 8px; font-size: 11px; } }
+@media (max-width: 760px) { .badge { top: 9px; right: 8px; padding: 6px 8px; font-size: 12px; } }

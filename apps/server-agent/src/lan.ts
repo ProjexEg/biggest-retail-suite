@@ -6,39 +6,78 @@
 //
 // Everything here is off unless LOCAL_DATABASE_URL is set and LAN_SYNC=1, and the routes are read-only
 // for anything except a device that presents a token matching its stored hash.
+//
+// Three doors are not the till's: joining the network, applying the schema, and anything that changes the
+// server. Joining needs the account behind the machine (or a person at the server PC), applying the schema
+// needs an administrator, and the rest of the shop's data stays inside the branch that owns it.
 import crypto from 'node:crypto';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { Pool } from 'pg';
-import { applyLocalSchema, localDatabaseSummary } from './localschema.js';
+import { applyLocalSchema, localDatabaseSummary, type SchemaReport } from './localschema.js';
+import { DeviceStore, registerAuthorized, sha256 } from './devices.js';
+import { identityMayRegister, verifyCloudToken, type AuthConfig, type CloudIdentity } from './device-auth.js';
 
-const sha256 = (value: string) => crypto.createHash('sha256').update(value).digest('hex');
 const equal = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 type DeviceRow = { id: string; company_id: string; branch_id: string; token_hash: string; active: boolean };
-
-async function deviceFor(pool: Pool, deviceId: string, token: string): Promise<DeviceRow | null> {
-  const result = await pool.query('select id, company_id, branch_id, token_hash, active from public.sync_devices where id = $1', [deviceId]);
-  const device = result.rows[0] as DeviceRow | undefined;
-  if (!device || !device.active) return null;
-  if (!equal(sha256(token), String(device.token_hash))) return null;
-  return device;
-}
 
 /** The server's own reason, in the words the cashier reads on the till. The machine code stays alongside it. */
 function refusalReason(code: string): string {
   if (code.startsWith('UNSUPPORTED_BRANCH_EVENT')) return `السيرفر المحلي لا يعرف نوع العملية ${code.split(':')[1] || ''} — لم تُطبَّق.`;
   if (code === 'RETURN_SALE_NOT_FOUND') return 'فاتورة المرتجع غير موجودة على السيرفر المحلي — لم يُطبَّق.';
   if (code === 'SHIFT_NOT_FOUND') return 'الوردية غير موجودة على السيرفر المحلي — لم تُطبَّق.';
-  if (code === 'RETURN_QUANTITY_EXCEEDED') return 'الكمية المرتجعة أكبر من المبيعة — لم يُطبَّق.';
+  if (code === 'RETURN_QUANTITY_EXCEEDED') return 'الكمية المرتجعة أكبر من المبيعة — لم تُطبَّق.';
   if (code === 'BRANCH_LOCATION_NOT_CONFIGURED') return 'موقع الفرع غير مضبوط على السيرفر المحلي — لم يُطبَّق.';
   if (code === 'CASHBOX_NOT_CONFIGURED') return 'الفرع ليس له خزينة مفعّلة — المرتجع لم يُسجَّل والفلوس مرجعتش.';
-  if (code === 'NOT_APPLIED') return 'السيرفر المحلي لم يُطبّق العملية.';
+  if (code === 'NOT_APPLIED') return 'السيرفر المحلي لم يطبّق العملية.';
   return `السيرفر المحلي رفض العملية (${code}).`;
 }
 
-export function lanRouter(options: { pool: Pool }) {
+export type LanDeps = {
+  pool: Pool;
+  /** How a machine that shows a cloud session is checked. Replaced in tests. */
+  verifyOwner?: (token: string) => Promise<CloudIdentity | null>;
+  /** How the schema is applied. Replaced in tests. */
+  applySchema?: (adopt: boolean) => Promise<SchemaReport>;
+  /** Administrator only: the machine token or the local admin session. */
+  requireAdmin?: express.RequestHandler;
+};
+
+export function lanRouter(options: LanDeps) {
   const router = express.Router();
   const { pool } = options;
+  const devices = new DeviceStore(pool);
+  const authConfig: AuthConfig = { supabaseUrl: process.env.SUPABASE_URL || '', supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '' };
+  const verifyOwner = options.verifyOwner || ((token: string) => verifyCloudToken(authConfig, token));
+  const applySchema = options.applySchema || ((adopt: boolean) => applyLocalSchema(pool, { adopt }));
+  const adminOnly: express.RequestHandler = options.requireAdmin || ((_req, res) => { res.status(403).json({ error: 'ADMIN_REQUIRED' }); });
+
+  // A machine may ask to join a few times (a restart, a copied image), not in a loop. The limit is per address
+  // and short: it stops a script on the shop's network from filling the approval list, and never touches a till.
+  const attempts = new Map<string, { count: number; resetAt: number }>();
+  const tooManyJoins = (req: Request): boolean => {
+    const key = String(req.ip || 'lan');
+    const now = Date.now();
+    const entry = attempts.get(key);
+    if (!entry || entry.resetAt <= now) { attempts.set(key, { count: 1, resetAt: now + 60_000 }); return false; }
+    entry.count += 1;
+    if (attempts.size > 2000) attempts.clear();
+    return entry.count > 12;
+  };
+
+  /** The device behind a sync call, or the answer that refuses it. */
+  async function deviceFor(deviceId: string, token: string): Promise<{ device: DeviceRow } | { refusal: number; body: Record<string, unknown> }> {
+    if (!deviceId || !token) return { refusal: 401, body: { error: 'DEVICE_TOKEN_REQUIRED' } };
+    const found = await devices.find(deviceId, token);
+    if (found.state === 'authorized') return { device: found.device };
+    if (found.state === 'pending') {
+      return { refusal: 403, body: { error: 'DEVICE_NOT_APPROVED', message: 'الجهاز مستني موافقة المسؤول على السيرفر المحلي. افتح شاشة السيرفر ووافق على الجهاز.' } };
+    }
+    if (found.state === 'rejected') {
+      return { refusal: 403, body: { error: 'DEVICE_REFUSED', message: 'المسؤول رفض هذا الجهاز على السيرفر المحلي.' } };
+    }
+    return { refusal: 403, body: { error: 'DEVICE_NOT_AUTHORIZED' } };
+  }
 
   router.get('/v1/lan/health', async (_req, res) => {
     try {
@@ -49,17 +88,33 @@ export function lanRouter(options: { pool: Pool }) {
     }
   });
 
-  /** One-time: bring a database up to the app's schema. Safe to run again; already applied files are skipped. */
-  router.post('/v1/lan/schema/apply', async (_req, res) => {
-    const report = await applyLocalSchema(pool);
-    res.status(report.ok ? 200 : 500).json(report);
+  /**
+   * One-time: bring a database up to the app's schema. Safe to run again; already applied files are skipped.
+   *
+   * It creates the company's tables in whatever database the server is pointed at, so it is an administrator's
+   * action: the machine token or a signed-in admin on the server's own screen. A till never calls it.
+   */
+  router.post('/v1/lan/schema/apply', adminOnly, express.json({ limit: '4kb' }), async (req, res) => {
+    try {
+      const report = await applySchema(req.body?.adopt === true);
+      res.status(report.ok ? 200 : 422).json(report);
+    } catch (error) {
+      console.error('[schema] apply failed:', error instanceof Error ? error.message : error);
+      res.status(422).json({ ok: false, serverVersion: '', applied: [], skipped: [], error: 'SCHEMA_APPLY_FAILED' });
+    }
   });
 
   /**
-   * A branch PC registering itself on the shop network. It sends its own generated id and token once; the
-   * server stores only the hash and answers with the branch and company it belongs to.
+   * A branch PC registering itself on the shop network.
+   *
+   * It sends its own generated id and token once; the server stores only the hash and answers with the branch and
+   * company it belongs to. What makes that safe is the account: a machine that sends the cloud session of the
+   * person who signed in is admitted to that person's branch at once. A machine that cannot is written down as a
+   * request and admitted by nobody until a person approves it on the server's own screen - and until then every
+   * sync call it makes is refused, so naming a branch is no longer enough to push invoices into it.
    */
-  router.post('/v1/lan/devices/register', async (req, res) => {
+  router.post('/v1/lan/devices/register', express.json({ limit: '8kb' }), async (req, res) => {
+    if (tooManyJoins(req)) return res.status(429).json({ error: 'TOO_MANY_REGISTRATIONS', message: 'محاولات تسجيل كثيرة. استنى دقيقة.' });
     const body = req.body || {};
     const deviceId = String(body.deviceId || '');
     const token = String(body.token || '');
@@ -74,17 +129,39 @@ export function lanRouter(options: { pool: Pool }) {
       const branch = await pool.query('select id, company_id, active from public.branches where id = $1', [branchId]);
       const row = branch.rows[0];
       if (!row || !row.active) return res.status(404).json({ error: 'BRANCH_NOT_FOUND' });
-      const existing = await pool.query('select token_hash from public.sync_devices where id = $1', [deviceId]);
-      if (existing.rows[0] && !equal(sha256(token), String(existing.rows[0].token_hash))) {
-        return res.status(409).json({ error: 'DEVICE_ALREADY_REGISTERED' });
+
+      // Already known and holding the same token: a restart, not a new machine. Nothing to authorize again.
+      const existing = await pool.query('select token_hash, active from public.sync_devices where id = $1', [deviceId]);
+      if (existing.rows[0]) {
+        if (!existing.rows[0].active) return res.status(403).json({ error: 'DEVICE_REFUSED', message: 'المسؤول رفض هذا الجهاز على السيرفر المحلي.' });
+        if (!equal(sha256(token), String(existing.rows[0].token_hash))) return res.status(409).json({ error: 'DEVICE_ALREADY_REGISTERED' });
+        await pool.query('update public.sync_devices set last_seen_at = now(), device_name = coalesce($2, device_name) where id = $1', [deviceId, deviceName]);
+        return res.json({ ok: true, approved: true, deviceId, branchId, companyId: row.company_id });
       }
-      await pool.query(`insert into public.sync_devices(id, company_id, branch_id, token_hash, active, last_seen_at, device_name)
-        values($1,$2,$3,$4,true,now(),$5)
-        on conflict (id) do update set last_seen_at = now(), active = true, device_name = coalesce(excluded.device_name, public.sync_devices.device_name)`,
-        [deviceId, row.company_id, branchId, sha256(token), deviceName]);
-      res.json({ ok: true, deviceId, branchId, companyId: row.company_id });
+
+      const header = String(req.header('authorization') || '');
+      const bearer = /^Bearer\s+(.+)$/i.exec(header)?.[1]?.trim() || '';
+      if (bearer) {
+        const identity = await verifyOwner(bearer);
+        if (!identity) return res.status(401).json({ error: 'REGISTRATION_TOKEN_INVALID', message: 'جلسة الحساب غير صالحة. سجّل الدخول على البرنامج تاني.' });
+        if (!identityMayRegister(identity, row)) {
+          return res.status(403).json({ error: 'REGISTRATION_BRANCH_MISMATCH', message: 'الحساب ده مش تابع للفرع اللي الجهاز بيطلب التسجيل فيه.' });
+        }
+        await registerAuthorized(pool, { deviceId, companyId: row.company_id, branchId, tokenHash: sha256(token), deviceName });
+        return res.json({ ok: true, approved: true, deviceId, branchId, companyId: row.company_id });
+      }
+
+      const queued = await devices.request(deviceId, row.company_id, branchId, sha256(token), deviceName);
+      if (queued === 'rejected') return res.status(403).json({ error: 'DEVICE_REFUSED', message: 'المسؤول رفض هذا الجهاز على السيرفر المحلي.' });
+      // 202, so the till keeps the identity it just made and asks again with it. Its sales stay in its own
+      // queue until a person approves it; nothing it sends reaches the shop's data before that.
+      return res.status(202).json({ ok: true, approved: false, pending: true, deviceId, branchId, companyId: row.company_id,
+        message: 'الجهاز مستني موافقة المسؤول على السيرفر المحلي.' });
     } catch (error) {
-      res.status(500).json({ error: 'REGISTRATION_FAILED', message: (error as Error).message });
+      // The caller here is an unauthenticated machine on the shop's network, so it gets a code and no more: the
+      // database's own words are for the server log.
+      console.error('[lan] registration failed:', error instanceof Error ? error.message : error);
+      res.status(500).json({ error: 'REGISTRATION_FAILED' });
     }
   });
 
@@ -97,8 +174,9 @@ export function lanRouter(options: { pool: Pool }) {
     const events = Array.isArray(body.events) ? body.events : null;
     if (!events || events.length > 100) return res.status(400).json({ error: 'INVALID_BATCH' });
     try {
-      const device = await deviceFor(pool, deviceId, token);
-      if (!device) return res.status(403).json({ error: 'DEVICE_NOT_AUTHORIZED' });
+      const found = await deviceFor(deviceId, token);
+      if ('refusal' in found) return res.status(found.refusal).json(found.body);
+      const device = found.device;
       if (body.branchId && String(body.branchId) !== device.branch_id) return res.status(403).json({ error: 'DEVICE_NOT_AUTHORIZED' });
       // The event's own time travels with it: the dispatcher applies a batch in the order things happened, and
       // without this every event in a batch would share the moment the batch arrived and sort by a random uuid.
@@ -137,18 +215,22 @@ export function lanRouter(options: { pool: Pool }) {
     const deviceId = String(req.query.deviceId || '');
     if (!deviceId || !token) return res.status(401).json({ error: 'DEVICE_TOKEN_REQUIRED' });
     try {
-      const device = await deviceFor(pool, deviceId, token);
-      if (!device) return res.status(403).json({ error: 'DEVICE_NOT_AUTHORIZED' });
+      const found = await deviceFor(deviceId, token);
+      if ('refusal' in found) return res.status(found.refusal).json(found.body);
+      const device = found.device;
       const asOf = new Date().toISOString();
       const cursor = await pool.query('select coalesce(max(seq),0) as seq from public.change_log where company_id = $1', [device.company_id]);
       const branch = await pool.query('select id, code, name, active from public.branches where id = $1 and company_id = $2', [device.branch_id, device.company_id]);
       const location = await pool.query(`select id, name from public.locations where branch_id = $1 and company_id = $2 and kind = 'branch' and active limit 1`, [device.branch_id, device.company_id]);
       if (!branch.rows[0]) return res.status(503).json({ error: 'BOOTSTRAP_DATA_UNAVAILABLE' });
       if (!location.rows[0]) return res.status(409).json({ error: 'BRANCH_LOCATION_NOT_CONFIGURED', message: 'الفرع ليس له مخزن مضبوط على السيرفر المحلي.' });
+      // The counts are the ones the download will actually deliver, so a till can prove it received everything:
+      // the catalogue and the settings are the company's, the customers and quotas are this branch's own.
       const counts = await pool.query(`select
           (select count(*) from public.models where company_id = $1) as models,
           (select count(*) from public.variants v join public.models m on m.id = v.model_id where m.company_id = $1) as variants,
-          (select count(*) from public.customers where company_id = $1 and merged_into is null) as customers,
+          (select count(*) from public.customers c where c.company_id = $1 and c.merged_into is null
+             and exists (select 1 from public.sales s where s.customer_id = c.id and s.branch_id = $2)) as customers,
           (select count(*) from public.branch_offline_quotas where branch_id = $2 and valid_until > $3) as quotas,
           (select count(*) from public.setting_definitions where company_id = $1) as settings,
           (select count(*) from public.cashboxes where company_id = $1 and branch_id = $2) as cashboxes`, [device.company_id, device.branch_id, asOf]);
@@ -172,8 +254,9 @@ export function lanRouter(options: { pool: Pool }) {
     if (Number.isNaN(Date.parse(asOf))) return res.status(400).json({ error: 'INVALID_CURSOR' });
     const limit = Math.max(1, Math.min(pageMax, Number(req.query.limit) || 500));
     try {
-      const device = await deviceFor(pool, deviceId, token);
-      if (!device) return res.status(403).json({ error: 'DEVICE_NOT_AUTHORIZED' });
+      const found = await deviceFor(deviceId, token);
+      if ('refusal' in found) return res.status(found.refusal).json(found.body);
+      const device = found.device;
       let rows: any[] = [];
       if (entity === 'models') {
         // The compare-at price is the price a piece carried before the shop's offer, and a till that has just installed
@@ -192,8 +275,13 @@ export function lanRouter(options: { pool: Pool }) {
           from public.variants v join public.models m on m.id = v.model_id
           where m.company_id = $1 and ($2 = '' or v.id > $2::uuid) order by v.id limit $3`, [device.company_id, after, limit + 1])).rows;
       } else if (entity === 'customers') {
-        rows = (await pool.query(`select id, name, phone_normalized, phone_last4, updated_at from public.customers
-          where company_id = $1 and merged_into is null and ($2 = '' or id > $2::uuid) order by id limit $3`, [device.company_id, after, limit + 1])).rows;
+        // A branch reads the customers it has sold to, and no others: the customer list is the shop's, the
+        // trade behind each row belongs to one branch. A customer it has never traded with is still created on
+        // the spot at the counter, and the server folds the duplicate into the company's one row by phone.
+        rows = (await pool.query(`select c.id, c.name, c.phone_normalized, c.phone_last4, c.updated_at from public.customers c
+          where c.company_id = $1 and c.merged_into is null and ($2 = '' or c.id > $2::uuid)
+            and exists (select 1 from public.sales s where s.customer_id = c.id and s.branch_id = $3)
+          order by c.id limit $4`, [device.company_id, after, device.branch_id, limit + 1])).rows;
       } else if (entity === 'cashboxes') {
         rows = (await pool.query(`select id, name, branch_id, active from public.cashboxes
           where company_id = $1 and branch_id = $2 and ($3 = '' or id > $3::uuid) order by id limit $4`,
@@ -238,8 +326,9 @@ export function lanRouter(options: { pool: Pool }) {
     const keys = ['models', 'variants', 'customers', 'quotas'] as const;
     if (keys.some((k) => !Number.isInteger(expected[k]) || !Number.isInteger(received[k]))) return res.status(400).json({ error: 'INVALID_BOOTSTRAP_COMPLETION' });
     try {
-      const device = await deviceFor(pool, deviceId, token);
-      if (!device) return res.status(403).json({ error: 'DEVICE_NOT_AUTHORIZED' });
+      const found = await deviceFor(deviceId, token);
+      if ('refusal' in found) return res.status(found.refusal).json(found.body);
+      const device = found.device;
       const mismatch = keys.filter((k) => expected[k] !== received[k]);
       let changesSinceSnapshot = 0;
       if (mismatch.length) {
@@ -255,7 +344,6 @@ export function lanRouter(options: { pool: Pool }) {
     }
   });
 
-  /** Changes for a branch, by cursor, the same shape the cloud returns. */
   /** The till's own account of what it enforces. Kept per device, newest wins, so a screen can show a till whose
    *  settings never arrived instead of waiting for someone to notice a sale that should have been refused. */
   router.post('/v1/lan/device/heartbeat', async (req, res) => {
@@ -263,8 +351,9 @@ export function lanRouter(options: { pool: Pool }) {
     const deviceId = String(req.body?.deviceId || '');
     if (!deviceId || !token) return res.status(401).json({ error: 'DEVICE_TOKEN_REQUIRED' });
     try {
-      const device = await deviceFor(pool, deviceId, token);
-      if (!device) return res.status(403).json({ error: 'DEVICE_NOT_AUTHORIZED' });
+      const found = await deviceFor(deviceId, token);
+      if ('refusal' in found) return res.status(found.refusal).json(found.body);
+      const device = found.device;
       const settings = req.body?.settings && typeof req.body.settings === 'object' ? req.body.settings : {};
       const silent = Array.isArray(settings.silentKeys) ? settings.silentKeys.map((k: any) => String(k)) : [];
       await pool.query(`insert into public.device_heartbeats(device_id,branch_id,company_id,received_at,sent_at,app_version,settings,silent_keys)
@@ -278,17 +367,33 @@ export function lanRouter(options: { pool: Pool }) {
     }
   });
 
+  /**
+   * Changes for a branch, by cursor, the same shape the cloud returns.
+   *
+   * The shop server holds every branch's rows, so the feed is cut to what this till may see: the catalogue and
+   * the settings are the company's (every branch sells them), while quotas and cashboxes belong to one branch
+   * and are sent only to that branch's machines. Customers follow the trade: a branch receives the customers
+   * it has sold to.
+   */
   router.get('/v1/lan/sync/pull', async (req, res) => {
     const token = String(req.header('x-device-token') || '');
     const deviceId = String(req.query.deviceId || '');
     const cursor = Number(req.query.cursor || 0);
     if (!deviceId || !Number.isSafeInteger(cursor) || cursor < 0) return res.status(400).json({ error: 'INVALID_CURSOR' });
     try {
-      const device = await deviceFor(pool, deviceId, token);
-      if (!device) return res.status(403).json({ error: 'DEVICE_NOT_AUTHORIZED' });
+      const found = await deviceFor(deviceId, token);
+      if ('refusal' in found) return res.status(found.refusal).json(found.body);
+      const device = found.device;
       const changes = await pool.query(
         `select seq, entity, entity_id, operation, payload, created_at from public.change_log
-          where company_id = $1 and seq > $2 order by seq limit 500`, [device.company_id, cursor]);
+          where company_id = $1 and seq > $2
+            and (
+              entity not in ('branch_offline_quotas','cashboxes','customers')
+              or (entity in ('branch_offline_quotas','cashboxes') and payload->>'branch_id' = $3)
+              or (entity = 'customers' and exists (
+                    select 1 from public.sales s where s.customer_id = change_log.entity_id and s.branch_id = $3))
+            )
+          order by seq limit 500`, [device.company_id, cursor, device.branch_id]);
       const nextCursor = changes.rows.length ? Number(changes.rows[changes.rows.length - 1].seq) : cursor;
       await pool.query('update public.sync_devices set last_cursor = $2, last_seen_at = now() where id = $1', [device.id, nextCursor]);
       res.json({ changes: changes.rows, nextCursor });
@@ -304,3 +409,5 @@ export function lanRouter(options: { pool: Pool }) {
 export function localPool(connectionString: string): Pool {
   return new Pool({ connectionString, max: 5, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 });
 }
+
+export type { NextFunction };

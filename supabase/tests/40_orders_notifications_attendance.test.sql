@@ -1,9 +1,28 @@
 -- Order payment lifecycle, notifications, overview statistics and the attendance extensions of migration 0027.
--- Depends on fixtures (05) and on test 30, which leaves one pending online order for 'عميل ثان'.
+-- Depends on fixtures (05). It used to lean on test 30 leaving a pending order behind; every file now runs in its own
+-- transaction, so this one builds the order itself - a piece on the online shelf and a customer order for it, through
+-- the same function the storefront calls, because the notification and the event trail checked below come from it.
 select t.logout();
+insert into public.categories(id, company_id, name, slug) values ('c0000000-0000-4000-8000-000000000040','10000000-0000-4000-8000-000000000001','تيشيرتات 40','tshirts-40');
+select t.login('aaaaaaaa-0000-4000-8000-000000000002');
+select public.create_model_with_variants('TS-0040','تيشيرت 40',45000,'وصف','c0000000-0000-4000-8000-000000000040','[{"size":"3XL","colorName":"أسود"}]'::jsonb);
+select t.logout();
+create temp table m40(v1 uuid);
+grant select on m40 to public;
+insert into m40 select id from public.variants where sku like '0040-01-%';
+select t.login('aaaaaaaa-0000-4000-8000-000000000005');
+select public.post_stock_intake('30000000-0000-4000-8000-000000000001','IN-40', jsonb_build_array(jsonb_build_object('variantId',(select v1 from m40),'quantity',10)), 'test 40');
+create temp table tr40(id uuid);
+grant select on tr40 to public;
+insert into tr40 select public.create_stock_transfer('30000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000003','TR-40', jsonb_build_array(jsonb_build_object('variantId',(select v1 from m40),'quantity',5)));
+select public.approve_stock_transfer((select id from tr40));
+select public.dispatch_stock_transfer((select id from tr40));
+select public.receive_stock_transfer((select id from tr40), jsonb_build_array(jsonb_build_object('variantId',(select v1 from m40),'quantity',5)));
+select t.logout();
+update public.inventory_policy set mode = 4, included_locations = array['30000000-0000-4000-8000-000000000003']::uuid[], safety_stock = 0 where company_id = '10000000-0000-4000-8000-000000000001';
 create temp table o2(id uuid);
 grant select on o2 to public;
-insert into o2 select id from public.online_orders where status = 'pending' order by created_at desc limit 1;
+insert into o2 select id from public.create_store_order('10000000-0000-4000-8000-000000000001', null, 'عميل ثان', '01000000002', 'عنوان تفصيلي', 'الجيزة', jsonb_build_array(jsonb_build_object('variantId',(select v1 from m40),'quantity',1)), 'idem-key-0000040', 'direct', null::text, null::jsonb);
 select t.ok((select count(*) from o2) = 1, 'a pending online order exists for the payment tests');
 select t.ok((select payment_status from public.online_orders where id = (select id from o2)) = 'unpaid', 'new orders start unpaid');
 select t.ok((select shipping_status from public.online_orders where id = (select id from o2)) = 'not_shipped', 'new orders start not_shipped');
@@ -80,13 +99,28 @@ select t.logout();
 select t.login('aaaaaaaa-0000-4000-8000-000000000004');
 select t.fails($$select public.decide_attendance_leave((select id from lv), true, 'موافق')$$, 'FORBIDDEN', 'cashier cannot decide leave');
 select t.logout();
+-- 0215 took attendance.leave_decide away from the branch role: the branch asks, the office decides.
 select t.login('aaaaaaaa-0000-4000-8000-000000000003');
+select t.fails($$select public.decide_attendance_leave((select id from lv), false, null)$$, 'FORBIDDEN', 'a branch account cannot decide leave (0215)');
+select t.login('aaaaaaaa-0000-4000-8000-000000000002');
 select t.fails($$select public.decide_attendance_leave((select id from lv), false, null)$$, 'REASON_REQUIRED', 'rejection needs a reason');
 select public.decide_attendance_leave((select id from lv), true, 'موافق');
 select t.fails($$select public.decide_attendance_leave((select id from lv), true, 'مرة ثانية')$$, 'ALREADY_DECIDED', 'a leave is decided once');
 select t.logout();
+-- The absence run needs somebody on a weekly schedule. This file used to inherit the schedule test 20 leaves behind; it
+-- sets its own now, on the same employee the attendance assertions above use.
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');
-select t.ok(public.generate_attendance_absences((select base from d2), (select base from d2) + 2, '20000000-0000-4000-8000-000000000001') >= 3, 'absences generated for the scheduled employee');
+create temp table shift40(id uuid);
+grant select on shift40 to public;
+insert into shift40 select public.save_shift_template(null, null, 'وردية 40', '09:00', '17:00', 10, 10, true);
+select public.set_employee_schedule('aaaaaaaa-0000-4000-8000-000000000004',
+  (select jsonb_agg(jsonb_build_object('weekday', w, 'schedule_id', (select id from shift40), 'off_day', false)) from generate_series(0,6) w));
+-- The run only judges days that come after the employee was last seen: a day is an absence when a clock-in exists on or
+-- before it and none on it. One clock-in the day before the window is what turns the four days inside it into absences
+-- - the holiday, the approved leave, and two unexcused - instead of a person who never turned up at all. It sits
+-- outside the window so that no day inside it is skipped for having a clock-in of its own.
+select public.record_attendance('aaaaaaaa-0000-4000-8000-000000000004', 'clock_in', ((select base from d2) - 1 + time '09:05') at time zone 'Africa/Cairo', 'admin-web', 'تسجيل يدوي من الإدارة');
+select t.ok(public.generate_attendance_absences((select base from d2), (select base from d2) + 3, '20000000-0000-4000-8000-000000000001') >= 3, 'absences generated for the scheduled employee');
 select t.ok((select kind from public.attendance_absences where employee_id = 'aaaaaaaa-0000-4000-8000-000000000004' and absence_date = (select base from d2)) = 'holiday', 'holiday date becomes a holiday record');
 select t.ok((select kind from public.attendance_absences where employee_id = 'aaaaaaaa-0000-4000-8000-000000000004' and absence_date = (select base from d2) + 1) = 'excused_leave', 'approved leave date becomes excused');
 select t.ok((select kind from public.attendance_absences where employee_id = 'aaaaaaaa-0000-4000-8000-000000000004' and absence_date = (select base from d2) + 2) = 'unexcused', 'other day becomes an unexcused absence');
@@ -110,7 +144,10 @@ insert into dp select public.dispute_attendance((select id from disputed_event_f
 select t.fails($$select public.dispute_attendance((select id from disputed_event_fixture), 'اعتراض مكرر على نفس السجل')$$, 'DISPUTE_ALREADY_PENDING', 'one pending dispute per event');
 select t.fails($$select public.decide_attendance_dispute((select id from dp), true, 2, 'قبول ذاتي')$$, 'FORBIDDEN', 'employee cannot decide own dispute');
 select t.logout();
+-- 0215 took attendance.dispute_decide away from the branch role as well: the office decides the dispute.
 select t.login('aaaaaaaa-0000-4000-8000-000000000003');
+select t.fails($$select public.decide_attendance_dispute((select id from dp), true, null, 'تمت المراجعة')$$, 'FORBIDDEN', 'a branch account cannot decide a dispute (0215)');
+select t.login('aaaaaaaa-0000-4000-8000-000000000002');
 select t.fails($$select public.decide_attendance_dispute((select id from dp), true, null, 'تمت المراجعة')$$, 'POINTS_DELTA_REQUIRED', 'accepting needs a points delta');
 select public.decide_attendance_dispute((select id from dp), true, 2, 'تمت المراجعة وثبتت المهمة');
 select t.logout();

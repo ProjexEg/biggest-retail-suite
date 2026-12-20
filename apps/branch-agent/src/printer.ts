@@ -24,7 +24,10 @@ export function savedPrinterConfig(): Record<string, unknown> | null {
 
 export function savePrinterConfig(input: { transport?: string; queue?: string; host?: string; port?: number; width?: number; cut?: boolean; drawer?: boolean }) {
   const transport = String(input.transport || '').toLowerCase();
-  if (['windows', 'network'].indexOf(transport) === -1) throw new Error('PRINTER_TRANSPORT_INVALID');
+  // 'file' is a transport the rest of this module understands (it writes the job to a file, which is how a shop with no
+  // printer yet checks the paper, and how the settings screen proves a layout). Refusing it here meant the one screen
+  // that saves a printer could never save that one.
+  if (['windows', 'network', 'file'].indexOf(transport) === -1) throw new Error('PRINTER_TRANSPORT_INVALID');
   const queue = String(input.queue || '').trim().slice(0, 200);
   const host = String(input.host || '').trim().slice(0, 200);
   if (transport === 'windows' && !queue) throw new Error('PRINTER_QUEUE_REQUIRED');
@@ -135,7 +138,14 @@ export function buildReceiptJob(bitmap: Bitmap, cfg: PrinterConfig, options: { q
   const parts: Buffer[] = [Buffer.from([ESC, 0x40])];
   parts.push(Buffer.from([GS, 0x76, 0x30, 0x00, bytesPerRow & 0xff, (bytesPerRow >> 8) & 0xff, bitmap.height & 0xff, (bitmap.height >> 8) & 0xff]));
   parts.push(data);
-  if (options.qr) parts.push(...qrCommands(options.qr));
+  if (options.qr) {
+    // The roll image ends on its last dot line, so without a feed the QR printed touching the footer. One line of
+    // paper between them, and the QR centred: it used to sit against the left edge of a centred receipt.
+    parts.push(Buffer.from([ESC, 0x64, 0x01]));
+    parts.push(Buffer.from([ESC, 0x61, 0x01]));
+    parts.push(...qrCommands(options.qr));
+    parts.push(Buffer.from([ESC, 0x61, 0x00]));
+  }
   parts.push(Buffer.from([ESC, 0x64, 0x04]));
   if (cfg.cut) parts.push(Buffer.from([GS, 0x56, 0x42, 0x00]));
   return Buffer.concat(parts);
@@ -209,9 +219,33 @@ export function sendJob(bytes: Buffer, cfg: PrinterConfig): Promise<{ transport:
         resolve({ transport: 'tcp ' + cfg.host + ':' + cfg.port, bytes: bytes.length, confirmed: Boolean(status), printerStatus: status ? status.raw : null });
       });
     }));
-    socket.on('error', (error) => fail(Object.assign(new Error('تعذر الوصول للطابعة (PRINTER_UNREACHABLE). اتأكد من عنوانها ومن الشبكة.'), { code: 'PRINTER_UNREACHABLE', detail: error.message })));
+    socket.on('error', (error) => {
+      // A printer that took part of the job and then vanished - the cable pulled, the printer switched off mid-receipt -
+      // used to be reported as "unreachable, check the address and the network", which sends the cashier to the wrong
+      // thing and hides that half a receipt may be in the printer. Bytes already written means the job was cut off.
+      if (socket.bytesWritten > 0) {
+        return fail(Object.assign(new Error('الطابعة قطعت الاستقبال قبل نهاية الإيصال (PRINTER_CUT_OFF). الإيصال لم يكتمل — أعد الطباعة.'), { code: 'PRINTER_CUT_OFF', detail: error.message }));
+      }
+      fail(Object.assign(new Error('تعذر الوصول للطابعة (PRINTER_UNREACHABLE). اتأكد من عنوانها ومن الشبكة.'), { code: 'PRINTER_UNREACHABLE', detail: error.message }));
+    });
     socket.on('close', () => { if (!flushed) fail(Object.assign(new Error('الطابعة قطعت الاتصال قبل استلام الإيصال كله (PRINTER_CUT_OFF). الإيصال لم يكتمل — أعد الطباعة.'), { code: 'PRINTER_CUT_OFF' })); });
   });
+}
+
+/**
+ * Where raw-print.ps1 actually is. In the installed copy it ships as an extra resource beside the executable
+ * (resources/scripts/raw-print.ps1); a script inside app.asar cannot be run by powershell.exe at all, which is why it
+ * is not simply part of `files`. In the tree it sits next to dist.
+ */
+function rawPrintScript(): string {
+  const candidates = [
+    process.env.BRANCH_RAW_PRINT_SCRIPT || '',
+    path.join(path.dirname(process.execPath), 'resources', 'scripts', 'raw-print.ps1'),
+    path.join((process as any).resourcesPath || '', 'scripts', 'raw-print.ps1'),
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/raw-print.ps1'),
+  ].filter(Boolean);
+  for (const candidate of candidates) { try { if (fs.existsSync(candidate)) return candidate; } catch { /* next */ } }
+  return candidates[candidates.length - 1];
 }
 
 /** USB printers on a cashier PC are installed as Windows printer queues. The job is spooled in RAW
@@ -220,7 +254,7 @@ function sendWindowsQueue(bytes: Buffer, cfg: PrinterConfig): Promise<{ transpor
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'biggest-print-'));
   const jobPath = path.join(dir, 'receipt.bin');
   fs.writeFileSync(jobPath, bytes);
-  const script = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/raw-print.ps1');
+  const script = rawPrintScript();
   const cleanup = () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* temp dir only */ } };
   return new Promise((resolve, reject) => {
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Queue', cfg.queue, '-Path', jobPath], { windowsHide: true });

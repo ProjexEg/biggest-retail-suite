@@ -1,9 +1,11 @@
 'use client';
+import { useDismissable } from '@/lib/dismissable';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronDown, Facebook, Heart, Instagram, Menu, Music2, Search, ShoppingBag, X, UserRound, Youtube } from 'lucide-react';
 import { useStore } from './store-provider';
 import { formatPhoneDisplay } from '@/lib/catalog';
+import { DEFAULT_RETURN_WINDOW_DAYS } from '@/lib/storefront';
 import { useStorefront } from '@/lib/use-storefront';
 import { branchHoursRows } from './branch-card';
 
@@ -39,7 +41,10 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
   const { config } = useStorefront(initial);
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  // A click anywhere else, or Escape, closes the «خدمة العملاء» menu. Opening the mobile menu closes it too.
+  const moreRef = useDismissable<HTMLDivElement>({ open: moreOpen, onClose: () => setMoreOpen(false) });
   const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useDismissable<HTMLDivElement>({ open: searchOpen, onClose: () => setSearchOpen(false) });
   const [query, setQuery] = useState('');
   const brandName = config.brand?.name || 'BIGGEST';
   // A configured navigation may only shrink the primary row: anything it adds that does not fit there joins the
@@ -68,13 +73,13 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
     .filter((item, index, all) => all.findIndex(other => other.href === item.href) === index);
   function search() { const value = query.trim(); if (value) window.location.href = `/search?q=${encodeURIComponent(value)}`; }
   return <>
-    <div className="store-announcement"><span>{config.homepage?.announcement || 'ملابس رجالي بمقاسات كبيرة — BIG & TALL'}</span><i/><span>اعرف مقاسك قبل الطلب من دليل المقاسات</span></div>
+    <div className="store-announcement"><span>{config.homepage?.announcement || 'ملابس رجالي بمقاسات كبيرة — BIG & TALL'}</span>{config.homepage?.announcementSecondary ? <><i/><span>{config.homepage.announcementSecondary}</span></> : null}{config.contact?.phone ? <><i/><a className="store-announcement-phone" href={`tel:${config.contact.phone}`} dir="ltr">{formatPhoneDisplay(config.contact.phone)}</a></> : null}</div>
     <header className="store-header" dir="rtl">
-      <button className="store-mobile-toggle" onClick={() => setMenuOpen(v => !v)} aria-label="فتح القائمة" aria-expanded={menuOpen}>{menuOpen ? <X/> : <Menu/>}</button>
+      <button className="store-mobile-toggle" onClick={() => { setMenuOpen(v => !v); setMoreOpen(false); }} aria-label="فتح القائمة" aria-expanded={menuOpen}>{menuOpen ? <X/> : <Menu/>}</button>
       <Link href="/" className="store-logo" aria-label={brandName}><img src={logoSource(config.brand?.logoUrl, '/brand/logo-black.png')} alt={brandName}/></Link>
       <nav className={`store-nav ${menuOpen ? 'is-open' : ''}`} aria-label="القائمة الرئيسية">
         {navLinks.map(item => <Link key={`${item.href}-${item.label}`} className={optionalHrefs.has(item.href) ? 'nav-optional' : undefined} href={safeHref(item.href)} onClick={() => setMenuOpen(false)}>{item.label}</Link>)}
-        <div className={`nav-more ${moreOpen ? 'open' : ''}`}>
+        <div className={`nav-more ${moreOpen ? 'open' : ''}`} ref={moreRef}>
           <button type="button" className="nav-more-toggle" aria-expanded={moreOpen} aria-haspopup="true" onClick={() => setMoreOpen(v => !v)}>خدمة العملاء<ChevronDown size={14}/></button>
           <div className="nav-more-panel" role="menu">
             {menuLinks.map(item => <Link key={`${item.href}-${item.label}`} className={optionalHrefs.has(item.href) ? 'menu-optional' : undefined} role="menuitem" href={safeHref(item.href)} onClick={() => { setMoreOpen(false); setMenuOpen(false); }}>{item.label}</Link>)}
@@ -88,11 +93,11 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
         <Link aria-label={`حقيبة التسوق ${cartCount}`} href="/cart" className="store-count-link"><ShoppingBag size={20}/><small>{cartCount}</small></Link>
       </div>
     </header>
-    {searchOpen && <div className="store-search-bar" dir="rtl"><Search size={18}/><input autoFocus placeholder="ابحث باسم القطعة أو كود الموديل" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') search(); }}/><button onClick={search}>بحث</button><button aria-label="إغلاق البحث" onClick={() => setSearchOpen(false)}><X size={18}/></button></div>}
+    {searchOpen && <div className="store-search-bar" dir="rtl" ref={searchRef}><Search size={18}/><input autoFocus placeholder="ابحث باسم القطعة أو كود الموديل" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') search(); }}/><button onClick={search}>بحث</button><button aria-label="إغلاق البحث" onClick={() => setSearchOpen(false)}><X size={18}/></button></div>}
   </>;
 }
 
-export function StoreFooter({ initial }: { initial?: { config: import('@/lib/storefront').StorefrontConfig; branches: import('@/lib/storefront').StoreBranch[] } }) {
+export function StoreFooter({ initial }: { initial?: { config: import('@/lib/storefront').StorefrontConfig; branches: import('@/lib/storefront').StoreBranch[]; returnsWindowDays?: number } }) {
   const { config, branches } = useStorefront(initial);
   const brandName = config.brand?.name || 'BIGGEST';
   const contact = config.contact || {};
@@ -104,13 +109,17 @@ export function StoreFooter({ initial }: { initial?: { config: import('@/lib/sto
     { key: 'tiktok', label: 'تيك توك', href: safeHttps(contact.tiktokUrl), Icon: Music2 },
     { key: 'youtube', label: 'يوتيوب', href: safeHttps(contact.youtubeUrl), Icon: Youtube },
   ].filter(item => item.href);
-  const todayKey = DAY_KEYS[new Date().getDay()];
+  // The footer travels inside a cached page, so a day read at render time can be the day the page was built. The
+  // browser's own day is read once it is mounted, and "فروعنا اليوم" follows that.
+  const [todayKey, setTodayKey] = useState<string | null>(null);
+  useEffect(() => { setTodayKey(DAY_KEYS[new Date().getDay()]); }, []);
+  const dayKey = todayKey ?? DAY_KEYS[new Date().getDay()];
   const configuredFooter = (config.navigation?.footerLinks || []).filter(item => item && item.href && item.href.startsWith('/') && item.label);
   const footerLinks = configuredFooter.length ? configuredFooter : defaultNav.map(item => ({ ...item, group: 'shop' as const }));
   const groups = [
-    { key: 'shop', title: 'تسوق' },
-    { key: 'service', title: 'خدمة العملاء' },
-    { key: 'brand', title: 'عن البراند' },
+    { key: 'shop', title: config.navigation?.footerGroups?.shop || 'تسوق' },
+    { key: 'service', title: config.navigation?.footerGroups?.service || 'خدمة العملاء' },
+    { key: 'brand', title: config.navigation?.footerGroups?.brand || 'عن البراند' },
   ] as const;
   return <footer className="store-footer" dir="rtl">
     <div className="store-footer-top">
@@ -137,14 +146,14 @@ export function StoreFooter({ initial }: { initial?: { config: import('@/lib/sto
     {branches.length > 0 && <div className="store-footer-branches">
       <b>فروعنا اليوم</b>
       {branches.slice(0, 4).map(branch => {
-        const today = branchHoursRows(branch.opening_hours).find(([label]) => label === DAY_LABEL[todayKey]);
+        const today = branchHoursRows(branch.opening_hours).find(([label]) => label === DAY_LABEL[dayKey]);
         return <Link key={branch.id} href="/branches" className="store-footer-branch"><span>{branch.name}</span><small dir="ltr">{today ? today[1] : '—'}</small></Link>;
       })}
       <Link href="/branches" className="store-footer-branch-all">كل الفروع وساعات العمل</Link>
     </div>}
     <div className="store-footer-bottom">
       <span>© {brandName} {new Date().getFullYear()} · جميع الحقوق محفوظة</span>
-      <span className="store-footer-trust">الدفع عند الاستلام · شحن لكل المحافظات · استبدال واسترجاع خلال 14 يومًا</span>
+      <span className="store-footer-trust">{config.homepage?.footerTrustLine || `الدفع عند الاستلام · شحن لكل المحافظات · استبدال واسترجاع خلال ${initial?.returnsWindowDays ?? DEFAULT_RETURN_WINDOW_DAYS} يومًا`}</span>
     </div>
   </footer>;
 }
@@ -157,7 +166,7 @@ function logoSource(url: string | undefined, fallback: string) {
   return chosen.replace(/^\/brand\/(logo-(?:black|white))\.png$/, '/brand/$1-2.webp');
 }
 
-export function StoreShell({ children, initial }: { children: React.ReactNode; initial?: { config: import('@/lib/storefront').StorefrontConfig; branches: import('@/lib/storefront').StoreBranch[] } }) {
+export function StoreShell({ children, initial }: { children: React.ReactNode; initial?: { config: import('@/lib/storefront').StorefrontConfig; branches: import('@/lib/storefront').StoreBranch[]; returnsWindowDays?: number } }) {
   return <div className="store-root" dir="rtl">    <a className="skip-link" href="#store-main">تخطي إلى المحتوى</a>
 <StoreHeader initial={initial}/><div id="store-main" tabIndex={-1}>{children}</div><StoreFooter initial={initial}/></div>;
 }

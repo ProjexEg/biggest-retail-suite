@@ -128,6 +128,10 @@ insert into public.branches(id, company_id, code, name, active) values
   (${q(id('d2', 1))}, ${q(C)}, 'DCAI', 'فرع القاهرة', true),
   (${q(id('d2', 2))}, ${q(C)}, 'DALX', 'فرع الإسكندرية', true),
   (${q(id('d2', 3))}, ${q(C)}, 'DTNT', 'فرع طنطا', true) on conflict (id) do nothing;
+-- 0006 bootstraps a branch called MAIN. There is no main branch in the model the shop runs on, so the sample data
+-- closes it: nothing is sold through it and it stops appearing in pickers and in the branch report.
+update public.branches set active = false where company_id = ${q(C)} and code = 'MAIN';
+update public.locations set active = false where company_id = ${q(C)} and branch_id in (select id from public.branches where company_id = ${q(C)} and code = 'MAIN');
 insert into public.locations(id, company_id, branch_id, name, kind, active) values
   (${q(id('d3', 1))}, ${q(C)}, null, 'المخزن الرئيسي', 'main_warehouse', true),
   (${q(id('d3', 2))}, ${q(C)}, ${q(id('d2', 1))}, 'مخزون فرع القاهرة', 'branch', true),
@@ -219,14 +223,34 @@ ${imageRows.map((r) => `    ${r}`).join(',\n')}
   ) as i(key, alt, sort_order, model_no)
   join public.models m on m.company_id = ${q(C)} and m.code = 'M-' || lpad(i.model_no::text, 4, '0');
 
--- Opening stock for every location (some variants intentionally out of stock to exercise sold-out UI).
+-- Opening stock enters at the warehouse, and only there: 0203 refuses an intake anywhere else, because a branch gets
+-- stock by transfer and by nothing else.
 do $$ declare loc record; n int := 0; begin
-  for loc in select id, kind from public.locations where company_id = ${q(C)} order by kind, id loop
+  for loc in select id from public.locations where company_id = ${q(C)} and kind = 'main_warehouse' order by id loop
     n := n + 1;
     perform public.post_stock_intake(loc.id, 'IN-' || n,
-      (select jsonb_agg(jsonb_build_object('variantId', v.id, 'quantity', (case when loc.kind = 'main_warehouse' then 8 + floor(random() * 25) else 1 + floor(random() * 9) end)::int))
-         from public.variants v join public.models m on m.id = v.model_id where m.company_id = ${q(C)} and random() < case when loc.kind = 'main_warehouse' then 1.0 else 0.8 end),
+      (select jsonb_agg(jsonb_build_object('variantId', v.id, 'quantity', 40 + floor(random() * 40)::int))
+         from public.variants v join public.models m on m.id = v.model_id where m.company_id = ${q(C)}),
       'رصيد افتتاحي');
+  end loop;
+end $$;
+
+-- The branches and the online store are then stocked from the warehouse, the way the shop actually moves stock. A
+-- variant is left out at some locations on purpose, so the storefront still has sold-out pieces to show.
+do $$ declare home uuid; loc record; tid uuid; lines jsonb; n int := 0; begin
+  select id into home from public.locations where company_id = ${q(C)} and kind = 'main_warehouse' order by id limit 1;
+  for loc in select id, kind from public.locations where company_id = ${q(C)} and kind in ('branch','online') and active order by kind, id loop
+    select jsonb_agg(jsonb_build_object('variantId', v.id, 'quantity', least(5 + floor(random() * 10)::int, bal.available_quantity)))
+      into lines
+      from public.variants v join public.models m on m.id = v.model_id
+      join public.inventory_balances bal on bal.variant_id = v.id and bal.location_id = home
+     where m.company_id = ${q(C)} and bal.available_quantity >= 6 and random() < 0.8;
+    continue when lines is null;
+    n := n + 1;
+    tid := public.create_stock_transfer(home, loc.id, 'TR-BR-' || n, lines);
+    perform public.approve_stock_transfer(tid);
+    perform public.dispatch_stock_transfer(tid);
+    perform public.receive_stock_transfer(tid, (select jsonb_agg(jsonb_build_object('variantId', variant_id, 'quantity', quantity_sent)) from public.transfer_lines where transfer_id = tid));
   end loop;
 end $$;
 
@@ -253,7 +277,7 @@ insert into public.customers(company_id, phone_normalized, name, phone_last4, ad
 -- Sales over the last 30 days for every branch (stock is consumed so balances stay truthful).
 do $$ declare b record; d int; k int; v record; inv int := 0; sid uuid; total bigint; cashier uuid; cust uuid; sale_time timestamptz; n_lines int; l int; picked jsonb; disc bigint;
 begin
-  for b in select br.id, br.code, loc.id as loc_id from public.branches br join public.locations loc on loc.branch_id = br.id and loc.kind = 'branch' where br.company_id = ${q(C)} loop
+  for b in select br.id, br.code, loc.id as loc_id from public.branches br join public.locations loc on loc.branch_id = br.id and loc.kind = 'branch' where br.company_id = ${q(C)} and br.active loop
     for d in 0..59 loop
       for k in 1..(3 + floor(random() * 6))::int loop
         select id into cust from public.customers where company_id = ${q(C)} and random() < 0.4 order by random() limit 1;

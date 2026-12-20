@@ -1,5 +1,5 @@
-// Rendered per request so the CSP nonce from the middleware reaches its scripts. The page body itself is a
-// client component, and a route segment config is ignored inside one, so the export lives here.
-export const dynamic = 'force-dynamic';
+'use client';
+// The page body is a client component. Per-request rendering lives in the layout beside it, because a route segment
+// config is ignored inside a client component.
 import Page from './wishlist-client';
 export default function Wrapper() { return <Page />; }

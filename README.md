@@ -1,4 +1,4 @@
-# BIGGEST Retail Suite 2.9.0
+# BIGGEST Retail Suite 2.9.5
 
 نظام متكامل لشركة BIGGEST لملابس الرجال بالمقاسات الكبيرة: متجر إلكتروني، لوحة إدارة، برنامج نقطة بيع للفروع (يعمل دون إنترنت)، وبرنامج سيرفر محلي للنسخ الاحتياطي.
 حالة كل متطلب من ملف المتطلبات موثقة في آخر قسم من `docs/ORIGINAL-REQUIREMENTS.md`.
@@ -15,6 +15,7 @@
 | قاعدة البيانات | `supabase/` | Supabase (PostgreSQL) | كل البيانات + الصلاحيات (RLS) + دوال العمليات |
 | برنامج الفرع | `apps/branch-agent` | جهاز الكاشير (Windows) | بيع دون إنترنت على SQLite ثم مزامنة |
 | السيرفر المحلي | `apps/server-agent` | جهاز السيرفر (Windows) | نسخ احتياطي مشفّر + واجهة إدارة |
+| خدمة الفرع | `apps/branch-agent/standalone` | جهاز الكاشير (Windows) | نفس خدمة برنامج الفرع على `127.0.0.1:4317`، بملف تثبيت مستقل (اختياري: برنامج الفرع يشغّل نسخته الخاصة) |
 
 > ملاحظة صريحة: لم يُشغَّل `next build` ولا `eslint` ولا `vitest` ولا تجربة Electron/Cloudflare في بيئة المراجعة (لا شبكة). اختبارات قاعدة البيانات (97) نجحت على PostgreSQL 16. شغّل الفحوص بنفسك قبل الإنتاج (الخطوة 9).
 
@@ -78,7 +79,7 @@ pnpm db:push
 
 ### البيانات التجريبية (اختيارية)
 
-> **ترتيب البيانات التجريبية الكاملة (v2.9.0):** 1) migrations  2) `supabase/seed/demo-auth-repair.sql` (للديمو فقط، اختياري لكنه آمن)  3) `supabase/seed/demo.sql` — يملأ كل الوحدات (مبيعات 60 يومًا، مرتجعات، طلبات، تحويلات بكل الحالات، ورديات، مصروفات، حصص، حضور، تصاريح، إعدادات، أجهزة، فواتير، محتوى المتجر كاملًا). كل خطوة تكميلية تطبع `NOTICE: DEMO_COMPLETE step … skipped` لو فشلت بدل إيقاف الملف كله.
+> **ترتيب البيانات التجريبية الكاملة (v2.9.5):** 1) migrations  2) `supabase/seed/demo-auth-repair.sql` (للديمو فقط، اختياري لكنه آمن)  3) `supabase/seed/demo.sql` — يملأ كل الوحدات (مبيعات 60 يومًا، مرتجعات، طلبات، تحويلات بكل الحالات، ورديات، مصروفات، حصص، حضور، تصاريح، إعدادات، أجهزة، فواتير، محتوى المتجر كاملًا). كل خطوة تكميلية تطبع `NOTICE: DEMO_COMPLETE step … skipped` لو فشلت بدل إيقاف الملف كله.
 
 بعد الـ migrations: الصق `supabase/seed/demo.sql` في SQL Editor ثم Run. يحمّل 20+ موديل بصور وألوان ومقاسات، 3 فروع، موظفين، مخزون، فواتير، طلبات، وحضور.
 
@@ -108,7 +109,7 @@ Supabase ← **Authentication ← Users ← Add user** (فعّل Auto Confirm)،
    cd apps\api
    pnpm exec wrangler login
    ```
-3. **R2 (تخزين الصور):** Cloudflare ← **R2 Object Storage ← Create bucket** باسم `biggest-product-media`. (يتطلب إضافة بطاقة دفع لتفعيل R2، والاستخدام الصغير مجاني.) لعرض الصور علنًا: داخل الـ bucket ← **Settings ← Public access** ← اربط دومينًا فرعيًا (مثل `images.example.com`) وانسخه إلى `R2_PUBLIC_URL`. محليًا لا حاجة لهذا: `wrangler dev` ينشئ R2 محليًا.
+3. **R2 (تخزين الصور):** Cloudflare ← **R2 Object Storage ← Create bucket** باسم `biggest-product-media`. (يتطلب إضافة بطاقة دفع لتفعيل R2، والاستخدام الصغير مجاني.) لعرض الصور علنًا: داخل الـ bucket ← **Settings ← Public access** ← فعّل **r2.dev managed domain** وانسخ رابطه (شكله `https://pub-xxxxxxxx.r2.dev`) إلى `R2_PUBLIC_URL` — ده اللي المشروع شغّال بيه دلوقتي. الدومين المخصص (مثل `images.example.com`) اختياري ومش مطلوب. الانفتاح بيكون على مستوى الـ bucket كله، فما تحطّش فيه غير صور المنتجات. محليًا لا حاجة لهذا: `wrangler dev` ينشئ R2 محليًا.
 4. **القيم المحلية:** في `apps/api/.dev.vars`:
    ```
    SUPABASE_URL=https://abcd1234.supabase.co
@@ -153,6 +154,7 @@ pnpm dev:store   # http://localhost:3001  ← المتجر
 ## 5) النشر على الإنترنت (ملخص)
 
 - **المتجر واللوحة (Next.js):** Vercel أو Cloudflare Pages. أضف نفس متغيرات `.env.local` في إعدادات المشروع (Environment Variables). في الإنتاج `NEXT_PUBLIC_STORE_URL` إلزامي وبـ HTTPS.
+- نفس القاعدة على `NEXT_PUBLIC_API_URL`: لو حطيته `http://` في بناء إنتاجي، المتجر بيتجاهله ويعتمد على مساره الافتراضي، والبناء بيفشل على `/_not-found` برسالة مش بتذكر السبب. خلّيه `https://` دايمًا.
 - **الـ API:** `wrangler deploy` كما في الخطوة 3.
 - بعد النشر: Supabase ← **Authentication ← URL Configuration** وأضف رابط اللوحة في Site URL/Redirect URLs.
 - راجع `docs/GO-LIVE-CHECKLIST.md` قبل فتح المتجر للعملاء.
@@ -170,7 +172,7 @@ pnpm dev:store   # http://localhost:3001  ← المتجر
 ## 7) برنامج الفرع (جهاز الكاشير)
 
 1. من لوحة الإدارة ← إعدادات النظام المتقدمة ← **أجهزة الفروع** ← أدخل معرف جهاز (مثل `pos-cairo-01`) واختر الفرع ← **تسجيل**. سيظهر **رمز الجهاز مرة واحدة فقط** — انسخه.
-2. على جهاز التطوير: `pnpm --filter @suite/branch-agent package:win` ينتج ملف التثبيت `Setup … .exe` داخل `apps/branch-agent/dist`. ثبّته على جهاز الكاشير (يسمح باختيار مكان التثبيت).
+2. على جهاز التطوير: `pnpm --filter @suite/branch-agent package:win` ينتج ملف التثبيت `Setup … .exe` داخل `apps/branch-agent/release`. ثبّته على جهاز الكاشير (يسمح باختيار مكان التثبيت).
 3. **أول تشغيل:** من أيقونة البرنامج بجوار الساعة ← **إعدادات البرنامج (للمسؤول)**:
    - أنشئ **رمز المسؤول** (6 خانات فأكثر).
    - **مكان حفظ البيانات** و**مكان النسخ الاحتياطية** (يمكن اختيار قرص آخر).
@@ -178,6 +180,12 @@ pnpm dev:store   # http://localhost:3001  ← المتجر
    - **حفظ وإعادة تشغيل**.
 4. لا حاجة لأي ملف `.env` على جهاز الكاشير: الإعدادات تُحفظ في `C:\ProgramData\BIGGEST\Branch\branch-settings.json`. لا يمكن لغير المسؤول (بدون الرمز) فتحها أو تغييرها. عند تغيير مكان البيانات انسخ ملف `branch.sqlite` للمكان الجديد.
 5. العمل دون إنترنت: البيع يُسجَّل محليًا ويُرسَل تلقائيًا عند عودة الاتصال.
+6. **فتح فرع جديد بدون إنترنت نهائيًا:** جهاز متصل يصدّر حزمة (هوية الفرع، رمز الجهاز، الأصناف، الأسعار، العملاء، المخزون) على فلاشة، والجهاز الجديد يستوردها من شاشة الإعدادات ويفتح وردية ويبيع فورًا. الحزمة ما فيهاش كلمة سر موظف ولا جلسة: كل واحد بيدخل بحسابه.
+7. **خدمة الفرع كبرنامج مستقل:** نفس الخدمة المحلية على `127.0.0.1:4317` تُبنى كملف تثبيت منفصل:
+   ```powershell
+   pnpm --filter @suite/branch-agent package:service
+   ```
+   الناتج `Retail.Suite.Branch.Service.Setup.<version>.exe` داخل `apps/branch-agent/release-standalone`. التثبيت ما بيغيّرش برنامج الفرع: الكاشير بيفضل يشغّل نسخته الخاصة من نفس الخدمة، والنسختان بيقروا نفس قاعدة البيانات ونفس ملف الإعدادات.
 
 ---
 
@@ -200,7 +208,7 @@ node dist\index.js
 
 الإعدادات تُحفظ في `C:\ProgramData\BIGGEST\server-agent\server-config.json` (خارج مجلد البرنامج، فلا تضيع بالتحديث) وتسري بعد إعادة التشغيل. **احفظ مفتاح التشفير في مكان آمن: بدونه لا تُفتح النسخ.**
 
-**تشغيله تلقائيًا مع Windows:** استخدم Task Scheduler (At startup) لتشغيل `node dist\index.js` من المجلد، أو أداة NSSM لتثبيته كخدمة. الواجهة تعمل على `127.0.0.1` فقط (من نفس الجهاز).
+**تشغيله تلقائيًا مع Windows:** ملف التثبيت (`Retail.Suite.Local.Server.Setup.<version>.exe` من الإصدارات) بيسجّل مهمتين في Task Scheduler بنفسه: مهمة SYSTEM عند بدء تشغيل الويندوز تشغّل البرنامج في الخلفية بدون نافذة، ومهمة مراقبة كل دقيقتين بترجّعه لو وقف. إلغاء التثبيت بيشيل المهمتين ومجلد البرنامج. لو بتشغّله من المصدر بدل المثبّت، سجّل `node dist\index.js` عند بدء التشغيل بنفسك أو بأداة NSSM. الواجهة تعمل على `127.0.0.1` فقط (من نفس الجهاز).
 
 ---
 
@@ -243,7 +251,7 @@ pnpm verify:release
 
 ## Deployment
 
-This repository is connected to two Vercel projects on the same account: `biggest-admin` (root `apps/admin`) and `biggest-store` (root `apps/store`). Every push to `main` deploys both to production; pull requests get preview deployments.
+Two Vercel projects on the same account serve this repository: `biggest-admin` (root `apps/admin`) and `biggest-store` (root `apps/store`). Neither is linked to the repository, so a push to `main` deploys nothing: each release is one deliberate `vercel deploy --prod` per project, run from the release commit. The API is a Cloudflare Worker deployed with `wrangler deploy` from `apps/api`, and the database is applied by hand, migration by migration, by whoever holds the DDL credential.
 
 ---
 
@@ -266,6 +274,11 @@ This repository is connected to two Vercel projects on the same account: `bigges
 | `docs/GO-LIVE-CHECKLIST.md` | what to check before this goes in front of a customer |
 | `docs/ORIGINAL-REQUIREMENTS.md` | the original requirement list, with the state of each item |
 | `docs/CHANGELOG-2.9.md` | what changed in 2.9 |
+| `docs/CHANGELOG-2.9.2.md` | the till: three screen-audit fixes |
+| `docs/CHANGELOG-2.9.3.md` | the till: offline provisioning, staff sign-in, and the program taken whole from the branch side |
+| `docs/CHANGELOG-2.9.4.md` | the till: the smoke fixture matches the real catalogue permission, and the release carries its version |
+| `docs/CHANGELOG-SERVER-2.5.7.md` | the local server: the replica stops firing the cloud's triggers |
+| `docs/CHANGELOG-SERVER-2.5.8.md` | the local server: the full replica, the pruned-window guard, and machine-wide autostart |
 | `docs/WINDOWS-DEVELOPMENT-TROUBLESHOOTING.md` | building the Windows programs locally |
 | `docs/WINDOWS-WISHLIST-AND-SERVER-HEALTH.md` | the wishlist program and the local server's health page |
 
@@ -273,4 +286,4 @@ Start with `docs/ARCHITECTURE.md`, then `docs/OPERATIONS-AND-GUARDS.md` if you a
 
 ### Deployment in one paragraph
 
-Two Vercel projects share one account: `biggest-admin` (root `apps/admin`) and `biggest-store` (root `apps/store`), both deploying to production on a push to `main`, with a limit of 100 deployments per day across the account. The API is a Cloudflare Worker named `retail-suite-api` (root `apps/api`), deployed by Workers Builds on a push to `main`, watching `apps/api/**`, `packages/**` and `pnpm-lock.yaml`; it binds a KV namespace `RATE_LIMIT`, an R2 bucket `PRODUCT_MEDIA` → `biggest-product-media`, and a plain variable `APP_ENV`. The database is Supabase (PostgreSQL) with the schema and every function in `supabase/migrations/`, applied deliberately rather than on push. Secrets are Worker secrets and Vercel environment variables; this repository names them and never stores their values.
+Two Vercel projects share one account: `biggest-admin` (root `apps/admin`) and `biggest-store` (root `apps/store`), each deployed deliberately from a release commit - there is no git link, so a push to `main` deploys nothing, and the account allows 100 deployments per day. The API is a Cloudflare Worker named `retail-suite-api` (root `apps/api`), deployed with `wrangler deploy` from `apps/api`; it binds an R2 bucket `PRODUCT_MEDIA` → `biggest-product-media`, a plain variable `APP_ENV`, and a daily cron trigger at 02:20 Cairo. The database is Supabase (PostgreSQL) with the schema and every function in `supabase/migrations/`, applied deliberately rather than on push. Secrets are Worker secrets and Vercel environment variables; this repository names them and never stores their values.

@@ -48,7 +48,6 @@ export function stripArabicMarks(value: string): string {
   return value.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '');
 }
 
-/** Strip characters that have meaning inside a PostgREST `or()` / `ilike` filter. */
 /** The same fold the database applies in models.name_normalized / customers.name_normalized / profiles.full_name_normalized:
  *  harakat, tatweel and the presentation marks dropped, then أ إ آ ٱ ى ة folded to ا ا ا ا ي ه. The typed term and the
  *  stored name end up in the same shape, so «أوفر» finds «اوفر» and the other way round. */
@@ -57,8 +56,20 @@ export function foldArabic(value: string): string {
   return stripped.replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627').replace(/\u0649/g, '\u064A').replace(/\u0629/g, '\u0647');
 }
 
+/**
+ * What actually goes to the server as a search term.
+ *
+ * A pasted cell can be a whole spreadsheet row - tabs, a name, a price, a note - and every one of those characters
+ * ends up in a query string. The term is folded, stripped of the characters that mean something to PostgREST, and
+ * cut at eighty characters: a search longer than that matches nothing a person meant, and it makes every request
+ * that carries it heavier for no answer.
+ */
+export const SEARCH_TERM_LIMIT = 80;
 export function safeSearch(value: string): string {
-  return foldArabic(value).replace(/[%,()*\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  // `_` is a single-character wildcard and `"` closes the quoted value PostgREST builds from the term; both would
+  // let a typed name match rows it does not name, or end the filter early. The term is still cut at the length a
+  // pasted spreadsheet row made necessary: stripping is not a reason to carry two hundred characters to the server.
+  return foldArabic(value).replace(/[%,()*\\_"']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, SEARCH_TERM_LIMIT);
 }
 
 export function pageWindow(current: number, total: number): (number | '…')[] {

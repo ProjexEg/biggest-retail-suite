@@ -14,6 +14,10 @@ insert into public.branches(id, company_id, code, name, active) values
   ('d2000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'DCAI', 'فرع القاهرة', true),
   ('d2000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'DALX', 'فرع الإسكندرية', true),
   ('d2000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000001', 'DTNT', 'فرع طنطا', true) on conflict (id) do nothing;
+-- 0006 bootstraps a branch called MAIN. There is no main branch in the model the shop runs on, so the sample data
+-- closes it: nothing is sold through it and it stops appearing in pickers and in the branch report.
+update public.branches set active = false where company_id = '10000000-0000-4000-8000-000000000001' and code = 'MAIN';
+update public.locations set active = false where company_id = '10000000-0000-4000-8000-000000000001' and branch_id in (select id from public.branches where company_id = '10000000-0000-4000-8000-000000000001' and code = 'MAIN');
 insert into public.locations(id, company_id, branch_id, name, kind, active) values
   ('30000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', null, 'المخزن الرئيسي', 'main_warehouse', true),
   ('d3000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'd2000000-0000-4000-8000-000000000001', 'مخزون فرع القاهرة', 'branch', true),
@@ -225,14 +229,34 @@ insert into public.model_images(model_id, storage_key, alt, sort_order, origin)
   ) as i(key, alt, sort_order, model_no)
   join public.models m on m.company_id = '10000000-0000-4000-8000-000000000001' and m.code = 'M-' || lpad(i.model_no::text, 4, '0');
 
--- Opening stock for every location (some variants intentionally out of stock to exercise sold-out UI).
+-- Opening stock enters at the warehouse, and only there: 0203 refuses an intake anywhere else, because a branch gets
+-- stock by transfer and by nothing else.
 do $$ declare loc record; n int := 0; begin
-  for loc in select id, kind from public.locations where company_id = '10000000-0000-4000-8000-000000000001' order by kind, id loop
+  for loc in select id from public.locations where company_id = '10000000-0000-4000-8000-000000000001' and kind = 'main_warehouse' order by id loop
     n := n + 1;
     perform public.post_stock_intake(loc.id, 'IN-' || n,
-      (select jsonb_agg(jsonb_build_object('variantId', v.id, 'quantity', (case when loc.kind = 'main_warehouse' then 8 + floor(random() * 25) else 1 + floor(random() * 9) end)::int))
-         from public.variants v join public.models m on m.id = v.model_id where m.company_id = '10000000-0000-4000-8000-000000000001' and random() < case when loc.kind = 'main_warehouse' then 1.0 else 0.8 end),
+      (select jsonb_agg(jsonb_build_object('variantId', v.id, 'quantity', 40 + floor(random() * 40)::int))
+         from public.variants v join public.models m on m.id = v.model_id where m.company_id = '10000000-0000-4000-8000-000000000001'),
       'رصيد افتتاحي');
+  end loop;
+end $$;
+
+-- The branches and the online store are then stocked from the warehouse, the way the shop actually moves stock. A
+-- variant is left out at some locations on purpose, so the storefront still has sold-out pieces to show.
+do $$ declare home uuid; loc record; tid uuid; lines jsonb; n int := 0; begin
+  select id into home from public.locations where company_id = '10000000-0000-4000-8000-000000000001' and kind = 'main_warehouse' order by id limit 1;
+  for loc in select id, kind from public.locations where company_id = '10000000-0000-4000-8000-000000000001' and kind in ('branch','online') and active order by kind, id loop
+    select jsonb_agg(jsonb_build_object('variantId', v.id, 'quantity', least(5 + floor(random() * 10)::int, bal.available_quantity)))
+      into lines
+      from public.variants v join public.models m on m.id = v.model_id
+      join public.inventory_balances bal on bal.variant_id = v.id and bal.location_id = home
+     where m.company_id = '10000000-0000-4000-8000-000000000001' and bal.available_quantity >= 6 and random() < 0.8;
+    continue when lines is null;
+    n := n + 1;
+    tid := public.create_stock_transfer(home, loc.id, 'TR-BR-' || n, lines);
+    perform public.approve_stock_transfer(tid);
+    perform public.dispatch_stock_transfer(tid);
+    perform public.receive_stock_transfer(tid, (select jsonb_agg(jsonb_build_object('variantId', variant_id, 'quantity', quantity_sent)) from public.transfer_lines where transfer_id = tid));
   end loop;
 end $$;
 
@@ -259,7 +283,7 @@ insert into public.customers(company_id, phone_normalized, name, phone_last4, ad
 -- Sales over the last 30 days for every branch (stock is consumed so balances stay truthful).
 do $$ declare b record; d int; k int; v record; inv int := 0; sid uuid; total bigint; cashier uuid; cust uuid; sale_time timestamptz; n_lines int; l int; picked jsonb; disc bigint;
 begin
-  for b in select br.id, br.code, loc.id as loc_id from public.branches br join public.locations loc on loc.branch_id = br.id and loc.kind = 'branch' where br.company_id = '10000000-0000-4000-8000-000000000001' loop
+  for b in select br.id, br.code, loc.id as loc_id from public.branches br join public.locations loc on loc.branch_id = br.id and loc.kind = 'branch' where br.company_id = '10000000-0000-4000-8000-000000000001' and br.active loop
     for d in 0..59 loop
       for k in 1..(3 + floor(random() * 6))::int loop
         select id into cust from public.customers where company_id = '10000000-0000-4000-8000-000000000001' and random() < 0.4 order by random() limit 1;
@@ -611,7 +635,7 @@ begin
   end loop;
   for d in 1..12 loop
     insert into public.expenses(company_id, branch_id, cashbox_id, category, amount_minor, description, document_key, created_by, created_at)
-      values (c, null, null, cat[1 + d % 10], (1500 + d * 350) * 100, 'مصروف إداري على مستوى الشركة رقم ' || d, 'expenses/demo/HQ-' || lpad(d::text, 3, '0') || '.pdf', sa, now() - make_interval(days => (d * 5) % 58 + 1));
+      values (c, null, (select id from public.cashboxes where company_id = c and name = 'الخزينة الرئيسية' limit 1), cat[1 + d % 10], (1500 + d * 350) * 100, 'مصروف إداري على مستوى الشركة رقم ' || d, 'expenses/demo/HQ-' || lpad(d::text, 3, '0') || '.pdf', sa, now() - make_interval(days => (d * 5) % 58 + 1));
   end loop;
   insert into public.cashbox_movements(cashbox_id, kind, amount_minor, reference_type, reference_id, created_by, reason, created_at)
   select e.cashbox_id, 'expense', e.amount_minor, 'expense', e.id, sa, coalesce(e.description, e.category), e.created_at

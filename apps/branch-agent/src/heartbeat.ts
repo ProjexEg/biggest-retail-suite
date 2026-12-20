@@ -37,7 +37,7 @@ const state = (key: string, row: any): SettingState => {
 
 /** The keys this till actually reads. They are listed even when nothing has arrived for them, because a screen
  *  that shows only what arrived cannot tell "the office never set this" from "this till never heard it". */
-export const KNOWN_SETTING_KEYS = ['pos.max_discount_percent', 'customers.cashier_sees_full_phone', 'returns.max_reprints'] as const;
+export const KNOWN_SETTING_KEYS = ['pos.max_discount_percent', 'customers.cashier_sees_full_phone', 'returns.max_reprints', 'returns.window_days'] as const;
 
 export function settingsBlock(): SettingsBlock {
   const rows = db.prepare(`select d.key as key, d.value_type, d.default_value, d.updated_at as definition_at,
@@ -97,6 +97,15 @@ export async function sendHeartbeat(force = false): Promise<void> {
       signal: AbortSignal.timeout(8000),
     });
     lastSentAt = Date.now();
+    if (response.status === 401 || response.status === 403) {
+      // The server does not accept this device token any more: it was revoked in the office, or the device was
+      // registered somewhere else. Sending again every minute changes nothing, so the identity is dropped and the next
+      // sync registers this PC again; the refusal is recorded where the device screen can show it.
+      db.prepare("insert into meta(key,value) values('device_registration_error',?) on conflict(key) do update set value=excluded.value").run('HEARTBEAT_' + response.status);
+      db.prepare("delete from meta where key in ('device_id','device_token','device_registered_at')").run();
+      console.warn('[heartbeat] device token refused', response.status, '- identity cleared, the next sync registers this PC again');
+      return;
+    }
     if (response.status === 404 && !refusedLogged) { refusedLogged = true; console.log('[heartbeat] the server has no heartbeat route yet; sending stops being retried this run'); }
   } catch { /* offline: the next cycle tries again */ }
 }

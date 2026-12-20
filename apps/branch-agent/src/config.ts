@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-type Shipped = { apiUrl?: string; supabaseUrl?: string; supabaseAnonKey?: string };
+type Shipped = { apiUrl?: string; supabaseUrl?: string; supabaseAnonKey?: string; mediaUrl?: string };
 
 let shipped: Shipped | null = null;
 
@@ -64,3 +64,5 @@ export function syncBaseUrl(): string { return syncTarget() === 'lan' ? lanUrl()
 export function supabaseUrl(): string { return clean(process.env.BRANCH_SUPABASE_URL || shippedConfig().supabaseUrl || ''); }
 export function supabaseAnonKey(): string { return (process.env.BRANCH_SUPABASE_ANON_KEY || shippedConfig().supabaseAnonKey || '').trim(); }
 export function supabaseReady(): boolean { return Boolean(supabaseUrl() && supabaseAnonKey()); }
+/** The base the website builds image addresses from (its NEXT_PUBLIC_R2_PUBLIC_URL), shipped the same way. */
+export function mediaUrl(): string { return clean(process.env.BRANCH_MEDIA_URL || shippedConfig().mediaUrl || ''); }

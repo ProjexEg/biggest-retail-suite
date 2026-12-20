@@ -1,0 +1,17 @@
+{
+  "note": "The definitions of the two tables 0234 dropped, as 0002_operations.sql created them. 0234's comment names this file; it had never been written. 0234_rollback.sql recreates the tables from these columns, their row-level security and their policies.",
+  "tables": {
+    "eta_receipts": {
+      "columns": "id uuid primary key default gen_random_uuid(), sale_id uuid not null references sales, eta_uuid text, submission_status text not null default 'pending', qr_payload text, submitted_at timestamptz, response jsonb, created_at timestamptz not null default now()",
+      "rls": "enabled",
+      "policies": ["eta_receipts_company: using(sale_id in (select id from sales where company_id = public.current_company_id()))"],
+      "rows_at_drop": 0
+    },
+    "service_usage_daily": {
+      "columns": "id uuid primary key default gen_random_uuid(), company_id uuid not null references companies, service text not null, usage_date date not null, requests bigint not null default 0, storage_bytes bigint not null default 0, egress_bytes bigint not null default 0, unique(company_id, service, usage_date)",
+      "rls": "enabled",
+      "policies": ["usage_company: using(company_id = public.current_company_id())"],
+      "rows_at_drop": 0
+    }
+  }
+}

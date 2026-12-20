@@ -5,7 +5,7 @@
 // reliable clock, so the till measures the difference against the server it talks to and applies it
 // to everything it records. When there is no server to ask, it uses the PC's clock as before.
 import { db } from './db.js';
-import { apiUrl } from './config.js';
+import { syncBaseUrl } from './config.js';
 
 const KEY = 'clock_offset_ms';
 const state = (key: string) => (db.prepare('select value from sync_state where key=?').get(key) as any)?.value as string | undefined;
@@ -32,7 +32,9 @@ export function offsetMs(): number {
 /** Ask the server what time it is, before anything is written that depends on the answer. */
 export async function measureFromServer(): Promise<number> {
   try {
-    const base = apiUrl();
+    // The server this till actually reports to. On a shop LAN that is the local server, and asking the cloud for the
+    // time meant a branch with no internet kept the wrong clock it was trying to correct.
+    const base = syncBaseUrl();
     if (!base) return offsetMs();
     const response = await fetch(`${base}/health`, { method: 'GET', signal: AbortSignal.timeout(4_000) });
     noteServerTime(response.headers.get('date'));

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { RefreshCw } from 'lucide-react';
+import { fmtDateTime, fmtDecimal } from '@/lib/format';
 import styles from './insights.module.css';
 
 type ProviderId = 'cloudflare' | 'supabase' | 'vercel';
@@ -22,14 +23,12 @@ const statuses: Record<Status, string> = {
   unavailable: 'الأرقام مش متاحة من المصدر حاليًا.',
   not_supported: 'واجهة الفوترة مش بتعرض بيانات للحساب ده. راجع صفحة Usage في Vercel.',
 };
-const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
-const timestamp = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' });
 function display(value: number, unit: string) {
-  if (unit !== 'bytes') return `${fmt.format(value)} ${unit}`;
-  if (value >= 1e9) return `${fmt.format(value / 1e9)} GB`;
-  if (value >= 1e6) return `${fmt.format(value / 1e6)} MB`;
-  if (value >= 1e3) return `${fmt.format(value / 1e3)} KB`;
-  return `${fmt.format(value)} B`;
+  if (unit !== 'bytes') return `${fmtDecimal(value)} ${unit}`;
+  if (value >= 1e9) return `${fmtDecimal(value / 1e9)} GB`;
+  if (value >= 1e6) return `${fmtDecimal(value / 1e6)} MB`;
+  if (value >= 1e3) return `${fmtDecimal(value / 1e3)} KB`;
+  return `${fmtDecimal(value)} B`;
 }
 
 export default function ProviderUsagePanel({ db }: { db: SupabaseClient }) {
@@ -64,7 +63,7 @@ export default function ProviderUsagePanel({ db }: { db: SupabaseClient }) {
         <p className={styles.muted}>{details[card.id]}</p>
         {card.status === 'last_known' && card.needsReadToken && <p className={styles.muted}>التحديث محتاج توكن Cloudflare للقراءة فقط.</p>}
         {card.status !== 'ok' && card.status !== 'last_known' ? <div className={styles.empty}>{statuses[card.status]} {card.dashboardUrl && <a href={card.dashboardUrl} target="_blank" rel="noopener noreferrer">افتح صفحة Usage</a>}</div> : <>
-          <p className={card.status === 'last_known' ? styles.snapshot : styles.muted}>{card.status === 'last_known' ? 'آخر قراءة محفوظة (مش مباشرة): ' : 'وقت قراءة المصدر: '}<time dateTime={card.measuredAt}>{timestamp.format(new Date(card.measuredAt))}</time></p>
+          <p className={card.status === 'last_known' ? styles.snapshot : styles.muted}>{card.status === 'last_known' ? 'آخر قراءة محفوظة (مش مباشرة): ' : 'وقت قراءة المصدر: '}<time dateTime={card.measuredAt}>{fmtDateTime(card.measuredAt)}</time></p>
           {card.from && card.to && <p className={styles.muted}>من <bdi>{card.from}</bdi> لحد قبل <bdi>{card.to}</bdi> (بتوقيت لوس أنجلوس)</p>}
           {card.metrics.length === 0 ? <p className={styles.empty}>المصدر مارجعش بنود استهلاك للفترة دي.</p> : <dl>{card.metrics.map((metric, i) => <div className={styles.metric} key={`${metric.label}:${metric.unit}:${i}`}>
             <dt><bdi>{metric.label}</bdi>{metric.reference && <div className={styles.gauge} aria-hidden="true"><span style={{ width: `${Math.min(100, 100 * metric.value / metric.reference)}%` }}/></div>}</dt>

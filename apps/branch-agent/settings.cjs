@@ -45,7 +45,7 @@ function defaults(app) {
 function load(app) {
   let stored = {};
   try { stored = JSON.parse(fs.readFileSync(settingsFile(app), 'utf8')); } catch { /* first run */ }
-  const merged = { ...defaults(app), ...Object.fromEntries(Object.entries(stored).filter(([, v]) => v !== undefined && v !== null && v !== '')) };
+  const merged = { ...defaults(app), ...Object.fromEntries(Object.entries(stored).filter(([, v]) => v !== undefined && v !== null)) };
   if (!merged.localToken || merged.localToken.length < 32) { merged.localToken = crypto.randomBytes(32).toString('hex'); save(app, merged); }
   return merged;
 }
@@ -83,7 +83,7 @@ function validate(input, current) {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('المنفذ يجب أن يكون بين 1024 و65535.');
   next.port = port;
   next.printerTransport = str('printerTransport', 20).toLowerCase();
-  if (next.printerTransport && ['windows','network','file'].indexOf(next.printerTransport) === -1) throw new Error('printer transport unknown');
+  if (next.printerTransport && ['windows','network','file'].indexOf(next.printerTransport) === -1) throw new Error('طريقة توصيل الطابعة غير معروفة.');
   next.printerQueue = str('printerQueue', 120);
   next.printerHost = (str('printerHost', 120).split('://').pop() || '').split('/')[0];
   next.printerPort = Number(input.printerPort || current.printerPort || 9100);
@@ -96,9 +96,9 @@ function validate(input, current) {
   // list cannot be read at all, so it has to be settable by hand.
   next.labelPrinter = str('labelPrinter', 120);
   next.cloudApiUrl = str('cloudApiUrl').replace(/\/$/, '');
-  if (next.cloudApiUrl && !/^https?:\/\//i.test(next.cloudApiUrl)) throw new Error('رابط الـ API يجب أن يبدأ بـ https://');
+  if (next.cloudApiUrl && !/^https?:\/\//i.test(next.cloudApiUrl)) throw new Error('رابط الـ API يجب أن يبدأ بـ http:// أو https://');
   next.supabaseUrl = str('supabaseUrl').replace(/\/$/, '');
-  if (next.supabaseUrl && !/^https?:\/\//i.test(next.supabaseUrl)) throw new Error('رابط قاعدة البيانات يجب أن يبدأ بـ https://');
+  if (next.supabaseUrl && !/^https?:\/\//i.test(next.supabaseUrl)) throw new Error('رابط قاعدة البيانات يجب أن يبدأ بـ http:// أو https://');
   next.supabaseAnonKey = str('supabaseAnonKey', 400);
   const uuid = /^[0-9a-f-]{36}$/i;
   for (const [key, label] of [['branchId', 'معرّف الفرع'], ['locationId', 'معرّف موقع المخزون']]) {

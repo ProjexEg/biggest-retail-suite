@@ -10,11 +10,14 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import cron from 'node-cron';
 import XLSX from 'xlsx';
 import { Pool } from 'pg';
-import { loadConfig, saveConfig } from './config.js';
+import { applyPostRestoreAcl, anonAccessCheck } from './restore-acl.js';
+import { loadConfig, saveConfig, ConfigError } from './config.js';
 import { apiFetch } from './http.js';
 import { signIn as operatorSignIn, refresh as operatorRefresh, logAction } from './auth.js';
-import { uiRouter } from './ui.js';
+import { isUiSession, uiRouter } from './ui.js';
 import { lanRouter, localPool } from './lan.js';
+import { DeviceStore } from './devices.js';
+import { loopbackOnly } from './net.js';
 import { decryptEnvelope, encryptEnvelope } from './envelope.js';
 import { Replica, ReplicaNotStarted } from './replica.js';
 
@@ -22,7 +25,19 @@ dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
-const cfg = loadConfig();
+let cfg: ReturnType<typeof loadConfig>;
+try {
+  cfg = loadConfig();
+} catch (error) {
+  // A settings file that cannot be read, or one that lost the key its backups were written with, is not something
+  // to paper over: the program stops and says which file and what to do, instead of running with a fresh key that
+  // makes every backup on this machine unreadable.
+  if (error instanceof ConfigError) {
+    console.error(`[config] ${error.code}: ${error.message}`);
+    process.exit(1);
+  }
+  throw error;
+}
 if (cfg.pgDumpPath) process.env.PG_DUMP_PATH = cfg.pgDumpPath;
 const root = path.resolve(cfg.dataDir);
 const backupDir = path.resolve(cfg.backupDir || path.join(root, 'backups'));
@@ -349,16 +364,82 @@ async function performBackup(label: BackupLabel) {
     prune(label, keepFor(label));
     let offsite: string | undefined; let offsiteError: string | undefined;
     if (cfg.offsiteDir) { try { offsite = await copyOffsite(created.file, label); } catch (error) { offsiteError = error instanceof Error ? error.message : String(error); console.error('[offsite copy failed]', offsiteError); } }
-    await reportToCloud({ status: 'ok', label, file: path.basename(created.file), bytes: created.bytes, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), verified: true, error: offsiteError ? `offsite copy failed: ${offsiteError}` : undefined,
-      parts: [{ kind: 'database', name: path.basename(created.file), bytes: created.bytes }, ...(media ? [{ kind: 'media', name: path.basename(media.folder), bytes: media.bytes, files: media.count, failed: media.failed, bytesOfImages: media.total }] : [])],
+    // The row below is the record of this backup. The HTTP report is the fallback for an install with no database
+    // connection, so the two never both record the same run as two rows.
+    const createdFile = created.file; const createdBytes = created.bytes;
+    const reportedByApi = async () => reportToCloud({ status: 'ok', label, file: path.basename(createdFile), bytes: createdBytes, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), verified: true, error: offsiteError ? `offsite copy failed: ${offsiteError}` : undefined,
+      parts: [{ kind: 'database', name: path.basename(createdFile), bytes: createdBytes }, ...(media ? [{ kind: 'media', name: path.basename(media.folder), bytes: media.bytes, files: media.count, failed: media.failed, bytesOfImages: media.total }] : [])],
       note: media ? 'نسخة حفظ للصور فقط — الصور الأصلية على السحابة ولم تُرجع للمنتجات.' : 'قاعدة البيانات فقط.' });
     try { await replica.recordBackup(created.file, new Date()); } catch { /* the backup is on disk; the status can lag */ }
+    // The history the panel reads and the guard counts. Written here, not behind a cloud API the shop never configures.
+    try {
+      // No offsite note in this row. The backup itself is good and the row says so; a second copy that did not happen
+      // is a line in the server log, not a failure against the backup the shop actually has.
+      await replica.recordBackupRun({ startedAt, finishedAt: new Date(), status: 'ok', file: path.basename(created.file), bytes: created.bytes, verifiedRestoreAt: new Date() });
+    } catch (error) {
+      console.error('[backup run not recorded]', error instanceof Error ? error.message : String(error));
+      await reportedByApi();
+    }
     return { file: created.file, bytes: created.bytes, startedAt: startedAt.toISOString(), encrypted: true, verified: true, structural: verification.structural, tocEntries: verification.tocEntries, offsite, offsiteError, media };
   } catch (error) {
     if (created) await fs.promises.rm(created.file, { force: true }).catch(() => undefined);
     await reportToCloud({ status: 'failed', label, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(), error: error instanceof Error ? error.message : String(error) });
+    // A failure is the row that matters most: it is what the panel shows and what the guard counts as no backup at all.
+    try {
+      await replica.recordBackupRun({ startedAt, finishedAt: new Date(), status: 'failed', error: error instanceof Error ? error.message : String(error) });
+    } catch (recordError) { console.error('[backup run not recorded]', recordError instanceof Error ? recordError.message : String(recordError)); }
     throw error;
   }
+}
+
+/**
+ * Put the platform's own grants back after a --no-acl restore, and say which roles got them.
+ *
+ * A role the target does not have is skipped rather than fatal: a plain PostgreSQL has no anon/authenticated at all,
+ * and a restore into one is legitimate. Nothing is swallowed silently - a grant that fails throws, because a restore
+ * that cannot grant is a restore whose screens will not open.
+ */
+async function restorePlatformGrants(targetUrl: string): Promise<string[]> {
+  const pool = new Pool({ connectionString: targetUrl, max: 1, connectionTimeoutMillis: 5000 });
+  try {
+    const { rows } = await pool.query<{ rolname: string }>(
+      'select rolname from pg_roles where rolname = any($1::text[])', [['anon', 'authenticated', 'service_role']]);
+    const roles = rows.map((row) => row.rolname);
+    if (!roles.length) return [];
+    const list = roles.map((role) => `"${role.replace(/"/g, '""')}"`).join(', ');
+    await pool.query(`grant usage on schema public to ${list}`);
+    await pool.query(`grant all on all tables in schema public to ${list}`);
+    await pool.query(`grant all on all sequences in schema public to ${list}`);
+    await pool.query(`grant execute on all functions in schema public to ${list}`);
+    // A dump carries the public schema and nothing of the platform's own: `auth` comes back owned by postgres alone, so
+    // a restored database answers «permission denied for schema auth» to every screen that calls a function reading
+    // auth.users — the notification bell and the attendance report among them — while reading public tables still works.
+    // The grants that let a signed-in user reach that schema go back with the rest.
+    const auth = await pool.query<{ present: boolean }>("select exists (select 1 from pg_namespace where nspname = 'auth') as present");
+    if (auth.rows[0]?.present) await pool.query(`grant usage on schema auth to ${list}`);
+    return roles;
+  } finally { await pool.end().catch(() => undefined); }
+}
+
+/**
+ * Can the role a screen uses actually read a table? The check runs in a transaction that is rolled back, so it changes
+ * nothing; a target with no `authenticated` role (a plain PostgreSQL) has nothing to prove and passes.
+ */
+async function grantsAnswer(targetUrl: string): Promise<boolean> {
+  const pool = new Pool({ connectionString: targetUrl, max: 1, connectionTimeoutMillis: 5000 });
+  try {
+    const { rows } = await pool.query<{ present: boolean }>("select exists (select 1 from pg_roles where rolname = 'authenticated') as present");
+    if (!rows[0]?.present) return true;
+    await pool.query('begin');
+    try {
+      await pool.query('set local role authenticated');
+      await pool.query('select 1 from public.models limit 1');
+      // Reading a public table is not enough: the schema a platform function reads is what a restore silently closes.
+      const fn = await pool.query<{ name: string }>("select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'unread_notification_count' limit 1");
+      if (fn.rows[0]?.name) await pool.query('select public.unread_notification_count()');
+      return true;
+    } finally { await pool.query('rollback').catch(() => undefined); }
+  } catch { return false; } finally { await pool.end().catch(() => undefined); }
 }
 
 /** Restores a backup into a target database with pg_restore. Writing over the live database needs explicit confirmation and takes a safety backup first. */
@@ -372,6 +453,8 @@ async function restoreBackup(input: { file: string; targetUrl: string; confirm?:
     if (live && !input.allowLive) throw new Error('الهدف هو قاعدة التشغيل الحالية. استعد إلى قاعدة جديدة للتجربة، أو فعّل «السماح بالكتابة فوق قاعدة التشغيل» صراحةً بعد إيقاف الفروع.');
   }
   const dump = await readDump(input.file);
+  let aclResult: { applied: number; skipped: number } | undefined;
+  let anonClosed: string[] = [];
   const tool = resolvePgRestoreExecutable();
   const temporary = tempDumpPath();
   try {
@@ -396,11 +479,33 @@ async function restoreBackup(input: { file: string; targetUrl: string; confirm?:
     const args = ['--no-owner', '--no-acl', '--clean', '--if-exists', '--single-transaction', '--exit-on-error', '--host', target.hostname, '--port', String(target.port || 5432), '--username', decodeURIComponent(target.username), '--dbname', targetName, temporary];
     const result = await spawnCapture(tool, args, connectionEnv(target));
     if (result.code !== 0) throw new Error(`pg_restore failed: ${result.stderr.trim().slice(0, 500)}`);
+    // The dump is taken with --no-acl so it restores into any machine whatever its roles are. The price is that the
+    // recreated tables carry no grants at all: on a database whose screens read as anon/authenticated - Supabase, and
+    // the shop server set up the same way - every screen answers «permission denied» after a restore that reported
+    // success. The grants go back, and then the restore *proves* it by reading a table as the authenticated role.
+    const granted = await restorePlatformGrants(input.targetUrl);
+    if (!(await grantsAnswer(input.targetUrl))) {
+      throw new Error('الاسترجاع أعاد الجداول من غير صلاحيات: القراءة بحساب authenticated مرفوضة. القاعدة دي هتفتح وكل شاشة فيها «permission denied» — صلّح grants الأدوار (anon/authenticated/service_role) قبل ما تستخدمها.');
+    }
+    // And the rules a dump cannot carry: which functions `anon` may not execute at all (0246). Without this a restore
+    // hands the publishable key every function the project deliberately closed.
+    {
+      const pool = new Pool({ connectionString: input.targetUrl, max: 1, connectionTimeoutMillis: 5000 });
+      try {
+        const acl = await applyPostRestoreAcl(pool);
+        const anon = await anonAccessCheck(pool);
+        if (anon.leaked.length) {
+          throw new Error(`الاسترجاع ساب ${anon.leaked.join(' و ')} قابلة للتنفيذ بمفتاح anon. القاعدة دي مفتوحة لمفتاح المتجر — متستخدمهاش قبل ما تتقفل (0246).`);
+        }
+        aclResult = { applied: acl.applied, skipped: acl.skipped.length };
+        anonClosed = anon.closed;
+      } finally { await pool.end().catch(() => undefined); }
+    }
     const probe = new Pool({ connectionString: input.targetUrl, max: 1, connectionTimeoutMillis: 5000 });
     try {
       const { rows } = await probe.query("select count(*)::int as tables from information_schema.tables where table_schema = 'public'");
       await reportToCloud({ status: 'restore_tested', file: input.file, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), verified: true });
-      return { restored: true, file: input.file, target: `${target.hostname}:${target.port || 5432}/${targetName}`, publicTables: rows[0]?.tables ?? 0, safetyBackup };
+      return { restored: true, file: input.file, target: `${target.hostname}:${target.port || 5432}/${targetName}`, publicTables: rows[0]?.tables ?? 0, safetyBackup, grantsRestored: granted, aclRestored: aclResult, anonBlocked: anonClosed };
     } finally { await probe.end().catch(() => undefined); }
   } finally { await fs.promises.rm(temporary, { force: true }).catch(() => undefined); }
 }
@@ -436,13 +541,41 @@ const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '256kb' }));
 
+// The branch tills sit on the shop's network, so the server listens on it; the management screen and the machine's
+// own admin routes are for the person at this PC and are refused to everyone else.
+app.use(loopbackOnly(['/', '/ui', '/admin', '/health']));
+
+/** Administrator on this machine: the machine token the desktop shell holds, or the signed-in admin screen. */
+const requireAdmin: express.RequestHandler = (req, res, next) => {
+  if (safeTokenEqual(req.get('x-server-token'), serverToken)) return next();
+  if (isUiSession(req)) return next();
+  return res.status(401).json({ error: 'ADMIN_REQUIRED', message: 'العملية دي للمسؤول على جهاز السيرفر نفسه.' });
+};
+
 // The shop's own database and the local network sync, both off unless a local database is configured.
 // Nothing about the existing backup/restore work changes when they are off.
-const localDatabaseUrl = (process.env.LOCAL_DATABASE_URL || '').trim();
-if (localDatabaseUrl && process.env.LAN_SYNC === '1') {
-  const pool = localPool(localDatabaseUrl);
-  app.use(lanRouter({ pool }));
+// The URL comes from the settings file as well as the environment: the embedded database is configured there.
+const localDatabaseUrl = (cfg.localDatabaseUrl || process.env.LOCAL_DATABASE_URL || '').trim();
+const lanSyncEnabled = process.env.LAN_SYNC === '1';
+if (localDatabaseUrl && lanSyncEnabled) {
+  // The shop database pool built above is the same database: reuse it rather than open a second one.
+  const lanPool = pool || localPool(localDatabaseUrl);
+  app.use(lanRouter({ pool: lanPool, requireAdmin }));
   console.log('[lan] local network sync mounted on the shop database');
+}
+// The devices that may sync against the shop database: the store answers an unapproved machine with 403.
+const deviceStore = pool ? new DeviceStore(pool) : null;
+// A shop database is configured but the till network is switched off. Nothing in the program says so otherwise: the
+// branches simply fail their bootstrap with HTTP 404 and the person reads «أول دخول يحتاج إنترنت». The switch stays
+// explicit - starting a network service on a machine that was never meant to serve one is worse - but it must not be
+// silent. Said once at startup, and carried in /health for whoever looks there.
+const lanSyncWarning = localDatabaseUrl && !lanSyncEnabled
+  ? 'مزامنة الفرع على الشبكة المحلية متوقفة: قاعدة بيانات محلية مضبوطة لكن LAN_SYNC غير مفعّل. برنامج الفرع على نفس الشبكة لن يستطيع البناء الأول (bootstrap) وسيظهر «أول دخول يحتاج إنترنت». للتفعيل: عيّن LAN_SYNC=1 في بيئة السيرفر ثم أعد تشغيله.'
+  : null;
+if (lanSyncWarning) {
+  console.warn('[lan] ' + lanSyncWarning);
+  // The management page reads setupIssues, so the same sentence is on the screen the shopkeeper opens.
+  setupIssues.push(lanSyncWarning);
 }
 // A body that is not JSON used to fall through to Express's HTML error page with a stack in it. The
 // server answers its own screens with JSON, so a bad body must come back as JSON too.
@@ -476,9 +609,19 @@ async function healthSnapshot() {
     freeMemoryBytes: os.freemem(),
     uptimeSeconds: Math.floor(os.uptime()),
     databaseConfigured: !!pool,
+    // Whether the shop's local network sync is serving the tills, and the reason in words when it is not.
+    lanSync: { mounted: Boolean(localDatabaseUrl && lanSyncEnabled), warning: lanSyncWarning },
+    // The database that lives inside the program, and whether it answers right now: a restart shows as not answering
+    // and then as answering again, which is what the setup card reads.
+    embeddedDatabase: cfg.embeddedDatabase === true,
+    // The reason the embedded database is not answering, when the program knows it (e.g. started as administrator).
+    embeddedError: cfg.embeddedError || null,
     restoreTool: (() => { try { return { available: true, executable: resolvePgRestoreExecutable() }; } catch (error) { return { available: false, error: error instanceof Error ? error.message : 'pg_restore غير متاحة' }; } })(),
     offsiteDir: cfg.offsiteDir || null,
-    cloudReporting: Boolean(cfg.cloudApiUrl && cfg.cloudReportToken),
+    // The history row is written over the database connection, so it does not depend on the cloud API or its token.
+    // Kept under the same name the screen already reads, and true whenever there is a database to write it to.
+    cloudReporting: Boolean(cfg.cloudDatabaseUrl || cfg.cloudApiUrl),
+    historyWrites: Boolean(cfg.cloudDatabaseUrl),
     lastBackupAt: listBackupFiles()[0]?.modifiedAt ?? null,
     databaseOk,
     timezone,
@@ -552,6 +695,7 @@ app.use(uiRouter({
   config: cfg,
   health: healthSnapshot,
   listBackups: listBackupFiles,
+  devices: deviceStore || undefined,
   runBackup: label => performBackup(label),
   verifyBackup: file => verifyBackup(file),
   restoreBackup: input => restoreBackup(input),
@@ -642,7 +786,73 @@ cron.schedule(cfg.monthlyCron, async () => {
   catch (error) { console.error('[monthly backup failed]', error instanceof Error ? error.message : error); }
 }, { timezone });
 
-const server = app.listen(port, '127.0.0.1', () => console.log(`Server Agent listening on 127.0.0.1:${port} (${timezone})`));
+/**
+ * A first install has no database URL, and the person in front of it does not know one. The database it wants is the
+ * PostgreSQL on this same machine, so it asks it: loopback only, the conventional superuser, the conventional database.
+ * What it finds is written into the config and shown on the screen, never hidden - and if nothing answers, the screen
+ * says what to install instead of leaving a red badge and an empty box.
+ */
+async function detectLocalDatabase(): Promise<string | null> {
+  if ((process.env.LOCAL_DATABASE_URL || cfg.localDatabaseUrl || '').trim()) return null;
+  const candidates = [
+    'postgresql://postgres@127.0.0.1:5432/postgres',
+    'postgresql://postgres:postgres@127.0.0.1:5432/postgres',
+  ];
+  for (const url of candidates) {
+    const probe = new Pool({ connectionString: url, connectionTimeoutMillis: 1500, max: 1 });
+    try {
+      await probe.query('select 1');
+      await probe.end().catch(() => undefined);
+      const fresh = loadConfig();
+      if (!fresh.localDatabaseUrl) { fresh.localDatabaseUrl = url; saveConfig(fresh); }
+      console.log(`[setup] found a local PostgreSQL and saved it: ${url.replace(/:[^:@/]*@/, ':***@')}`);
+      return url;
+    } catch { await probe.end().catch(() => undefined); }
+  }
+  console.log('[setup] no local PostgreSQL answered on 127.0.0.1:5432 — the screen asks for one.');
+  return null;
+}
+
+/** Whether the database has anything of the shop's in it yet. An install that has just created its database has none. */
+async function hasUserTables(): Promise<boolean> {
+  if (!pool) return false;
+  try {
+    const { rows } = await pool.query("select count(*)::int as n from information_schema.tables where table_schema not in ('pg_catalog','information_schema')");
+    return Number(rows[0]?.n || 0) > 0;
+  } catch { return false; }
+}
+
+/**
+ * The first backup a machine ever takes, so a fresh install ends with a file on the disk instead of a red badge.
+ *
+ * An empty database is not a failed backup: pg_dump refuses to write an archive with no objects in it, and recording
+ * that as a failure put a red row on a brand-new install and made the daily guard see no backup at all. There is
+ * nothing to protect yet, so the run is skipped and nothing is recorded.
+ */
+async function firstBackupIfNone(): Promise<void> {
+  try {
+    let tool = true;
+    try { resolvePgDumpExecutable(); } catch { tool = false; }
+    if (!tool || !pool || listBackupFiles().length) return;
+    if (!(await hasUserTables())) { console.log('[setup] first backup skipped: the database has no tables yet'); return; }
+    const result = await performBackup('daily');
+    console.log('[setup] first backup taken:', result.file);
+  } catch (error) { console.error('[setup] first backup failed:', error instanceof Error ? error.message : error); }
+}
+
+// Anything that got this far is a bug, not an answer. Express's own page prints the stack and the file paths,
+// which is a map of the program for whoever asked; the screen gets a JSON error and the log keeps the detail.
+app.use((error: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('[request failed]', error?.stack || error?.message || error);
+  if (res.headersSent) return;
+  res.status(500).json({ error: 'INTERNAL_ERROR', message: 'خطأ غير متوقع في السيرفر. التفاصيل في سجل السيرفر.' });
+});
+
+const server = app.listen(port, '0.0.0.0', () => {
+  console.log(`Server Agent listening on 0.0.0.0:${port} (${timezone}) - the shop screen stays on 127.0.0.1`);
+  void detectLocalDatabase().then((url) => { if (url) console.log('[setup] restart to open the connection it just saved'); });
+  void firstBackupIfNone();
+});
 
 // A copy that was already complete keeps catching up after a restart, without anyone opening the screen.
 if (cfg.replicaEnabled && cfg.cloudDatabaseUrl && pool) {

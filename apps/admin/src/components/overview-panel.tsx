@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Boxes, CalendarClock, ClipboardCheck, FileText, RefreshCw, ShoppingBag, TrendingUp, Users, Wallet, Wifi } from 'lucide-react';
 import { isOverviewResult, reportLoadMessage } from '@/lib/report-loading';
+import { DateFilterInput } from './data-table';
 import { fmt, fmtMoney } from '@/lib/format';
 
 const money = (minor: unknown) => fmtMoney(minor);
@@ -11,7 +12,7 @@ const cairoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Ca
 const shift = (iso: string, days: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 const monthStart = (iso: string) => `${iso.slice(0, 8)}01`;
 
-const ORDER_LABELS: Record<string, string> = { pending: 'جديد', confirmed: 'مؤكد', preparing: 'قيد التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم', cancelled: 'ملغي' };
+const ORDER_LABELS: Record<string, string> = { pending: 'جديد', confirmed: 'مؤكد', preparing: 'قيد التجهيز', shipped: 'تم الشحن', fulfilled: 'تم التسليم', cancelled: 'ملغي', returned: 'مرتجع' };
 type Preset = 'today' | '7d' | '30d' | 'month' | 'custom';
 
 function SalesChart({ series }: { series: { date: string; total: number; count: number }[] }) {
@@ -35,7 +36,7 @@ function SalesChart({ series }: { series: { date: string; total: number; count: 
   );
 }
 
-export default function OverviewPanel({ db, role, onNavigate }: { db: any; role: string; onNavigate: (key: string) => void }) {
+export default function OverviewPanel({ db, role, canFinance: financeAllowed, onNavigate }: { db: any; role: string; canFinance?: boolean; onNavigate: (key: string) => void }) {
   const today = useMemo(cairoToday, []);
   const [preset, setPreset] = useState<Preset>('30d');
   const [from, setFrom] = useState(shift(today, -29));
@@ -46,8 +47,10 @@ export default function OverviewPanel({ db, role, onNavigate }: { db: any; role:
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const canPickBranch = ['super_admin', 'admin'].includes(role);
-  // same permission that gates the finance module (#/finance): sales, profit and expense figures are finance data
-  const canFinance = ['super_admin', 'admin'].includes(role);
+  // Same gate as the finance module itself, passed in by the shell that decided whether to show it: a custom role that
+  // holds finance.manage sees the finance figures here too. The role check stays as the fallback for a caller that does
+  // not pass it.
+  const canFinance = financeAllowed ?? ['super_admin', 'admin'].includes(role);
 
   useEffect(() => {
     if (!db || !canPickBranch) return;
@@ -84,11 +87,20 @@ export default function OverviewPanel({ db, role, onNavigate }: { db: any; role:
       { label: 'المصروفات', value: money(data.expenses_minor), cap: 'مصروفات الفترة', icon: Wallet },
     ] : []),
     ...(branch || !canFinance ? [] : [
-      { label: 'الطلبات الإلكترونية', value: money(online.revenue_minor), cap: `${num(Object.values(online.by_status || {}).reduce((a: number, b: any) => a + Number(b), 0))} طلب · المدفوع المؤكد ${money(online.paid_minor)}`, icon: ShoppingBag },
+      // The online orders are a part of net sales, not a figure beside it: the sales totals read sales_unified, which
+      // already contains them. The card said only "online orders", so the two numbers read as two incomes on one screen.
+      { label: 'الطلبات الإلكترونية (داخل صافي المبيعات)', value: money(online.revenue_minor), cap: `${num(Object.values(online.by_status || {}).reduce((a: number, b: any) => a + Number(b), 0))} طلب · المدفوع المؤكد ${money(online.paid_minor)}`, icon: ShoppingBag },
     ]),
-    { label: 'قطع في المخزون', value: num(stock.units), cap: `${num(stock.out_of_stock_rows)} صنف نافد · ${num(stock.low_stock_rows)} منخفض`, icon: Boxes },
+    // The online account has no branch, so its card reads the online location's available stock (0193) and says so:
+    // without the scope named, the same card looked like a company total and read a number it cannot sell from.
+    role === 'online_manager'
+      ? { label: 'قطع متاحة أونلاين', value: num(stock.units), cap: `مخزون موقع المتجر الإلكتروني بعد المحجوز · ${num(stock.out_of_stock_rows)} صنف نافد · ${num(stock.low_stock_rows)} منخفض`, icon: Boxes }
+      : { label: `قطع في المخزون (${['super_admin', 'admin', 'accountant'].includes(role) ? 'كل المواقع' : 'فرعك'})`, value: num(stock.units), cap: `${num(stock.out_of_stock_rows)} صنف نافد · ${num(stock.low_stock_rows)} منخفض · المخازن والفروع والمتجر، لا المتجر وحده`, icon: Boxes },
     { label: 'عملاء جدد', value: num(data.customers_new), cap: 'سجلوا خلال الفترة', icon: Users },
-    { label: 'حضور اليوم', value: num(data.attendance_today.events), cap: `${num(data.attendance_today.red)} حالة حمراء`, icon: CalendarClock },
+    // A Friday with no shift scheduled is not a team that failed to show up: the zero now says which one it is.
+    data.attendance_today.scheduled === 0 && !Number(data.attendance_today.events || 0)
+      ? { label: 'حضور اليوم', value: '—', cap: 'مفيش شيفت مجدول النهاردة', icon: CalendarClock }
+      : { label: 'حضور اليوم', value: num(data.attendance_today.events), cap: `${num(data.attendance_today.red)} حالة حمراء${Number(data.attendance_today.scheduled || 0) > 0 ? ` · ${num(data.attendance_today.scheduled)} مجدول` : ''}`, icon: CalendarClock },
   ] : [];
 
   return (
@@ -97,8 +109,8 @@ export default function OverviewPanel({ db, role, onNavigate }: { db: any; role:
         <div className="ov-presets" role="group" aria-label="الفترة">
           {([['today', 'اليوم'], ['7d', '٧ أيام'], ['30d', '٣٠ يومًا'], ['month', 'هذا الشهر'], ['custom', 'مخصص']] as [Preset, string][]).map(([k, label]) => <button key={k} type="button" className={preset === k ? 'active' : ''} onClick={() => choose(k)}>{label}</button>)}
         </div>
-        <label className="srv-filter"><span>من</span><input type="date" lang="ar-EG" dir="rtl" value={from} max={to} onChange={(e) => { setPreset('custom'); setFrom(e.target.value); }} /></label>
-        <label className="srv-filter"><span>إلى</span><input type="date" lang="ar-EG" dir="rtl" value={to} min={from} max={today} onChange={(e) => { setPreset('custom'); setTo(e.target.value); }} /></label>
+        <label className="srv-filter"><span>من</span><DateFilterInput label="من" value={from} onChange={(iso) => { setPreset('custom'); setFrom(iso); }} /></label>
+        <label className="srv-filter"><span>إلى</span><DateFilterInput label="إلى" value={to} onChange={(iso) => { setPreset('custom'); setTo(iso); }} /></label>
         {canPickBranch && <label className="srv-filter"><span>الفرع</span><select value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">كل الفروع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
         <button type="button" className="secondary-action" onClick={load} disabled={loading}><RefreshCw size={14} /> تحديث</button>
       </div>
