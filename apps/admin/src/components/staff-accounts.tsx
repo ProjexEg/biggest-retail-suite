@@ -4,6 +4,7 @@ import { workerFetch } from '@/lib/authed-fetch';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { TablePager, usePager } from './table-pager';
 import { fmtDateTime } from '@/lib/format';
+import { readBack, UNCONFIRMED } from '@/lib/read-back';
 
 /**
  * Account sign-in management: the email and the password of an account, and the custom role attached to it.
@@ -112,6 +113,13 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
     try {
       const { error } = await db.rpc('assign_custom_role', { p_user: selected.id, p_role: customRole || null });
       if (error) { setErr(explain(String(error.message || ''), 'تعذر تعيين الدور المخصص.')); return; }
+      // The link is the row on the profile: the screen says the role changed only once the account carries it.
+      const { row: linked, error: linkRead } = await readBack(db, 'profiles', { id: selected.id }, 'id,custom_role_id');
+      if (linkRead) { setErr(UNCONFIRMED); return; }
+      if (String(linked?.custom_role_id || '') !== String(customRole || '')) {
+        setErr(customRole ? 'الدور المخصص ما اتربطش بالحساب. حدّث الصفحة وتحقق قبل إعادة المحاولة.' : 'الدور المخصص لسه مربوط بالحساب. حدّث الصفحة وتحقق قبل إعادة المحاولة.');
+        return;
+      }
       notify(customRole ? 'تم تعيين الدور المخصص' : 'تم إزالة الدور المخصص');
       setSelected({ ...selected, customRoleId: customRole || null });
       await load();

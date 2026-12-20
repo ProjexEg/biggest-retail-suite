@@ -51,6 +51,14 @@ test('closing the branch day asks for the counted cash instead of sending a zero
   assert.match(file, /closeDay\(Math\.round\(amount \* 100\)\)/);
 });
 
+test('a custom role assignment is confirmed on the profile row', () => {
+  // assign_custom_role answering without an error is not the link: the profile has to carry the role before the
+  // screen says it changed.
+  const file = source('staff-accounts.tsx');
+  assert.match(file, /readBack\(db, 'profiles', \{ id: selected\.id \}, 'id,custom_role_id'\)/);
+  assert.match(file, /String\(linked\?\.custom_role_id \|\| ''\) !== String\(customRole \|\| ''\)/);
+});
+
 test('signing out drops the shared table cache', () => {
   // The table remembers answers for a few seconds, keyed by the query and not by the account. Signing out keeps the
   // page, so without this the next account in the same tab could be shown the previous account's rows.
