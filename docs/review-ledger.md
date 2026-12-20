@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 692 سطر في السجل — اتراجع كامل: 410 · جزئي: 3 · خارج المراجعة سطر بسطر: 5 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 274.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 692 سطر في السجل — اتراجع كامل: 412 · جزئي: 4 · خارج المراجعة سطر بسطر: 5 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 271.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -692,7 +692,7 @@
 | `apps/api/src/insights.test.ts` | 102 | ⬜ لسه |
 | `apps/store/src/components/pages/checkout-page.tsx` | 102 | ✅ اتراجع كامل — أخطر شاشة في المتجر وهي سليمة: مفتاح idempotency لكل محاولة (إعادة الإرسال ماتعملش أوردر تاني)، الطلب مايتكتبش بسعر العميل ماشافهوش (409 PRICE_CHANGED بيعرض الفروق والإجمالي الجديد وبعد موافقة صريحة بيتعاد الإرسال بالأسعار المقبولة)، تحقق من الموبايل المصري، ومنع الطلب لو مقاس خلص، ورسائل أخطاء من `customerOrderError`. مفيش عيوب. |
 | `apps/store/src/app/api/order-status/route.ts` | 97 | ⛔ مش موجود في الشجرة — المسار ده اتشال، وتتبع الطلب بقى على `POST /v1/store/order-status` في `apps/api/src/index.ts` (بيتنده من `account/account-client.tsx`). مش محتاج مراجعة هنا. |
-| `apps/store/src/components/pages/product-islands.tsx` | 96 | ⬜ لسه |
+| `apps/store/src/components/pages/product-islands.tsx` | 122 | 🟡 عيب اتصلّح — `AbortSignal.any` في تحديث مخزون صفحة المنتج (زي اللي اتصلّح قبل كده في `use-catalog`): على متصفح أقدم من Chrome 116 / Safari 17.4 النداء بيرمي TypeError جوه الـeffect، فصندوق الشراء كله بيقع — أغلى صفحة في المتجر. اتغيّر لـcontroller + `setTimeout` (نفس نمط `use-catalog`)، والحراس في `lib/browser-support.test.ts` بيفشلوا على الملف القديم وبينجحوا على الجديد. باقي الملف (اختيار اللون/المقاس، تحديث المخزون بجرعات ٢٠، لينك `?variant=`) سليم. |
 | `apps/store/src/components/store-provider.tsx` | 96 | ✅ اتراجع كامل — الحقيبة والمفضلة في localStorage مع نسخة كوكي للرسم الأول، كل قراءة/كتابة ملفوفة بـtry/finally عشان تخزين مقفول مايعلّقش التطبيق، وحدود الكمية بتتقارن بالمخزون وبتقول المتاح بدل ما الزرار يبان بايظ. مفيش عيوب. |
 | `apps/store/src/app/layout.tsx` | 17 | ⬜ لسه |
 | `apps/store/src/app/products/[slug]/page.tsx` | 82 | ⬜ لسه |
@@ -707,12 +707,12 @@
 | `apps/store/src/lib/use-storefront.ts` | 53 | ✅ اتراجع كامل — كاش واحد بـTTL ١٥ ثانية وطلب واحد مشترك بين الهيدر والفوتر والصفحة (كانوا ٣ رحلات)، والاعتماد على وجود seed مش على الأوبجكت نفسه. مفيش عيوب. |
 | `apps/api/src/rate-limit.ts` | 52 | ⬜ لسه |
 | `apps/api/src/catalog-media.test.ts` | 51 | ⬜ لسه |
-| `apps/store/src/app/account/account-client.tsx` | 48 | ⬜ لسه |
+| `apps/store/src/app/account/account-client.tsx` | 51 | ✅ اتراجع كامل — تتبع الطلب: تحقق محلي برسائل عربية بدل فقاعة المتصفح، وتفريق بين 404 (رقم غلط) و400 (صيغة) و429 (محاولات كتيرة) وغيرهم، والمفتاح `orderNo` + موبايل. مفيش عيوب. |
 | `apps/store/src/components/home-page-client.tsx` | 47 | ⬜ لسه |
 | `apps/store/src/middleware.ts` | 45 | ✅ اتراجع كامل — CSP لكل صفحة ديناميكية بـnonce عشوائي و`strict-dynamic`، والصفحة الرئيسية (ISR) ليها سياسة بمصادر محددة لأن nonce مستحيل مع كاش، ومطابق المسارات بيغطي كل الديناميكي. مفيش عيوب. |
 | `apps/api/src/routes-guard.test.ts` | 43 | ⬜ لسه |
 | `apps/store/src/app/about/page.tsx` | 41 | ⬜ لسه |
-| `apps/store/src/components/branch-card.tsx` | 41 | ⬜ لسه |
+| `apps/store/src/components/branch-card.tsx` | 41 | ✅ اتراجع كامل — كارت الفرع: روابط آمنة (https أو مسار داخلي)، ساعات العمل مرتبة باليوم مع الاحتفاظ بأي مفتاح غريب في الآخر، وواتساب/اتصال من أرقام منظفة. مفيش عيوب. |
 | `apps/store/src/app/contact/page.tsx` | 40 | ⬜ لسه |
 | `apps/store/src/app/shipping-returns/page.tsx` | 37 | ⬜ لسه |
 | `apps/store/src/app/collections/[slug]/page.tsx` | 34 | ⬜ لسه |

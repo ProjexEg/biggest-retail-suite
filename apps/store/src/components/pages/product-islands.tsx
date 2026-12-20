@@ -31,10 +31,15 @@ export function ProductBuyBox({ product, live: initialLive }: { product: Product
     const ids = (product.variants || []).map(variant => variant.id).filter(Boolean);
     if (!base || !ids.length) return;
     const controller = new AbortController();
+    // `AbortSignal.any` is newer than the phones this shop is read on (Chrome 116, Safari 17.4). Where it is missing the
+    // call threw inside this effect, and on the product page that took the whole buy box down with it - the one screen a
+    // shopper cannot lose. A plain timeout on the controller does the same job on every browser: the stock refresh is
+    // what gets skipped, never the page.
+    const timeout = setTimeout(() => controller.abort(), 12_000);
     const chunks: string[][] = [];
     for (let i = 0; i < ids.length; i += 20) chunks.push(ids.slice(i, i + 20));
     Promise.all(chunks.map(chunk => fetch(`${base}/v1/store/availability?variant=${chunk.join(',')}`, {
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
+      signal: controller.signal,
       headers: { accept: 'application/json' },
     }).then(async response => {
       const body = await response.json().catch(() => ({}));
@@ -47,8 +52,9 @@ export function ProductBuyBox({ product, live: initialLive }: { product: Product
         setFresh(previous => ({ ...previous, variants: (previous.variants || []).map(variant => stock.has(variant.id) ? { ...variant, available: stock.get(variant.id) } : variant) }));
         setLive(true);
       })
-      .catch(reason => { if (!controller.signal.aborted) { console.error('[store] availability unavailable', reason); setLive(false); } });
-    return () => controller.abort();
+      .catch(reason => { if (!controller.signal.aborted) { console.error('[store] availability unavailable', reason); setLive(false); } })
+      .finally(() => clearTimeout(timeout));
+    return () => { clearTimeout(timeout); controller.abort(); };
   }, [product.id]);
   const variants = fresh.variants || [];
   const [variantId, setVariantId] = useState('');
