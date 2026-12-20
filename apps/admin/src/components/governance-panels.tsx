@@ -832,7 +832,10 @@ function Devices({ db, profile, notify }: Props) {
     return res;
   }, 'تم تسجيل الجهاز', load, async () => {
     // The token is shown once, so the row has to be there and active before the screen hands it over.
-    const { row, error } = await readBack(db, 'sync_devices', { id: f.deviceId.trim() }, 'id,branch_id,active');
+    // The base table is closed to the console (0222 revoked select on sync_devices and granted the safe view), so the
+    // read-back has to ask the view: asking the table failed every time, and the screen told the person to re-register
+    // a device that had in fact been registered, next to the token it had just issued.
+    const { row, error } = await readBack(db, 'sync_devices_safe', { id: f.deviceId.trim() }, 'id,branch_id,active');
     if (error) return UNCONFIRMED;
     if (!row) return 'الجهاز مش موجود بعد التسجيل. أعد المحاولة، والرمز اللي ظهر مش صالح.';
     if (row.active === false) return 'الجهاز اتسجل موقوف. حدّث الصفحة وتحقق قبل ما تدّي الرمز لأحد.';

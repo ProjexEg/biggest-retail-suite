@@ -51,6 +51,14 @@ test('closing the branch day asks for the counted cash instead of sending a zero
   assert.match(file, /closeDay\(Math\.round\(amount \* 100\)\)/);
 });
 
+test('a registered device is read back from the view the console may read', () => {
+  // 0222 revoked select on sync_devices from authenticated and granted sync_devices_safe: a read-back on the table
+  // failed every time, so a registration that worked was reported as unconfirmed.
+  const file = source('governance-panels.tsx');
+  assert.doesNotMatch(file, /readBack\(db, 'sync_devices',/);
+  assert.match(file, /readBack\(db, 'sync_devices_safe', \{ id: f\.deviceId\.trim\(\) \}/);
+});
+
 test('the shift template form is offered only to the accounts the database accepts', () => {
   // save_shift_template requires super_admin or admin. A branch account whose grant opens this screen saw a form that
   // showed its own branch in a disabled picker and failed on save.
