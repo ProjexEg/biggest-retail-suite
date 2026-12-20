@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 692 سطر في السجل — اتراجع كامل: 586 · جزئي: 12 · خارج المراجعة سطر بسطر: 76 (صور العرض التجريبية الـ٦٩، مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ملفا بناء tsbuildinfo، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 18.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 692 سطر في السجل — اتراجع كامل: 599 · جزئي: 12 · خارج المراجعة سطر بسطر: 76 (صور العرض التجريبية الـ٦٩، مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ملفا بناء tsbuildinfo، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 5.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -302,7 +302,7 @@
 - 0258/0259: `supplier_returns` و`stock_counts` بقوا مربوطين بالفرع. اتأكدت إن مسار الكتابة (`apply_stock_supplier_returned` / `apply_stock_counted`) بيمرّ بـ`security definer` وبيكتب `branch_id` من الجهاز، فمفيش إدخال بيترفض بسبب السياسة الجديدة.
 - 0260 (`return_stock_transfer`): بيكتب `stock_movements` بـkind `transfer_return` — العمود `text` مش enum، والأرصدة بتتحسب من `stock_rollup` فوق الحركات، فالرف بيتحدّث صح.
 
-| `supabase/seed/demo.sql` | 826 | ⬜ لسه |
+| `supabase/seed/demo.sql` | 826 | ✅ اتراجع كامل — بيانات تجريبية مولّدة (حسابات، منتجات، مخزون، مبيعات، أوردرات، حضور) بتدخل الشركة كبيانات عمل عادية، وفيه حارس بيمنع التشغيل التاني (`SEED_ALREADY_LOADED`)، و`setseed` ثابت عشان التوليد يبقى قابل للتكرار، وآخر بلوك بيصحّح أسعار الموديلات لتساوي أرخص مقاس. مفيش عيوب. |
 | `supabase/migrations/0027_orders_payment_notifications_overview_attendance.sql` | 816 | ✅ اتراجع كامل — (أ) دورة حياة دفع/شحن الطلبات: أعمدة الدفع والشحن على `online_orders` + جدول `online_order_events` (قراءة للشركة بس)، تريجر `online_order_guard` (أعمدة الدفع مقفولة على جلسات المتصفح إلا من RPC بيرفع `app.payment_rpc`، وإلغاء طلب مدفوع ممنوع قبل الاسترداد، وحالة الشحن بتتشتق)، وتريجر `online_order_log` بيسجل created/status/payment/shipping، و`set_order_payment_status` (جدول انتقالات + إثبات لـpaid/refunded + منع على الملغي) و`add_order_note` و`re_reserve_online_order` (**حارسها هنا قائمة أدوار — يعني الصلاحية جت في 0032 بعده، و0067 رجّعتها أدوار تاني: ده أصل العيب اللي 0278 بيصلحه**). (ب) نظام إشعارات: `notifications`/`notification_states` + `can_see_notification` (شركة + مستخدم أو دور/فرع، وسوبر أدمن بيشوف الكل) + `emit_notification` (مش متاحة للعميل، dedupe بمفتاح) + `my_notifications`/`unread_notification_count`/`mark_notifications_read`/`archive_notifications` (كلها بتتحقق من الرؤية)، وتريجرات: طلب جديد، طلب موافقة وقراره، تغيّر حالة تحويل، وحضور أحمر. (ج) `admin_overview_stats` (النسخة الأولى — الحية 0241). (د) الحضور: قواعد بنطاق وتاريخ سريان (`attendance_rule_for` بأولوية موظف > فرع > شركة وأعلى نسخة، والتعطيل بيلغي القاعدة)، و`attendance_classify` (بيحسب القاعدة من المواعيد وبيعتبر الإذن المعتمد عذر للتأخير/الانصراف المبكر)، وأعياد وإجازات ونزاعات (RLS مقصوص + منع قرار على طلبك + نافذة اعتراض 30 يوم + منع تداخل الإجازات)، وتوليد غياب تلقائي وإعادة احتساب موثقة باحترام إغلاق الشهر. |
 | `apps/server-agent/src/replica.ts` | 789 | 🟡 مراجعة مركزة — محرك النسخة المحلية الكاملة من قاعدة السحابة. اتفحص: سياسة SSL (`cloudSslOptions`: تحقق إجباري إلا `CLOUD_DB_SSL_INSECURE=1` أو CA مسمّى، وملف CA غير مقروء = خطأ مش ثقة بالكل)، حارس النافذة المقطوعة (`pruned_below_txid` > watermark ⇒ `needs_resnapshot` بدل ما يطبّق نافذة فاضية وتفضل الفرع شغالة على نسخة ناقصة)، ومنطق المؤشر (كل نافذة تبدأ من id=0 لأن الـid مش مرتّب بالـtxid، والمؤشر المحفوظ بين النوافذ كان بيضيّع صفوف)، وبوابة النسخة الاحتياطية المشفّرة قبل التشغيل، وتحويل الأخطاء لرسالة عربية. **لسه:** مراجعة سطر بسطر لحلقات النسخ والتطبيق (`copyTable`/`applyBatch`) وإدارة الأقفال والـtriggers — ٧٨٩ سطر محتاجة جلسة كاملة لوحدها. |
 | `docs/ORIGINAL-REQUIREMENTS.md` | 757 | 🟡 مراجعة جزئية — وثيقة المتطلبات الأصلية (١٩ قسم). اتقرأت العناوين والأقسام اللي بتبني عليها الشغل، واستُخدمت كمرجع طول المشروع، لكن مااتقرأتش سطر بسطر. **لسه:** قراءة كاملة ومقارنة بند بند بالمنفَّذ — دي محتاجة جلسة لوحدها. |
@@ -460,7 +460,7 @@
 | `supabase/migrations/0069_branch_scoped_stock_and_orders.sql` | 58 | ✅ اتراجع كامل — تضييق ٥ سياسات على الفرع. النسخة الحية لـ`company_isolation_stock` أحدث وأدق (stock_keeper على المخزن/الأونلاين بس، online_manager على الأونلاين بس، والفرع بـ`current_branch_id`) ✅ |
 | `supabase/migrations/0099_the_console_speaks_the_till_word_for_a_missing_return_document.sql` | 58 | ✅ اتراجع كامل — توحيد الكود على `INVALID_SUPPLIER_RETURN` مع سيب `INVALID_DOCUMENT_NUMBER` للحالة المشوّهة. الجسم الحي فيه الاتنين ✅ |
 | `supabase/migrations/0164_model_search_ranking.sql` | 58 | ✅ اتراجع كامل — أول نسخة من بحث الكتالوج المتسامح (pg_trgm + تشابه لكل كلمة) + فهرسين GIN على `lower(name)` و`lower(code)`. اتبدلت بـ0165 ثم 0166 |
-| `supabase/seed/testdata12-activity.sql` | 57 | ⬜ لسه |
+| `supabase/seed/testdata12-activity.sql` | 57 | ✅ اتراجع كامل — نشاط موسوم TESTDATA-12 (مبيعات، تحويلات، مصاريف). مفيش عيوب. |
 | `supabase/tests/30_catalog_orders.test.sql` | 57 | ✅ اتراجع كامل — الكتالوج واستلام المخزون والتحويلات وأوردرات المتجر والحجوزات. مفيش عيوب. |
 | `supabase/migrations/0073_branch_reads_its_own_branch.sql` | 56 | ✅ اتراجع كامل — تضييق ٤ سياسات على الفرع. على السكيما المبنية كلهم اتحدّثوا لـ`'branch'` بعد 0145 ✅ |
 | `supabase/migrations/0187_a_product_can_carry_an_offer.sql` | 56 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -518,12 +518,12 @@
 | `supabase/migrations/0169_online_manager_moves_orders.sql` | 41 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0184_a_branch_reprints_only_its_own.sql` | 41 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0207_an_expense_can_be_voided.sql` | 41 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/seed/demo-auth-repair.sql` | 41 | ⬜ لسه |
+| `supabase/seed/demo-auth-repair.sql` | 41 | ✅ اتراجع كامل — إصلاح دخول حسابات الديمو بس (هويات ناقصة + تأكيد بريد)، ومحدد بـ`@biggest.test`، ومكتوب صريح إنه مش جزء من النظام الأساسي (0026 بتغطي أعمدة التوكن). مفيش عيوب. |
 | `supabase/tests/71_the_count_policies_point_at_the_right_row.test.sql` | 41 | ✅ اتراجع كامل — سياسات الجرد ومرتجع المورد بتشاور على الصف الصح (0239 كانت بتقارن عمودين في نفس الصف). مفيش عيوب. |
 | `docs/CHANGELOG-2.9.1.md` | 40 | ✅ اتراجع كامل — 2.9.1: بيع بدون إنترنت، جهاز فرع جديد أوفلاين، شاشة المخزون. مفيش عيوب. |
 | `supabase/migrations/0140_every_sellable_size_has_a_price.sql` | 40 | ✅ اتراجع كامل — تسعير الحجات اللي بلا سعر بثلاث قواعد حتمية + ضبط سعر الموديل — داتا فقط، idempotent|
 | `supabase/migrations/0168_transfer_own_side_is_the_accounts.sql` | 39 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/seed/testdata12-models-and-stock.sql` | 39 | ⬜ لسه |
+| `supabase/seed/testdata12-models-and-stock.sql` | 39 | ✅ اتراجع كامل — بيانات اختبار موسومة TESTDATA-12 (موديلات ومخزون لثلاث مواقع)، ومعرّفات ثابتة. مفيش عيوب. |
 | `supabase/migrations/0097_supplier_returns_grouped_by_their_document.sql` | 38 | ✅ اتراجع كامل — الـview `supplier_return_documents` بـ`security_invoker = true` (فالـRLS بيطبق). النسخة الحية (0222) زوّدت `receipt_document_no` و`supplier_name`، والـ`value_minor` لسه بيرجّع null لما مفيش تكلفة معروفة بدل صفر ✅ |
 | `supabase/migrations/0118_the_order_the_events_happened_in.sql` | 38 | ✅ اتراجع كامل — `ingest_outbox_batch` بيحفظ وقت الحدث نفسه فترتيب التطبيق بقى ترتيب الحقيقة + بيفتح المرفوض للتكرار|
 | `supabase/migrations/0143_self_attendance_only.sql` | 38 | ✅ اتراجع كامل — `record_attendance` بقت «كل واحد لنفسه» — 0145 بعدها بتضيف دور `branch` (الحيّة فيها `branch` وcoalesce)|
@@ -544,7 +544,7 @@
 | `supabase/migrations/0015_authenticated_rls_table_grants.sql` | 35 | ✅ اتراجع كامل — بيمنح `authenticated` صلاحية SELECT على كل جدول **عليه RLS مفعّل** بس (الشرط في حلقة `DO`)، وRLS هو الحد الفعلي للبيانات. وبيعطي INSERT/UPDATE على `customers` بس لأن شاشة العملاء بتكتب فيه، وسياسة `customers_company` هي اللي بتحصرها في الشركة. مفيش منح على جداول من غير RLS. |
 | `supabase/migrations/0058_product_image_order.sql` | 35 | ✅ اتراجع كامل — `set_model_image_order`: `has_permission('catalog.manage')` + ملكية الموديل للشركة + طول القائمة لازم يساوي عدد صور الموديل + كل صورة لازم تكون من نفس الموديل + ترتيب `sort_order = pos-1` في جملة واحدة + أثر تدقيق بالترتيب قبل وبعد. ملاحظة (تصلّب مش عيب): لو القائمة جت فيها نفس الـid مرتين، فحص الطول والانتماء بيعدّي، والنتيجة إن صورة تاخد ترتيب مكرر مع صورة تانية — الـUI مش بيبعت تكرار، بس الفاليديشن مكانه هنا. |
 | `supabase/migrations/0148_remove_qa_accounts.sql` | 35 | ✅ اتراجع كامل — مسح حسابات QA مع سجل audit وفتح الحاجز للترانزاكشن بس — سليمة |
-| `supabase/seed/testdata12-leaves-and-holidays.sql` | 35 | ⬜ لسه |
+| `supabase/seed/testdata12-leaves-and-holidays.sql` | 35 | ✅ اتراجع كامل — إجازات واعتراضات وأعياد موسومة TESTDATA-12. مفيش عيوب. |
 | `scripts/create-demo-users.mjs` | 34 | ✅ اتراجع كامل — بينشئ حسابات الديمو عبر Admin API بالمفتاح السري على جهاز المطوّر بس، وبيتحقق من المتغيرات قبل أي نداء. مفيش عيوب. |
 | `supabase/migrations/0020_biggest_unpublish_placeholder_policies.sql` | 34 | ✅ اتراجع كامل — بيمسح نص السياسات الافتراضي («تُحدّث الإدارة…») من الشحن والاستبدال والاسترجاع والدفع **بس** لو النص لسه هو الافتراضي (أي نص عدّله الأدمن بيتسيب زي ما هو)، وبيحوّل `published` لـfalse بس لما الأربعة كلهم فاضيين أو افتراضيين — يعني سياسة واحدة مكتوبة بتحافظ على النشر. التحديث محدود بالصف اللي فيه النص الافتراضي. |
 | `supabase/migrations/0054_branch_role_absorbs_cashier_and_accountant.sql` | 34 | ✅ اتراجع كامل — دور الفرع خد أربع صلاحيات (`finance.manage`, `audit.view`, `attendance.view_all`, `orders.verify_payment`) وسياسات المال بقت مقصوصة على الفرع لصاحب البروفايل. اتجاوزتها 0056 اللي رجّعت الحالة القديمة (الأدمن/المحاسب بس)، والاتنين اتقروا كسلسلة. |
@@ -612,7 +612,7 @@
 | `supabase/migrations/0060_branch_reads_other_branch_balances.sql` | 22 | ✅ اتراجع كامل — سياسة `company_isolation_stock` على `stock_movements` (SELECT بس): السوبر/الأدمن/المحاسب/مسؤول المخزون بيقروا الشركة كلها، والباقي مواقع فرعه، و`branch_manager`/`cashier` كمان أي موقع `kind='branch'` نشط جوّه نفس الشركة (عشان يطلبوا من فرع تاني)، والمخزن الرئيسي وموقع الأونلاين ممنوعين عليهم. اتأكدت إن `stock_balances` و`sales_unified` فيوهات بـ`security_invoker` فالـRLS بيطبّق عليها فعلاً — يعني مفيش تسريب من الفيو. |
 | `supabase/migrations/0065_reserve_respects_hold_policy.sql` | 22 | ✅ اتراجع كامل — `reserve_online_stock` بيقرأ `hold_mode`/`hold_minutes` من `inventory_policy` وبيدّي `infinity` في وضع `until_closed`، والمتاح = مجموع `stock_movements` − الحجوزات النشطة السارية − `safety_stock`، وبيرفض بـ`INSUFFICIENT_STOCK` لو أقل من المطلوب، وسقف 20 للكمية. ملاحظة (تصلّب مش عيب): مفيش قفل على الصفوف قبل الحساب، فحجزين متزامنين على نفس المتغير ممكن يعدّوا الاتنين لو المتاح على الحد — التنفيذ الحالي بيعتمد على التتابع. تتسجل لو الدالة اتلمست في ميجريشن جاية. |
 | `supabase/migrations/0249_the_bootstrap_has_no_main_branch.sql` | 22 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/rollbacks/0259_rollback.sql` | 22 | ⬜ لسه |
+| `supabase/rollbacks/0259_rollback.sql` | 22 | ✅ اتراجع كامل — بيرجّع سياسات الجرد والجرد-سطور لنطاق الشركة. مفيش عيوب. |
 | `apps/server-agent/scripts/apply-schema.mjs` | 21 | ✅ اتراجع كامل — بيطبّق السكيما على قاعدة بمعرّف من سطر الأوامر، وبيشغّل triggers النسخ بـ`--triggers`، وبيرجّع كود خروج ١ لو التطبيق فشل. ملاحظة توثيقية بس: تعليق جواه لسه بيقول «٤٦ ترحيل» والرقم الحالي ٢٧٩. |
 | `supabase/migrations/0042_transfers_branch_scope.sql` | 21 | ✅ اتراجع كامل — سياسة `company_isolation_transfers` بقت تقصّ الفرع على التحويلات اللي طالعة من مواقعه أو رايحة له (والأدوار الشركية بتشوف الكل)، وسياسة إدخال منفصلة، وسطور التحويل بتتبع التحويل عن طريق subquery على `transfers` (فالـRLS بتاعه هو اللي بيحدد). لاحقًا 0213 وسّعت ده بـ`my_stock_locations()` — اتأكدت إن ده توسيع مقصود (التحويل بقى ليه جهتين: طلب وإرسال) مش فقدان قاعدة. |
 | `supabase/migrations/0068_revoke_browser_execute_on_sync_and_stock.sql` | 21 | ✅ اتراجع كامل — سحب EXECUTE من المتصفح على `ingest_outbox_batch` و`reserve_online_stock` (service_role بس على السكيما المبنية ✅) وإبقاء `refuse_stock_transfer` للمسجّل، وسحب TRUNCATE/REFERENCES/TRIGGER من anon |
@@ -625,12 +625,12 @@
 | `supabase/migrations/0256_the_shift_guard_sees_every_branch.sql` | 19 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/tests/08_location_availability.test.sql` | 19 | ✅ اتراجع كامل — فرع واحد بموقعين وSKU واحد: متاحش ربط وحدات موقع بموقع تاني. مفيش عيوب. |
 | `supabase/migrations/0112_the_accountant_reads_the_shifts_and_the_audit_trail.sql` | 18 | ✅ اتراجع كامل — السياستين (`audit_logs_read` و`company_isolation_shifts`) لسه هما الوحيدين على الجدولين على الحية، ومفيش ميجريشن بعديهم غيّرهم؛ واتضاف عليهم `server_operator_denied` (مش متعارض). `current_app_role()` من غير `coalesce` هنا آمن: null = رفض، مش سماح |
-| `supabase/rollbacks/0257_rollback.sql` | 18 | ⬜ لسه |
-| `supabase/seed/testdata12-rollback.sql` | 18 | ⬜ لسه |
+| `supabase/rollbacks/0257_rollback.sql` | 18 | ✅ اتراجع كامل — بيرجّع سياسة سطور الجرد لشكلها القديم، ومكتوب إنه يتشغّل لوحده (begin/commit جواه). مفيش عيوب. |
+| `supabase/seed/testdata12-rollback.sql` | 18 | ✅ اتراجع كامل — مسح كل صفوف TESTDATA-12 بالترتيب الصح (سطور قبل آباء). مفيش عيوب. |
 | `scripts/settings-catalogue.mjs` | 17 | ✅ اتراجع كامل — بيولّد جدول `docs/SETTINGS-CATALOGUE.md` من `settings-consumers.json` (مصدر واحد)، وبيفشل لو الجدول مش موجود. مفيش عيوب. |
 | `supabase/migrations/0083_every_sale_leaves_an_audit_row.sql` | 17 | ✅ اتراجع كامل — trigger `audit_sale_insert` على `sales`. **انحدار موثّق ومعالج:** الـtrigger كان بيقرا `new.training` بعد ما 0149 شالت العمود — 0150 أعاد بناء الدالة من غيره. الجسم الحي نضيف والـtrigger واحد ✅ |
 | `supabase/migrations/0224_profiles_directory.sql` | 17 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/rollbacks/0260_rollback.sql` | 17 | ⬜ لسه |
+| `supabase/rollbacks/0260_rollback.sql` | 17 | ✅ اتراجع كامل — بيشيل باب إرجاع الشحنة، ومنبّه صريح إن الشحنات اللي في الطريق بترجع للوضع القديم (خارج دفتر المرسل ومش عند حد)، وإن اللي اترجع فعلًا بيحتفظ بحركته. مفيش عيوب. |
 | `supabase/migrations/0053_revoke_sessions_counts_real_sessions.sql` | 16 | ✅ اتراجع كامل — `revoke_user_sessions` بيمسح `auth.refresh_tokens` و`auth.sessions` ويرجّع الأكبر، وEXECUTE لـservice_role بس (مسحوب من public/anon/authenticated). اتجاوزتها 0050 اللي رجّعت نسخة أبسط (refresh_tokens بس) وبعدها 0053 اللي رجّعت العدّ الصح — آخر تعريف هو ده. |
 | `scripts/postgres-binaries.sha256` | — | ✅ اتراجع كامل — تثبيت checksum لملف بوستجرس ويندوز اللي السيرفر بيشيله (17.5) من مصدر PostgreSQL الرسمي. مفيش عيوب. |
 | `scripts/start-local-stack.ps1` | 15 | ✅ اتراجع كامل — بيوضّح ملفات البيئة المطلوبة لكل تطبيق قبل التشغيل. مفيش عيوب. |
@@ -645,12 +645,12 @@
 | `supabase/migrations/0200_roles_can_be_read_by_the_console.sql` | 13 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `apps/server-agent/assets/installer.nsh` | 12 | ✅ اتراجع كامل — المثبّت بيسجّل التشغيل التلقائي وبشيله عند الإزالة، والماكرو في ملف مشترك. مفيش عيوب. |
 | `supabase/migrations/0233_the_warehouse_buys_and_needs_the_cost.sql` | 12 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/reset-project.sql` | 12 | ⬜ لسه |
-| `supabase/rollbacks/0258_rollback.sql` | 12 | ⬜ لسه |
+| `supabase/reset-project.sql` | 12 | ✅ اتراجع كامل — ⚠️ مدمّر ومكتوب كده صريح: بيمسح `public` بالكامل لمشروع تجريبي بس، وبيعيد صلاحيات Supabase الافتراضية، وبيمسح مستخدمي الديمو. مفيش عيوب. |
+| `supabase/rollbacks/0258_rollback.sql` | 12 | ✅ اتراجع كامل — بيرجّع سياسة مرتجع المورد لسياسة الشركة القديمة. مفيش عيوب. |
 | `packages/domain/src/phone.ts` | 11 | ✅ اتراجع كامل — تطبيع أرقام عربي/فارسي و`00`/كود الدولة/الصفر الأول. **ملاحظة تنسيق:** بيرجّع `201012345678` من غير `+`، بينما `apps/api` و`apps/admin` بيرجّعوا `+20…` — الحزمة دي مش مستوردة من أي تطبيق فمفيش تعارض فعلي، لكن لو حد استخدمها لازم يوحّد الشكل. |
 | `supabase/migrations/0049_server_operator_hidden_from_others.sql` | 11 | ✅ اتراجع كامل — سياسة `server_operator_hidden` مقيّدة (restrictive) على `profiles`: صف `server_operator` يتشاف بس للسوبر/الأدمن أو لصاحبه — سدّت إن مدير فرع كان بيقدر يشوف صف المشغّل. مع `server_operator_denied` في 0047 الاتنين restrictive فبيتجمعوا بـAND مع سياسة القراءة العادية. |
 | `supabase/migrations/0046a_app_role_values.sql` | 10 | ✅ اتراجع كامل — `alter type public.app_role add value if not exists` لـ`server_operator` و`online_manager` (اتضافوا على السحابة بإيد، فإعادة بناء قاعدة من الميجريشنز كانت بتفشل). إضافي وidempotent. |
-| `supabase/config.toml` | 9 | ⬜ لسه |
+| `supabase/config.toml` | 9 | ✅ اتراجع كامل — إعداد Supabase CLI المحلي (منافذ 54321/54322/54323). مفيش عيوب. |
 | `supabase/migrations/0025_backup_runs_rls.sql` | 9 | ✅ اتراجع كامل — `backup_runs` بقى عليها RLS: قراءة للسوبر/الأدمن بس، والكتابة مسحوبة من authenticated وواقفة على service_role. الملف بيحمي مسارات الملفات وأخطاء النسخ من أي حساب عادي. |
 | `supabase/migrations/0186_a_fresh_build_drops_the_overloads_production_no_longer_has.sql` | 9 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0189_the_discount_function_answers_the_console_only.sql` | 9 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
@@ -667,7 +667,7 @@
 | `supabase/migrations/0172_warehouse_can_see_online_orders.sql` | 6 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0173_social_verifies_payment.sql` | 6 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `packages/domain/src/inventory.ts` | 4 | ✅ اتراجع كامل — المتاح = الموجود − المحجوز − مخزون الأمان (بأرضية صفر)، وتجميع دفتر الحركات، وحصة البيع أوفلاين. مفيش عيوب. |
-| `supabase/seed/testdata12-leaves-rollback.sql` | 4 | ⬜ لسه |
+| `supabase/seed/testdata12-leaves-rollback.sql` | 4 | ✅ اتراجع كامل — مسح صفوف الإجازات/الاعتراضات/الأعياد الموسومة. مفيش عيوب. |
 | `packages/domain/src/domain.test.ts` | 3 | ✅ اتراجع كامل — اختبار vitest لتطبيع رقم مصري، بناء/تحليل SKU، والمتاح. مفيش عيوب. |
 | `packages/domain/src/money.ts` | 3 | ✅ اتراجع كامل — تحويل للقروش بـ`Number.EPSILON` (يتفادى 0.1*3)، وتنسيق جنيه. مفيش عيوب. |
 | `packages/domain/src/permissions.ts` | 3 | ✅ اتراجع كامل — منح لمرة واحدة: `canUseGrant` بيتحقق من الحالة والاستخدامات والانتهاء، و`consumeGrant` بيرمي لو المنح مش صالح. مفيش عيوب. |
