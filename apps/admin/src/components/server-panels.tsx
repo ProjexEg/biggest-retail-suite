@@ -1511,7 +1511,13 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
         {c.lines.map((l, i) => (
           <div key={i} className="form-row-3">
             <label className="form-field"><span>الصنف</span>
-              <VariantPicker value={l.variant} onChange={async (id) => { const lines = [...c.lines]; lines[i] = { ...l, variant: id, expected: await onHand(c.branch, id) }; setC({ ...c, lines }); }} /></label>
+              {/* The expected balance is read from the database, so the answer lands a moment after the pick. Writing the
+                  form back from the snapshot taken before that await erased whatever was typed in between - the counted
+                  quantity of this row, or a pick in another row. The update merges into the form as it is by then. */}
+              <VariantPicker value={l.variant} onChange={async (id) => {
+                const hand = await onHand(c.branch, id);
+                setC((cur) => ({ ...cur, lines: cur.lines.map((row, j) => (j === i ? { ...row, variant: id, expected: hand } : row)) }));
+              }} /></label>
             <label className="form-field"><span>المتوقع في النظام</span><input readOnly value={l.expected ?? ''} placeholder="—" /></label>
             <label className="form-field"><span>الكمية المعدودة</span><input type="number" min={0} value={l.counted} onChange={(e) => { const lines = [...c.lines]; lines[i] = { ...l, counted: e.target.value }; setC({ ...c, lines }); }} /></label>
             <button className="secondary-action" onClick={() => setC({ ...c, lines: c.lines.filter((_, j) => j !== i) })}>حذف</button>

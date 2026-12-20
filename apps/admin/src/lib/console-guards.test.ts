@@ -51,6 +51,14 @@ test('closing the branch day asks for the counted cash instead of sending a zero
   assert.match(file, /closeDay\(Math\.round\(amount \* 100\)\)/);
 });
 
+test('the count row merges into the latest form after reading the balance', () => {
+  // onHand is a round trip. Writing the form back from the snapshot taken before it erased anything typed in the
+  // meantime, which is the same mistake the returns tab had and fixed with a ref.
+  const file = source('server-panels.tsx');
+  assert.doesNotMatch(file, /lines\[i\] = \{ \.\.\.l, variant: id, expected: await onHand/);
+  assert.match(file, /setC\(\(cur\) => \(\{ \.\.\.cur, lines: cur\.lines\.map/);
+});
+
 test('a requested transfer is read back by the id the function returned', () => {
   // The request used to be confirmed by reading the newest transfer to the location, which an older row satisfies:
   // a write that never landed closed the dialog over a request the other branch would never see.
