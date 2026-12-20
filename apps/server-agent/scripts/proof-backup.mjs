@@ -11,6 +11,10 @@
  *   node scripts/proof-backup.mjs
  *
  * The target database must exist and must be empty of these tables; nothing here writes to the source.
+ *
+ * The default tables are the catalogue, the sales, their lines and the backup history - `models`, not `products`: the
+ * catalogue table in this schema has always been `models`, and a default that named a table nobody has made the script
+ * fail on its first count instead of proving anything. `test/proof-tables.test.ts` keeps the defaults real.
  */
 import { execFileSync } from 'node:child_process';
 
@@ -18,7 +22,7 @@ const source = process.env.PROOF_SOURCE_URL;
 const target = process.env.PROOF_TARGET_URL;
 const serverUrl = (process.env.SERVER_URL || 'http://127.0.0.1:4399').replace(/\/$/, '');
 const token = process.env.SERVER_TOKEN;
-const TABLES = (process.env.PROOF_TABLES || 'products,sales,sale_lines,backup_runs').split(',').map((t) => t.trim()).filter(Boolean);
+const TABLES = (process.env.PROOF_TABLES || 'models,sales,sale_lines,backup_runs').split(',').map((t) => t.trim()).filter(Boolean);
 
 if (!source || !target || !token) {
   console.error('PROOF_SOURCE_URL, PROOF_TARGET_URL and SERVER_TOKEN are required.');
