@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 692 سطر في السجل — اتراجع كامل: 399 · جزئي: 3 · خارج المراجعة سطر بسطر: 5 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 285.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 692 سطر في السجل — اتراجع كامل: 402 · جزئي: 3 · خارج المراجعة سطر بسطر: 5 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، package-lock، ومسار `order-status` اللي اتشال من المتجر) · فاضل: 282.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -690,14 +690,14 @@
 | `apps/store/src/components/catalog-view.tsx` | 148 | ⬜ لسه |
 | `apps/api/src/provider-usage.ts` | 125 | ⬜ لسه |
 | `apps/api/src/insights.test.ts` | 102 | ⬜ لسه |
-| `apps/store/src/components/pages/checkout-page.tsx` | 102 | ⬜ لسه |
+| `apps/store/src/components/pages/checkout-page.tsx` | 102 | ✅ اتراجع كامل — أخطر شاشة في المتجر وهي سليمة: مفتاح idempotency لكل محاولة (إعادة الإرسال ماتعملش أوردر تاني)، الطلب مايتكتبش بسعر العميل ماشافهوش (409 PRICE_CHANGED بيعرض الفروق والإجمالي الجديد وبعد موافقة صريحة بيتعاد الإرسال بالأسعار المقبولة)، تحقق من الموبايل المصري، ومنع الطلب لو مقاس خلص، ورسائل أخطاء من `customerOrderError`. مفيش عيوب. |
 | `apps/store/src/app/api/order-status/route.ts` | 97 | ⛔ مش موجود في الشجرة — المسار ده اتشال، وتتبع الطلب بقى على `POST /v1/store/order-status` في `apps/api/src/index.ts` (بيتنده من `account/account-client.tsx`). مش محتاج مراجعة هنا. |
 | `apps/store/src/components/pages/product-islands.tsx` | 96 | ⬜ لسه |
-| `apps/store/src/components/store-provider.tsx` | 96 | ⬜ لسه |
+| `apps/store/src/components/store-provider.tsx` | 96 | ✅ اتراجع كامل — الحقيبة والمفضلة في localStorage مع نسخة كوكي للرسم الأول، كل قراءة/كتابة ملفوفة بـtry/finally عشان تخزين مقفول مايعلّقش التطبيق، وحدود الكمية بتتقارن بالمخزون وبتقول المتاح بدل ما الزرار يبان بايظ. مفيش عيوب. |
 | `apps/store/src/app/layout.tsx` | 17 | ⬜ لسه |
 | `apps/store/src/app/products/[slug]/page.tsx` | 82 | ⬜ لسه |
 | `apps/store/src/lib/store-api.ts` | 79 | ✅ اتراجع كامل — كل قراءات المتجر من API واحد بمهلة ١٠ ثواني وكاش ١٥ ثانية بوسم `storefront`، القوائم بتطلب صفحتها مش الكتالوج كله، والمنتج الواحد بيتقرأ بالـslug، والعملة بتتحدد قبل أي تنسيق سعر. مفيش عيوب. |
-| `apps/store/src/lib/use-catalog.ts` | 70 | ⬜ لسه |
+| `apps/store/src/lib/use-catalog.ts` | 70 | ✅ اتراجع كامل — الفلاتر بتروح للـAPI (البحث في الكتالوج كله مش الصفحة اللي في المتصفح)، مهلة ١٢ ثانية بـAbortController عشان مايتعولقش على متصفح قديم، وفشل التحديث بيتقال صريح بدل شبكة فاضية وعدد قطع. مفيش عيوب. |
 | `apps/api/src/rate-limit-memory.test.ts` | 64 | ⬜ لسه |
 | `apps/api/src/product-import.test.ts` | 61 | ⬜ لسه |
 | `apps/store/src/app/size-guide/page.tsx` | 55 | ⬜ لسه |
