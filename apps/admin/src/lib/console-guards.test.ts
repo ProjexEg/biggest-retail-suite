@@ -177,3 +177,23 @@ test('the sales list reads the cashier the receipt prints', () => {
 test('the invoice keeps the tax out of the discount', () => {
   assert.match(lib('invoice-document.ts'), /const net = Math\.max\(0, Number\(inv\.totalMinor \|\| 0\) - tax\)/);
 });
+
+test('the console prints the shop\'s own brand name, read from the storefront setting', () => {
+  // A name typed once in the storefront settings has to reach the console too: the sidebar and the sign-in card used
+  // to say BIGGEST because that word was in the code, so a shop that renamed itself kept a console wearing the old
+  // name. The fallback stays for a database that refuses the read.
+  const file = source('dashboard.tsx');
+  assert.match(file, /from\('storefront_settings'\)\.select\('value'\)\.eq\('setting_key','brand'\)/);
+  assert.match(file, /<b>\{brandName\}<\/b>/);
+  assert.match(file, /const \[brandName,setBrandName\]=useState\('BIGGEST'\)/);
+  assert.doesNotMatch(file, /admin-brand[^\n]*<b>BIGGEST<\/b>/);
+});
+
+test('the permission row draws no switch until a custom set exists', () => {
+  // The cell used to print a disabled «فعّل» button for every permission: it looked like the way to grant one and
+  // could never fire. The action that opens a custom set is above the table; until then the cell only says where the
+  // value comes from.
+  const file = source('dashboard-panels.tsx');
+  assert.match(file, /\{customRole\s*\n\s*\? <button type="button" className="secondary-action" disabled=\{busy\}/);
+  assert.doesNotMatch(file, /disabled=\{busy \|\| !customRole\}/);
+});

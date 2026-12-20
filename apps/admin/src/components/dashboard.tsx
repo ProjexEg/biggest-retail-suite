@@ -264,6 +264,18 @@ export default function Dashboard(){
   // worker says the session is gone and the refresh did not bring it back, the console says so and keeps what was typed.
   const [sessionLost,setSessionLost]=useState(false);
   useEffect(()=>{const onLost=()=>setSessionLost(true);window.addEventListener(SESSION_EXPIRED_EVENT,onLost);return()=>window.removeEventListener(SESSION_EXPIRED_EVENT,onLost);},[]);
+  // The console wears the shop's own name instead of a word baked into the code: the office changes the brand once in
+  // the storefront settings and the shop and the console say the same thing. A database that refuses the read leaves
+  // the fallback in place - a console that cannot name itself is worse than one that says BIGGEST.
+  const [brandName,setBrandName]=useState('BIGGEST');
+  // Read once the session is up, not merely when the client exists: before sign-in the row is behind the policy that
+  // scopes settings to the company, so the read answers nothing and the console would keep the fallback for ever.
+  const brandUserId=profile?.id||'';
+  useEffect(()=>{if(!db||!brandUserId)return;let live=true;
+    db.from('storefront_settings').select('value').eq('setting_key','brand').maybeSingle()
+      .then(({data}:any)=>{const name=String(data?.value?.name||'').trim();if(live&&name)setBrandName(name);})
+      .catch(()=>undefined);
+    return()=>{live=false};},[db,brandUserId]);
   // An address that names no screen used to leave the previous screen standing under the new address, so a person
   // following an old link read a full page that the URL did not name. That case gets its own page now.
   const [unknownRoute,setUnknownRoute]=useState<string>('');
@@ -612,7 +624,7 @@ export default function Dashboard(){
   // The sign-in stage is the page's main content, not a div among others: it is the one thing a screen reader should be
   // able to jump to, and the only failing accessibility audit on the console was that it was not a landmark.
   const loginCard=(checking:boolean)=><main className="auth-stage">
-    <div className="auth-card auth-card-wide auth-pre auth-in"><img src="/brand/logo-black-2.webp" alt="BIGGEST"/><span className="eyebrow">BIGGEST · RETAIL OPERATIONS</span><h1>تسجيل الدخول</h1><p>ادخل إلى مساحة إدارة الشركة والفروع.</p><form onSubmit={signIn} className="auth-form" noValidate><label>البريد الإلكتروني<input name="email" required type="email" defaultValue={login.email} placeholder="name@company.com" autoComplete="username"/></label><label>كلمة المرور<input name="password" required type="password" defaultValue={login.password} placeholder="••••••••••" autoComplete="current-password"/></label>{loginError&&<div className="inline-error" role="alert">{loginError}</div>}<button className="primary-action" disabled={loginBusy||checking}>{loginBusy||checking?'جارٍ التحقق…':'دخول آمن'} <ArrowLeft size={16}/></button></form><small>لا يوجد تسجيل ذاتي أو رسائل تفعيل. يتم إنشاء أول سوبر أدمن يدويًا، والحسابات التالية من لوحة الإدارة.</small></div>
+    <div className="auth-card auth-card-wide auth-pre auth-in"><img src="/brand/logo-black-2.webp" alt={brandName}/><span className="eyebrow">{brandName} · RETAIL OPERATIONS</span><h1>تسجيل الدخول</h1><p>ادخل إلى مساحة إدارة الشركة والفروع.</p><form onSubmit={signIn} className="auth-form" noValidate><label>البريد الإلكتروني<input name="email" required type="email" defaultValue={login.email} placeholder="name@company.com" autoComplete="username"/></label><label>كلمة المرور<input name="password" required type="password" defaultValue={login.password} placeholder="••••••••••" autoComplete="current-password"/></label>{loginError&&<div className="inline-error" role="alert">{loginError}</div>}<button className="primary-action" disabled={loginBusy||checking}>{loginBusy||checking?'جارٍ التحقق…':'دخول آمن'} <ArrowLeft size={16}/></button></form><small>لا يوجد تسجيل ذاتي أو رسائل تفعيل. يتم إنشاء أول سوبر أدمن يدويًا، والحسابات التالية من لوحة الإدارة.</small></div>
     <div className="auth-checking"><div className="auth-spinner"/>جارٍ التحقق من الجلسة…</div>
   </main>;
   if(!authReady)return loginCard(true);
@@ -626,7 +638,7 @@ export default function Dashboard(){
   const roleLabel=({super_admin:'سوبر أدمن',admin:'مدير نظام',branch:'فرع',stock_keeper:'مسؤول مخزون',accountant:'محاسب',cashier:'كاشير',online_manager:'مسؤول أونلاين',server_operator:'مسؤول السيرفر المحلي'} as Record<string,string>)[profile.role]||'موظف';
   const showRole=roleLabel.trim()!==String(profile.full_name||'').trim();
   return <DbContext.Provider value={{db,companyId:profile.company_id}}><BusyContext.Provider value={busy}><div className="admin-shell" dir="rtl">
-    <aside className={`admin-sidebar ${mobileOpen?'expanded':''}`}><div className="admin-brand"><img src="/brand/brand-mark.png" alt="BIGGEST"/><div><b>BIGGEST</b><small>RETAIL CONTROL CENTER</small></div><button className="sidebar-close" type="button" aria-label="إغلاق القائمة الجانبية" onClick={()=>setMobileOpen(false)}><X size={17}/></button></div>
+    <aside className={`admin-sidebar ${mobileOpen?'expanded':''}`}><div className="admin-brand"><img src="/brand/brand-mark.png" alt={brandName}/><div><b>{brandName}</b><small>RETAIL CONTROL CENTER</small></div><button className="sidebar-close" type="button" aria-label="إغلاق القائمة الجانبية" onClick={()=>setMobileOpen(false)}><X size={17}/></button></div>
       <div className="sidebar-company"><span>مساحة العمل</span><b>{profile.full_name}</b>{showRole&&<small>{roleLabel}</small>}</div>
       <nav className="admin-nav">{groups.map(group=><section key={group}><small className="nav-group-title">{group}</small>{allowed.filter(item=>item.group===group).map(item=><div key={item.key}><button className={`admin-nav-item ${currentModule===item.key?'active':''}`} aria-current={currentModule===item.key?'page':undefined} onClick={()=>go(item.key)} onMouseEnter={warmPanels} onPointerDown={warmPanels} onFocus={warmPanels}><item.icon size={17}/><span>{item.label}</span>{currentModule===item.key&&<i aria-hidden="true"/>}</button>{(item.children||[]).length>0&&<div className="admin-nav-tabs">{(item.children||[]).map(child=><button key={child.key} className={`admin-nav-tab ${currentModule===child.key?'active':''}`} aria-current={currentModule===child.key?'page':undefined} onClick={()=>go(child.key)}>{child.label}</button>)}</div>}</div>)}</section>)}</nav>
       <div className="sidebar-bottom"><div className="local-status" role="button" tabIndex={0} title="افتح إعدادات النظام المتقدمة" style={{cursor:'pointer'}} onClick={()=>go('system_admin' as ModuleKey)} onKeyDown={(e)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go('system_admin' as ModuleKey);}}}><span className="status-dot"/><div><b>اتصال قاعدة البيانات</b><small>جلسة مصادقة نشطة</small><small title="نسخة البناء الحالية">إصدار {process.env.NEXT_PUBLIC_BUILD_ID || '—'}</small></div></div><button className="signout-button" onClick={signOut}><LogOut size={16}/> تسجيل الخروج</button></div>

@@ -302,7 +302,12 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
             <td><div className="permission-meaning"><b>{permissionLabel(permission)}</b><span>{info.meaning}</span>{info.sensitive&&<span className="permission-sensitive">حساسة: {info.sensitive}</span>}</div></td>
             <td><span className={`state ${entry.allowed ? 'green' : 'grey'}`}>{entry.allowed ? 'مفعّل' : 'موقوف'}</span></td>
             <td>{entry.source === 'custom' ? 'مجموعة مخصصة' : 'دور الحساب'}</td>
-            <td><button type="button" className="secondary-action" disabled={busy || !customRole} onClick={() => toggle(permission)}>{entry.allowed ? 'أوقف' : 'فعّل'}</button></td>
+            {/* A button that is drawn but can never fire is a promise the screen does not keep: before a custom set
+                exists these said «فعّل» and did nothing at all. The action that opens one is above the table, so the
+                cell says where the value comes from until there is something here to switch. */}
+            <td>{customRole
+              ? <button type="button" className="secondary-action" disabled={busy} onClick={() => toggle(permission)}>{entry.allowed ? 'أوقف' : 'فعّل'}</button>
+              : <span className="form-hint" style={{margin:0}}>من الدور</span>}</td>
           </tr>;
         })}</Fragment>)}
       </tbody></table></div>}
