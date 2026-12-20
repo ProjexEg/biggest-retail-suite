@@ -32,6 +32,20 @@ test('a branch code already used inside the company is named as such', () => {
 });
 
 test('an unrecognised failure still asks for a retry', () => {
-  assert.match(friendlyDbError('SOMETHING_NEW'), /أعد المحاولة/);
+  assert.match(friendlyDbError('could not serialize access due to concurrent update'), /أعد المحاولة/);
   assert.match(friendlyDbError(''), /جرب تاني/);
+});
+
+test('the codes the returns and orders screens actually raise are translated', () => {
+  assert.match(friendlyDbError('RETURN_EXCEEDS_SOLD'), /أكبر من اللي اتباع/);
+  assert.match(friendlyDbError('OUTSIDE_BRANCH_HOURS'), /مواعيد عمل الفرع/);
+  assert.match(friendlyDbError('SHIFT_STILL_OPEN'), /اقفلها/);
+  assert.match(friendlyDbError('POSTED_SALE_IS_IMMUTABLE'), /سجّل مرتجع/);
+  assert.match(friendlyDbError('GRANT_REQUIRED'), /تصريح/);
+});
+
+test('a refusal the map does not know yet shows its code instead of hiding it', () => {
+  const message = friendlyDbError('SOME_FUTURE_CODE');
+  assert.match(message, /SOME_FUTURE_CODE/);
+  assert.match(message, /مدير النظام/);
 });
