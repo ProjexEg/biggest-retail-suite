@@ -49,3 +49,8 @@ test('a refusal the map does not know yet shows its code instead of hiding it', 
   assert.match(message, /SOME_FUTURE_CODE/);
   assert.match(message, /مدير النظام/);
 });
+
+test('the payment guards the order screen raises are translated', () => {
+  assert.match(friendlyDbError('PAYMENT_EVIDENCE_REQUIRED'), /إثبات الدفع/);
+  assert.match(friendlyDbError('INVALID_PAYMENT_TRANSITION'), /حالة الدفع/);
+});

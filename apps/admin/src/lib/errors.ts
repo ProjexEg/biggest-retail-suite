@@ -134,6 +134,12 @@ export function friendlyDbError(message: unknown): string {
     INVALID_UNIT_COST: 'تكلفة الوحدة مش صح.',
     // Orders.
     INVALID_ORDER_TRANSITION: 'حالة الطلب مش بتسمح بالخطوة دي.',
+    INVALID_PAYMENT_TRANSITION: 'حالة الدفع مش بتسمح بالخطوة دي — راجع حالة الطلب.',
+    PAYMENT_STATUS_VIA_VERIFICATION_ONLY: 'حالة الدفع بتتغيّر من شاشة التحقق بس.',
+    PAYMENT_TOTAL_MISMATCH: 'المبلغ المدفوع مش مطابق لإجمالي الطلب.',
+    ORDER_CANCELLED: 'الطلب ملغي.',
+    ORDER_NOT_RESERVABLE: 'الطلب مش قابل للحجز في حالته دي.',
+    ORDER_RESERVATION_EXPIRED: 'حجز الطلب انتهى — لازم يتجدد الأول.',
     ORDER_NOT_FOUND: 'الطلب مش موجود.',
     PAYMENT_EVIDENCE_REQUIRED: 'محتاج إثبات الدفع الأول.',
     REFUND_REQUIRED: 'لازم استرداد المبلغ قبل الإلغاء.',

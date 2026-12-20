@@ -5,7 +5,7 @@
 
 الطريقة: كل ملف بيتقري كامل، والملاحظات بتتكتب هنا بالدليل (اسم الدالة/السطر + السلوك). أي عيب بيتصلح على `release-dec18` في كوميت منفصل، والكوميت بيترجع هنا.
 
-**الإجمالي: 673 سطر في السجل — اتراجع كامل: 302 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 364.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
+**الإجمالي: 673 سطر في السجل — اتراجع كامل: 305 · جزئي: 3 · خارج المراجعة سطر بسطر: 4 (مكتبتا QR وJsBarcode، ملف SQLite ثنائي، وpackage-lock) · فاضل: 361.** (عدد الملفات في الشجرة بقى بيتقاس بـ`git ls-files` مش باليد، بعد ما 0270 و0271 والرول‑باك والتيست اتضافوا.)
 
 > **برنامج الفرع خلص بالكامل** (٦٣ ملف: ٥٨ اتراجعوا كامل، ٣ جزئي، ٢ خارج المراجعة) — ما عدا الـ٣ الجزئية اللي باقي فيها قراءة شاشات (`office.js`, `index.html`) واللي هتتقفل في دورة مخصصة.
 
@@ -322,7 +322,7 @@
 | `supabase/migrations/0162_replica_retention.sql` | 197 | ✅ اتراجع كامل — استبقاء سجل النسخة المتماثلة: الجدول بيتقلّم **تحت** أقدم موضع أكّدته فرع لسه حيّ. الأرضية = الأقل بين (أقدم صف جوّه نافذة السماح ٧ أيام) و(أقدم watermark لعميل متصل خلال ١٤ يوم)، فالhistory الحديث بيفضل حتى لو الكل متزامن. الفرع الساكت أكتر من ١٤ يوم بيتعلّم `requires_resnapshot` ومش بيمنع التقليم. فيه سقف حجم (٢ مليون صف) بيرفع الأرضية ويعلّم اللي تحتها. الحذف بدفعات ١٠ آلاف عشان ما يمسكش قفل طويل، والموضع اللي اتقلّم بيتسجل في `replica_retention.pruned_below_txid` بشكل رتيب (greatest). الجدولين والـ٤ دوال: RLS + سحب الصلاحيات من public/anon/authenticated/service_role (السيرفر بيدخل باتصال Postgres مباشر). pg_cron بيتسجل كل نص ساعة لو موجود، ومحاط بـexception فما بيفشّلش الميجريشن لو مش متاح. **اتأكدت إن 0246 اللي جاي بعدها بيسحب تنفيذ `replica_*` من authenticated كمان** فمفيش ارتداد للصلاحيات |
 | `supabase/tests/50_transfer_sides.test.sql` | 197 | ⬜ لسه |
 | `supabase/migrations/0038_document_numbering.sql` | 194 | ✅ اتراجع كامل — `document_counters` (RLS + مسحوب من authenticated) و`next_document_no` (upsert بيقفل الصف فالترقيم آمن تحت التزامن، وبيلف على المستندات القديمة اليدوية عشان ما يتكررش رقم، وبيعرف INTAKE/TRANSFER/ADJUSTMENT/RETURN بس)، و`post_stock_intake` (سقف 500 سطر و100000 كمية، تحقق الموقع والمتغيرات، وحركة `intake`)، و`create_stock_transfer` (نسخة 0038 اللي ضاعت منها قاعدة الفرع — رجّعتها 0043)، و`post_stock_adjustment` (قفل advisory، وممنوع ينزل تحت المحجوز `ADJUSTMENT_BELOW_RESERVED_STOCK`، وسبب إلزامي)، و`post_sale_return` (النسخة الأولى: سعر الوحدة من أول سطر بيع للمتغير، و`RETURN_QUANTITY_EXCEEDED` على مجموع المرتجعات). النسخ اللاحقة (0271 للمرتجع) هي الحية. |
-| `supabase/migrations/0017_biggest_mens_big_tall_storefront.sql` | 193 | ⬜ لسه |
+| `supabase/migrations/0017_biggest_mens_big_tall_storefront.sql` | 193 | ✅ اتراجع كامل — أعمدة واجهة المتجر على `models` (audience/fit_segment/published/featured/compare_at/slug/seo) مع قيود (audience=men، fit=big_tall، compare_at ≥ السعر)، وتريجر بيولّد الـslug الفريد لكل شركة، وجداول `storefront_settings` و`storefront_edit_grants` بـRLS وسياسات قراءة/كتابة مربوطة بـ`can_edit_storefront_setting` (سوبر أدمن أو جرانت مؤقتة ≤24 ساعة)، وتريجر بيثبت كل تعديل في `audit_logs` وبيزوّد الإصدار، وبيانات افتراضية لكل شركة (8 مجموعات) على `on conflict do nothing`. النسخة اللاحقة (0023) وسّعت الصلاحية لتشمل admin عنده `storefront.manage`، وده اللي شغال دلوقتي. |
 | `supabase/migrations/0227_a_double_submit_answers_with_the_order_it_made.sql` | 191 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0094_the_dispatcher_accepts_the_stock_events.sql` | 190 | ✅ اتراجع كامل — الـdispatcher مع تلات فروع المخزون. اتقارن توكن بتوكن مع 0114 (اللي بنى عليه): التلات فروع موجودين، والتغيير الوحيد في 0114 هو `CASHBOX_NOT_CONFIGURED` بدل التخطي الصامت. النسخة الحية = 0228 + تعديل 0268 بـ`replace` ✅ |
 | `supabase/tests/40_orders_notifications_attendance.test.sql` | 189 | ⬜ لسه |
@@ -523,7 +523,7 @@
 | `supabase/migrations/0075_shift_records_expected_cash.sql` | 36 | ✅ اتراجع كامل — `close_cash_shift` بقى يخزّن `expected_cash_minor`. هنا كمان الفلتر على الجهاز (`s.device_id=sh.device_id`) — نفس عيب 0084 اللي **اتصلح في 0271** (الفرع كله) |
 | `supabase/migrations/0139_a_cashbox_reaches_the_branch.sql` | 36 | ✅ اتراجع كامل — `write_change_log` بيبلّغ الخزائن كمان + trigger على `cashboxes` (آخر تعريف للدالة؛ 0246 بتعمل revoke بس)|
 | `supabase/migrations/0205_a_draft_transfer_can_be_deleted.sql` | 36 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/migrations/0015_authenticated_rls_table_grants.sql` | 35 | ⬜ لسه |
+| `supabase/migrations/0015_authenticated_rls_table_grants.sql` | 35 | ✅ اتراجع كامل — بيمنح `authenticated` صلاحية SELECT على كل جدول **عليه RLS مفعّل** بس (الشرط في حلقة `DO`)، وRLS هو الحد الفعلي للبيانات. وبيعطي INSERT/UPDATE على `customers` بس لأن شاشة العملاء بتكتب فيه، وسياسة `customers_company` هي اللي بتحصرها في الشركة. مفيش منح على جداول من غير RLS. |
 | `supabase/migrations/0058_product_image_order.sql` | 35 | ✅ اتراجع كامل — `set_model_image_order`: `has_permission('catalog.manage')` + ملكية الموديل للشركة + طول القائمة لازم يساوي عدد صور الموديل + كل صورة لازم تكون من نفس الموديل + ترتيب `sort_order = pos-1` في جملة واحدة + أثر تدقيق بالترتيب قبل وبعد. ملاحظة (تصلّب مش عيب): لو القائمة جت فيها نفس الـid مرتين، فحص الطول والانتماء بيعدّي، والنتيجة إن صورة تاخد ترتيب مكرر مع صورة تانية — الـUI مش بيبعت تكرار، بس الفاليديشن مكانه هنا. |
 | `supabase/migrations/0148_remove_qa_accounts.sql` | 35 | ✅ اتراجع كامل — مسح حسابات QA مع سجل audit وفتح الحاجز للترانزاكشن بس — سليمة |
 | `supabase/seed/testdata12-leaves-and-holidays.sql` | 35 | ⬜ لسه |
@@ -636,7 +636,7 @@
 | `supabase/migrations/0025_backup_runs_rls.sql` | 9 | ✅ اتراجع كامل — `backup_runs` بقى عليها RLS: قراءة للسوبر/الأدمن بس، والكتابة مسحوبة من authenticated وواقفة على service_role. الملف بيحمي مسارات الملفات وأخطاء النسخ من أي حساب عادي. |
 | `supabase/migrations/0186_a_fresh_build_drops_the_overloads_production_no_longer_has.sql` | 9 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `supabase/migrations/0189_the_discount_function_answers_the_console_only.sql` | 9 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
-| `supabase/migrations/0016_manual_super_admin_provisioning.sql` | 8 | ⬜ لسه |
+| `supabase/migrations/0016_manual_super_admin_provisioning.sql` | 8 | ✅ اتراجع كامل — بيلغي صلاحية تنفيذ `can_bootstrap_first_admin` و`bootstrap_first_admin` عن public وanon وauthenticated، فأول سوبر أدمن بيتعمل يدويًا من الاستضافة، ومفيش مسار تسجيل عام. صح ومتوافق مع رسالة شاشة الدخول. |
 | `supabase/migrations/0234_dropping_two_tables_nothing_reads.sql` | 8 | ✅ اتراجع كامل — التفاصيل والملاحظات في قسم «الملاحظات المسجّلة» تحت (اتسجل في الجلسة السابقة؛ الصف كان مسجّل كـ«لسه» بالغلط) |
 | `docs/DESIGN-SYSTEM.md` | 7 | ⬜ لسه |
 | `docs/PRODUCT-MODULES.md` | 7 | ⬜ لسه |
