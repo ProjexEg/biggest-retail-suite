@@ -33,6 +33,15 @@ test('the branch day is closed by its own shift id', () => {
   assert.match(source('attendance-ops-panel.tsx'), /close_cash_shift', \{ p_shift: day\.id, p_actual_cash_minor/);
 });
 
+test('closing the branch day asks for the counted cash instead of sending a zero', () => {
+  // A zero here is not an empty field: close_cash_shift reads it as "the drawer holds nothing" and records the whole
+  // day's cash as a shortfall. The count has to come from the person closing the day.
+  const file = source('attendance-ops-panel.tsx');
+  assert.doesNotMatch(file, /p_actual_cash_minor:\s*0\b/);
+  assert.match(file, /<PromptModal[\s\S]{0,600}النقدية المعدودة/);
+  assert.match(file, /closeDay\(Math\.round\(amount \* 100\)\)/);
+});
+
 test('both report exports go through the formula-safe cell', () => {
   for (const file of ['product-sales-panel.tsx', 'reports-panel.tsx']) {
     const text = source(file);

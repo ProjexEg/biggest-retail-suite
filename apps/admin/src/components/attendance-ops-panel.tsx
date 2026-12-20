@@ -1,6 +1,7 @@
 'use client';
 
 import { attendanceScope, scopeAttendancePeople, scopedAttendanceFilters } from '@/lib/attendance-scope';
+import PromptModal from './prompt-modal';
 import { withoutOnlineBranch } from '@/lib/branches';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Plus, Trash2, X } from 'lucide-react';
@@ -86,6 +87,8 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
   // The day itself. A branch has one shift with a start and an end the admin sets, and a return cannot be rung until
   // that day is open — so the control lives here, beside the punch, now that the shifts page is the office's alone.
   const [day, setDay] = useState<{ id: string; opened_at: string } | null>(null);
+  const [counting, setCounting] = useState(false);
+  const [countError, setCountError] = useState('');
   useEffect(() => {
     if (!profile.branch_id) return;
     (async () => {
@@ -107,12 +110,14 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
     });
     setBusy(false);
   };
-  const closeDay = async () => {
+  // Closing the day is a cash count, not a switch: close_cash_shift records the counted amount and works out the
+  // variance against the day's takings. This screen used to send a hard-coded zero, so every day a branch closed from
+  // here reported a shortfall equal to the whole day's cash (a 4,040 EGP day read as -4,040). The amount is asked for,
+  // and the dialog says what the number is used for.
+  const closeDay = async (actualMinor: number) => {
     if (!day) return;
     setBusy(true);
-    // close_cash_shift closes one shift: it takes the shift's id and the counted cash, and works out the variance
-    // itself. The call used to send a device id and no shift, so the database had no function by that signature.
-    await call('تم إغلاق يوم الفرع.', () => db.rpc('close_cash_shift', { p_shift: day.id, p_actual_cash_minor: 0 }), undefined, async () => {
+    await call('تم إغلاق يوم الفرع.', () => db.rpc('close_cash_shift', { p_shift: day.id, p_actual_cash_minor: actualMinor }), undefined, async () => {
       // A closed day is a shift row with a closing time: read it, because a return rung after this needs it closed.
       const { row, error } = await readBack(db, 'cash_shifts', { id: day.id }, 'id,closed_at');
       if (error) return UNCONFIRMED;
@@ -123,6 +128,22 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
     setBusy(false);
   };
   return <div className="att-ops-top">
+    {counting && <PromptModal
+      title="إغلاق يوم الفرع"
+      label="النقدية المعدودة في الدرج (ج.م)"
+      hint="اكتب المبلغ الموجود في الدرج فعلًا. الفرق بينه وبين المتوقع بيتسجل كفرق في تقرير الوردية، فلو الدرج فاضي اكتب 0."
+      confirmLabel="إغلاق اليوم"
+      minLength={1}
+      maxLength={12}
+      onCancel={() => { setCounting(false); setCountError(''); }}
+      onSubmit={(value) => {
+        const amount = Number(value.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/,/g, '.'));
+        if (!Number.isFinite(amount) || amount < 0) { setCountError('اكتب مبلغًا صحيحًا بالأرقام، مثال: 4040 أو 4040.50.'); return; }
+        setCounting(false); setCountError('');
+        void closeDay(Math.round(amount * 100));
+      }}
+    />}
+    {countError && <div className="inline-error" role="alert">{countError}</div>}
     <section className="data-panel att-punch">
       <div className="panel-heading"><div><b>حضورك اليوم</b><small>تسجيل حضورك وانصرافك أنت فقط. تسجيل حضور بقية الموظفين من شاشة «الحضور والانصراف» بزر «إجراء جديد».</small></div></div>
       <div className="att-punch-body">
@@ -139,7 +160,7 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
       <div className="att-punch-body">
         <div className="att-punch-item"><span>الحالة</span><b>{day ? `مفتوح منذ ${time(day.opened_at)}` : 'مغلق'}</b></div>
         {day
-          ? <button type="button" className="primary-action" disabled={busy} onClick={() => void closeDay()}>إغلاق اليوم</button>
+          ? <button type="button" className="primary-action" disabled={busy} onClick={() => setCounting(true)}>إغلاق اليوم</button>
           : <button type="button" className="primary-action" disabled={busy} onClick={() => void openDay()}>فتح اليوم</button>}
       </div>
     </section>}
