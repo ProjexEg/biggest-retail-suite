@@ -1,10 +1,13 @@
 -- Governance: one-time grants, role matrix, staff rules, settings registry, device registry.
 select t.logout();
 
--- G1/G2: migration 0052 lets an admin change the bootstrap store's stock source without a grant.
--- The super admin can still require approval; an approval then works exactly once.
+-- G1/G2: 0277 raised inventory.policy_change to super_admin, so the bootstrap store's stock source is the super
+-- admin's decision now. An admin can still make it, but only through a grant the super admin approves - which is what
+-- the rest of this block proves, and why the first change is made by the super admin rather than by the admin.
+select t.login('aaaaaaaa-0000-4000-8000-000000000001');
+select t.ok(public.set_inventory_policy(1, '{}', 1, true, false, null) >= 1, 'super admin changes the default free inventory policy');
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');
-select t.ok(public.set_inventory_policy(1, '{}', 1, true, false, null) >= 1, 'admin changes the default free inventory policy');
+select t.fails($$select public.set_inventory_policy(1, '{}', 1, true, false, null)$$, 'SUPER_ADMIN_REQUIRED', 'an admin cannot change the inventory policy on its own');
 select t.login('aaaaaaaa-0000-4000-8000-000000000001');
 select public.set_sensitive_action_level('inventory.policy_change', 'grant_required');
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');
@@ -39,12 +42,15 @@ select t.fails($$select public.request_permission('device.register','company','Ø
 
 -- G5: admin and super admin may change the normal role matrix; a branch account may not.
 select t.login('aaaaaaaa-0000-4000-8000-000000000003');
-select t.fails($$select public.set_role_permission('stock_keeper','catalog.manage', false, null)$$, 'FORBIDDEN', 'branch staff cannot edit the role matrix');
+select t.fails($$select public.set_role_permission('stock_keeper','catalog.manage', false, null)$$, 'SUPER_ADMIN_REQUIRED', 'branch staff cannot edit the role matrix');
+-- 0277 made the role matrix the super admin's alone: an admin is refused before its own row is even considered, so the
+-- two changes below are made by the super admin and the admin's refusal is pinned instead of its success.
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');
-select public.set_role_permission('stock_keeper','catalog.manage', false, null);
-select t.ok((select not allowed from public.role_permissions where role = 'stock_keeper' and permission = 'catalog.manage'), 'admin can revoke a permission from a normal role');
+select t.fails($$select public.set_role_permission('stock_keeper','catalog.manage', false, null)$$, 'SUPER_ADMIN_REQUIRED', 'an admin cannot edit the role matrix either (0277)');
 select t.fails($$select public.set_role_permission('admin','catalog.manage', false, null)$$, 'SUPER_ADMIN_REQUIRED', 'admin cannot edit its own role');
 select t.login('aaaaaaaa-0000-4000-8000-000000000001');
+select public.set_role_permission('stock_keeper','catalog.manage', false, null);
+select t.ok((select not allowed from public.role_permissions where role = 'stock_keeper' and permission = 'catalog.manage'), 'super admin can revoke a permission from a normal role');
 select public.set_role_permission('stock_keeper','catalog.manage', true, null);
 select t.ok((select allowed from public.role_permissions where role = 'stock_keeper' and permission = 'catalog.manage'), 'super admin can grant a permission to a normal role');
 select t.ok((select public.has_permission('catalog.manage')), 'super admin always has permission');

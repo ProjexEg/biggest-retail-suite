@@ -4,6 +4,10 @@
 -- call. Before 0273 the re-reserve handed the whole line to that call, caught INVALID_QUANTITY, and told the admin
 -- ORDER_LINES_UNAVAILABLE for stock that was on the shelf. 0273 reserves the line in twenties and leaves the cap alone.
 
+-- The file before this one leaves its own session open. The fixtures below are written as nobody, and a leftover
+-- login made the inserts run as that person and fail: every file has to start from the same empty session.
+select t.logout();
+
 -- The order under test: 25 of one variant, hold lapsed, 100 on the shelf at the online location.
 insert into public.locations(id, company_id, branch_id, name, kind, active)
 values ('90000000-0000-4000-8000-000000000084', '10000000-0000-4000-8000-000000000001', null, 'مخزون اختبار 84', 'online', true);

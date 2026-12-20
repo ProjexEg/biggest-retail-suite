@@ -1621,6 +1621,10 @@ app.post('/v1/store/orders', async c => {
     if (message.includes('ORDER_TOTAL_INVALID')) return c.json(jsonError('ORDER_NOT_PRICED', 409, 'أحد المنتجات غير مسعّر حاليًا. تواصل معنا لإتمام الطلب.'), 409);
     if (message.includes('UNKNOWN_VARIANT')) return c.json(jsonError('PRODUCT_NOT_FOUND', 409, 'أحد المنتجات لم يعد متاحًا.'), 409);
     if (message.includes('IDEMPOTENCY_CONFLICT')) return c.json(jsonError('DUPLICATE_ORDER', 409, 'تم استلام هذا الطلب بالفعل.'), 409);
+    // The customer gets one sentence, the operator gets the database's own words in the worker log. Without this the
+    // only trace of a refused order was that sentence: a constraint nobody mapped, a missing profile row, a fixture
+    // the test stack never made - all of them read the same from outside, and nothing said which one it was.
+    console.error('[store] create_store_order refused:', message || error);
     return c.json(jsonError('ORDER_FAILED', 422, 'تعذر تسجيل الطلب. حاول مرة أخرى.'), 422);
   }
   const order = Array.isArray(data) ? data[0] : data;

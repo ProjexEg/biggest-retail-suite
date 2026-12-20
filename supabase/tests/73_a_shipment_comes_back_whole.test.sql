@@ -5,13 +5,21 @@
 -- anyone else's. This walks the whole thing once, on real rows, and checks the shelf after each step.
 
 select t.logout();
-select t.login('aaaaaaaa-0000-4000-8000-000000000001');
 
--- A warehouse and a branch, and a piece on the warehouse shelf to send.
+-- A warehouse and a branch, and a piece on the warehouse shelf to send. The file used to borrow whatever an earlier
+-- file had left in the database; it makes them now, so it proves the same thing when it runs on its own. The rows are
+-- written with nobody signed in: a signed-in account is a browser role, and a browser role may not write these tables.
+insert into public.locations(id, company_id, branch_id, name, kind, active) values
+  ('90000000-0000-4000-8000-000000000073','10000000-0000-4000-8000-000000000001',null,'مخزن اختبار 73','main_warehouse',true),
+  ('90000000-0000-4000-8000-000000000173','10000000-0000-4000-8000-000000000001',null,'فرع اختبار 73','branch',true);
+insert into public.categories(id, company_id, name, slug) values ('c0000000-0000-4000-8000-000000000073','10000000-0000-4000-8000-000000000001','اختبار 73','test-73');
+select t.login('aaaaaaaa-0000-4000-8000-000000000002');
+select public.create_model_with_variants('TS-0073','قطعة اختبار 73',45000,'وصف','c0000000-0000-4000-8000-000000000073','[{"size":"3XL","colorName":"أسود"}]'::jsonb);
+select t.login('aaaaaaaa-0000-4000-8000-000000000001');
 create temp table tr_fixture as
-select (select id from public.locations where kind = 'main_warehouse' and active order by id limit 1) as wh,
-       (select id from public.locations where kind = 'branch' and active order by id limit 1) as br,
-       (select variant_id from public.stock_movements order by created_at limit 1) as variant;
+select '90000000-0000-4000-8000-000000000073'::uuid as wh,
+       '90000000-0000-4000-8000-000000000173'::uuid as br,
+       (select id from public.variants where sku like '0073-01-%' limit 1) as variant;
 
 select t.ok((select wh is not null and br is not null and variant is not null from tr_fixture),
   'a warehouse, a branch and a piece to move exist');

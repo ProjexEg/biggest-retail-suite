@@ -36,11 +36,10 @@ export function getSupabase(): SupabaseClient | null {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
-        // supabase-js takes a browser-wide lock to read the stored session. When another tab holds it - or a tab that
-        // was closed mid-refresh left it behind - getSession() waits, and the console sat on «جارٍ التحقق من الجلسة…»
-        // until its watchdog gave up eight seconds later and showed the login screen. The lock buys nothing here: this
-        // client reads one stored session and one refresh at a time, and the auth event still fires.
-        lock: async (_name: string, _acquire: number, run: () => Promise<any>) => run(),
+        // No `lock` option: supabase-js 2.120 deprecated it and now coordinates session refreshes itself, so passing one
+        // only prints a deprecation warning on every sign-in and would stop compiling against v3. The reason it was
+        // added still holds - this client reads one stored session and one refresh at a time - and the library does
+        // that on its own from 2.120 on.
       },
       // Every read goes to the server. A cached GET showed a voided invoice as «مرحّلة» after a reload, so the
       // browser's HTTP cache could hand back a row set the database had already moved past.

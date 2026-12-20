@@ -7,7 +7,10 @@
 
 select t.logout();
 -- The manager, and a lapsed hold on a line of 25.
-update public.profiles set role = 'online_manager', branch_id = null where id = 'aaaaaaaa-0000-4000-8000-000000000007';
+-- 85 finishes by having the super admin deactivate this same account, and it is right to: that file proves the guard.
+-- This file needs the account able to sign in, so it puts the role and the active flag back itself instead of
+-- depending on what the file before it happened to leave behind.
+update public.profiles set role = 'online_manager', branch_id = null, active = true where id = 'aaaaaaaa-0000-4000-8000-000000000007';
 insert into public.locations(id, company_id, branch_id, name, kind, active)
 values ('90000000-0000-4000-8000-000000000086','10000000-0000-4000-8000-000000000001',null,'مخزون أونلاين 86','online',true);
 insert into public.models(id, company_id, code, name, base_price_minor, active)
