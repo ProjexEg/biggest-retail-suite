@@ -33,6 +33,15 @@ test('the branch day is closed by its own shift id', () => {
   assert.match(source('attendance-ops-panel.tsx'), /close_cash_shift', \{ p_shift: day\.id, p_actual_cash_minor/);
 });
 
+test('opening the branch day asks for the starting float instead of sending a zero', () => {
+  // The opening float is added to the day's expected cash at close, so a zero here is not a neutral default: a branch
+  // that starts with change and records 0 shows the whole float as a surplus when the day closes.
+  const file = source('attendance-ops-panel.tsx');
+  assert.doesNotMatch(file, /p_opening_cash_minor:\s*0\b/);
+  assert.match(file, /النقدية الافتتاحية/);
+  assert.match(file, /openDay\(Math\.round\(amount \* 100\)\)/);
+});
+
 test('closing the branch day asks for the counted cash instead of sending a zero', () => {
   // A zero here is not an empty field: close_cash_shift reads it as "the drawer holds nothing" and records the whole
   // day's cash as a shortfall. The count has to come from the person closing the day.

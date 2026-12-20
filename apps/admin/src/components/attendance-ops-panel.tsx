@@ -88,6 +88,7 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
   // that day is open — so the control lives here, beside the punch, now that the shifts page is the office's alone.
   const [day, setDay] = useState<{ id: string; opened_at: string } | null>(null);
   const [counting, setCounting] = useState(false);
+  const [opening, setOpening] = useState(false);
   const [countError, setCountError] = useState('');
   useEffect(() => {
     if (!profile.branch_id) return;
@@ -96,9 +97,12 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
       setDay(((data || [])[0] as any) || null);
     })();
   }, [db, profile.branch_id, refresh]);
-  const openDay = async () => {
+  // The opening float is the drawer's starting cash, and it is part of the day's expected cash at close: a branch that
+  // starts with 2,000 EGP of change and records 0 shows that 2,000 as a surplus at the end of the day. The number is
+  // asked for (0 is one tap away), never assumed.
+  const openDay = async (openingMinor: number) => {
     setBusy(true);
-    await call('تم فتح يوم الفرع.', () => db.rpc('console_open_cash_shift', { p_branch: profile.branch_id, p_opening_cash_minor: 0, p_cashier: null, p_device_id: 'admin-web' }), undefined, async (id) => {
+    await call('تم فتح يوم الفرع.', () => db.rpc('console_open_cash_shift', { p_branch: profile.branch_id, p_opening_cash_minor: openingMinor, p_cashier: null, p_device_id: 'admin-web' }), undefined, async (id) => {
       // The day is a cash shift row that has to be open on this branch: without it the till refuses a return.
       if (!id) return MISSING_ROW;
       const { row, error } = await readBack(db, 'cash_shifts', { id: String(id) }, 'id,branch_id,closed_at');
@@ -128,6 +132,22 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
     setBusy(false);
   };
   return <div className="att-ops-top">
+    {opening && <PromptModal
+      title="فتح يوم الفرع"
+      label="النقدية الافتتاحية في الدرج (ج.م)"
+      hint="المبلغ اللي بيبدأ بيه الدرج النهاردة (فكة). بيتضاف للمتوقع وقت الإغلاق، فلو الدرج بيبدأ فاضي سيبها 0."
+      confirmLabel="فتح اليوم"
+      minLength={1}
+      maxLength={12}
+      initial="0"
+      onCancel={() => { setOpening(false); setCountError(''); }}
+      onSubmit={(value) => {
+        const amount = Number(value.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/,/g, '.'));
+        if (!Number.isFinite(amount) || amount < 0) { setCountError('اكتب مبلغًا صحيحًا بالأرقام، مثال: 0 أو 2000.'); return; }
+        setOpening(false); setCountError('');
+        void openDay(Math.round(amount * 100));
+      }}
+    />}
     {counting && <PromptModal
       title="إغلاق يوم الفرع"
       label="النقدية المعدودة في الدرج (ج.م)"
@@ -161,7 +181,7 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
         <div className="att-punch-item"><span>الحالة</span><b>{day ? `مفتوح منذ ${time(day.opened_at)}` : 'مغلق'}</b></div>
         {day
           ? <button type="button" className="primary-action" disabled={busy} onClick={() => setCounting(true)}>إغلاق اليوم</button>
-          : <button type="button" className="primary-action" disabled={busy} onClick={() => void openDay()}>فتح اليوم</button>}
+          : <button type="button" className="primary-action" disabled={busy} onClick={() => setOpening(true)}>فتح اليوم</button>}
       </div>
     </section>}
   </div>
