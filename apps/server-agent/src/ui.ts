@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import { configFile, loadConfig, hashPassword, protectSecrets, randomSecret, saveConfig, validateConfig, verifyPassword, type ServerConfig } from './config.js';
 import { signIn as operatorSignIn, logAction } from './auth.js';
+import { Lockout } from './lockout.js';
 import type { DeviceStore } from './devices.js';
 
 /** Built-in management UI for the local server: status, backups, settings and logs. Bound to 127.0.0.1 only. */
@@ -29,7 +30,8 @@ type Deps = {
 
 const sessions = new Map<string, number>();
 const SESSION_MS = 8 * 60 * 60 * 1000;
-const attempts = new Map<string, { count: number; until: number }>();
+// Five wrong passwords from one address close the door for a minute; a correct one clears the count (lockout.ts).
+const attempts = new Lockout();
 
 function cookie(req: Request, name: string): string {
   for (const part of String(req.headers.cookie || '').split(';')) { const [k, ...v] = part.trim().split('='); if (k === name) return decodeURIComponent(v.join('=')); }
@@ -69,11 +71,10 @@ export function uiRouter(deps: Deps): Router {
   router.get('/', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.sendFile(path.join(uiDir, 'index.html')); });
 
   const limited = (req: Request, res: Response): boolean => {
-    const key = req.ip || 'local'; const a = attempts.get(key);
-    if (a && a.until > Date.now()) { res.status(429).json({ error: 'محاولات كثيرة. انتظر دقيقة ثم أعد المحاولة.' }); return true; }
+    if (attempts.lockedFor(req.ip || 'local') > 0) { res.status(429).json({ error: 'محاولات كثيرة. انتظر دقيقة ثم أعد المحاولة.' }); return true; }
     return false;
   };
-  const failed = (req: Request) => { const key = req.ip || 'local'; const a = attempts.get(key) || { count: 0, until: 0 }; a.count += 1; if (a.count >= 5) { a.until = Date.now() + 60_000; a.count = 0; } attempts.set(key, a); };
+  const failed = (req: Request) => { attempts.noteFailure(req.ip || 'local'); };
 
   const auth = (req: Request, res: Response, next: NextFunction) => {
     if (!isUiSession(req)) return res.status(401).json({ error: 'UNAUTHENTICATED' });
@@ -119,6 +120,8 @@ export function uiRouter(deps: Deps): Router {
       if (password.length < 8) return res.status(422).json({ error: 'كلمة مرور المسؤول يجب ألا تقل عن 8 أحرف.' });
       fresh.adminPasswordHash = hashPassword(password); saveConfig(fresh); deps.config.adminPasswordHash = fresh.adminPasswordHash;
     } else if (!verifyPassword(password, fresh.adminPasswordHash)) { failed(req); return res.status(401).json({ error: 'كلمة المرور غير صحيحة.' }); }
+    // Signed in: the failures before it are no longer a reason to close the door on the next mistype.
+    attempts.noteSuccess(req.ip || 'local');
     const token = crypto.randomBytes(32).toString('hex'); sessions.set(token, Date.now() + SESSION_MS);
     res.setHeader('Set-Cookie', `sa_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}`);
     res.json({ ok: true, firstRun: !deps.config.adminPasswordHash });
