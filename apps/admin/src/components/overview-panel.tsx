@@ -1,5 +1,6 @@
 'use client';
 
+import { overviewKey, readOverviewCache, writeOverviewCache } from '../lib/overview-cache';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Boxes, CalendarClock, ClipboardCheck, FileText, RefreshCw, ShoppingBag, TrendingUp, Users, Wallet, Wifi } from 'lucide-react';
 import { isOverviewResult, reportLoadMessage } from '@/lib/report-loading';
@@ -36,7 +37,7 @@ function SalesChart({ series }: { series: { date: string; total: number; count: 
   );
 }
 
-export default function OverviewPanel({ db, role, canFinance: financeAllowed, onNavigate }: { db: any; role: string; canFinance?: boolean; onNavigate: (key: string) => void }) {
+export default function OverviewPanel({ db, role, canFinance: financeAllowed, onNavigate, userId }: { db: any; role: string; canFinance?: boolean; userId?: string; onNavigate: (key: string) => void }) {
   const today = useMemo(cairoToday, []);
   const [preset, setPreset] = useState<Preset>('30d');
   const [from, setFrom] = useState(shift(today, -29));
@@ -67,15 +68,21 @@ export default function OverviewPanel({ db, role, canFinance: financeAllowed, on
 
   const load = useCallback(async () => {
     if (!db) return;
+    const key = overviewKey(userId || '', from, to, branch || null);
+    // The copy first: a person moving between screens should not pay for fifteen aggregates again inside the same
+    // minute. Any write in the console clears every copy, so this can never show a figure older than the last save.
+    const cached = readOverviewCache(key);
+    if (cached) { setData(cached as any); setLoading(false); setError(''); return; }
     setLoading(true); setError('');
     try {
       const { data: res, error } = await db.rpc('admin_overview_stats', { p_from: from, p_to: to, p_branch: branch || null });
       if (error) throw error;
       if (!isOverviewResult(res,canFinance)) throw new Error('INCOMPLETE_OVERVIEW');
+      writeOverviewCache(key, res);
       setData(res);
     } catch(error) { setError(reportLoadMessage(error));setData(null); }
     finally { setLoading(false); }
-  }, [db, from, to, branch,canFinance]);
+  }, [db, from, to, branch,canFinance,userId]);
   useEffect(() => { void load(); }, [load]);
 
   const s = data?.sales; const online = data?.online; const stock = data?.stock; const pending = data?.pending;

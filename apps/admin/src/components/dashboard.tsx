@@ -1,4 +1,5 @@
 'use client';
+import { bustOverviewCache } from '../lib/overview-cache';
 import dynamic from 'next/dynamic';
 
 // The receipt designer is a whole editor with its own canvas and print preview. It is opened from one screen, so it is
@@ -514,6 +515,9 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
     }, message);
   }
   async function runMutation(action:()=>Promise<any>,message:string|((result:any)=>string)){
+    // Every console write goes through here, so this is the one place that has to throw the overview's copy away:
+    // a figure on the first screen may not outlive a return, an invoice, an expense or a price the person just saved.
+    const bustOverview=()=>{try{bustOverviewCache();}catch{/* the copy is an optimisation, never a condition */}};
     // The save is measured from here: how many requests it took and how long they took. The database answers these
     // in milliseconds, so a save that drags is spending the time on the wire, and this says so instead of leaving
     // «بطيء» as the only evidence.
@@ -522,7 +526,7 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
           const raw:any=result.error;
           const text=typeof raw==='string'?raw:(raw?.message||raw?.details||raw?.hint||JSON.stringify(raw));
           throw new Error(String(text));
-        }notify(typeof message==='function'?message(result):message);setShowCreate(false);await loadData();setVersion(v=>v+1);
+        }notify(typeof message==='function'?message(result):message);bustOverview();setShowCreate(false);await loadData();setVersion(v=>v+1);
         // Only the screens whose change the shop can show ask it to refresh, and only a real failure is worth
         // a warning. Stock, transfers and the till do not publish anything a shopper reads directly, and asking
         // for them only earned a refusal: the warning fired on every successful save by every non-editor.
@@ -691,7 +695,7 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
     <main className="admin-main"><header className="admin-topbar"><div className="topbar-left"><button className="mobile-nav-toggle" aria-label="القائمة" aria-expanded={mobileOpen} onClick={()=>setMobileOpen(true)}><Menu size={20}/></button><div className="breadcrumbs">BIGGEST <span>/</span> {meta.title}</div></div><div className="topbar-right"><span className="secure-label"><Wifi size={14}/> اتصال آمن</span><NotificationBell db={db} role={profile.role} validModules={allowed.map(x=>x.key)} onNavigate={(k)=>{if(allowed.some(x=>x.key===k))go(k as ModuleKey)}}/><div className="user-chip"><span>{profile.full_name.slice(0,1)}</span><div><b>{profile.full_name}</b>{showRole&&<small>{roleLabel}</small>}</div><ChevronDown size={14}/></div></div></header>
       <div className="admin-content">{error&&<div className="notice error" role="alert"><X size={16}/>{error}{loadFailed && <button type="button" className="secondary-action" onClick={()=>{setError('');void loadData()}}>إعادة التحميل</button>}<button type="button" aria-label="إخفاء الرسالة" onClick={()=>setError('')}><X size={14}/></button></div>}{success&&<div className="notice success" role="status"><Check size={16}/>{success}</div>}{unknownRoute&&<section className="data-panel"><div className="panel-heading"><div><b>الصفحة مش موجودة</b><small>العنوان اللي فتحته مش شاشة في النظام. يمكن الرابط قديم أو فيه غلطة كتابة.</small></div></div><p className="form-hint">العنوان: <span dir="ltr" className="code-text">{unknownRoute}</span></p><button type="button" className="primary-action" onClick={()=>{const target=allowed[0]?.key||'overview';setUnknownRoute('');window.location.hash='#/'+target;setActive(target as ModuleKey)}}>روح لأول شاشة عندك</button></section>}{sessionLost&&<div className="notice error" role="alert"><span><b>انتهت جلسة الدخول ولم يُحفظ آخر تعديل.</b> اللي كتبته لسه على الشاشة — سجّل الدخول من جديد، وبعدها اضغط حفظ تاني. لو الشاشة اتمسحت، التعديل كان لازم يتكتب من الأول.</span><button type="button" className="secondary-action" onClick={()=>setSessionLost(false)}>حاول تاني</button><button type="button" className="secondary-action" onClick={async()=>{await db.auth.signOut().catch(()=>null);window.location.reload();}}>تسجيل الدخول</button></div>}{!unknownRoute&&<div className="page-intro"><div><div className="eyebrow">{meta.code}</div><h1>{meta.title}</h1><p>{meta.description}</p></div><div className="intro-actions"><div className="last-updated"><span className="status-dot"/> اتصال مباشر بقاعدة البيانات</div>{['models','intake','stock','transfers','permissions','attendance','quotas','finance','branches','settings'].includes(currentModule)&&!(profile.role==='branch'&&currentModule==='stock')&&!(currentModule==='attendance'&&!attendanceScope(profile).admin)&&<button className="primary-action compact" onClick={()=>{if(currentModule==='models'){setModelCreate(true);return;}setShowCreate(true);}}><Plus size={16}/> إجراء جديد</button>}</div></div>}
       {allowed.length===0&&<section className="data-panel" style={{ padding: 20 }}><b>حسابك مفعّل، ومفيش شاشات مخصصة لدورك في لوحة الإدارة.</b><p className="form-hint" style={{ marginTop: 8 }}>دور «{(roleLabel||'')}» بيشتغل من التطبيق المخصص له. لو محتاج تشوف شاشة هنا، مدير النظام يضيفها لدورك من الصلاحيات.</p></section>}
-      {!unknownRoute&&<>      {allowed.length>0&&currentModule==='overview'&&<OverviewPanel db={db} role={profile.role} canFinance={allowed.some(x=>x.key==='finance')} onNavigate={(k)=>go(k as ModuleKey)}/>}
+      {!unknownRoute&&<>      {allowed.length>0&&currentModule==='overview'&&<OverviewPanel db={db} role={profile.role} userId={profile.id} canFinance={allowed.some(x=>x.key==='finance')} onNavigate={(k)=>go(k as ModuleKey)}/>}
       {currentModule==='labels'&&<PanelBoundary name="labels"><Labels variants={variants}/></PanelBoundary> }
       {currentModule==='models'&&<ModelsPager page={modelPage} setPage={setModelPage} search={modelSearch} setSearch={setModelSearch} sort={modelSort} setSort={setModelSort} dir={modelDir} setDir={setModelDir} count={modelCount} size={24} busy={busy} loading={busy}/>}
       {currentModule==='models'&&<PanelBoundary name="product-catalog"><Models rows={filtered} categories={categories} busy={busy} showCreate={modelCreate} form={modelForm} setForm={setModelForm} actionIssue={error} onClose={()=>setModelCreate(false)} onUploadImage={(modelId,files)=>runMutation(async()=>{
