@@ -60,11 +60,19 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
     if (!db || !CHECK_ROLES.includes(role)) { void refreshCount(); return; }
     let cancelled = false;
     (async () => {
+      // The badge first, the checks after: run_system_checks is the heaviest call the console makes, and it used to
+      // hold the badge (and the screen behind it) on every cold session. Nothing on the page depends on it, so it waits
+      // eight seconds - by then the person is looking at a drawn screen, and the answer lands quietly.
+      if (!cancelled) void refreshCount();
       try {
         const last = Number(window.sessionStorage.getItem('biggest.checks') || 0);
-        if (Date.now() - last > 3_600_000) { await db.rpc('run_system_checks'); window.sessionStorage.setItem('biggest.checks', String(Date.now())); }
+        if (Date.now() - last > 3_600_000) {
+          await new Promise((r) => window.setTimeout(r, 8000));
+          if (cancelled) return;
+          await db.rpc('run_system_checks');
+          window.sessionStorage.setItem('biggest.checks', String(Date.now()));
+        }
       } catch { /* checks are best-effort */ }
-      if (!cancelled) void refreshCount();
     })();
     return () => { cancelled = true; };
   }, [db, role, refreshCount]);

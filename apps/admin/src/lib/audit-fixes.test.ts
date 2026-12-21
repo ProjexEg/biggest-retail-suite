@@ -18,7 +18,7 @@ test('the print log screen is gone from the console, with its table and its rout
 });
 
 test('the store screen edits the printed lines of a branch, never its name or whether it trades', () => {
-  const storefront = page('storefront/page.tsx');
+  const storefront = component('storefront-settings-panel.tsx');
   // The patch this screen sends is the two lines the paper prints.
   assert.match(storefront, /const blankBranchEdit = \(branch: BranchRow\) => \(\{ address: branch\.address \|\| '', phone: branch\.phone \|\| '' \}\);/);
   // The branch edit rows carry the two printed lines and nothing else; a category still has a name of its own.
@@ -41,7 +41,7 @@ test('the warehouse does not read a customer phone number on the orders screen',
 });
 
 test('the store screen asks the database once for what it may edit', () => {
-  const storefront = page('storefront/page.tsx');
+  const storefront = component('storefront-settings-panel.tsx');
   assert.match(storefront, /rpc\('storefront_edit_map'/);
   // The per-group question stays only as the fallback for a console that reached production before the migration.
   assert.match(storefront, /else \{\s*const rpcResults = await Promise\.all/);
