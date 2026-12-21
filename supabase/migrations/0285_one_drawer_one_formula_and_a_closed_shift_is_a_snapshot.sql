@@ -119,8 +119,16 @@ begin
     into has_trigger;
   if has_trigger is not true then raise exception 'SNAPSHOT_GUARD_MISSING'; end if;
 
-  select public.cash_shift_expected('f6fdda86-4d82-42fc-b302-66b506e7b7de','2026-12-21 05:35:28.414828+00') into c;
-  if c is distinct from 0 then raise exception 'SHARED_FORMULA_DISAGREES_ON_THE_TEST_SHIFT: %', c; end if;
-  select public.cash_shift_expected('4d50d4d9-13c0-4602-9474-8f7f8968bb24','2026-12-20 21:36:12.982086+00') into c;
-  if c is distinct from 250000 then raise exception 'SHARED_FORMULA_DISAGREES_ON_THE_SECOND_SHIFT: %', c; end if;
+  -- The two figures below are the two corrected Cairo shifts on the live database. A database that does not carry them
+  -- - a fresh install, CI, the throw-away database test:db builds - has nothing to compare, and cash_shift_expected
+  -- answers null for a shift that is not there, so each check runs only where its shift exists. Without this guard the
+  -- migration failed on an empty database before it ever reached the tests.
+  if exists (select 1 from public.cash_shifts where id = 'f6fdda86-4d82-42fc-b302-66b506e7b7de') then
+    select public.cash_shift_expected('f6fdda86-4d82-42fc-b302-66b506e7b7de','2026-12-21 05:35:28.414828+00') into c;
+    if c is distinct from 0 then raise exception 'SHARED_FORMULA_DISAGREES_ON_THE_TEST_SHIFT: %', c; end if;
+  end if;
+  if exists (select 1 from public.cash_shifts where id = '4d50d4d9-13c0-4602-9474-8f7f8968bb24') then
+    select public.cash_shift_expected('4d50d4d9-13c0-4602-9474-8f7f8968bb24','2026-12-20 21:36:12.982086+00') into c;
+    if c is distinct from 250000 then raise exception 'SHARED_FORMULA_DISAGREES_ON_THE_SECOND_SHIFT: %', c; end if;
+  end if;
 end $$;
