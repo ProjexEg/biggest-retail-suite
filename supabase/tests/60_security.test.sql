@@ -16,9 +16,17 @@ select t.logout();
 -- the read-only helpers the policies stand on - the helpers answer null or false for a visitor, and without them a
 -- policy would raise a Postgres error where it means "no rows" - and nothing else, however many overloads the schema
 -- grows.
+--
+-- An extension's functions are NOT part of this check and must not be added to the list below. The live project has
+-- pg_trgm installed into schema public, so its similarity and word-similarity functions sit in pg_proc beside ours,
+-- carry anon execute from the extension's own script, and are owned by supabase_admin - we cannot grant or revoke them
+-- without reaching into an extension we did not write, and revoking one can break any trigram search path that expects
+-- it. An extension member is identified by its pg_depend row (deptype = 'e'), which is what the two filters below do.
+-- The check therefore covers every function this repository creates, and only those.
 select t.anon();
 select t.ok((select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prokind = 'f'
+    and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
     and has_function_privilege('anon', p.oid, 'execute')
     and p.proname not in ('store_catalog_page', 'create_store_order', 'current_company_id', 'current_branch_id',
                           'current_app_role', 'my_stock_locations', 'can_access_branch',
@@ -26,6 +34,7 @@ select t.ok((select count(*) from pg_proc p join pg_namespace n on n.oid = p.pro
   'anon executes nothing but the storefront doors and the policy helpers: ' || coalesce((select string_agg(p.proname, ', ' order by p.proname)
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.prokind = 'f'
+     and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
      and has_function_privilege('anon', p.oid, 'execute')
      and p.proname not in ('store_catalog_page', 'create_store_order', 'current_company_id', 'current_branch_id',
                            'current_app_role', 'my_stock_locations', 'can_access_branch',
