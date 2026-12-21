@@ -488,17 +488,17 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
       </div>}
       <div className="mt-12">
         <table className="pro-table">
-          <thead><tr><th>الصنف</th><th>الكود</th><th>متبقٍ</th><th>الحصة المدفوعة للقطعة</th><th>الكمية المرتجعة</th><th></th></tr></thead>
+          <thead><tr><th>الصنف</th><th>الكود</th><th>متبقٍ</th><th>الحصة المدفوعة للقطعة</th><th>الكمية المرتجعة (اكتبها)</th><th></th></tr></thead>
           <tbody>{lines.map((line: any) => <tr key={line.variantId}>
             <td>{line.name || '—'}</td>
             <td className="code-text">{line.sku}</td>
             <td>{line.remaining}</td>
             <td>{(Math.round(line.unit * ratio) / 100).toFixed(2)}</td>
-            <td><input type="number" min="0" max={line.remaining} value={(form as any).lines?.[line.variantId] ?? ''} onChange={(event) => setLine(line.variantId, event.target.value)}/></td>
+            <td><input type="number" min="0" max={line.remaining} autoFocus={lines.length === 1} aria-label={`الكمية المرتجعة من ${line.sku || 'الصنف'} — المتاح ${line.remaining}`} value={(form as any).lines?.[line.variantId] ?? ''} onChange={(event) => setLine(line.variantId, event.target.value)}/></td>
             <td><button type="button" className="danger-action" title="إزالة السطر" onClick={() => dropLine(line.variantId)}>×</button></td>
           </tr>)}{!lines.length && <tr><td colSpan={6} className="muted">{form.saleId ? 'لا يوجد متبقٍ للإرجاع في هذه الفاتورة' : 'اختر الفاتورة أولًا'}</td></tr>}</tbody>
         </table>
-        <div className="model-row-actions"><button type="button" className="secondary-action" disabled={!lines.length} onClick={allLines}>الكل</button></div>
+        <div className="model-row-actions"><button type="button" className="secondary-action" disabled={!lines.length} title={form.saleId && !lines.length ? 'أصناف الفاتورة لسه بتتحمّل، أو مفيش متبقٍ للإرجاع فيها' : 'يرجّع كل المتبقي في كل سطر'} onClick={allLines}>الكل</button>{form.saleId && !lines.length && <span className="form-hint m0">جارٍ تحميل أصناف الفاتورة…</span>}</div>
         <p className="form-hint">«الحصة المدفوعة للقطعة» = اللي اتدفع فعلاً في الفاتورة موزّعًا على القطع. لو الفاتورة مدفوعة جزئيًا، الاسترداد بيتوزّع بنسبة المدفوع من إجمالي الفاتورة، وده الافتراضي — مش غلطة في السعر.</p>
       </div>
       {mode === 'exchange' && <div style={{marginTop: 16, borderTop: '1px solid #eee', paddingTop: 12}}>
@@ -534,7 +534,7 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
           : (pickedLines.length ? 'القطع المرتجعة ' + pickedLines.reduce((sum: number, line: any) => sum + line.qty, 0) + '، والاسترداد المتوقع ' + (refundMinor / 100).toFixed(2) : 'اختر الفاتورة ثم حدد كمية لكل صنف، أو اضغط «الكل» لإرجاع الفاتورة بالكامل.')}
       </p>
       {slow && <p className="inline-error" role="alert">{slow}</p>}
-      {blocked && <p className="form-hint" role="status">{!form.saleId ? 'اختر الفاتورة أولًا من القائمة تحت رقم الفاتورة.' : pickedLines.length === 0 ? 'حدّد كمية لصنف واحد على الأقل (أو اضغط «الكل»).' : over ? 'الكمية أكبر من المتبقي في الفاتورة.' : 'اكتب سبب المرتجع (٣ حروف على الأقل).'}</p>}
+      {blocked && <p className="form-hint" role="status">{!form.saleId ? 'اختر الفاتورة أولًا من القائمة تحت رقم الفاتورة.' : pickedLines.length === 0 ? 'اكتب الكمية في عمود «الكمية المرتجعة» بجانب الصنف — الرقم اللي في عمود «متبقٍ» هو المتاح للإرجاع، مش الكمية المطلوبة. أو اضغط «الكل».' : over ? 'الكمية أكبر من المتبقي في الفاتورة.' : 'اكتب سبب المرتجع (٣ حروف على الأقل).'}</p>}
       <div className="model-row-actions">
         <button type="button" className="primary-action" disabled={blocked || saving} onClick={submit}>{saving ? 'جارٍ التسجيل…' : (mode === 'exchange' ? 'تسجيل المرتجع وطباعة الفاتورة البديلة' : 'تسجيل المرتجع')} <RefreshCw size={16}/></button>
         {mode === 'exchange' && <button type="button" className="secondary-action" disabled={!replacementLines.length} onClick={printReplacement}>طباعة الفاتورة البديلة</button>}

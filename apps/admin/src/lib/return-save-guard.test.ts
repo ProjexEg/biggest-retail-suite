@@ -41,3 +41,10 @@ test('the suggestion list does not move under a press', () => {
   assert.match(panels, /Date\.now\(\) - pinnedRef\.current > 400/, 'and it is not replaced while the click is in flight');
   assert.match(panels, /startsWith\(lower\)/, 'the nearest match is listed first, not merely the newest');
 });
+
+test('the quantity column says it is the one to fill, and the box is not mistaken for the remaining', () => {
+  assert.match(panels, /الكمية المرتجعة \(اكتبها\)/, 'the column header says the quantity is typed');
+  assert.match(panels, /الرقم اللي في عمود «متبقٍ» هو المتاح للإرجاع، مش الكمية المطلوبة/, 'the hint names the column the person must fill');
+  assert.match(panels, /autoFocus=\{lines\.length === 1\}/, 'a single-line invoice puts the cursor in the quantity box');
+  assert.match(panels, /جارٍ تحميل أصناف الفاتورة…/, 'a disabled «الكل» says why while the rows load');
+});
