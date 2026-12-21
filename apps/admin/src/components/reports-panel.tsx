@@ -83,7 +83,7 @@ export default function ReportsPanel({ db, role, branchId }: { db: any; role: st
           <div className="stat-grid">
             <div className="metric-card"><div className="metric-top"><span>صافي المبيعات</span></div><b>{money(sales.sales.net_minor)}</b><small>إجمالي {money(sales.sales.total_minor)} − مرتجعات {money(sales.sales.returns_minor)}</small></div>
             <div className="metric-card"><div className="metric-top"><span>عدد الفواتير</span></div><b>{num(sales.sales.count)}</b><small>متوسط الفاتورة {money(sales.sales.avg_ticket_minor)}</small></div>
-            <div className="metric-card"><div className="metric-top"><span>ربح تقديري</span></div><b>{money(sales.profit.estimated_minor)}</b><small>تكلفة مسجلة لـ {num(sales.profit.cost_coverage_pct)}٪ من البنود</small></div>
+            <div className="metric-card"><div className="metric-top"><span>ربح تقديري</span></div><b>{money(sales.profit.estimated_minor)}</b><small>تكلفة مسجلة لـ {num(sales.profit.cost_coverage_pct)}٪ من البنود{Number(sales.profit.uncosted_lines || 0) > 0 ? ` · ${num(sales.profit.uncosted_lines)} بند بلا تكلفة (${money(sales.profit.uncosted_revenue_minor)}) خارج الربح` : ''}</small></div>
             <div className="metric-card"><div className="metric-top"><span>المصروفات</span></div><b>{money(sales.expenses_minor)}</b><small>صافي تقديري بعد المصروفات {money(Number(sales.profit.estimated_minor) - Number(sales.expenses_minor))}</small></div>
           </div>
           <Panel title="المبيعات حسب الفرع" tools={canExport && <button type="button" className="secondary-action" onClick={() => download('sales-by-branch', ['الفرع', 'الفواتير', 'المبيعات'], sales.by_branch.map((b: any) => [b.name, b.count, Number(b.total) / 100]))}><Download size={14} /> CSV</button>}>
