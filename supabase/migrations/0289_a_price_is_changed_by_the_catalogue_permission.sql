@@ -1,23 +1,18 @@
--- 0289: a price, a size or a cost is changed by the catalogue permission, not by anyone signed in.
+-- 0289: the write locks on a product, its sizes and its costs are stated as restrictive policies too.
 --
--- models and variants carried one permissive policy each - `company_isolation_models` (0001) and `variants_company`
--- (0007) - both `for all` with a company check and no role. variant_costs was the same for writes (0239), while its
--- select is already restricted to the two office roles (0233). So any signed-in account could send
--- `PATCH /rest/v1/models?id=eq.…` with the publishable key the console ships in its own bundle and change cost_minor
--- (which the estimated profit is computed from) or base_price_minor / variants.price_minor (which the shop charges).
+-- 0270 already put catalog.manage on the insert, update and delete policies of models and variants (and on the categories
+-- and images around them), and this database grants `authenticated` no write on those tables at all - a direct PATCH is
+-- refused at the privilege layer before row-level security is asked. So this is not a hole being closed: it is the same
+-- rule stated a second time, as restrictive policies that can only narrow what a permissive policy allows. A future
+-- permissive policy on these tables then cannot quietly widen the write path.
 --
--- Every write this console actually makes to these three tables already goes through a door that checks a permission:
---   models      - PATCH/DELETE /v1/admin/models/:id in the API worker (authorizedStorefrontEditor, 'catalog'), and
---                 create_model_with_variants / set_model_discount as functions.
---   variants    - create_model_with_variants, and the API worker's variant replace inside the same model route.
---   variant_costs - the purchasing functions (0233/0250).
--- Nothing in the console writes these tables through PostgREST directly, and the worker talks to the database with the
--- service role, which row-level security does not touch. So these policies close the direct path and change no working
--- path.
+-- variant_costs was the one table whose select is already restricted to the two office roles (0233) while its writes were
+-- not, so its three locks are the one part of this file that adds a condition the table did not already carry.
 --
--- The gate is the permission, not a role name: `catalog.manage` is what the catalogue functions already ask for, and a
--- company's own role (a custom role such as the social one that keeps the product pictures) carries it through
--- role_permission_sets. Costs stay with the two office roles, the same two that may already read them.
+-- The gate is the permission, not a role name: a company's own role (the social role that keeps the product pictures)
+-- carries catalog.manage through role_permission_sets, and stock_keeper carries it by default because it buys the stock
+-- and types its cost. The doors the console actually uses are unchanged: /v1/admin/models in the API worker
+-- (authorizedStorefrontEditor, service role) and create_model_with_variants / set_model_discount as functions.
 
 create policy models_write_needs_catalog_manage on public.models as restrictive
   for insert to public with check (public.has_permission('catalog.manage'));
