@@ -6,6 +6,7 @@ import { AlertTriangle, MessageCircle, RefreshCw, X, ArrowRight } from 'lucide-r
 import PrintAction from './print-action';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { fmtMoney, fmtDateTime } from '@/lib/format';
+import { customerPhoneFor, seesCustomerPhone } from '@/lib/customer-privacy';
 import { readBack, MISSING_ROW, UNCONFIRMED } from '@/lib/read-back';
 
 const money = (minor: unknown) => fmtMoney(minor);
@@ -267,8 +268,8 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
             </div>
 
             <section className="drawer-section"><h3>العميل</h3>
-              <dl className="kv"><dt>الاسم</dt><dd>{customer?.name || '—'}</dd><dt>الهاتف</dt><dd dir="ltr">{customer?.phone_normalized || '—'}</dd><dt>المحافظة</dt><dd>{customer?.governorate || '—'}</dd><dt>العنوان</dt><dd>{customer?.address || '—'}</dd></dl>
-              {wa.url && <><a className="secondary-action" href={wa.url} target="_blank" rel="noreferrer"><MessageCircle size={14} /> إرسال رسالة واتساب للعميل</a>
+              <dl className="kv"><dt>الاسم</dt><dd>{customer?.name || '—'}</dd><dt>الهاتف</dt><dd dir="ltr">{customerPhoneFor(role, customer?.phone_normalized)}</dd><dt>المحافظة</dt><dd>{customer?.governorate || '—'}</dd><dt>العنوان</dt><dd>{customer?.address || '—'}</dd></dl>
+              {wa.url && seesCustomerPhone(role) && <><a className="secondary-action" href={wa.url} target="_blank" rel="noreferrer"><MessageCircle size={14} /> إرسال رسالة واتساب للعميل</a>
                 <p className="form-hint">فتح واتساب أو إرسال رسالة لا يغيّر حالة الدفع. الدفع يُسجَّل «مدفوع» فقط بعد تحقق فعلي من مستخدم مخوّل.</p></>}
             </section>
 
@@ -424,7 +425,7 @@ export default function OrdersPanel({ db, companyId, role }: { db: any; companyI
     { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <Badge kind="status" value={r.status} labels={ORDER_STATUS} />, exportValue: (r) => ORDER_STATUS[r.status] },
     { key: 'pay', header: 'الدفع', sort: 'payment_status', render: (r) => <Badge kind="payment" value={r.payment_status} labels={PAYMENT_STATUS} />, exportValue: (r) => PAYMENT_STATUS[r.payment_status] },
     { key: 'ship', header: 'الشحن', render: (r) => SHIPPING_STATUS[r.shipping_status] || r.shipping_status, exportValue: (r) => SHIPPING_STATUS[r.shipping_status] },
-    { key: 'wa', header: 'واتساب', render: (r) => { const w = orderWhatsApp(r); return w.url
+    { key: 'wa', header: 'واتساب', render: (r) => { const w = seesCustomerPhone(role) ? orderWhatsApp(r) : { url: '', text: '' }; return w.url
       ? <a className="row-wa" href={w.url} target="_blank" rel="noreferrer" title={`رسالة واتساب للعميل ${r.order_no}`} aria-label={`رسالة واتساب للعميل ${r.order_no}`} onClick={(e) => e.stopPropagation()}><MessageCircle size={15} /></a>
       : <span className="muted">—</span>; }, exportValue: (r) => r.customers?.phone_normalized || '' },
     { key: 'total', header: 'الإجمالي', sort: 'total_minor', render: (r) => <b>{money(r.total_minor)}</b>, exportValue: (r) => Number(r.total_minor) / 100 },

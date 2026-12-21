@@ -14,6 +14,7 @@ import ServerTable, { Col, FilterDef } from './data-table';
 import { Field, Modal, Panel } from './dashboard-panels';
 import VariantPicker from './variant-picker';
 import { normalizeEgypt } from '@/lib/phone';
+import { customerProblem, customerPatch, customerNotStored } from '@/lib/customer-edit';
 import { readBack, MISSING_ROW, UNCONFIRMED } from '@/lib/read-back';
 import { foldArabic, fetchAllPages } from '@/lib/table-utils';
 import { printTransferNote } from '@/lib/transfer-note';
@@ -206,6 +207,12 @@ export function CustomersPanel({ db, companyId, role }: { db: any; companyId: st
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const canManage = ['super_admin', 'admin'].includes(role);
+  // A customer could be added and never corrected: a phone typed wrong stayed wrong for ever, and the row did not
+  // even open. The row opens this form now, and the save reads the row back before it says «تم».
+  const [editing, setEditing] = useState<any>(null);
+  const [editForm, setEditForm] = useState({ name: '', phone: '', governorate: '' });
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState('');
 
   async function save() {
     const phone = normalizeEgypt(form.phone);
@@ -220,6 +227,34 @@ export function CustomersPanel({ db, companyId, role }: { db: any; companyId: st
     if (e) { setError(friendlyDbError(e.message)); return; }
     if (!created || created.phone_normalized !== phone || created.name !== form.name.trim()) { setError('العميل ما اتحفظش زي ما اتكتب. راجع الاسم والرقم قبل إعادة المحاولة.'); return; }
     setCreate(false); setForm({ name: '', phone: '', governorate: '' }); setRefresh((n) => n + 1);
+  }
+
+  function openEdit(row: any) {
+    setEditing(row);
+    setEditForm({ name: String(row?.name || ''), phone: String(row?.phone_normalized || ''), governorate: String(row?.governorate || '') });
+    setEditError('');
+  }
+
+  async function saveEdit() {
+    if (!editing) return;
+    const problem = customerProblem(editForm);
+    if (problem) { setEditError(problem); return; }
+    const patch = customerPatch(editForm);
+    setEditBusy(true); setEditError('');
+    // The phone is the customer's identity, so the same number on another row is the same person, not a second one.
+    const clash = await db.from('customers').select('id,name').eq('company_id', companyId).eq('phone_normalized', patch.phone_normalized).neq('id', editing.id).maybeSingle();
+    if (clash.error) { setEditBusy(false); setEditError(friendlyDbError(clash.error.message)); return; }
+    if (clash.data) { setEditBusy(false); setEditError(`هذا الرقم مسجل بالفعل باسم «${clash.data.name}». استخدم كشف التكرار لدمج العميلين بدل تعديل الرقم هنا.`); return; }
+    const { error: writeError } = await db.from('customers').update(patch).eq('id', editing.id).eq('company_id', companyId);
+    if (writeError) { setEditBusy(false); setEditError(friendlyDbError(writeError.message)); return; }
+    const { row, error: readError } = await readBack(db, 'customers', { id: editing.id }, 'id,name,phone_normalized,governorate');
+    setEditBusy(false);
+    if (readError) { setEditError(UNCONFIRMED); return; }
+    if (!row) { setEditError(MISSING_ROW); return; }
+    const notStored = customerNotStored(row, editForm);
+    if (notStored) { setEditError(`${notStored} رجع بقيمة مختلفة عن اللي كتبتها. راجع الصف قبل إعادة المحاولة.`); return; }
+    setEditing(null);
+    setRefresh((n) => n + 1);
   }
 
   // The stored value is an English key; the column reads Arabic. An unknown key still shows itself rather than vanishing.
@@ -243,6 +278,7 @@ export function CustomersPanel({ db, companyId, role }: { db: any; companyId: st
         <ServerTable db={db} table="customers" select="id,name,phone_normalized,phone_last4,governorate,source,created_at"
           base={[['company_id', 'eq', companyId], ['merged_into', 'is', null]]} columns={columns} filters={filters} searchColumns={['name_normalized', 'phone_normalized']} searchPlaceholder="اسم أو رقم هاتف…"
           defaultSort={{ column: 'created_at', asc: false }} refreshKey={refresh} exportName="customers" canExport={ADMIN_ROLES.includes(role)} emptyTitle="لا يوجد عملاء" emptyHint="أضف أول عميل أو انتظر أول طلب من المتجر."
+          onRowClick={canManage ? (row) => openEdit(row) : undefined}
           toolbar={<>{canManage && <button type="button" className="secondary-action" onClick={() => setDups(true)}><Copy size={14} /> كشف التكرار</button>}<button type="button" className="primary-action compact" onClick={() => setCreate(true)}><Plus size={15} /> عميل جديد</button></>} />
       </Panel>
       {create && (
@@ -254,6 +290,18 @@ export function CustomersPanel({ db, companyId, role }: { db: any; companyId: st
             <Field label="المحافظة"><input value={form.governorate} onChange={(e) => setForm((f) => ({ ...f, governorate: e.target.value }))} /></Field>
           </div>
           <button type="button" className="primary-action" disabled={busy} onClick={save}>حفظ العميل <Users size={16} /></button>
+        </Modal>
+      )}
+      {editing && (
+        <Modal title="تعديل عميل" onClose={() => setEditing(null)}>
+          {editError && <div className="inline-error" role="alert">{editError}</div>}
+          <p className="form-hint">الاسم والهاتف هما هوية العميل عند البيع والتوصيل؛ تعديلهما يغيّر ما يظهر على الفواتير القادمة.</p>
+          <div className="form-grid">
+            <Field label="اسم العميل"><input value={editForm.name} onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))} /></Field>
+            <Field label="رقم الهاتف"><input inputMode="tel" dir="ltr" value={editForm.phone} onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))} placeholder="01012345678" /></Field>
+            <Field label="المحافظة"><input value={editForm.governorate} onChange={(e) => setEditForm((f) => ({ ...f, governorate: e.target.value }))} /></Field>
+          </div>
+          <button type="button" className="primary-action" disabled={editBusy} onClick={() => void saveEdit()}>حفظ التعديل <Users size={16} /></button>
         </Modal>
       )}
       {dups && <Duplicates db={db} onClose={() => setDups(false)} onMerged={() => setRefresh((n) => n + 1)} />}
@@ -564,29 +612,6 @@ export function ExpensesTable({ db, companyId, refreshKey, branches, role, onVoi
   ];
   return <><ServerTable db={db} table="expenses" select="id,category,amount_minor,description,created_at,voided_at,void_reason,cashbox_id,branches(name)" base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters}
     searchColumns={['category', 'description']} searchPlaceholder="تصنيف أو بيان…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="expenses" canExport={ADMIN_ROLES.includes(role)} emptyTitle="لا توجد مصروفات" />;{voiding && onVoid && <PromptModal title="إلغاء مصروف" label="سبب الإلغاء" hint="الإلغاء بيرجّع المبلغ للخزينة اللي اتصرف منها، وبيتسجل باسمك في سجل النشاط." minLength={3} multiline confirmLabel="إلغاء المصروف" onCancel={() => setVoiding(null)} onSubmit={(reason) => { onVoid(voiding, reason); setVoiding(null); }} />}</>;
-}
-
-export function PrintLogTable({ db, refreshKey }: { db: any; refreshKey: number }) {
-  // The table carries no company column of its own: its row policy follows the sale, and the sale's own policy already
-  // narrows a branch account to its branch, so the scope comes from the database rather than a filter here.
-  // The till keeps a log of every document it printed, and the office could not see it from the website at all. Same
-  // rows, same columns, so the two surfaces show the same thing.
-  const columns: Col[] = [
-    { key: 'when', header: 'الوقت', sort: 'printed_at', render: (r) => when(r.printed_at), exportValue: (r) => r.printed_at },
-    { key: 'invoice', header: 'الفاتورة', render: (r) => <b className="code-text">{dash(r.sales?.invoice_no)}</b>, exportValue: (r) => r.sales?.invoice_no },
-    { key: 'branch', header: 'الفرع', render: (r) => dash(r.sales?.branches?.name), exportValue: (r) => r.sales?.branches?.name },
-    { key: 'device', header: 'الجهاز', render: (r) => dash(r.device_id), exportValue: (r) => r.device_id },
-    { key: 'copy', header: 'نسخة', sort: 'copy_number', render: (r) => Number(r.copy_number || 1), exportValue: (r) => r.copy_number },
-    { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <span className={`state ${r.status === 'printed' ? 'green' : r.status === 'failed' ? 'red' : 'amber'}`}>{r.status === 'printed' ? 'تمت الطباعة' : r.status === 'failed' ? 'فشلت' : 'في الانتظار'}</span>, exportValue: (r) => r.status },
-  ];
-  const filters: FilterDef[] = [
-    { key: 'status', label: 'الحالة', kind: 'select', column: 'status', options: [{ value: 'queued', label: 'في الانتظار' }, { value: 'printed', label: 'تمت الطباعة' }, { value: 'failed', label: 'فشلت' }] },
-    { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'printed_at' },
-    { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'printed_at' },
-  ];
-  return <ServerTable db={db} table="invoice_print_logs" select="id,sale_id,device_id,copy_number,printed_at,status,sales(invoice_no,branch_id,branches(name))"
-    base={[]} columns={columns} filters={filters} searchColumns={['device_id']} searchPlaceholder="الجهاز…"
-    defaultSort={{ column: 'printed_at', asc: false }} refreshKey={refreshKey} exportName="print-log" canExport emptyTitle="لا توجد عمليات طباعة" />;
 }
 
 export function ReturnsTable({ db, refreshKey, role }: { db: any; refreshKey: number; role: string }) {

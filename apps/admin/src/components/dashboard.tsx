@@ -3,7 +3,7 @@ import ReceiptDesignPanel from './receipt-design-panel';
 import dynamic from 'next/dynamic';
 
 import { friendlyDbError } from '@/lib/errors';
-import { transferOutcome, type TransferAction } from '@/lib/transfer-result';
+import { transferOutcome, callTransferWithRetry, isTransferBusy, transferBusyMessage, type TransferAction } from '@/lib/transfer-result';
 import { attendanceScope, scopeAttendancePeople } from '@/lib/attendance-scope';
 import { CatalogActionMessage, catalogRequest, validateCatalogImage } from "@/lib/catalog-requests";
 import { printDocument } from "@/lib/print-document";
@@ -14,7 +14,7 @@ import { TablePager, usePager } from './table-pager';
 import {
   Activity, Clipboard, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowRightLeft, ArrowUpFromLine, BarChart3, Bell, Boxes, CalendarClock,
   Check, ChevronDown, CircleHelp, ClipboardCheck, Clock3, Command, FileBarChart, FileText, Filter, Gauge,
-  LayoutDashboard, LogOut, Menu, Package, Plus, Printer, RefreshCw, Search, Settings, ShieldCheck, ShoppingBag,
+  LayoutDashboard, LogOut, Menu, Package, Plus, RefreshCw, Search, Settings, ShieldCheck, ShoppingBag,
   ShoppingCart, Star, Store, Trash2, Truck, Users, Wallet, Wifi, WifiOff, X
 } from 'lucide-react';
 import { getSupabase, getSupabaseConfigStatus } from '@/lib/supabase';
@@ -121,7 +121,7 @@ const ProviderUsagePanel=screen(()=>import('./provider-usage-panel').then(m=>m.d
 const ReportsPanel=screen(()=>import('./reports-panel').then(m=>m.default));
 
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
-type ModuleKey = 'overview'|'models'|'labels'|'prints'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'account_permissions'|'audit'|'settings'|'approvals'|'team_admin'|'roles'|'system_admin'|'attendance_ops'|'notifications'|'store_insights'|'provider_usage';
+type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'account_permissions'|'audit'|'settings'|'approvals'|'team_admin'|'roles'|'system_admin'|'attendance_ops'|'notifications'|'store_insights'|'provider_usage';
 // The storefront module shows the real editor, not a door to it.
 const StorefrontSettingsPage = dynamic(() => import('@/app/storefront/page'), { ssr: false, loading: () => <div className="loading-line"><span/>جارٍ تحميل إدارة المتجر…</div> });
 
@@ -159,7 +159,6 @@ const MODULE_PERMISSION:Partial<Record<ModuleKey,string[]>>={
   attendance_ops:['attendance.manage','attendance.leave_decide','attendance.dispute_decide'],
   shifts:['shifts.review'],
   finance:['finance.manage'],
-  prints:['sales.view'],
 };
 type NavItem2 = NavItem & { children?: NavChild[] };
 const nav: NavItem2[] = [
@@ -184,7 +183,6 @@ const nav: NavItem2[] = [
       { key: 'roles', label: 'الأدوار المخصصة', roles: ['super_admin', 'admin'] },
       { key: 'quotas', label: 'حصص البيع دون اتصال', roles: ['super_admin', 'admin'] },
     ] },
-  { key: 'prints', label: 'سجل الطباعة', icon: Printer, group: 'البيع', roles: ['super_admin','admin','branch','stock_keeper'] },
   { key: 'attendance', label: 'الحضور والورديات', icon: CalendarClock, group: 'الفريق', roles: ['super_admin', 'admin', 'branch', 'stock_keeper'],
     children: [
       { key: 'shifts', label: 'ورديات الكاشير', roles: ['super_admin', 'admin'] },
@@ -224,7 +222,6 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
  customers:{title:'ملفات العملاء',description:'ملف موحد يعتمد رقم الهاتف بعد تطبيعه لتقليل التكرار.',code:'CUSTOMER RELATIONSHIP'},
  branches:{title:'الفروع والموظفون',description:'الفروع والأجهزة والمستخدمون وأدوار الوصول.',code:'BRANCHES & TEAM'},
  quotas:{title:'تجهيز مخزون الفروع دون اتصال',description:'تحديد كمية آمنة لكل جهاز فرع ومدة صلاحية البيع دون إنترنت.',code:'OFFLINE PROVISIONING'},
- prints:{title:'سجل الطباعة',description:'كل مستند طُبع من أجهزة الفروع: الفاتورة والجهاز ووقت الطباعة وحالتها.',code:'PRINT LOG'},
  attendance:{title:'الحضور والانصراف',description:'أحداث الحضور واحتساب النقاط وفق قواعد الجدول.',code:'ATTENDANCE'},
  shifts:{title:'ورديات الكاشير',description:'رصيد افتتاحي ومبيعات نقدية وإغلاق ومراجعة الفروقات.',code:'CASHIER SHIFTS'},
  finance:{title:'الخزائن والمصروفات',description:'متابعة الخزائن والحركات المالية والمصروفات المسجلة.',code:'CASH & EXPENSES'},
@@ -411,7 +408,7 @@ export default function Dashboard(){
         account_permissions:async()=>({data:[],error:null}),
         permissions:()=>db.from('permission_grants').select('id,permission,scope,status,reason,remaining_uses,expires_at,created_at,requester:profiles!permission_grants_requested_by_fkey(full_name),approver:profiles!permission_grants_approved_by_fkey(full_name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(250),
         audit:()=>db.from('audit_logs').select('id,action,entity,entity_id,created_at,profiles(full_name),before_data,after_data').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(300),
-        prints:async()=>({data:[]}),approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:async()=>({data:[]}),system_admin:async()=>({data:[]}),
+approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:async()=>({data:[]}),system_admin:async()=>({data:[]}),
         settings:()=>db.from('settings_versions').select('id,key,value,version,change_level,created_at,profiles(full_name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(300),
       };
       const serverDriven=['quotas','attendance','permissions','settings','overview','sales','orders','customers','audit','notifications','attendance_ops','stock','transfers','finance','shifts','returns','reports','intake','store_insights','provider_usage'];const result=serverDriven.includes(active)?{data:[],error:null}:await jobs[active]();if(result.error)throw new Error(result.error.message);setRows(result.data||[]);if(active==='models')setModelCount(result.count??0);
@@ -473,7 +470,10 @@ export default function Dashboard(){
   }
   async function transferAction(kind: TransferAction, id: string, call: () => Promise<any>, message: string) {
     return runMutation(async () => {
-      const result = await call();
+      // A transfer that was busy a moment ago is usually free now, so the call is made once more before anything is
+      // reported. A row still held by someone else is said in words: the raw code is not something a person can act on.
+      const result = await callTransferWithRetry(call);
+      if (isTransferBusy(result?.error)) throw new Error(transferBusyMessage(kind));
       if (result?.error) return result;
       const { data } = await db.from('transfers').select('status').eq('id', id).maybeSingle();
       const outcome = transferOutcome(kind, data ?? null);
@@ -754,7 +754,20 @@ export default function Dashboard(){
 returnDocNo.current='';setReturnForm({saleId:'',reason:'',variant:'',quantity:'',docNo:'',lines:{}});return data},'تم تسجيل المرتجع وحركة المخزون العكسية.')} />}
       {currentModule==='orders'&&<OrdersPanel db={db} companyId={profile.company_id} role={profile.role}/>}
       {currentModule==='storefront'&&<StorefrontSettingsPage/>}
-      {currentModule==='branches'&&canSeeBranches&&<Branches rows={filtered} employees={employees} branches={branches} currentRole={profile.role} busy={busy} showCreate={showCreate} form={branchForm} setForm={setBranchForm} staffForm={staffForm} setStaffForm={setStaffForm} onClose={()=>setShowCreate(false)} onSave={()=>runVerified(()=>db.rpc('create_company_branch',{p_code:branchForm.code,p_name:branchForm.name}),'تم إنشاء الفرع ومخزن الفرع الافتراضي.',async()=>{
+      {currentModule==='branches'&&canSeeBranches&&<Branches rows={filtered} employees={employees} branches={branches} currentRole={profile.role} busy={busy} showCreate={showCreate} form={branchForm} setForm={setBranchForm} staffForm={staffForm} setStaffForm={setStaffForm} onUpdateBranch={async (branch:any, patch:{name:string;active:boolean})=>{
+          const API=process.env.NEXT_PUBLIC_API_URL||'http://localhost:8787';
+          const {data}=await db.auth.getSession();
+          const res=await fetch(`${API}/v1/admin/branches/${encodeURIComponent(branch.id)}`,{method:'PATCH',headers:{'Content-Type':'application/json',Authorization:`Bearer ${data.session?.access_token||''}`},body:JSON.stringify(patch)});
+          const body=await res.json().catch(()=>({}));
+          if(!res.ok)throw new Error(body?.message||'تعذر حفظ بيانات الفرع.');
+          // The answer is not the proof: the row the table reads is. A branch that came back holding something else is
+          // told as a failure instead of a save.
+          const {data:row,error}=await db.from('branches').select('id,name,active').eq('id',branch.id).maybeSingle();
+          if(error)throw new Error('تم إرسال التعديل، لكن تعذر التأكد من الفرع. حدّث الصفحة وتحقق.');
+          if(!row)throw new Error('الفرع مش موجود بعد التعديل. حدّث الصفحة وتحقق.');
+          if(row.name!==patch.name||Boolean(row.active)!==Boolean(patch.active))throw new Error('بيانات الفرع رجعت مختلفة عن اللي كتبته. حدّث الصفحة وتحقق.');
+          await loadData();setVersion(v=>v+1);
+        }} onClose={()=>setShowCreate(false)} onSave={()=>runVerified(()=>db.rpc('create_company_branch',{p_code:branchForm.code,p_name:branchForm.name}),'تم إنشاء الفرع ومخزن الفرع الافتراضي.',async()=>{
           const {data,error}=await db.from('branches').select('id,code,name,active').eq('code',branchForm.code).maybeSingle();
           if(error)return 'اتعمل طلب إنشاء الفرع، لكن تعذر التأكد منه. حدّث الصفحة وتحقق.';
           if(!data)return 'الفرع مش موجود بعد الإنشاء. حدّث الصفحة وتحقق قبل التكرار.';
