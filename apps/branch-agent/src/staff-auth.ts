@@ -16,8 +16,11 @@ import { workingBranchId } from './device.js';
 
 export type StaffIdentity = {
   userId: string; email: string; displayName: string | null; role: string; branchId: string | null; companyId: string | null;
-  /** What this account may actually do, from the company's own role matrix — never a hardcoded role list. */
-  permissions?: string[];
+  /** What this account may actually do, from the company's own role matrix — never a hardcoded role list.
+   *  `null` means the matrix could not be read (no internet, a failed request); `[]` means the office's matrix was
+   *  read and gives this account nothing. The two used to be the same empty array, so "we never found out" and "you
+   *  hold no keys" both failed open and an account with no selling key still rang invoices. */
+  permissions?: string[] | null;
   /** The company's trial switch: this session was let in although the account belongs to another branch. */
   allowAnyAccount?: boolean;
 };
@@ -203,17 +206,28 @@ async function refreshTokens(refreshToken: string): Promise<Tokens | null> {
 }
 
 /** The permission keys this account holds, through its role and any custom role the company gave it. */
-async function loadPermissions(accessToken: string, userId: string, profile: any): Promise<string[]> {
+async function loadPermissions(accessToken: string, userId: string, profile: any): Promise<string[] | null> {
   const keys = new Set<string>();
-  const get = async (path: string) => {
+  // `read` records whether any answer actually came back: a request that failed tells us nothing about the account, and
+  // an account's empty matrix has to be told apart from a matrix we could not fetch.
+  let read = false;
+  const get = async (path: string): Promise<any[] | null> => {
     const response = await fetch(`${supabaseUrl()}/rest/v1/${path}`, { headers: { apikey: supabaseAnonKey(), Authorization: `Bearer ${accessToken}`, 'user-agent': userAgent() }, signal: AbortSignal.timeout(8000) });
-    if (!response.ok) return [];
-    const rows = await response.json().catch(() => []);
-    return Array.isArray(rows) ? rows : [];
+    if (!response.ok) return null;
+    const rows = await response.json().catch(() => null);
+    if (!Array.isArray(rows)) return null;
+    read = true;
+    return rows;
   };
-  if (profile?.role) for (const row of await get(`role_permissions?role=eq.${encodeURIComponent(String(profile.role))}&allowed=eq.true&select=permission`)) keys.add(row.permission);
-  if (profile?.custom_role_id) for (const row of await get(`role_permission_sets?role_id=eq.${profile.custom_role_id}&allowed=eq.true&select=permission`)) keys.add(row.permission);
-  return [...keys];
+  if (profile?.role) {
+    const rows = await get(`role_permissions?role=eq.${encodeURIComponent(String(profile.role))}&allowed=eq.true&select=permission`);
+    if (rows) for (const row of rows) keys.add(row.permission);
+  }
+  if (profile?.custom_role_id) {
+    const rows = await get(`role_permission_sets?role_id=eq.${profile.custom_role_id}&allowed=eq.true&select=permission`);
+    if (rows) for (const row of rows) keys.add(row.permission);
+  }
+  return read ? [...keys] : null;
 }
 
 /**

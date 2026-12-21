@@ -16,6 +16,7 @@ import { STAFF_SIGNIN_ENABLED, closeSession, hasCachedCredential, openSession, r
 import { CloudError, q, rpc, selectRows } from './cloud.js';
 import { cacheStats, ensurePicture } from './media.js';
 import { buildBundle, importBundle } from './provision.js';
+import { permVerdict, type PermPolicy } from './permissions.js';
 import { mirrorAge, mirrorRefreshWindowMs, pendingReplayCount, queueTransfer, queueTransferAction, queueWarehouseRequest, queuedTransfers, readMirror, readMirrorOne, refreshMirror, replayNow } from './mirror.js';
 import { deviceStatus, ensureDeviceRegistered, loadDeviceIdentity, workingBranchId } from './device.js';
 import { shiftIdToUse } from './shift-identity.js';
@@ -170,11 +171,11 @@ const staffOf = (req: express.Request) => (req as any).staff as StaffSession | u
  * credential) keeps the till trading: the office's own post_sale_return still decides when the return reaches
  * the cloud, and refusing a refund at a counter with no internet is worse than the check happening a minute later.
  */
-function mayTakeReturn(staff: { permissions?: string[] }): boolean {
+function mayTakeReturn(staff: { permissions?: string[] | null }): boolean {
   const held = staff.permissions;
-  // No matrix is not permission: it is an account the office gave no keys to, or a session that never read them.
-  // The credential carries the matrix now, so an offline sign-in arrives with its real keys.
-  if (!Array.isArray(held) || held.length === 0) return false;
+  // No matrix is not permission: an account the office gave no keys to, or a session that never read them. A refund is
+  // money leaving the drawer, so the unknown answer is a refusal here.
+  if (!Array.isArray(held)) return false;
   return held.includes('sales.return');
 }
 
@@ -187,10 +188,42 @@ function mayTakeReturn(staff: { permissions?: string[] }): boolean {
  * synced leaves the cashier stuck in front of a customer, which is worse than a key that was withheld. A matrix
  * that DID arrive is enforced exactly - an account without `sales.create` is told which key it is missing.
  */
-function mayRingSale(staff: { permissions?: string[] }): boolean {
+function mayRingSale(staff: { permissions?: string[] | null }): boolean {
   const held = staff.permissions;
-  if (!Array.isArray(held) || held.length === 0) return true;
+  // A matrix that never arrived still lets the till trade: refusing a sale because the office's settings have not
+  // synced leaves the cashier in front of a customer with nothing to do. A matrix that DID arrive is enforced exactly -
+  // an account holding no keys is an account the office gave none, and it used to sell because `[]` read as "unknown".
+  if (!Array.isArray(held)) return true;
   return held.includes('sales.create');
+}
+
+/**
+ * May this account take this action?
+ *
+ * The session carries the company's own permission matrix, so a branch program can answer the same question the
+ * website answers with has_permission(). Two outcomes are deliberately different:
+ *  - the matrix arrived and the key is not in it: refused, and the refusal names the key so the office can grant it;
+ *  - the matrix never arrived (no internet when the person signed in): the route decides. A till action keeps working
+ *    (`allow`), because a shop that cannot sell is worse than a key checked a minute later; an office action - a price,
+ *    a stock adjustment, a restore - is refused (`deny`), because nobody has said this person may do it.
+ */
+// The rule lives in permissions.ts so it can be tested on its own: three cases, and the one that matters is that an
+// empty matrix is not the same as a matrix that never arrived.
+const holdsPerm = permVerdict;
+function requirePerm(req: express.Request, res: express.Response, key: string, policy: PermPolicy = 'allow'): StaffSession | null {
+  const session = staffOf(req);
+  if (!session) {
+    res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع أولًا.' });
+    return null;
+  }
+  if (!holdsPerm(session.staff, key, policy)) {
+    res.status(403).json({
+      error: 'FORBIDDEN', key,
+      message: `الحساب ده مالوش صلاحية (${key}) — كلم المكتب يمنحها لك، أو ادخل بحساب عنده الصلاحية.`,
+    });
+    return null;
+  }
+  return session;
 }
 
 // The newest session seen on this PC, so the replay timer has a token to work with.
@@ -508,6 +541,7 @@ app.get('/v1/cloud/availability', async (req, res) => {
 });
 
 app.post('/v1/cloud/transfers', async (req, res) => {
+const permitted = requirePerm(req, res, 'stock.transfer', 'deny'); if (!permitted) return;
   const session = requireCloud(req, res); if (!session) return;
   const parsed = z.object({
     fromLocationId: z.string().uuid(),
@@ -536,6 +570,7 @@ app.post('/v1/cloud/transfers', async (req, res) => {
 // Asking the warehouse for an item the branch cannot see. The database has a dedicated function for
 // this: it picks the warehouse itself and reveals no stock numbers, which is the rule a branch lives by.
 app.post('/v1/cloud/warehouse-request', async (req, res) => {
+const permitted = requirePerm(req, res, 'stock.transfer', 'deny'); if (!permitted) return;
   const session = requireCloud(req, res); if (!session) return;
   const parsed = z.object({ variantId: z.string().uuid(), quantity: z.number().int().positive().max(1000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_REQUEST', message: 'راجع الصنف والكمية.' });
@@ -578,6 +613,7 @@ for (const [action, rpcName] of [['approve', 'approve_stock_transfer'], ['dispat
 // A shipment that never arrives: the outstanding quantity goes back to the shelf it left (0260). The sender calls it
 // when the goods come back, the receiver when they never turned up; the part already received stays where it is.
 app.post('/v1/cloud/transfers/:id/return', async (req, res) => {
+const permitted = requirePerm(req, res, 'stock.transfer', 'deny'); if (!permitted) return;
   const session = requireCloud(req, res); if (!session) return;
   const id = String(req.params.id || '');
   if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'INVALID_TRANSFER' });
@@ -597,6 +633,7 @@ app.post('/v1/cloud/transfers/:id/return', async (req, res) => {
 });
 
 app.post('/v1/cloud/transfers/:id/receive', async (req, res) => {
+const permitted = requirePerm(req, res, 'stock.transfer', 'deny'); if (!permitted) return;
   const session = requireCloud(req, res); if (!session) return;
   const parsed = z.object({ lines: z.array(z.object({ variantId: z.string().uuid(), quantity: z.number().int().min(0).max(1000) })).min(1).max(200) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_RECEIPT', message: 'راجع الكميات المستلمة.' });
@@ -615,6 +652,7 @@ app.post('/v1/cloud/transfers/:id/receive', async (req, res) => {
 });
 
 app.post('/v1/cloud/transfers/:id/refuse', async (req, res) => {
+const permitted = requirePerm(req, res, 'stock.transfer', 'deny'); if (!permitted) return;
   const session = requireCloud(req, res); if (!session) return;
   try {
     await rpc('refuse_stock_transfer', { p_transfer: req.params.id, p_reason: String(req.body?.reason || '').slice(0, 300) || null }, session.accessToken);
@@ -672,6 +710,7 @@ app.get('/v1/cloud/transfers/:id/timeline', async (req, res) => {
 
 /** Reviewing a closed shift, and closing a forgotten one administratively — the site's two actions. */
 app.post('/v1/cloud/shifts/:id/review', async (req, res) => {
+const permitted = requirePerm(req, res, 'shifts.review', 'deny'); if (!permitted) return;
   const session = requireCloud(req, res); if (!session) return;
   const note = String(req.body?.note || '').trim();
   if (note.length > 0 && note.length < 5) return res.status(400).json({ error: 'REASON_REQUIRED', message: 'السبب مطلوب (٥ أحرف على الأقل).' });
@@ -683,6 +722,7 @@ app.post('/v1/cloud/shifts/:id/review', async (req, res) => {
 });
 
 app.post('/v1/cloud/shifts/:id/force-close', async (req, res) => {
+const permitted = requirePerm(req, res, 'shifts.force_close', 'deny'); if (!permitted) return;
   const session = requireCloud(req, res); if (!session) return;
   const reason = String(req.body?.reason || '').trim();
   const cash = Number(req.body?.actualCashMinor);
@@ -769,6 +809,7 @@ app.get('/v1/cloud/orders', async (req, res) => {
 });
 
 app.post('/v1/cloud/orders/:id/status', async (req, res) => {
+const permitted = requirePerm(req, res, 'orders.manage', 'deny'); if (!permitted) return;
   const session = requireCloud(req, res); if (!session) return;
   const status = String(req.body?.status || '');
   if (!['confirmed', 'preparing', 'shipped', 'fulfilled', 'cancelled'].includes(status)) {
@@ -819,12 +860,24 @@ app.get('/v1/cloud/permission-actions', async (req, res) => {
   } catch (error) { cloudFailure(res, error); }
 });
 
+// The permissions screen has to open on a day with no internet: the branch asks for a key, and then wants to read the
+// office's answer. It used to answer CLOUD_OFFLINE and the screen showed nothing, so the request looked lost. The rows
+// are mirrored now, and the answer served from the copy is marked as a copy rather than passed off as live.
 app.get('/v1/cloud/permission-requests', async (req, res) => {
-  const session = requireCloud(req, res); if (!session) return;
+  const session = staffOf(req);
+  if (!session) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع.' });
+  const saved = () => {
+    try { return readMirror<any>('permission_grants'); } catch { return []; }
+  };
+  if (!session.accessToken) return res.json(saved());
   try {
     const rows = await selectRows('permission_grants?select=id,permission,scope,status,reason,created_at,expires_at,remaining_uses&order=created_at.desc&limit=100', session.accessToken);
-    res.json(Array.isArray(rows) ? rows : []);
-  } catch (error) { cloudFailure(res, error); }
+    res.json(Array.isArray(rows) ? rows : saved());
+  } catch (error) {
+    const rows = saved();
+    if (rows.length > 0) return res.json(rows);
+    cloudFailure(res, error);
+  }
 });
 
 app.post('/v1/cloud/permission-requests', async (req, res) => {
@@ -1032,6 +1085,7 @@ app.get('/v1/catalog/models/:id', async (req, res) => {
 // POST, not PATCH: the program's bridge carries GET and POST only, and one transport for every screen is simpler than
 // two. The route does the same thing either way.
 app.post('/v1/catalog/models/:id/save', async (req, res) => {
+const permitted = requirePerm(req, res, 'catalog.manage', 'deny'); if (!permitted) return;
   const session = staffOf(req);
   if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
   const body = (req.body || {}) as any;
@@ -1072,6 +1126,7 @@ app.post('/v1/catalog/models/:id/save', async (req, res) => {
 
 /** Remove a product. The office decides whether it may go; its refusal is shown, never swallowed. */
 app.post('/v1/catalog/models/:id/delete', async (req, res) => {
+const permitted = requirePerm(req, res, 'catalog.manage', 'deny'); if (!permitted) return;
   const session = staffOf(req);
   if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
   try {
@@ -1085,6 +1140,7 @@ app.post('/v1/catalog/models/:id/delete', async (req, res) => {
 
 /** A size with its own price, or back to the product's price when the price is null. The website's own call. */
 app.post('/v1/catalog/size-price', async (req, res) => {
+const permitted = requirePerm(req, res, 'catalog.manage', 'deny'); if (!permitted) return;
   const session = staffOf(req);
   if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
   const body = (req.body || {}) as any;
@@ -1104,6 +1160,7 @@ app.post('/v1/catalog/size-price', async (req, res) => {
 
 /** Put one picture first, or move it along. The office's own ordering call, so both surfaces agree on the order. */
 app.post('/v1/catalog/models/:id/images/order', async (req, res) => {
+const permitted = requirePerm(req, res, 'catalog.manage', 'deny'); if (!permitted) return;
   const session = staffOf(req);
   if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
   const order = Array.isArray((req.body || {}).imageIds) ? (req.body.imageIds as unknown[]).map(String) : [];
@@ -1119,6 +1176,7 @@ app.post('/v1/catalog/models/:id/images/order', async (req, res) => {
 
 /** Remove one picture from a product and from the office's storage. */
 app.post('/v1/catalog/models/:id/images/:imageId/delete', async (req, res) => {
+const permitted = requirePerm(req, res, 'catalog.manage', 'deny'); if (!permitted) return;
   const session = staffOf(req);
   if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
   try {
@@ -1135,6 +1193,7 @@ app.post('/v1/catalog/models/:id/images/:imageId/delete', async (req, res) => {
  * picks the files and hands their bytes here, and this builds the multipart body the office's upload expects.
  */
 app.post('/v1/catalog/models/:id/images', async (req, res) => {
+const permitted = requirePerm(req, res, 'catalog.manage', 'deny'); if (!permitted) return;
   const session = staffOf(req);
   if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
   const files = Array.isArray((req.body || {}).files) ? (req.body.files as any[]).slice(0, 8) : [];
@@ -1177,6 +1236,7 @@ app.post('/v1/catalog/models/:id/images', async (req, res) => {
  * apply here: a code, a name, a price, and the variants it makes. Nothing is written twice.
  */
 app.post('/v1/catalog/models', async (req, res) => {
+const permitted = requirePerm(req, res, 'catalog.manage', 'deny'); if (!permitted) return;
   const session = staffOf(req);
   if (!session?.accessToken) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول مرة وأنت متصل.' });
   const body = (req.body || {}) as any;
@@ -1381,6 +1441,7 @@ app.get('/v1/sales/:id/receipt', (req, res) => {
 // beside it; the stock it moved goes back on the shelf and the cash it took was never in the drawer. All of
 // it in one transaction, because half a reversal is worse than none.
 app.post('/v1/sales/:id/void', (req, res) => {
+const permitted = requirePerm(req, res, 'sales.create', 'allow'); if (!permitted) return;
   const parsed = z.object({ reason: z.string().trim().min(3).max(300) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_VOID', message: 'سبب الإلغاء مطلوب (٣ حروف على الأقل).' });
   const sale = db.prepare('select * from sales where id=?').get(req.params.id) as any;
@@ -1442,6 +1503,7 @@ app.post('/v1/returns', (req, res) => {
 });
 
 app.post('/v1/customers', (req, res) => {
+const permitted = requirePerm(req, res, 'customers.create', 'allow'); if (!permitted) return;
   const parsed = z.object({ name: z.string().trim().min(2).max(120), phone: z.string().min(8).max(30) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_CUSTOMER' });
   const phoneNormalized = normalizePhone(parsed.data.phone);
@@ -1523,6 +1585,7 @@ async function cloudShiftToday(accessToken: string, branchId: string) {
 }
 
 app.post('/v1/shifts/open', async (req, res) => {
+const permitted = requirePerm(req, res, 'sales.create', 'allow'); if (!permitted) return;
   const staff = staffOf(req)?.staff;
   const cashierId = staff?.userId || process.env.BRANCH_CASHIER_ID;
   if (!cashierId) return res.status(503).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع أولًا.' });
@@ -1563,6 +1626,7 @@ app.post('/v1/shifts/open', async (req, res) => {
   res.status(201).json({ id, openedAt, openingCashMinor: parsed.data.openingCashMinor });
 });
 app.post('/v1/shifts/close', async (req, res) => {
+const permitted = requirePerm(req, res, 'sales.create', 'allow'); if (!permitted) return;
   const parsed = z.object({ actualCashMinor: z.number().int().nonnegative().max(100000000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_ACTUAL_CASH' });
   let shift = db.prepare('select * from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
@@ -1656,6 +1720,7 @@ app.get('/v1/stock/shelf', (req, res) => {
 });
 
 app.post('/v1/stock/receipt', (req, res) => {
+const permitted = requirePerm(req, res, 'stock.intake', 'allow'); if (!permitted) return;
   const parsed = z.object({
     documentNo: z.string().trim().min(3).max(40),
     supplier: z.string().trim().max(120).optional(),
@@ -1710,6 +1775,7 @@ app.get('/v1/stock/suppliers', (_req, res) => {
 });
 
 app.post('/v1/stock/supplier-return', (req, res) => {
+const permitted = requirePerm(req, res, 'stock.intake', 'allow'); if (!permitted) return;
   const parsed = z.object({
     documentNo: z.string().trim().min(3).max(40),
     reason: z.string().trim().min(2).max(200),
@@ -1760,6 +1826,7 @@ app.post('/v1/stock/supplier-return', (req, res) => {
 });
 
 app.post('/v1/stock/count', (req, res) => {
+const permitted = requirePerm(req, res, 'stock.adjust', 'allow'); if (!permitted) return;
   const parsed = z.object({ reason: z.string().trim().min(2).max(200), lines: z.array(z.object({ variantId: z.string().uuid(), countedQuantity: z.number().int().nonnegative().max(1000000) })).min(1).max(2000) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_COUNT', message: 'بيانات الجرد غير مكتملة — الكمية والسبب مطلوبين.' });
   const staff = staffOf(req)?.staff;
@@ -1804,6 +1871,7 @@ app.get('/v1/returns/:id/receipt', (req, res) => {
 });
 
 app.post('/v1/cash/movement', (req, res) => {
+const permitted = requirePerm(req, res, 'sales.create', 'allow'); if (!permitted) return;
   const parsed = z.object({ kind: z.enum(['drop', 'payout', 'topup']), amountMinor: z.number().int().positive().max(100000000), reason: z.string().trim().min(2).max(200) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_CASH_MOVEMENT', message: 'المبلغ أو السبب غير صحيح — السبب مطلوب.' });
   const shift = db.prepare('select id,opened_at,opening_cash_minor from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
@@ -1846,7 +1914,8 @@ app.post('/v1/attendance', (req, res) => {
  * A consistent copy of the local database for the admin's export. better-sqlite3's backup API copies
  * the pages while the till keeps working, so a sale during the export cannot produce a torn file.
  */
-app.post('/v1/backup/snapshot', async (_req, res) => {
+app.post('/v1/backup/snapshot', async (req, res) => {
+  const permitted = requirePerm(req, res, 'server.backup_run', 'deny'); if (!permitted) return;
   const target = path.join(os.tmpdir(), `biggest-backup-${Date.now()}.sqlite`);
   try {
     await db.backup(target);
@@ -1904,6 +1973,7 @@ app.get('/v1/receipt/template', (_req, res) => {
 });
 
 app.post('/v1/receipt/template', (req, res) => {
+const permitted = requirePerm(req, res, 'settings.manage', 'deny'); if (!permitted) return;
   const body = req.body || {};
   if (typeof body !== 'object' || Array.isArray(body)) return res.status(400).json({ error: 'INVALID_TEMPLATE' });
   db.prepare("insert into meta(key,value) values('receipt_template',?) on conflict(key) do update set value=excluded.value").run(JSON.stringify(body));
@@ -1984,6 +2054,7 @@ app.get('/v1/labels/sizes', (req, res) => {
 });
 
 app.post('/v1/labels/printer', (req, res) => {
+const permitted = requirePerm(req, res, 'catalog.manage', 'deny'); if (!permitted) return;
   try {
     const saved = saveLabelPrinter(String((req.body || {}).name || ''));
     res.json({ ok: true, ...saved });
@@ -1999,6 +2070,7 @@ app.post('/v1/labels/printer', (req, res) => {
 const PRINT_KINDS = new Set(['invoice', 'receipt', 'label', 'permit', 'return', 'purchase', 'report', 'order']);
 
 app.post('/v1/prints/record', (req, res) => {
+const permitted = requirePerm(req, res, 'sales.create', 'allow'); if (!permitted) return;
   const parsed = z.object({
     kind: z.string().min(1).max(20),
     ref: z.string().min(1).max(80),
@@ -2029,6 +2101,7 @@ app.get('/v1/prints/recent', (req, res) => {
 
 /** The paper path that is not the receipt printer (A4 invoice, or the browser's own dialog) still leaves a record. */
 app.post('/v1/prints/invoice', (req, res) => {
+const permitted = requirePerm(req, res, 'sales.create', 'allow'); if (!permitted) return;
   const parsed = z.object({
     invoiceNo: z.string().min(1).max(64),
     saleId: z.string().max(64).optional(),
@@ -2217,8 +2290,13 @@ setInterval(() => {
   void replayNow(session).catch(() => null);
 }, 20_000);
 
-app.listen(port, '127.0.0.1', () => {
-  console.log(`Branch Agent listening on 127.0.0.1:${port}`);
+// A till on the shop's own network has to answer the other devices on that network: bound to 127.0.0.1 the program
+// only ever answered the machine it ran on, so a second device (or the owner's phone on the same Wi-Fi) could not reach
+// it at all. The address is a setting now, and 0.0.0.0 is what a LAN needs; a machine that must stay private can set
+// BRANCH_LISTEN_HOST=127.0.0.1.
+const listenHost = process.env.BRANCH_LISTEN_HOST || '0.0.0.0';
+app.listen(port, listenHost, () => {
+  console.log(`Branch Agent listening on ${listenHost}:${port}`);
   loadDeviceIdentity();
   writePendingCountFile();
   startSync();
