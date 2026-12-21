@@ -164,6 +164,8 @@ export function friendlyDbError(message: unknown): string {
     INVOICE_CHANGED: 'الفاتورة اللي اتاختارت اتغيّرت قبل الحفظ — راجع رقم الفاتورة، واختارها تاني من القائمة.',
     SALE_NOT_CHOSEN: 'اختار الفاتورة الأول.',
     RETURN_LINES_REQUIRED: 'حدّد كمية لصنف واحد على الأقل.',
+    // The sale carries the till's own clock; a sale dated days ahead is a clock that is wrong, not a sale.
+    SALE_DATED_AHEAD: 'ساعة الجهاز مش مظبوطة — تاريخ الفاتورة بعد النهاردة بيوم كامل. ظبّط ساعة الجهاز وارجع احفظ الفاتورة.',
   };
   for (const key of Object.keys(map)) if (raw.toUpperCase().includes(key)) return map[key];
   if (raw) console.error('[admin] database request failed', raw);
