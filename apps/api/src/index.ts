@@ -1,5 +1,6 @@
 import { readProviderUsage, type ProviderUsageEnv } from './provider-usage';
 import { readStoreVisit } from './store-insights';
+import { batches } from './stock-batch';
 import { Hono } from 'hono';
 import { bodyCapForRequest, bodyTooLarge, hitRateLimit, isImageUpload, limitForPath, MAX_IMAGE_BYTES } from './rate-limit';
 import { cors } from 'hono/cors';
@@ -1421,14 +1422,17 @@ async function loadStoreProducts(db: ReturnType<typeof dbFor>, companyId: string
   const variantIds = (models || []).flatMap((model: any) => (model.variants || []).filter((v: any) => v.active).map((v: any) => v.id));
   const stockByVariant = new Map<string, number>();
   if (variantIds.length && locationIds.length) {
-    // Only this page's variants: the catalogue once carried 1,071 ids in one query string and the edge refused it as
-    // "Request headers too large", so the id list is bounded by the page size rather than by the catalogue.
-    const { data: balances, error: balanceError } = await db.from('stock_balances')
-      .select('variant_id,location_id,available_quantity').eq('company_id', companyId)
-      .in('location_id', locationIds).in('variant_id', variantIds);
-    if (balanceError) throw balanceError;
-    for (const balance of balances || []) {
-      stockByVariant.set(balance.variant_id, (stockByVariant.get(balance.variant_id) || 0) + Number(balance.available_quantity || 0));
+    // Only this page's variants, and in batches: the catalogue once carried 1,071 ids in one query string and the edge
+    // refused it as "Request headers too large". Bounding the list by the page size was not enough - a full page of 60
+    // models is about 1,260 variants, so the request line still overflowed and the page answered CATALOG_UNAVAILABLE.
+    for (const batch of batches(variantIds)) {
+      const { data: balances, error: balanceError } = await db.from('stock_balances')
+        .select('variant_id,location_id,available_quantity').eq('company_id', companyId)
+        .in('location_id', locationIds).in('variant_id', batch);
+      if (balanceError) throw balanceError;
+      for (const balance of balances || []) {
+        stockByVariant.set(balance.variant_id, (stockByVariant.get(balance.variant_id) || 0) + Number(balance.available_quantity || 0));
+      }
     }
   }
   const base = publicMediaBase(env.R2_PUBLIC_URL);

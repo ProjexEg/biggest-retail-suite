@@ -5,7 +5,7 @@
 // the one place a picture is chosen as a cover: the home page's category cards.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeProducts, homeCatalogSlice } from './catalog.js';
+import { normalizeProducts, normalizeCategories, homeCatalogSlice } from './catalog.js';
 
 const variant = { id: 'v1', sku: 'BG-1-M', size: 'M', color: 'أسود', available: 3 };
 
@@ -39,4 +39,17 @@ test('the placeholder never becomes a category cover', () => {
   const slice = homeCatalogSlice(products);
   assert.ok(!slice.some((product) => product.id === 'p5'), 'the photo-less product is not pulled in as the shoes cover');
   assert.ok(slice.every((product) => product.images[0] !== '/placeholder-product.svg'));
+});
+
+test('a category cover that points at the retired demo media is treated as no cover', () => {
+  // Four categories still carry a cover under /demo-media/, a path the bucket no longer serves: the collections page
+  // drew a broken image instead of falling back to a photo of a piece in that category.
+  const [demo, live, http] = normalizeCategories([
+    { slug: 'tshirts', name: 'تيشيرتات', imageUrl: 'https://cdn.example/demo-media/m0001-1.svg' },
+    { slug: 'jackets', name: 'جاكيتات', imageUrl: 'https://cdn.example/products/real.jpg' },
+    { slug: 'polo', name: 'بولو', imageUrl: 'http://cdn.example/products/old.jpg' },
+  ]);
+  assert.equal(demo.imageUrl, '');
+  assert.equal(live.imageUrl, 'https://cdn.example/products/real.jpg');
+  assert.equal(http.imageUrl, '');
 });

@@ -60,3 +60,17 @@ test('a permission request that ran out can be asked for again from the list', (
   assert.match(panels, /جدّد الطلب/);
   assert.match(panels, /rpc\('request_permission', \{ p_permission: row\.permission, p_scope: row\.scope, p_reason: renewReason\(row\.reason\) \}\)/);
 });
+
+test('a cash shift says which person it means, because it points at three of them', () => {
+  // cash_shifts carries cashier_id, force_closed_by and reviewed_by, all onto profiles, so a bare `profiles(full_name)`
+  // is ambiguous: PostgREST answers 300 with PGRST201 and the row never arrives. The console showed an empty shift
+  // picker and a silent 300 in the network tab until the relation was named.
+  for (const file of ['dashboard.tsx', 'server-panels.tsx']) {
+    const src = component(file);
+    for (const line of src.split('\n')) {
+      if (!line.includes('cash_shifts')) continue;
+      if (!line.includes('select')) continue;
+      assert.ok(!/\bprofiles\(/.test(line), `${file} embeds profiles without naming the relation: ${line.trim()}`);
+    }
+  }
+});
