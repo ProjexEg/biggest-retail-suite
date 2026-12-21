@@ -23,7 +23,7 @@ create table if not exists mirror_state(key text primary key, value text not nul
 const state = (key: string) => (db.prepare('select value from mirror_state where key=?').get(key) as any)?.value as string | undefined;
 const setState = (key: string, value: string) => db.prepare('insert into mirror_state(key,value) values(?,?) on conflict(key) do update set value=excluded.value').run(key, value);
 
-type MirrorTable = 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees' | 'schedule' | 'points' | 'expenses';
+type MirrorTable = 'sales' | 'returns' | 'attendance' | 'shifts' | 'transfers' | 'balances' | 'employees' | 'schedule' | 'points' | 'expenses' | 'permission_grants';
 
 /** Today's rota: which shift each person is on, so the attendance card can show its window. */
 export function scheduleQuery(weekday: number) {
@@ -76,6 +76,9 @@ export const QUERIES: Record<MirrorTable, string> = {
   schedule: '', // built per day at refresh time: scheduleQuery(weekday)
   points: '', // read through the attendance_month_report function, not a select
   expenses: '', // built per branch at refresh time: expensesQuery(branchId)
+  // The requests this branch has asked for, so the permissions screen still opens on a day with no internet instead of
+  // answering an error: the branch needs to read the office's answer, and that answer is the row.
+  permission_grants: 'permission_grants?select=id,permission,scope,status,reason,created_at,expires_at,remaining_uses&order=created_at.desc&limit=100',
 };
 
 // A screen that only ever sees the newest 200 rows is not the same screen as the website: the branch's
