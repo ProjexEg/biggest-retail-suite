@@ -87,12 +87,16 @@ export function StorefrontSettingsPanel({ initialProfile }: { initialProfile?: C
         me = row;
       }
       setProfile(me as any);
-      const [{ data: settingRows, error: settingsError }, { data: grantRows, error: grantsError }, { data: employeeRows, error: employeesError }, { data: categoryRows, error: categoriesError }, { data: branchRows, error: branchesError }] = await Promise.all([
+      // One batch, not two: the edit map is asked alongside the five reads it belongs with. It used to run after them,
+      // and at roughly a second a round trip that was a whole extra second before the screen could say what may be
+      // edited.
+      const [{ data: settingRows, error: settingsError }, { data: grantRows, error: grantsError }, { data: employeeRows, error: employeesError }, { data: categoryRows, error: categoriesError }, { data: branchRows, error: branchesError }, editMapResult] = await Promise.all([
         db.from('storefront_settings').select('id,setting_key,value,version,published,updated_at').eq('company_id', me.company_id).order('setting_key'),
         db.from('storefront_edit_grants').select('id,profile_id,setting_key,expires_at,revoked_at,profiles:profiles!storefront_edit_grants_profile_id_fkey(full_name,role)').eq('company_id', me.company_id).order('created_at', { ascending: false }),
         db.from('profiles_directory').select('id,full_name,role').eq('company_id', me.company_id).eq('active', true).order('full_name'),
         db.from('categories').select('id,name,slug,description,cover_image_url,storefront_visible,sort_order,active').eq('company_id', me.company_id).order('sort_order').order('name'),
         db.from('branches').select('id,code,name,active,address,phone').eq('company_id', me.company_id).order('name'),
+        db.rpc('storefront_edit_map', { p_company: me.company_id }),
       ]);
       if (settingsError) throw settingsError;
       if (grantsError) throw grantsError;
@@ -109,7 +113,7 @@ export function StorefrontSettingsPanel({ initialProfile }: { initialProfile?: C
       // for every group and every account, the super admin included — the editor was read-only on every screen.
       // One call answers the whole matrix (0283). The per-group question stays as the fallback: the console can reach
       // production before the migration does, and eleven round trips are what made this page take nine seconds to open.
-      const { data: editMap, error: editMapError } = await db.rpc('storefront_edit_map', { p_company: me.company_id });
+      const { data: editMap, error: editMapError } = editMapResult as { data: any; error: any };
       if (!editMapError && Array.isArray(editMap)) {
         for (const row of editMap as Array<{ setting_key: string; allowed: boolean }>) permissions[row.setting_key] = row.allowed === true;
       } else {
