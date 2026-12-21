@@ -1,16 +1,19 @@
--- 0299: the reports find their rows by date instead of reading the table.
+-- 0299: TRIED ON THE LIVE DATABASE AND REVERTED. THIS FILE MUST NOT BE APPLIED AGAIN.
 --
--- Every figure on the overview and on the reports screen is a range over a date column: sales by occurred_at, online
--- orders and expenses by created_at, new customers by created_at. None of those columns carried an index on the company
--- - `sales` had none at all, `online_orders` had (company_id, payment_status), `expenses` and `customers` nothing - so
--- each of the fifteen aggregates in admin_overview_stats read its whole table and threw away the rows outside the range.
--- 0291 indexed the child tables' parent columns; this is the other half: the date the reports ask about.
+-- It was written to index the date columns the reports range over - sales(company_id, occurred_at),
+-- online_orders(company_id, created_at), expenses(company_id, created_at), returns(branch_id, created_at),
+-- customers(company_id, created_at). The live database already carried equivalent indexes under other names, serving
+-- twenty-two thousand queries, so applying this created five duplicates; they were dropped again the same day.
 --
--- Partial on `merged_into is null` for customers, the same shape as customers_active_idx, because a merged customer is
--- not a new customer.
+-- What went wrong is worth keeping: the repository is not the whole database. A migration written from the migrations
+-- alone cannot tell an index that is missing from one that exists and was created outside the repository - read
+-- pg_indexes on the database before adding an index, the way a function body is compared against the live definition.
+--
+-- The number is kept so the sequence has no gap, and the file is left with no statement in it so that a run of the
+-- migrations on a fresh database does nothing. If the indexes are ever genuinely needed, they belong in a new
+-- migration written after reading pg_indexes, with their real names.
 
-create index if not exists sales_company_time_idx on public.sales(company_id, occurred_at desc);
-create index if not exists online_orders_company_time_idx on public.online_orders(company_id, created_at desc);
-create index if not exists expenses_company_time_idx on public.expenses(company_id, created_at desc);
-create index if not exists returns_company_time_idx on public.returns(branch_id, created_at desc);
-create index if not exists customers_company_time_idx on public.customers(company_id, created_at desc) where merged_into is null;
+do $$ begin
+  -- Nothing to do. This file is a record, not a change.
+  null;
+end $$;
