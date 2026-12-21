@@ -1,4 +1,5 @@
 'use client';
+import { readSessionPerms, writeSessionPerms } from '../lib/session-perms-cache';
 import { bustOverviewCache } from '../lib/overview-cache';
 import dynamic from 'next/dynamic';
 
@@ -131,7 +132,7 @@ const ReportsPanel=screen(()=>import('./reports-panel').then(m=>m.default));
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
 type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'account_permissions'|'audit'|'settings'|'approvals'|'team_admin'|'roles'|'system_admin'|'attendance_ops'|'notifications'|'store_insights'|'provider_usage';
 // The storefront module shows the real editor, not a door to it.
-const StorefrontSettingsPage = dynamic(() => import('@/app/storefront/page'), { ssr: false, loading: () => <div className="loading-line"><span/>جارٍ تحميل إدارة المتجر…</div> });
+const StorefrontSettingsPage = dynamic(() => import('@/components/storefront-settings-panel').then(m => m.StorefrontSettingsPanel), { ssr: false, loading: () => <div className="loading-line"><span/>جارٍ تحميل إدارة المتجر…</div> });
 
 type NavItem = { key:ModuleKey; label:string; icon:any; group:string; roles:string[] };
 const ALL_ROLES=['super_admin','admin','branch','stock_keeper','online_manager'];
@@ -559,10 +560,10 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
   const [permsReady,setPermsReady]=useState(false);
   // Only once there is a session. This ran on the sign-in screen too, where there is nobody to answer for and the call
   // came back 401 - a console error and a failed request on the one page that should be quiet.
-  useEffect(()=>{ if(!db||!profile) return; let live=true; withSessionRetry(db,()=>db.rpc('caller_permissions')).then(({data}:any)=>{ if(live&&Array.isArray(data)) setPerms(data.map(String)); }).catch(()=>{}); return ()=>{live=false}; },[db,profile]);
+  useEffect(()=>{ if(!db||!profile) return; const cached=readSessionPerms('caller',profile.id); if(cached){setPerms(cached);return;} let live=true; withSessionRetry(db,()=>db.rpc('caller_permissions')).then(({data}:any)=>{ if(live&&Array.isArray(data)){setPerms(data.map(String));writeSessionPerms('caller',profile.id,data.map(String));} }).catch(()=>{}); return ()=>{live=false}; },[db,profile]);
   // A custom role only ever adds. Read the permissions whose source is the custom role, never the union:
   // an account with no custom role gets an empty list, and the menu below falls back to the core role alone.
-  useEffect(()=>{if(!db||!profile){setCustomPerms([]);setPermsReady(false);return}let on=true;db.rpc('effective_permissions',{p_profile:profile.id}).then(({data}:any)=>{if(!on)return;const rows=Array.isArray(data)?data:[];setCustomPerms(rows.filter((r:any)=>r&&r.allowed===true&&r.source==='custom').map((r:any)=>String(r.permission)));setPermsReady(true)}).catch(()=>{if(on){setCustomPerms([]);setPermsReady(true)}});return()=>{on=false}},[db,profile]);
+  useEffect(()=>{if(!db||!profile){setCustomPerms([]);setPermsReady(false);return}const cachedEff=readSessionPerms('effective',profile.id);if(cachedEff){setCustomPerms(cachedEff);setPermsReady(true);return;}let on=true;db.rpc('effective_permissions',{p_profile:profile.id}).then(({data}:any)=>{if(!on)return;const rows=Array.isArray(data)?data:[];const custom=rows.filter((r:any)=>r&&r.allowed===true&&r.source==='custom').map((r:any)=>String(r.permission));setCustomPerms(custom);writeSessionPerms('effective',profile.id,custom);setPermsReady(true)}).catch(()=>{if(on){setCustomPerms([]);setPermsReady(true)}});return()=>{on=false}},[db,profile]);
   // The two roles that manage branches and accounts always see it. The permission list used to be able to hide it from
   // them - `branches.view` missing from the matrix took the screen off the sidebar of the person whose job it is, and
   // with it the child entry where accounts are created and passwords reset. A grant still opens it for anyone else.
@@ -802,7 +803,7 @@ const written=await saveReturn(db,{saleId:returnForm.saleId,invoiceNo:(returnFor
 // returns_branch_document_no_key. The form starts empty for the same reason.
 returnDocNo.current='';setReturnForm({saleId:'',reason:'',variant:'',quantity:'',docNo:'',invoiceNo:'',lines:{}} as any);return written},(written:any)=>`تم تسجيل مرتجع على الفاتورة ${written.invoiceNo}${written.refundMinor===null?'':' بقيمة '+(written.refundMinor/100).toFixed(2)+' ج.م'}، وحركة المخزون العكسية.`)} />}
       {currentModule==='orders'&&<OrdersPanel db={db} companyId={profile.company_id} role={profile.role}/>}
-      {currentModule==='storefront'&&<StorefrontSettingsPage/>}
+      {currentModule==='storefront'&&<StorefrontSettingsPage initialProfile={profile?{id:profile.id,company_id:profile.company_id,full_name:profile.full_name,role:profile.role}:undefined}/>}
       {currentModule==='branches'&&canSeeBranches&&<Branches rows={filtered} employees={employees} branches={branches} currentRole={profile.role} busy={busy} showCreate={showCreate} form={branchForm} setForm={setBranchForm} staffForm={staffForm} setStaffForm={setStaffForm} onUpdateBranch={async (branch:any, patch:{name:string;active:boolean})=>{
           const API=process.env.NEXT_PUBLIC_API_URL||'http://localhost:8787';
           const {data}=await db.auth.getSession();
