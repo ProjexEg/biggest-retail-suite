@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { cairoMinutesOfDay, fmtMoney, fmtDateTime } from '@/lib/format';
 import { readBack, MISSING_ROW, UNCONFIRMED } from '@/lib/read-back';
+import { canRenewGrant, renewReason } from '@/lib/permission-renew';
 
  type Setter<T> = Dispatch<SetStateAction<T>>;
  type LocationOption = { id: string; name: string; kind?: string };
@@ -532,10 +533,35 @@ const ROLE_NAMES: Record<string, string> = {
 export type BranchForm = { code: string; name: string };
 export type StaffForm = { email: string; fullName: string; password: string; role: string; branchId: string };
 
-export function Branches({ rows, employees, branches, currentRole, busy, showCreate, form, setForm, staffForm, setStaffForm, onClose, onSave, onInvite }: {
+export function Branches({ rows, employees, branches, currentRole, busy, showCreate, form, setForm, staffForm, setStaffForm, onClose, onSave, onInvite, onUpdateBranch }: {
   rows: any[]; employees: any[]; branches: any[]; currentRole: string; busy: boolean; showCreate: boolean; form: BranchForm; setForm: Setter<BranchForm>; staffForm: StaffForm; setStaffForm: Setter<StaffForm>; onClose: () => void; onSave: () => void; onInvite: () => void;
+  /** The branch record's own fields. This is the one screen that edits them: the store screen owns the printed lines. */
+  onUpdateBranch?: (branch: any, patch: { name: string; active: boolean }) => Promise<void>;
 }) {
-  return <><Panel title="الفروع" sub="إدارة الفروع النشطة وأكوادها"><Table headers={['كود الفرع','اسم الفرع','الحالة']} rows={rows.map((row) => [<b className="code-text">{text(row.code)}</b>, row.name, <Status value={row.active ? 'active' : 'inactive'}/>])}/></Panel><Panel title="الموظفون والحسابات" sub="يتم إنشاء الحسابات من الإدارة دون إرسال رسائل تفعيل"><Table headers={['اسم الموظف','الدور','الفرع','الحالة']} rows={employees.map((employee) => [employee.full_name, ROLE_NAMES[String(employee.role)] || employee.role, branches.find((branch) => branch.id === employee.branch_id)?.name || '—', <Status value={employee.active ? 'active' : 'inactive'}/>])}/></Panel>
+  const [editing, setEditing] = useState<any>(null);
+  const [editName, setEditName] = useState('');
+  const [editActive, setEditActive] = useState(true);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState('');
+  function openBranch(row: any) { setEditing(row); setEditName(String(row?.name || '')); setEditActive(Boolean(row?.active)); setEditError(''); }
+  async function saveBranch() {
+    if (!editing || !onUpdateBranch) return;
+    if (editName.trim().length < 2) { setEditError('اكتب اسم الفرع (حرفين على الأقل).'); return; }
+    setEditBusy(true); setEditError('');
+    try { await onUpdateBranch(editing, { name: editName.trim(), active: editActive }); setEditing(null); }
+    catch (reason) { setEditError(reason instanceof Error ? reason.message : 'تعذر حفظ بيانات الفرع.'); }
+    finally { setEditBusy(false); }
+  }
+  return <><Panel title="الفروع" sub="إدارة الفروع النشطة وأكوادها. اسم الفرع وحالته بيتعدلوا من هنا وبس؛ شاشة المتجر بتعدل العنوان والتليفون المطبوعين."><Table headers={onUpdateBranch ? ['كود الفرع','اسم الفرع','الحالة','إجراء'] : ['كود الفرع','اسم الفرع','الحالة']} rows={rows.map((row) => [<b className="code-text">{text(row.code)}</b>, row.name, <Status value={row.active ? 'active' : 'inactive'}/>, ...(onUpdateBranch ? [<button type="button" className="table-action" onClick={() => openBranch(row)}>تعديل</button>] : [])])}/></Panel>
+    {editing && <Modal title={`تعديل الفرع ${editing.code || ''}`} onClose={() => setEditing(null)}>
+      {editError && <div className="inline-error" role="alert">{editError}</div>}
+      <p className="form-hint">الاسم بيظهر على الإيصالات وتقارير الفرع. إيقاف الفرع بيخفيه من شاشات البيع والتحويل، ومش بيمسح بياناته.</p>
+      <div className="form-grid">
+        <Field label="اسم الفرع"><input value={editName} onChange={(event) => setEditName(event.target.value)} /></Field>
+        <Field label="حالة الفرع"><select value={editActive ? 'active' : 'inactive'} onChange={(event) => setEditActive(event.target.value === 'active')}><option value="active">نشط</option><option value="inactive">موقوف</option></select></Field>
+      </div>
+      <button type="button" className="primary-action" disabled={editBusy} onClick={() => void saveBranch()}>حفظ بيانات الفرع</button>
+    </Modal>}<Panel title="الموظفون والحسابات" sub="يتم إنشاء الحسابات من الإدارة دون إرسال رسائل تفعيل"><Table headers={['اسم الموظف','الدور','الفرع','الحالة']} rows={employees.map((employee) => [employee.full_name, ROLE_NAMES[String(employee.role)] || employee.role, branches.find((branch) => branch.id === employee.branch_id)?.name || '—', <Status value={employee.active ? 'active' : 'inactive'}/>])}/></Panel>
     {showCreate && <Modal title="إدارة الفروع وحسابات الموظفين" onClose={onClose}><div className="form-grid"><Field label="كود الفرع الجديد"><input value={form.code} onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))}/></Field><Field label="اسم الفرع الجديد"><input value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}/></Field></div><button type="button" className="secondary-action" disabled={busy || !form.code.trim() || !form.name.trim()} onClick={onSave}>إنشاء الفرع <Plus size={15}/></button><hr/><h3>إنشاء حساب موظف</h3><form onSubmit={(event) => event.preventDefault()}><div className="form-grid"><Field label="الاسم الكامل"><input value={staffForm.fullName} onChange={(event) => setStaffForm((current) => ({ ...current, fullName: event.target.value }))}/></Field><Field label="البريد الإلكتروني"><input type="email" name="username" autoComplete="username" value={staffForm.email} onChange={(event) => setStaffForm((current) => ({ ...current, email: event.target.value }))}/></Field><Field label="كلمة المرور المؤقتة"><input type="password" name="new-password" autoComplete="new-password" minLength={10} value={staffForm.password} onChange={(event) => setStaffForm((current) => ({ ...current, password: event.target.value }))}/></Field><Field label="الدور"><select value={staffForm.role} onChange={(event) => setStaffForm((current) => ({ ...current, role: event.target.value }))}><option value="branch">فرع</option><option value="stock_keeper">مسؤول مخزون</option><option value="online_manager">مسؤول أونلاين</option><option value="admin">مدير نظام</option></select></Field><Field label="الفرع"><SelectOptions options={withoutOnlineBranch(branches).map((branch) => ({ id: branch.id, label: branch.name }))} value={staffForm.branchId} onChange={(branchId) => setStaffForm((current) => ({ ...current, branchId }))} placeholder="اختر الفرع"/></Field></div><p className="form-hint">الدور الأعلى من صلاحية منشئ الحساب يجب أن يُرفض من الخادم. لا يتم إنشاء سوبر أدمن من هذه الشاشة.</p><button type="button" className="primary-action" disabled={busy || !staffForm.fullName.trim() || !staffForm.email.trim() || staffForm.password.length < 10} onClick={onInvite}>إنشاء حساب الموظف <Users size={16}/></button><small className="muted">صلاحية المنشئ الحالية: {currentRole}</small></form></Modal>}
   </>;
 }
@@ -635,6 +661,21 @@ export function PermissionRequest({ db, profile }: { db: any; profile: any }) {
     setPermission(''); setReason('');
     load();
   };
+  // An expired request sat in the list with no way to ask again, so the person had to remember the permission and
+  // retype the reason. A renewal is the same request through the same function: the manager still decides it.
+  const renew = async (row: any) => {
+    setError(''); setNote('');
+    setBusy(true);
+    const { data: grantId, error: err } = await db.rpc('request_permission', { p_permission: row.permission, p_scope: row.scope, p_reason: renewReason(row.reason) });
+    if (err) { setBusy(false); setError(err.message || 'تعذر تجديد الطلب.'); return; }
+    const { row: fresh, error: readError } = await readBack(db, 'permission_grants', { id: String(grantId ?? '') }, 'id,permission,status');
+    setBusy(false);
+    if (readError) { setError(UNCONFIRMED); return; }
+    if (!fresh) { setError('الطلب الجديد مش موجود بعد الإرسال. ' + MISSING_ROW); return; }
+    if (fresh.status !== 'pending') { setError(`الطلب اتسجل بحالة «${fresh.status}» مش «مستني». حدّث الصفحة وتحقق.`); return; }
+    setNote(`تم تجديد طلب «${permissionLabel(row.permission)}»، وهو مستني موافقة المدير من جديد.`);
+    load();
+  };
   const statusLabel: Record<string, string> = { pending: 'مستنية موافقة المدير', approved: 'المدير وافق عليها', rejected: 'المدير رفضها', used: 'استخدمتها وخلصت', expired: 'انتهت مدتها' };
   return <div className="perm-page">
     <section className="perm-card">
@@ -661,13 +702,14 @@ export function PermissionRequest({ db, profile }: { db: any; profile: any }) {
       <header className="perm-card-head"><div><h2>طلباتي</h2><p>كل طلب بعتّه، والمدير رد عليه ولا لسه.</p></div><small className="perm-count">{mine ? mine.length : '—'} طلب</small></header>
       {mine === null && <div className="loading-line"><span/>جارٍ التحميل…</div>}
       {mine && !mine.length && <p className="form-hint">لم ترسل أي طلب بعد. اطلب من النموذج بالأعلى.</p>}
-      {mine && mine.length > 0 && <div className="table-scroll"><table className="srv-table perm-table"><thead><tr><th>الصلاحية</th><th>النطاق</th><th>الحالة</th><th className="perm-reason-col">السبب</th><th className="perm-date-col">التاريخ</th></tr></thead><tbody>
+      {mine && mine.length > 0 && <div className="table-scroll"><table className="srv-table perm-table"><thead><tr><th>الصلاحية</th><th>النطاق</th><th>الحالة</th><th className="perm-reason-col">السبب</th><th className="perm-date-col">التاريخ</th><th>إجراء</th></tr></thead><tbody>
         {mine.map((row) => <tr key={row.id}>
           <td><b>{permissionLabel(row.permission)}</b></td>
           <td>{row.scope === 'company' ? 'الشركة' : 'فرعي'}</td>
           <td><Status value={row.status}/> <small>{statusLabel[row.status] || ''}</small></td>
           <td className="perm-reason-col">{row.reason || '—'}</td>
           <td className="perm-date-col">{date(row.created_at)}</td>
+          <td>{canRenewGrant(row.status) ? <button type="button" className="secondary-action" disabled={busy} onClick={() => void renew(row)}>جدّد الطلب</button> : '—'}</td>
         </tr>)}
       </tbody></table></div>}
     </section>

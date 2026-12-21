@@ -41,3 +41,13 @@ test('the storefront routes never reach for the service key without going throug
   const bypass = store.filter(route => route.body.includes('SUPABASE_SECRET_KEY') || route.body.includes('SUPABASE_SERVICE_ROLE_KEY'));
   assert.deepEqual(bypass.map(route => `${route.method.toUpperCase()} ${route.path}`), []);
 });
+
+test('a branch\'s name and status are an admin call, whichever screen sends them', () => {
+  const text = source.join('\n');
+  // The store screen owns the two printed lines; the branch record belongs to the branches screen. The route accepts
+  // either shape, and it refuses the identity half to anyone who is not an admin - so one screen cannot undo the other.
+  assert.match(text, /BRANCH_IDENTITY_IS_ADMIN_WORK/);
+  assert.match(text, /identity && !\['super_admin', 'admin'\]\.includes\(String\(auth\.profile\.role\)\)/);
+  assert.match(text, /name: z\.string\(\)\.trim\(\)\.min\(2\)\.max\(100\)\.optional\(\)/);
+  assert.match(text, /NOTHING_TO_UPDATE/);
+});

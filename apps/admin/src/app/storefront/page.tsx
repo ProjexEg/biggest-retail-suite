@@ -45,7 +45,7 @@ export default function StorefrontSettingsPage() {
   const [grants, setGrants] = useState<GrantRow[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [branchRecords, setBranchRecords] = useState<BranchRow[]>([]);
-  const [branchEdits, setBranchEdits] = useState<Record<string, { name: string; active: boolean; address: string; phone: string }>>({});
+  const [branchEdits, setBranchEdits] = useState<Record<string, { address: string; phone: string }>>({});
   const [categoryForm, setCategoryForm] = useState<any>({ id: '', name: '', slug: '', description: '', cover_image_url: '', storefront_visible: true, sort_order: '100', active: true });
   const [selected, setSelected] = useState<SettingKey>('brand');
   const [jsonText, setJsonText] = useState('');
@@ -90,17 +90,24 @@ export default function StorefrontSettingsPage() {
       if (branchesError) throw branchesError;
       setSettings(settingRows || []); setGrants((grantRows || []) as unknown as GrantRow[]); setEmployees(employeeRows || []); setCategories(categoryRows || []);
       setBranchRecords(branchRows || []);
-      setBranchEdits(Object.fromEntries((branchRows || []).map((branch: BranchRow) => [branch.id, { name: branch.name, active: branch.active, address: branch.address || '', phone: branch.phone || '' }])));
+      setBranchEdits(Object.fromEntries((branchRows || []).map((branch: BranchRow) => [branch.id, { address: branch.address || '', phone: branch.phone || '' }])));
       const activeGrantRows = (grantRows || []).filter((grant: any) => grant.profile_id === userId && !grant.revoked_at && new Date(grant.expires_at).getTime() > Date.now());
       const permissions: Record<string, boolean> = {};
       // The per-group answer comes from the database's own rule, not from the permission list. `storefront.<group>`
       // is a sensitive-action key that no role holds as a permission, so asking the permission list answered "no"
       // for every group and every account, the super admin included — the editor was read-only on every screen.
-      const rpcResults = await Promise.all(groups.map(async group => {
-        const { data: allowed } = await db.rpc('can_edit_storefront_setting', { p_company: me.company_id, p_key: group.key });
-        return [group.key, allowed === true] as const;
-      }));
-      for (const [key, allowed] of rpcResults) permissions[key] = allowed;
+      // One call answers the whole matrix (0283). The per-group question stays as the fallback: the console can reach
+      // production before the migration does, and eleven round trips are what made this page take nine seconds to open.
+      const { data: editMap, error: editMapError } = await db.rpc('storefront_edit_map', { p_company: me.company_id });
+      if (!editMapError && Array.isArray(editMap)) {
+        for (const row of editMap as Array<{ setting_key: string; allowed: boolean }>) permissions[row.setting_key] = row.allowed === true;
+      } else {
+        const rpcResults = await Promise.all(groups.map(async group => {
+          const { data: allowed } = await db.rpc('can_edit_storefront_setting', { p_company: me.company_id, p_key: group.key });
+          return [group.key, allowed === true] as const;
+        }));
+        for (const [key, allowed] of rpcResults) permissions[key] = allowed;
+      }
       for (const group of groups) if (activeGrantRows.some((grant: any) => grant.setting_key === group.key)) permissions[group.key] = true;
       setCanEdit(permissions);
     } catch (reason) {
@@ -381,7 +388,7 @@ export default function StorefrontSettingsPage() {
         block keeps only the refresh action instead of restating the title and the sidebar. */}
     <div className="page-intro storefront-toolbar"><div className="intro-actions"><button className="secondary-action" onClick={() => void load()}><RefreshCw size={15}/> تحديث البيانات</button></div></div>
     {error && <div className="notice error" role="alert">{error}</div>}{success && <div className="notice success" role="status" aria-live="polite"><Check size={15}/>{success}</div>}
-    {profile && <section className="data-panel storefront-branch-directory"><div className="panel-heading"><div><b>إدارة الفروع الأساسية</b><small>تعديل الاسم والعنوان والتليفون وحالة الفرع يتطلب صلاحية مجموعة الفروع. العنوان والتليفون هما السطران اللي بيتطبعوا على الإيصال وفاتورة A4 تحت اسم الفرع. كود الفرع ثابت حتى لا تتأثر الأكواد والحركات المرتبطة به.</small></div><div className="branch-head-actions"><span className="soft-tag">{branchRecords.length} فروع مسجلة</span><button className="primary-action compact" disabled={busy || !canEdit.branches || !Object.keys(branchEdits).length} onClick={()=>void saveAllBranches()}><Save size={14}/> حفظ تعديلات الفروع</button></div></div>{branchRecords.length ? <div className="storefront-branch-list">{branchRecords.map(branch => <article key={branch.id}><span className="branch-code" dir="ltr">{branch.code}</span><label>اسم الفرع<input value={branchEdits[branch.id]?.name ?? branch.name} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...blankBranchEdit(branch),...(current[branch.id]||{}),name:event.target.value}}))}/></label><label>عنوان الفرع (يُطبع على الإيصال والفاتورة)<textarea value={branchEdits[branch.id]?.address ?? branch.address ?? ''} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...blankBranchEdit(branch),...(current[branch.id]||{}),address:event.target.value}}))}/></label><label>تليفون الفرع (يُطبع على الإيصال والفاتورة)<input dir="ltr" value={branchEdits[branch.id]?.phone ?? branch.phone ?? ''} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...blankBranchEdit(branch),...(current[branch.id]||{}),phone:event.target.value}}))}/></label><label className="branch-active-toggle"><input type="checkbox" checked={branchEdits[branch.id]?.active ?? branch.active} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...blankBranchEdit(branch),...(current[branch.id]||{}),active:event.target.checked}}))}/> فرع نشط</label></article>)}</div> : <p className="form-hint">لا توجد فروع مسجلة. أنشئ الفروع من وحدة إدارة الفروع أولًا.</p>}</section>}
+    {profile && <section className="data-panel storefront-branch-directory"><div className="panel-heading"><div><b>إدارة الفروع الأساسية</b><small>هنا العنوان والتليفون فقط: هما السطران اللي بيتطبعوا على الإيصال وفاتورة A4 تحت اسم الفرع. اسم الفرع وحالته (نشط/موقوف) بيتعدلوا في مكان واحد: «الفروع والموظفون». كود الفرع ثابت حتى لا تتأثر الأكواد والحركات المرتبطة به.</small></div><div className="branch-head-actions"><span className="soft-tag">{branchRecords.length} فروع مسجلة</span><button className="primary-action compact" disabled={busy || !canEdit.branches || !Object.keys(branchEdits).length} onClick={()=>void saveAllBranches()}><Save size={14}/> حفظ تعديلات الفروع</button></div></div>{branchRecords.length ? <div className="storefront-branch-list">{branchRecords.map(branch => <article key={branch.id}><span className="branch-code" dir="ltr">{branch.code}</span><span className="branch-name-read"><b>{branch.name}</b>{!branch.active && <small> (غير نشط)</small>}</span><label>عنوان الفرع (يُطبع على الإيصال والفاتورة)<textarea value={branchEdits[branch.id]?.address ?? branch.address ?? ''} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...blankBranchEdit(branch),...(current[branch.id]||{}),address:event.target.value}}))}/></label><label>تليفون الفرع (يُطبع على الإيصال والفاتورة)<input dir="ltr" value={branchEdits[branch.id]?.phone ?? branch.phone ?? ''} disabled={busy || !canEdit.branches} onChange={event=>setBranchEdits(current=>({...current,[branch.id]:{...blankBranchEdit(branch),...(current[branch.id]||{}),phone:event.target.value}}))}/></label></article>)}</div> : <p className="form-hint">لا توجد فروع مسجلة. أنشئ الفروع من وحدة إدارة الفروع أولًا.</p>}</section>}
     {!profile && <div className="data-panel"><div className="panel-heading"><b>يلزم تسجيل الدخول</b></div><div className="pad-20"><Link href="/" className="primary-action">العودة إلى تسجيل الدخول</Link></div></div>}
     {profile && <StoreStockPolicy db={db} companyId={profile.company_id} notify={setSuccess} />}
     {slow && loading && <div className="notice" role="status">التحميل بياخد وقت أطول من المعتاد. الصفحة بتعرض اللي وصل، وتقدر تضغط «تحديث البيانات» بعد شوية.</div>}
@@ -434,7 +441,9 @@ function SettingFields({ jsonText, onChange, disabled, settingKey, onUpload }: {
 const branchDays = ['saturday','sunday','monday','tuesday','wednesday','thursday','friday'] as const;
 const branchDayLabels: Record<(typeof branchDays)[number], string> = { saturday: 'السبت', sunday: 'الأحد', monday: 'الإثنين', tuesday: 'الثلاثاء', wednesday: 'الأربعاء', thursday: 'الخميس', friday: 'الجمعة' };
 /** The edit row's starting point: every field of the branch, so a handler that changes one keeps the rest. */
-const blankBranchEdit = (branch: BranchRow) => ({ name: branch.name, active: branch.active, address: branch.address || '', phone: branch.phone || '' });
+// The store screen owns the branch's printed lines only. Its name and whether it trades are the branch record, and
+// that is edited in one place: «الفروع والموظفون». Two screens with two different permissions could each undo the other.
+const blankBranchEdit = (branch: BranchRow) => ({ address: branch.address || '', phone: branch.phone || '' });
 
 function BranchDetailsEditor({ jsonText, onChange, disabled, branches }: { jsonText: string; onChange: (value: string) => void; disabled: boolean; branches: BranchRow[] }) {
   const [selectedCode, setSelectedCode] = useState('');
