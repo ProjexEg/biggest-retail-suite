@@ -160,6 +160,10 @@ export function friendlyDbError(message: unknown): string {
     EMPTY_PERMISSION_SET: 'اختار صلاحية واحدة على الأقل.',
     INVALID_COMPANY: 'الشركة مش موجودة.',
     INVALID_DISCOUNT: 'الخصم مش صح.',
+    // The return screen: the invoice the person confirmed is not the row the form was holding.
+    INVOICE_CHANGED: 'الفاتورة اللي اتاختارت اتغيّرت قبل الحفظ — راجع رقم الفاتورة، واختارها تاني من القائمة.',
+    SALE_NOT_CHOSEN: 'اختار الفاتورة الأول.',
+    RETURN_LINES_REQUIRED: 'حدّد كمية لصنف واحد على الأقل.',
   };
   for (const key of Object.keys(map)) if (raw.toUpperCase().includes(key)) return map[key];
   if (raw) console.error('[admin] database request failed', raw);

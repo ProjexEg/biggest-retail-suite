@@ -316,7 +316,7 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
   </Panel>;
 }
 
-export type ReturnForm = { saleId: string; reason: string; variant: string; quantity: string; docNo: string; lines: Record<string, string> };
+export type ReturnForm = { saleId: string; invoiceNo: string; reason: string; variant: string; quantity: string; docNo: string; lines: Record<string, string> };
 export function Returns({ table, rows, form, setForm, showCreate, sales, variants, onClose, onSave, onOpen, db, branchId }: { table?: ReactNode; rows: any[]; form: ReturnForm; setForm: Setter<ReturnForm>; showCreate: boolean; sales: any[]; variants: VariantOption[]; db: any; onClose: () => void; onSave: () => void; onOpen: () => void; branchId?: string | null }) {
   // The caller's own table when it hands one in (a paged, server-backed one), the plain table otherwise; the fallback
   // used to be the panel rendering itself, which recursed until the screen crashed.
@@ -325,13 +325,19 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
   const [saving, setSaving] = useState(false);
   const [slow, setSlow] = useState('');
   const [suggestions, setSuggestions] = useState<any[]>([]);
+  // When the last press on the list started: the list is not replaced while a click is in flight.
+  const pinnedRef = useRef(0);
   const [found, setFound] = useState('');
   const [mode, setMode] = useState<'return' | 'exchange'>('return');
   const [replacement, setReplacement] = useState<{ variantId: string; quantity: string }[]>([]);
   const [pickVariant, setPickVariant] = useState('');
   const [pickQty, setPickQty] = useState('1');
   const [grossMinor, setGrossMinor] = useState(0);
-  const sale = (sales || []).find((row: any) => row.id === form.saleId) || null;
+  // The picked invoice's own row, read by the panel: the list it was handed is the module's rows, which for a
+  // server-driven screen is empty - so the sale was always null, the paid share was always taken as the full price,
+  // and the screen promised a refund larger than the drawer would pay.
+  const [saleRow, setSaleRow] = useState<any>(null);
+  const sale = (saleRow && saleRow.id === form.saleId ? saleRow : (sales || []).find((row: any) => row.id === form.saleId)) || null;
   const saleBranch = sale?.branch_id || branchId || null;
   // The day is the branch's own window, not a button somebody has to remember: inside the window returns work,
   // outside it the screen says so. One function decides, so changing the rule later is one edit.
@@ -380,8 +386,18 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
     if (want.length < 2 || form.saleId) { setSuggestions([]); return; }
     let alive = true;
     const timer = setTimeout(async () => {
-      const { data } = await db.from('sales').select('id,invoice_no,total_minor,paid_minor,occurred_at,customers(name)').ilike('invoice_no', `%${want}%`).order('occurred_at', { ascending: false }).limit(6);
-      if (alive) setSuggestions(data || []);
+      const { data } = await db.from('sales').select('id,invoice_no,total_minor,paid_minor,occurred_at,customers(name)').ilike('invoice_no', `%${want}%`).order('occurred_at', { ascending: false }).limit(12);
+      if (!alive) return;
+      // The nearest match first, and a list that does not move under a finger: a list replaced between the press and the
+      // release is how a click lands on a different invoice than the one that was read.
+      const lower = want.toLowerCase();
+      const ranked = (data || []).slice().sort((a: any, b: any) => {
+        const ap = String(a.invoice_no || '').toLowerCase().startsWith(lower) ? 0 : 1;
+        const bp = String(b.invoice_no || '').toLowerCase().startsWith(lower) ? 0 : 1;
+        if (ap !== bp) return ap - bp;
+        return String(b.occurred_at || '').localeCompare(String(a.occurred_at || ''));
+      }).slice(0, 6);
+      if (Date.now() - pinnedRef.current > 400) setSuggestions(ranked);
     }, 220);
     return () => { alive = false; clearTimeout(timer); };
   }, [showCreate, db, (form as any).invoiceNo, form.saleId]);
@@ -390,6 +406,8 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
     if (!showCreate || !form.saleId) { setLines([]); return; }
     let alive = true;
     (async () => {
+      const { data: saleHead } = await db.from('sales').select('id,invoice_no,total_minor,paid_minor,occurred_at,customers(name)').eq('id', form.saleId).maybeSingle();
+      if (alive) setSaleRow(saleHead || null);
       const { data: saleLines } = await db.from('sale_lines').select('id,variant_id,quantity,unit_price_minor,variants(sku,models(name))').eq('sale_id', form.saleId).order('id');
       const { data: rets } = await db.from('returns').select('id').eq('original_sale_id', form.saleId);
       const ids = (rets || []).map((row: any) => row.id);
@@ -463,9 +481,9 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
         <Field label="رقم الفاتورة">
           <input value={(form as any).invoiceNo || ''} placeholder="اكتب جزءًا من رقم الفاتورة" onChange={(event) => setForm((current) => ({ ...current, invoiceNo: event.target.value, saleId: '', variant: '', quantity: '1', lines: {} } as any))}/>
         </Field>
-        <Field label="الفاتورة المختارة"><div className="form-hint m0">{sale ? sale.invoice_no : (found || 'لم تُختر فاتورة بعد')}</div></Field>
+        <Field label="الفاتورة المختارة"><div className="form-hint m0">{sale ? `${sale.invoice_no} · ${(Number(sale.total_minor) / 100).toFixed(2)} ج.م · ${date(sale.occurred_at)} · ${sale.customers?.name || 'عميل نقدي'}` : (found || 'لم تُختر فاتورة بعد')}</div></Field>
       </div>
-      {suggestions.length > 0 && <div className="model-row-actions" style={{flexWrap: 'wrap'}}>
+      {suggestions.length > 0 && <div className="model-row-actions" style={{flexWrap: 'wrap'}} onPointerDown={() => { pinnedRef.current = Date.now(); }}>
         {suggestions.map((row: any) => <button type="button" key={row.id} className="secondary-action" onClick={() => { setForm((current) => ({ ...current, saleId: row.id, invoiceNo: row.invoice_no, variant: '', quantity: '1', lines: {} } as any)); setSuggestions([]); setFound('تم العثور على الفاتورة ' + row.invoice_no); }}>{row.invoice_no} · {(Number(row.total_minor) / 100).toFixed(2)} ج.م · {row.customers?.name || 'عميل نقدي'}</button>)}
       </div>}
       <div className="mt-12">

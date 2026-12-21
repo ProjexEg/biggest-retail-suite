@@ -6,6 +6,7 @@ import dynamic from 'next/dynamic';
 const ReceiptDesignPanel = dynamic(() => import('./receipt-design-panel'), { ssr: false, loading: () => <div className="loading-line"><span/>جارٍ تحميل مصمم الإيصال…</div> });
 
 import { friendlyDbError } from '@/lib/errors';
+import { saveReturn } from '@/lib/return-save';
 import { transferOutcome, callTransferWithRetry, isTransferBusy, transferBusyMessage, type TransferAction } from '@/lib/transfer-result';
 import { startSessionCheck } from '@/lib/session-boot';
 import { readCachedProfile, saveCachedProfile, clearCachedProfile } from '@/lib/session-cache';
@@ -290,7 +291,7 @@ export default function Dashboard(){
   const [intakeForm,setIntakeForm]=useState({location:'',variant:'',quantity:'1',reason:''});
   const [transferForm,setTransferForm]=useState({from:'',to:'',variant:'',quantity:'1'});
   const [customerForm,setCustomerForm]=useState({name:'',phone:'',governorate:''});
-  const [returnForm,setReturnForm]=useState({saleId:'',reason:'استرجاع بناءً على طلب العميل',variant:'',quantity:'1',docNo:'',lines:{} as Record<string,string>});
+  const [returnForm,setReturnForm]=useState({saleId:'',invoiceNo:'',reason:'استرجاع بناءً على طلب العميل',variant:'',quantity:'1',docNo:'',lines:{} as Record<string,string>});
   const returnDocNo=useRef('');
   // The id a write returned, kept for the read-back that follows it.
   const lastExpenseId=useRef<string|null>(null);
@@ -511,7 +512,7 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
       return { data: null };
     }, message);
   }
-  async function runMutation(action:()=>Promise<any>,message:string){
+  async function runMutation(action:()=>Promise<any>,message:string|((result:any)=>string)){
     // The save is measured from here: how many requests it took and how long they took. The database answers these
     // in milliseconds, so a save that drags is spending the time on the wire, and this says so instead of leaving
     // «بطيء» as the only evidence.
@@ -520,7 +521,7 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
           const raw:any=result.error;
           const text=typeof raw==='string'?raw:(raw?.message||raw?.details||raw?.hint||JSON.stringify(raw));
           throw new Error(String(text));
-        }notify(message);setShowCreate(false);await loadData();setVersion(v=>v+1);
+        }notify(typeof message==='function'?message(result):message);setShowCreate(false);await loadData();setVersion(v=>v+1);
         // Only the screens whose change the shop can show ask it to refresh, and only a real failure is worth
         // a warning. Stock, transfers and the till do not publish anything a shopper reads directly, and asking
         // for them only earned a refusal: the warning fired on every successful save by every non-editor.
@@ -790,10 +791,11 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
         return data;
       },'تم إنشاء التحويل كمسودة.')} onDispatch={id=>transferAction('dispatch',id,()=>db.rpc('dispatch_stock_transfer',{p_transfer:id}),'تم إرسال التحويل وخصم الكمية من الموقع المرسل. اطبع إذن التحويل وسلّمه للمندوب.')} onReceive={row=>transferAction('receive',row.id,()=>db.rpc('receive_stock_transfer',{p_transfer:row.id,p_lines:row.receiveLines||[]}),'تم تسجيل الاستلام وتحديث مخزون الموقع المستلم.')} onRefuse={(id,reason)=>transferAction('refuse',id,()=>db.rpc('refuse_stock_transfer',{p_transfer:id,p_reason:reason||null}),'تم رفض/إلغاء التحويل ولم تتحرك أي كمية.')} onDelete={id=>transferAction('delete',id,()=>db.rpc('delete_stock_transfer',{p_transfer:id}),'تم حذف المسودة.')} />}
       {currentModule==='sales'&&<SalesPanel db={db} companyId={profile.company_id} role={profile.role} branchId={profile.branch_id||null} onVoided={()=>setVersion(v=>v+1)}/>}
-      {currentModule==='returns'&&<Returns table={<ReturnsTable db={db} refreshKey={version} role={profile.role}/>} rows={filtered} form={returnForm} setForm={setReturnForm} showCreate={showCreate} onOpen={()=>setShowCreate(true)} sales={rows} variants={variants} db={db} branchId={profile.branch_id||null} onClose={()=>{setShowCreate(false);returnDocNo.current='';setReturnForm(current=>({...current,docNo:''}))}} onSave={()=>runMutation(async()=>{const docNo=returnDocNo.current||(returnDocNo.current='RET-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,6).toUpperCase());const {data,error}=await db.rpc('post_sale_return',{p_sale:returnForm.saleId,p_document_no:docNo,p_reason:returnForm.reason,p_lines:Object.entries(returnForm.lines||{}).map(([variantId,quantity])=>({variantId,quantity:Number(quantity)})).filter((line)=>line.quantity>0)});if(error)throw error;// The number is kept across a retry of the SAME return and dropped once it is written: a successful save closes the form
+      {currentModule==='returns'&&<Returns table={<ReturnsTable db={db} refreshKey={version} role={profile.role}/>} rows={filtered} form={returnForm} setForm={setReturnForm} showCreate={showCreate} onOpen={()=>setShowCreate(true)} sales={rows} variants={variants} db={db} branchId={profile.branch_id||null} onClose={()=>{setShowCreate(false);returnDocNo.current='';setReturnForm(current=>({...current,docNo:''}))}} onSave={()=>runMutation(async()=>{const docNo=returnDocNo.current||(returnDocNo.current='RET-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,6).toUpperCase());// One door: the invoice is read back and compared with the number on the screen before anything is written.
+const written=await saveReturn(db,{saleId:returnForm.saleId,invoiceNo:(returnForm as any).invoiceNo||'',reason:returnForm.reason,docNo,lines:Object.entries(returnForm.lines||{}).map(([variantId,quantity])=>({variantId,quantity:Number(quantity)}))});// The number is kept across a retry of the SAME return and dropped once it is written: a successful save closes the form
 // without calling onClose, so the next return in the session reused the old number and the database refused it on
 // returns_branch_document_no_key. The form starts empty for the same reason.
-returnDocNo.current='';setReturnForm({saleId:'',reason:'',variant:'',quantity:'',docNo:'',lines:{}});return data},'تم تسجيل المرتجع وحركة المخزون العكسية.')} />}
+returnDocNo.current='';setReturnForm({saleId:'',reason:'',variant:'',quantity:'',docNo:'',invoiceNo:'',lines:{}} as any);return written},(written:any)=>`تم تسجيل مرتجع على الفاتورة ${written.invoiceNo}${written.refundMinor===null?'':' بقيمة '+(written.refundMinor/100).toFixed(2)+' ج.م'}، وحركة المخزون العكسية.`)} />}
       {currentModule==='orders'&&<OrdersPanel db={db} companyId={profile.company_id} role={profile.role}/>}
       {currentModule==='storefront'&&<StorefrontSettingsPage/>}
       {currentModule==='branches'&&canSeeBranches&&<Branches rows={filtered} employees={employees} branches={branches} currentRole={profile.role} busy={busy} showCreate={showCreate} form={branchForm} setForm={setBranchForm} staffForm={staffForm} setStaffForm={setStaffForm} onUpdateBranch={async (branch:any, patch:{name:string;active:boolean})=>{
