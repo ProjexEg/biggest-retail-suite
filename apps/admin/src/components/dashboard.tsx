@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 
 import { friendlyDbError } from '@/lib/errors';
 import { transferOutcome, callTransferWithRetry, isTransferBusy, transferBusyMessage, type TransferAction } from '@/lib/transfer-result';
+import { startSessionCheck } from '@/lib/session-boot';
 import { attendanceScope, scopeAttendancePeople } from '@/lib/attendance-scope';
 import { CatalogActionMessage, catalogRequest, validateCatalogImage } from "@/lib/catalog-requests";
 import { printDocument } from "@/lib/print-document";
@@ -304,6 +305,9 @@ export default function Dashboard(){
   const [expenseKey,setExpenseKey]=useState(()=>newClientKey());
   // The products screen keeps its own create switch. It used to share one flag with every other module, so a click
   // could toggle a flag that some other screen had left set and open nothing at all - the button looked dead.
+  // True once the session question has an answer, or once its deadline has passed. Until then the frame is drawn and
+  // the check finishes behind it.
+  const [booted,setBooted]=useState(false);
   const [showCreate,setShowCreate]=useState(false);
   const [modelCreate,setModelCreate]=useState(false);const [filters,setFilters]=useState('all');const [canEditCatalog,setCanEditCatalog]=useState(false);
   // The panel bundle is fetched when someone reaches for a screen - hovering or touching the nav - rather than on idle.
@@ -334,22 +338,19 @@ export default function Dashboard(){
       lastLoadedUser=session.user.id;
       window.setTimeout(()=>{if(!disposed)void loadProfile(client,session.user);},0);
     };
-    // Three tries, each racing the clock, so a stalled refresh either arrives or is given up on visibly. A late session
-    // is adopted whenever it lands, which is what makes the second navigation unnecessary.
-    const trySession=(attempt:number)=>{
-      const raced=Promise.race([
-        client.auth.getSession(),
-        new Promise((resolve)=>window.setTimeout(()=>resolve({timedOut:true}),6000)),
-      ]) as Promise<any>;
-      raced.then((result:any)=>{
-        if(disposed)return;
-        if(result?.timedOut){if(attempt<3){window.setTimeout(()=>trySession(attempt+1),1500);}return;}
-        if(result?.error)throw result.error;
-        setLoginError('');setAuthReady(true);
-        loadFromSession(result.data?.session);
-      }).catch((error:any)=>{if(!disposed){setLoginError(`تعذر استعادة جلسة الدخول: ${friendlySupabaseAuthError(error?.message||'')}`);setAuthReady(true);}});
+    // The session is not the screen: three seconds to answer, and the frame is drawn either way. A refresh that takes
+    // twelve seconds no longer holds the page - the shell is already up, and the session is adopted the moment it lands.
+    const { first, settled } = startSessionCheck(() => client.auth.getSession());
+    const adopt=(answer:any)=>{
+      if(disposed)return;
+      if(answer?.error){setLoginError(`تعذر استعادة جلسة الدخول: ${friendlySupabaseAuthError(answer.error?.message||'')}`);setAuthReady(true);setBooted(true);return;}
+      setLoginError('');setAuthReady(true);setBooted(true);
+      loadFromSession(answer?.session);
     };
-    trySession(1);
+    first.then((answer:any)=>{ if(disposed)return; if(answer.timedOut){setBooted(true);return;} adopt(answer); });
+    // A deadline that only cancelled the work would leave a signed-in person on a sign-in card, so the late answer is
+    // still taken: the promise the deadline lost is listened to here.
+    settled.then((answer:any)=>{ if(disposed||!answer||answer.timedOut||!answer.session)return; adopt(answer); });
     const {data:{subscription}}=client.auth.onAuthStateChange((_event: string, session: any)=>loadFromSession(session));
     return()=>{disposed=true;window.clearTimeout(watchdog);subscription.unsubscribe();};
   },[]);
@@ -627,6 +628,18 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
     <div className="auth-card auth-card-wide auth-pre auth-in"><img src="/brand/logo-black-2.webp" alt={brandName}/><span className="eyebrow">{brandName} · RETAIL OPERATIONS</span><h1>تسجيل الدخول</h1><p>ادخل إلى مساحة إدارة الشركة والفروع.</p><form onSubmit={signIn} className="auth-form" noValidate><label>البريد الإلكتروني<input name="email" required type="email" defaultValue={login.email} placeholder="name@company.com" autoComplete="username"/></label><label>كلمة المرور<input name="password" required type="password" defaultValue={login.password} placeholder="••••••••••" autoComplete="current-password"/></label>{loginError&&<div className="inline-error" role="alert">{loginError}</div>}<button className="primary-action" disabled={loginBusy||checking}>{loginBusy||checking?'جارٍ التحقق…':'دخول آمن'} <ArrowLeft size={16}/></button></form><small>لا يوجد تسجيل ذاتي أو رسائل تفعيل. يتم إنشاء أول سوبر أدمن يدويًا، والحسابات التالية من لوحة الإدارة.</small></div>
     <div className="auth-checking"><div className="auth-spinner"/>جارٍ التحقق من الجلسة…</div>
   </main>;
+  // A visitor with a stored session sees the console's frame straight away; a visitor without one sees the sign-in form.
+  // Neither waits on the network to find out which they are.
+  if(!booted){
+    // The first render is the same on the server and in the browser - the frame, not a guess about who is signed in -
+    // so hydration matches and a slow session never shows up as a React error. A visitor without a stored session
+    // leaves this frame one tick later, as soon as the browser can say there is no session to restore.
+    return <div className="admin-shell admin-shell-boot" dir="rtl">
+      <aside className="admin-sidebar"><div className="admin-brand"><img src="/brand/brand-mark.png" alt={brandName}/><div><b>{brandName}</b><small>RETAIL CONTROL CENTER</small></div></div></aside>
+      <main className="admin-main"><header className="admin-topbar"><div className="topbar-left"><div className="breadcrumbs">{brandName}</div></div><div className="topbar-right"><span className="secure-label"><Wifi size={14}/> اتصال آمن</span></div></header>
+        <div className="admin-content"><div className="loading-line"><span/>جارٍ التحقق من الجلسة…</div></div></main>
+    </div>;
+  }
   if(!authReady)return loginCard(true);
   if(!db){const config=getSupabaseConfigStatus();return <div className="auth-stage"><div className="auth-card config-card"><img src="/brand/logo-black-2.webp" alt="BIGGEST"/><span className="eyebrow">ADMIN CONSOLE · CONNECTION SETUP</span><h1>إعداد اتصال لوحة الإدارة</h1><p>لم يتمكن التطبيق من قراءة إعدادات Supabase. أنشئ الملف <b>apps/admin/.env.local</b> بجوار package.json داخل مجلد تطبيق الإدارة، ثم أعد تشغيل خادم التطوير.</p><div className="env-snippet"><div><b>Project URL</b><code>NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co</code></div><div><b>Publishable key</b><code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...</code></div><small>يمكن استخدام NEXT_PUBLIC_SUPABASE_ANON_KEY بدل PUBLISHABLE_KEY للمشاريع القديمة.</small></div><div className="inline-error">{config.reason==='missing-url'?'رابط المشروع غير موجود. انسخه من Supabase → Project Settings → API.':config.reason==='missing-key'?'مفتاح النشر غير موجود. استخدم Publishable key أو anon public key.':config.reason==='invalid-key'?'تم إدخال مفتاح سري (Secret / Service Role). استخدم Publishable أو anon public فقط.':'رابط Supabase غير صحيح؛ تأكد أنه يبدأ بـ https:// وينتهي بـ supabase.co.'}</div><small>لا تضع SUPABASE_SERVICE_ROLE_KEY أو أي Secret Key في هذا الملف أو داخل المتصفح.</small></div></div>}
   if(profileSetupRequired&&!profile){return <div className="auth-stage"><div className="auth-card auth-card-wide auth-in"><img src="/brand/logo-black-2.webp" alt="BIGGEST"/><span className="eyebrow">ACCOUNT SETUP REQUIRED</span><h1>الحساب غير مرتبط بملف موظف</h1><p>تم تسجيل الدخول إلى Supabase Auth، لكن لا يوجد سجل مطابق في public.profiles.</p><div className="inline-error">{profileSetupError||'اطلب من السوبر أدمن إنشاء حسابك من لوحة الإدارة.'}</div><p>إذا كان هذا أول سوبر أدمن، نفّذ ملف <b>docs/CREATE-FIRST-SUPER-ADMIN.sql</b> من Supabase SQL Editor بعد إنشاء مستخدم Auth يدويًا دون إرسال بريد.</p><button className="auth-switch" type="button" onClick={async()=>{await db?.auth.signOut();setProfileSetupRequired(false);setProfileSetupError('');setProfile(null);setLoginError('');setAuthReady(true)}}>تسجيل الخروج والعودة للدخول</button></div></div>}
