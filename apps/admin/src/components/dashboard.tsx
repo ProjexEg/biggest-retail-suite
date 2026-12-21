@@ -1,6 +1,9 @@
 'use client';
-import ReceiptDesignPanel from './receipt-design-panel';
 import dynamic from 'next/dynamic';
+
+// The receipt designer is a whole editor with its own canvas and print preview. It is opened from one screen, so it is
+// not part of the JavaScript a person downloads to see the sidebar.
+const ReceiptDesignPanel = dynamic(() => import('./receipt-design-panel'), { ssr: false, loading: () => <div className="loading-line"><span/>جارٍ تحميل مصمم الإيصال…</div> });
 
 import { friendlyDbError } from '@/lib/errors';
 import { transferOutcome, callTransferWithRetry, isTransferBusy, transferBusyMessage, type TransferAction } from '@/lib/transfer-result';
@@ -316,6 +319,16 @@ export default function Dashboard(){
   // Warming it on every page load also warmed it on the sign-in screen, where nothing needs it and the extra work showed
   // up as unused JavaScript.
   const warmPanels=()=>{void import('./dashboard-panels').catch(()=>null);};
+  // Once the frame is on screen, the panels bundle is fetched while the browser is idle, so the first screen a person
+  // opens does not wait for it. Hovering the nav still warms it; this only starts the same work a moment earlier.
+  useEffect(()=>{
+    if(typeof window==='undefined')return;
+    const idle=(window as any).requestIdleCallback;
+    const run=()=>{void import('./dashboard-panels').catch(()=>null);};
+    if(typeof idle==='function'){const handle=idle(run,{timeout:4000});return()=>{try{(window as any).cancelIdleCallback?.(handle);}catch{}}}
+    const timer=window.setTimeout(run,2500);
+    return()=>window.clearTimeout(timer);
+  },[]);
   const go=(key:ModuleKey)=>{setActive(key);setShowCreate(false);setModelCreate(false);setSearch('');setMobileOpen(false);if(typeof window!=='undefined'&&window.location.hash!=='#/'+key)window.location.hash='#/'+key};
   useEffect(()=>{const read=()=>{const key=window.location.hash.replace(/^#\/?/,'');if(key&&(titleMap as any)[key]){setUnknownRoute('');setActive(key as ModuleKey)}else if(key){setUnknownRoute(key)}else{setUnknownRoute('')}};read();window.addEventListener('hashchange',read);return()=>window.removeEventListener('hashchange',read)},[]);
 

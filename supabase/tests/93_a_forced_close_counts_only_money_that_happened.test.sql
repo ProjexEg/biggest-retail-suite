@@ -36,7 +36,11 @@ values ('00000000-0000-4000-8000-00000000093c', 'cash', 90000);
 insert into public.cash_shifts(id, branch_id, device_id, cashier_id, opened_at, opening_cash_minor)
 values ('00000000-0000-4000-8000-00000000093d', '20000000-0000-4000-8000-000000000001', 'TEST-93-B', 'aaaaaaaa-0000-4000-8000-000000000094', now() - interval '11 days', 1000);
 
-select t.login('aaaaaaaa-0000-4000-8000-000000000001');
+-- The console's super admin, whatever its id is in this database: the fixtures carry aaaaaaaaa-...0001, the live project
+-- carries its own, and what this file proves does not depend on which one it is.
+select t.login((select p.id from public.profiles p
+  where p.company_id = '10000000-0000-4000-8000-000000000001' and p.role = 'super_admin' and p.active
+  order by p.id limit 1));
 create temp table forced93 as select public.force_close_cash_shift('00000000-0000-4000-8000-00000000093a', 105000, 'اختبار الإغلاق الإداري على وردية بلا مبيعات') as answer;
 grant select on forced93 to public;
 

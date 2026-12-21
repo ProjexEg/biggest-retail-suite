@@ -79,17 +79,24 @@ export default function OverviewPanel({ db, role, canFinance: financeAllowed, on
   useEffect(() => { void load(); }, [load]);
 
   const s = data?.sales; const online = data?.online; const stock = data?.stock; const pending = data?.pending;
+  const ordersTotal = Object.values(online?.by_status || {}).reduce((a: number, b: any) => a + Number(b), 0);
+  const uncostedLines = Number(data?.profit?.uncosted_lines || 0);
   const cards = data ? [
     ...(canFinance ? [
       { label: 'صافي المبيعات', value: money(s.net_minor), cap: `إجمالي ${money(s.total_minor)} − مرتجعات ${money(s.returns_minor)}`, icon: Wallet },
       { label: 'عدد الفواتير', value: num(s.count), cap: `متوسط الفاتورة ${money(s.avg_ticket_minor)}`, icon: FileText },
-      { label: 'ربح تقديري', value: money(data.profit.estimated_minor), cap: Number(data.profit.cost_coverage_pct) < 100 ? `تكلفة مسجلة لـ ${num(data.profit.cost_coverage_pct)}٪ من البنود فقط` : 'من تكلفة الموديلات المسجلة', icon: TrendingUp },
+      // 0285: a line whose model carries no cost is no longer counted at cost 0, so the card says what it left out
+      // instead of showing a profit that quietly includes that revenue.
+      { label: 'ربح تقديري', value: money(data.profit.estimated_minor), cap: uncostedLines > 0 ? `${num(uncostedLines)} بند بلا تكلفة (${money(data.profit.uncosted_revenue_minor)}) خارج الربح · تكلفة مسجلة لـ ${num(data.profit.cost_coverage_pct)}٪ من البنود` : Number(data.profit.cost_coverage_pct) < 100 ? `تكلفة مسجلة لـ ${num(data.profit.cost_coverage_pct)}٪ من البنود فقط` : 'من تكلفة الموديلات المسجلة', icon: TrendingUp },
       { label: 'المصروفات', value: money(data.expenses_minor), cap: 'مصروفات الفترة', icon: Wallet },
     ] : []),
     ...(branch || !canFinance ? [] : [
       // The online orders are a part of net sales, not a figure beside it: the sales totals read sales_unified, which
       // already contains them. The card said only "online orders", so the two numbers read as two incomes on one screen.
-      { label: 'الطلبات الإلكترونية (داخل صافي المبيعات)', value: money(online.revenue_minor), cap: `${num(Object.values(online.by_status || {}).reduce((a: number, b: any) => a + Number(b), 0))} طلب · المدفوع المؤكد ${money(online.paid_minor)}`, icon: ShoppingBag },
+      // 0285: the paid money and the count of every order shared one line, so «161 طلب» read as the number that made
+      // that money. Each number now carries the set it counts: paid orders beside the paid money, every order beside the
+      // status breakdown underneath.
+      { label: 'الطلبات الإلكترونية (داخل صافي المبيعات)', value: money(online.revenue_minor), cap: `${num(online.paid_orders)} طلب مدفوع بقيمة ${money(online.paid_minor)} · ${num(ordersTotal)} طلب إجمالًا`, icon: ShoppingBag },
     ]),
     // The online account has no branch, so its card reads the online location's available stock (0193) and says so:
     // without the scope named, the same card looked like a company total and read a number it cannot sell from.
@@ -150,7 +157,7 @@ export default function OverviewPanel({ db, role, canFinance: financeAllowed, on
             </section>
           </div>}
           {!branch && Object.keys(online.by_status || {}).length > 0 && (
-            <section className="data-panel ov-block"><div className="panel-heading"><div><b>الطلبات الإلكترونية حسب الحالة</b><small>طلبات أُنشئت خلال الفترة</small></div><button type="button" className="table-action" onClick={() => onNavigate('orders')}>فتح الطلبات</button></div>
+            <section className="data-panel ov-block"><div className="panel-heading"><div><b>الطلبات الإلكترونية حسب الحالة</b><small>{num(ordersTotal)} طلب أُنشئ خلال الفترة</small></div><button type="button" className="table-action" onClick={() => onNavigate('orders')}>فتح الطلبات</button></div>
               <div className="ov-status-row">{Object.entries(online.by_status).map(([k, v]) => <span key={k} className="state grey">{ORDER_LABELS[k] || k}: {num(v)}</span>)}</div>
             </section>
           )}
