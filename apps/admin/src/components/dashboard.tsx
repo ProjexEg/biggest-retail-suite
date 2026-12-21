@@ -5,6 +5,8 @@ import dynamic from 'next/dynamic';
 import { friendlyDbError } from '@/lib/errors';
 import { transferOutcome, callTransferWithRetry, isTransferBusy, transferBusyMessage, type TransferAction } from '@/lib/transfer-result';
 import { startSessionCheck } from '@/lib/session-boot';
+import { readCachedProfile, saveCachedProfile, clearCachedProfile } from '@/lib/session-cache';
+import { startKeepalive } from '@/lib/session-keepalive';
 import { attendanceScope, scopeAttendancePeople } from '@/lib/attendance-scope';
 import { CatalogActionMessage, catalogRequest, validateCatalogImage } from "@/lib/catalog-requests";
 import { printDocument } from "@/lib/print-document";
@@ -320,6 +322,11 @@ export default function Dashboard(){
   useEffect(()=>{
     const client=getSupabase();setDb(client);if(!client){setAuthReady(true);return;}
     let disposed=false;let lastLoadedUser='';
+    // The sidebar is drawn from what the last visit saved, before the session has answered. The session still decides -
+    // a "no session" answer clears this and shows the sign-in form - but the console no longer waits for a token refresh
+    // to find out whether it may draw a menu it drew last time.
+    const cached=readCachedProfile();
+    if(cached){setProfile(cached as any);setAuthReady(true);setBooted(true);}
     // A check that never answers left the screen on «جارٍ التحقق من الجلسة…» for good. The watchdog now runs until the
     // screen is actually ready — not until the session resolves — because the profile load can hang just as well, and that
     // is the one I hit: the session came back, the profile query never did, and the screen waited for ever.
@@ -333,7 +340,7 @@ export default function Dashboard(){
     },6000);
     const loadFromSession=(session:any)=>{
       if(disposed)return;
-      if(!session?.user){lastLoadedUser='';setProfile(null);setAuthReady(true);document.documentElement.removeAttribute('data-session');return;}
+      if(!session?.user){lastLoadedUser='';setProfile(null);clearCachedProfile();setAuthReady(true);document.documentElement.removeAttribute('data-session');return;}
       if(lastLoadedUser===session.user.id)return;
       lastLoadedUser=session.user.id;
       window.setTimeout(()=>{if(!disposed)void loadProfile(client,session.user);},0);
@@ -352,7 +359,16 @@ export default function Dashboard(){
     // still taken: the promise the deadline lost is listened to here.
     settled.then((answer:any)=>{ if(disposed||!answer||answer.timedOut||!answer.session)return; adopt(answer); });
     const {data:{subscription}}=client.auth.onAuthStateChange((_event: string, session: any)=>loadFromSession(session));
-    return()=>{disposed=true;window.clearTimeout(watchdog);subscription.unsubscribe();};
+    // The token is renewed while the person is on some other screen, not on the way in. A refresh inside getSession() on a
+    // cold start is what made the first load slow; a refresh every few minutes costs nothing anyone can see.
+    const keepalive=startKeepalive({
+      getSession:()=>client.auth.getSession(),
+      refresh:()=>client.auth.refreshSession(),
+      isVisible:()=>typeof document==='undefined'||document.visibilityState==='visible',
+    });
+    const onVisible=()=>{if(document.visibilityState==='visible')void keepalive.tick();};
+    if(typeof document!=='undefined')document.addEventListener('visibilitychange',onVisible);
+    return()=>{disposed=true;window.clearTimeout(watchdog);subscription.unsubscribe();keepalive.stop();if(typeof document!=='undefined')document.removeEventListener('visibilitychange',onVisible);};
   },[]);
   async function loadProfile(client:any,user:any){
     const userId=String(user?.id||'');
@@ -374,7 +390,7 @@ export default function Dashboard(){
       setProfileSetupError('هذا الحساب غير مهيأ: تم إنشاؤه في نظام الدخول لكن بلا سجل موظف نشط. اطلب من السوبر أدمن إعادة الدعوة من لوحة الفروع والموظفين، أو تنشيط الملف ثم سجّل الدخول من جديد.');
       setProfile(null);setAuthReady(true);return;
     }
-    setProfileSetupRequired(false);setProfileSetupError('');setLoginError('');setProfile(result.data);setAuthReady(true);
+    setProfileSetupRequired(false);setProfileSetupError('');setLoginError('');setProfile(result.data);saveCachedProfile(result.data);setAuthReady(true);
   }
   const loadData=useCallback(async()=>{
     setLoadFailed(false);
@@ -452,7 +468,7 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
     // Signing out does not reload the page, and the shared table keeps its last answers in a store keyed by the query:
     // the next account in this tab could be served the previous account's rows. The store lives on the window, so it
     // is cleared here without pulling the table module into the shell's bundle.
-    async function signOut(){await db?.auth.signOut();const store=(globalThis as any).__biggestQueryStore;store?.recent?.clear?.();store?.inFlight?.clear?.();setProfile(null);setRows([])}
+    async function signOut(){await db?.auth.signOut();const store=(globalThis as any).__biggestQueryStore;store?.recent?.clear?.();store?.inFlight?.clear?.();clearCachedProfile();setProfile(null);setRows([])}
   const noticeTimeout=useRef<number|undefined>(undefined);
   const notify=useCallback((message:string)=>{window.clearTimeout(noticeTimeout.current);setSuccess(message);noticeTimeout.current=window.setTimeout(()=>setSuccess(''),4200);},[]);
   useEffect(()=>()=>window.clearTimeout(noticeTimeout.current),[]);
