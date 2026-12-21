@@ -74,3 +74,27 @@ test('a cash shift says which person it means, because it points at three of the
     }
   }
 });
+
+test('a closed shift says who closed it, not only who opened it', () => {
+  // 0292 gives cash_shifts a closed_by and close_cash_shift records it, because a super admin, an admin or a branch role
+  // can close someone else's drawer. The screen still showed the opener's name alone, so a drawer closed by the office
+  // read as the cashier's own close.
+  const panels = component('server-panels.tsx');
+  assert.match(panels, /closed_by/);
+  assert.match(panels, /closed_by_profile:profiles!cash_shifts_closed_by_fkey\(full_name\)/);
+  assert.match(panels, /أقفلها: \{dash\(r\.closed_by_profile\.full_name\)\}/);
+});
+
+test('the console carries no dead overview prefetch', () => {
+  // The overview panel loads admin_overview_stats itself and 'overview' is server-driven, so the job that read five
+  // tables to fill a state nothing rendered was four requests per login for nothing.
+  const console_ = component('dashboard.tsx');
+  assert.doesNotMatch(console_, /setOverview/);
+  assert.match(console_, /const serverDriven=\[[^\]]*'overview'/);
+});
+
+test('a sale dated days ahead answers in words the branch can act on', () => {
+  // 0294 refuses the sale at the table with SALE_DATED_AHEAD; without this line the person sees the raw code.
+  const errors = readFileSync(new URL('./errors.ts', import.meta.url), 'utf8');
+  assert.match(errors, /SALE_DATED_AHEAD: '[^']*ساعة الجهاز/);
+});
