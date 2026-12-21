@@ -6,7 +6,9 @@
 -- carries invoices dated days ahead.
 --
 -- This file opens a shift with two facts around it: a cash sale that happened inside the shift, and a cash sale dated
--- three days from now. The forced close has to answer the first and ignore the second.
+-- for later that night. The forced close has to answer the first and ignore the second. (The sale sits twenty hours
+-- ahead rather than days ahead because 0294 now refuses a sale dated more than a day ahead at the table itself; it is
+-- still after the shift opened, which is what the unbounded sum got wrong.)
 select t.logout();
 
 -- Cashiers of this file's own, so no other fixture's open shift is in the way (0147 allows one open shift per cashier).
@@ -26,9 +28,9 @@ values ('00000000-0000-4000-8000-00000000093b', '10000000-0000-4000-8000-0000000
 insert into public.sale_payments(sale_id, method, amount_minor)
 values ('00000000-0000-4000-8000-00000000093b', 'cash', 5000);
 
--- The sale that has not happened: dated three days from now, cash, 90,000.00.
+-- The sale that has not happened: dated twenty hours from now, cash, 90,000.00.
 insert into public.sales(id, company_id, branch_id, device_id, invoice_no, subtotal_minor, discount_minor, tax_minor, total_minor, paid_minor, status, occurred_at)
-values ('00000000-0000-4000-8000-00000000093c', '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'TEST-93', 'INV-93-FUTURE', 90000, 0, 0, 90000, 90000, 'posted', now() + interval '3 days');
+values ('00000000-0000-4000-8000-00000000093c', '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'TEST-93', 'INV-93-FUTURE', 90000, 0, 0, 90000, 90000, 'posted', now() + interval '20 hours');
 insert into public.sale_payments(sale_id, method, amount_minor)
 values ('00000000-0000-4000-8000-00000000093c', 'cash', 90000);
 

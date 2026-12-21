@@ -681,7 +681,7 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
     { key: 'cashier', header: 'الكاشير', render: (r) => <b>{dash(r.profiles?.full_name)}</b>, exportValue: (r) => r.profiles?.full_name },
     { key: 'branch', header: 'الفرع', render: (r) => dash(r.branches?.name), exportValue: (r) => r.branches?.name },
     { key: 'open', header: 'فتح الوردية', sort: 'opened_at', render: (r) => when(r.opened_at), exportValue: (r) => r.opened_at },
-    { key: 'close', header: 'إغلاق الوردية', sort: 'closed_at', render: (r) => r.closed_at ? <>{when(r.closed_at)}{r.force_closed && <span className="state amber"> إغلاق إداري</span>}</> : <span className={`state ${hoursOpen(r) > 16 ? 'red' : 'amber'}`}>مفتوحة منذ {Math.floor(hoursOpen(r))} ساعة</span>, exportValue: (r) => r.closed_at },
+    { key: 'close', header: 'إغلاق الوردية', sort: 'closed_at', render: (r) => r.closed_at ? <>{when(r.closed_at)}{r.force_closed && <span className="state amber"> إغلاق إداري</span>}{r.closed_by_profile?.full_name && <small className="form-hint" style={{ display: 'block' }}>أقفلها: {dash(r.closed_by_profile.full_name)}</small>}</> : <span className={`state ${hoursOpen(r) > 16 ? 'red' : 'amber'}`}>مفتوحة منذ {Math.floor(hoursOpen(r))} ساعة</span>, exportValue: (r) => [r.closed_at, r.closed_by_profile?.full_name].filter(Boolean).join(' · ') },
     { key: 'op', header: 'رصيد البداية', render: (r) => money(r.opening_cash_minor), exportValue: (r) => Number(r.opening_cash_minor) / 100 },
     { key: 'exp', header: 'المتوقع', render: (r) => r.closed_at ? money(r.expected_cash_minor) : '—', exportValue: (r) => r.expected_cash_minor == null ? '' : Number(r.expected_cash_minor) / 100 },
     { key: 'act', header: 'الفعلي', render: (r) => r.closed_at ? money(r.actual_cash_minor) : '—', exportValue: (r) => r.actual_cash_minor == null ? '' : Number(r.actual_cash_minor) / 100 },
@@ -699,7 +699,7 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
             <button type="button" className="primary-action" onClick={() => { setOpening(true); setOBranch(shopBranches[0]?.value || ''); setOFloat(''); setError(''); }}>فتح وردية</button>
           </div>
         )}
-        <ServerTable db={db} table="cash_shifts" select="id,cashier_id,opened_at,closed_at,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor,reviewed_at,review_note,force_closed,profiles!cash_shifts_cashier_id_fkey(full_name),branches(name)" columns={columns}
+        <ServerTable db={db} table="cash_shifts" select="id,cashier_id,opened_at,closed_at,closed_by,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor,reviewed_at,review_note,force_closed,profiles!cash_shifts_cashier_id_fkey(full_name),closed_by_profile:profiles!cash_shifts_closed_by_fkey(full_name),branches(name)" columns={columns}
           filters={[{ key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches },
             { key: 'state', label: 'الحالة', kind: 'select', column: 'force_closed', options: [{ value: 'true', label: 'إغلاق إداري' }, { value: 'false', label: 'إغلاق عادي أو مفتوحة' }] },
             { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'opened_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'opened_at' }]}
@@ -1307,7 +1307,9 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
       .then((res: any) => setAllLocs(res.data || []));
   }, [db, companyId]);
 
-  const money = (v: any) => (v == null ? '—' : fmt(Number(v) / 100));
+  // The module-level money() (line 26) is the one every other panel uses: currency, two decimals. A local copy that
+  // divided by 100 and printed the number alone read 12,345.675 with no currency in the intake and return messages.
+  const money = (v: any) => (v == null ? '—' : fmtMoney(v));
   const locOf = (branch: string) => locs.find((l) => l.branch_id === branch);
 
   async function onHand(branch: string, variant: string): Promise<number | null> {

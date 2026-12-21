@@ -6,6 +6,7 @@ import dynamic from 'next/dynamic';
 const ReceiptDesignPanel = dynamic(() => import('./receipt-design-panel'), { ssr: false, loading: () => <div className="loading-line"><span/>جارٍ تحميل مصمم الإيصال…</div> });
 
 import { friendlyDbError } from '@/lib/errors';
+import { saveReturn } from '@/lib/return-save';
 import { transferOutcome, callTransferWithRetry, isTransferBusy, transferBusyMessage, type TransferAction } from '@/lib/transfer-result';
 import { startSessionCheck } from '@/lib/session-boot';
 import { readCachedProfile, saveCachedProfile, clearCachedProfile } from '@/lib/session-cache';
@@ -282,7 +283,7 @@ export default function Dashboard(){
   // An address that names no screen used to leave the previous screen standing under the new address, so a person
   // following an old link read a full page that the URL did not name. That case gets its own page now.
   const [unknownRoute,setUnknownRoute]=useState<string>('');
-  const [version,setVersion]=useState(0);const [modelPage,setModelPage]=useState(1);const [modelSearch,setModelSearch]=useState('');const [modelSort,setModelSort]=useState('code');const [modelDir,setModelDir]=useState<'asc'|'desc'>('asc');const [modelCount,setModelCount]=useState(0);const refsLoaded=useRef(false);const modelQ=useRef({page:1,search:'',sort:'code',dir:'asc'});modelQ.current={page:modelPage,search:modelSearch,sort:modelSort,dir:modelDir};const [active,setActive]=useState<ModuleKey>('overview');const [mobileOpen,setMobileOpen]=useState(false);const [search,setSearch]=useState('');const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [loadFailed,setLoadFailed]=useState(false);const [success,setSuccess]=useState('');const [progress,setProgress]=useState('');const [rows,setRows]=useState<any[]>([]);const [locations,setLocations]=useState<any[]>([]);const [variants,setVariants]=useState<any[]>([]);const [categories,setCategories]=useState<any[]>([]);const [branches,setBranches]=useState<any[]>([]);const [employees,setEmployees]=useState<any[]>([]);const [cashboxes,setCashboxes]=useState<any[]>([]);const [overview,setOverview]=useState({sales:0,invoices:0,models:0,customers:0,orders:0,stockUnits:0,pendingSync:0});
+  const [version,setVersion]=useState(0);const [modelPage,setModelPage]=useState(1);const [modelSearch,setModelSearch]=useState('');const [modelSort,setModelSort]=useState('code');const [modelDir,setModelDir]=useState<'asc'|'desc'>('asc');const [modelCount,setModelCount]=useState(0);const refsLoaded=useRef(false);const modelQ=useRef({page:1,search:'',sort:'code',dir:'asc'});modelQ.current={page:modelPage,search:modelSearch,sort:modelSort,dir:modelDir};const [active,setActive]=useState<ModuleKey>('overview');const [mobileOpen,setMobileOpen]=useState(false);const [search,setSearch]=useState('');const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [loadFailed,setLoadFailed]=useState(false);const [success,setSuccess]=useState('');const [progress,setProgress]=useState('');const [rows,setRows]=useState<any[]>([]);const [locations,setLocations]=useState<any[]>([]);const [variants,setVariants]=useState<any[]>([]);const [categories,setCategories]=useState<any[]>([]);const [branches,setBranches]=useState<any[]>([]);const [employees,setEmployees]=useState<any[]>([]);const [cashboxes,setCashboxes]=useState<any[]>([]);
   // The blank product form, kept in one place: the form is cleared back to it after a product is created, so the
   // next product never starts on the last one's code and name.
   const BLANK_MODEL_FORM={code:'',name:'',price:'',category:'',description:'',sizes:'2XL,3XL,4XL,5XL,6XL,7XL,8XL',colors:'أسود,كحلي,أبيض,رمادي'};
@@ -290,7 +291,7 @@ export default function Dashboard(){
   const [intakeForm,setIntakeForm]=useState({location:'',variant:'',quantity:'1',reason:''});
   const [transferForm,setTransferForm]=useState({from:'',to:'',variant:'',quantity:'1'});
   const [customerForm,setCustomerForm]=useState({name:'',phone:'',governorate:''});
-  const [returnForm,setReturnForm]=useState({saleId:'',reason:'استرجاع بناءً على طلب العميل',variant:'',quantity:'1',docNo:'',lines:{} as Record<string,string>});
+  const [returnForm,setReturnForm]=useState({saleId:'',invoiceNo:'',reason:'استرجاع بناءً على طلب العميل',variant:'',quantity:'1',docNo:'',lines:{} as Record<string,string>});
   const returnDocNo=useRef('');
   // The id a write returned, kept for the read-back that follows it.
   const lastExpenseId=useRef<string|null>(null);
@@ -409,8 +410,9 @@ export default function Dashboard(){
     setLoadFailed(false);
     if(!db||!profile)return;setBusy(true);setError('');
     try{
-      const jobs:Record<ModuleKey,()=>Promise<any>>={
-        overview:async()=>{const [sales,models,customers,orders,stock]=await Promise.all([db.from('sales').select('id,total_minor,status').eq('company_id',profile.company_id).order('occurred_at',{ascending:false}).limit(200),db.from('models').select('id').eq('company_id',profile.company_id).eq('active',true),db.from('customers').select('id').eq('company_id',profile.company_id),db.from('online_orders').select('id').eq('company_id',profile.company_id),db.from('stock_balances').select('on_hand').eq('company_id',profile.company_id)]);const sum=(sales.data||[]).reduce((n:number,x:any)=>n+Number(x.total_minor||0),0);setOverview({sales:sum,invoices:sales.data?.length||0,models:models.data?.length||0,customers:customers.data?.length||0,orders:orders.data?.length||0,stockUnits:(stock.data||[]).reduce((n:number,x:any)=>n+Number(x.on_hand||0),0),pendingSync:0});return {data:sales.data||[],error:sales.error||models.error||customers.error||orders.error||stock.error};},
+      // Screens that load their own data (the list in serverDriven below) carry no job here; the map is partial so a
+      // dead prefetch can be deleted rather than left behind to typecheck.
+      const jobs:Partial<Record<ModuleKey,()=>Promise<any>>>={
         purchasing:()=>Promise.resolve({data:[],error:null}),
         notifications:()=>Promise.resolve({data:[],error:null}),
         roles:()=>Promise.resolve({data:[],error:null}),
@@ -441,7 +443,7 @@ export default function Dashboard(){
 approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:async()=>({data:[]}),system_admin:async()=>({data:[]}),
         settings:()=>db.from('settings_versions').select('id,key,value,version,change_level,created_at,profiles(full_name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(300),
       };
-      const serverDriven=['quotas','attendance','permissions','settings','overview','sales','orders','customers','audit','notifications','attendance_ops','stock','transfers','finance','shifts','returns','reports','intake','store_insights','provider_usage'];const result=serverDriven.includes(active)?{data:[],error:null}:await jobs[active]();if(result.error)throw new Error(result.error.message);setRows(result.data||[]);if(active==='models')setModelCount(result.count??0);
+      const serverDriven=['quotas','attendance','permissions','settings','overview','sales','orders','customers','audit','notifications','attendance_ops','stock','transfers','finance','shifts','returns','reports','intake','store_insights','provider_usage'];const result=serverDriven.includes(active)?{data:[],error:null}:await (jobs[active]?.()??{data:[],error:null});if(result.error)throw new Error(result.error.message);setRows(result.data||[]);if(active==='models')setModelCount(result.count??0);
       // Reference data (locations, branches, cashboxes, staff, categories, the code template) is loaded once per
       // session instead of on every screen switch: it was six requests per switch for data that rarely changes.
       // The reference lists are not needed to paint the screen that was just opened, so they load behind it:
@@ -511,7 +513,7 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
       return { data: null };
     }, message);
   }
-  async function runMutation(action:()=>Promise<any>,message:string){
+  async function runMutation(action:()=>Promise<any>,message:string|((result:any)=>string)){
     // The save is measured from here: how many requests it took and how long they took. The database answers these
     // in milliseconds, so a save that drags is spending the time on the wire, and this says so instead of leaving
     // «بطيء» as the only evidence.
@@ -520,7 +522,7 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
           const raw:any=result.error;
           const text=typeof raw==='string'?raw:(raw?.message||raw?.details||raw?.hint||JSON.stringify(raw));
           throw new Error(String(text));
-        }notify(message);setShowCreate(false);await loadData();setVersion(v=>v+1);
+        }notify(typeof message==='function'?message(result):message);setShowCreate(false);await loadData();setVersion(v=>v+1);
         // Only the screens whose change the shop can show ask it to refresh, and only a real failure is worth
         // a warning. Stock, transfers and the till do not publish anything a shopper reads directly, and asking
         // for them only earned a refusal: the warning fired on every successful save by every non-editor.
@@ -790,10 +792,11 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
         return data;
       },'تم إنشاء التحويل كمسودة.')} onDispatch={id=>transferAction('dispatch',id,()=>db.rpc('dispatch_stock_transfer',{p_transfer:id}),'تم إرسال التحويل وخصم الكمية من الموقع المرسل. اطبع إذن التحويل وسلّمه للمندوب.')} onReceive={row=>transferAction('receive',row.id,()=>db.rpc('receive_stock_transfer',{p_transfer:row.id,p_lines:row.receiveLines||[]}),'تم تسجيل الاستلام وتحديث مخزون الموقع المستلم.')} onRefuse={(id,reason)=>transferAction('refuse',id,()=>db.rpc('refuse_stock_transfer',{p_transfer:id,p_reason:reason||null}),'تم رفض/إلغاء التحويل ولم تتحرك أي كمية.')} onDelete={id=>transferAction('delete',id,()=>db.rpc('delete_stock_transfer',{p_transfer:id}),'تم حذف المسودة.')} />}
       {currentModule==='sales'&&<SalesPanel db={db} companyId={profile.company_id} role={profile.role} branchId={profile.branch_id||null} onVoided={()=>setVersion(v=>v+1)}/>}
-      {currentModule==='returns'&&<Returns table={<ReturnsTable db={db} refreshKey={version} role={profile.role}/>} rows={filtered} form={returnForm} setForm={setReturnForm} showCreate={showCreate} onOpen={()=>setShowCreate(true)} sales={rows} variants={variants} db={db} branchId={profile.branch_id||null} onClose={()=>{setShowCreate(false);returnDocNo.current='';setReturnForm(current=>({...current,docNo:''}))}} onSave={()=>runMutation(async()=>{const docNo=returnDocNo.current||(returnDocNo.current='RET-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,6).toUpperCase());const {data,error}=await db.rpc('post_sale_return',{p_sale:returnForm.saleId,p_document_no:docNo,p_reason:returnForm.reason,p_lines:Object.entries(returnForm.lines||{}).map(([variantId,quantity])=>({variantId,quantity:Number(quantity)})).filter((line)=>line.quantity>0)});if(error)throw error;// The number is kept across a retry of the SAME return and dropped once it is written: a successful save closes the form
+      {currentModule==='returns'&&<Returns table={<ReturnsTable db={db} refreshKey={version} role={profile.role}/>} rows={filtered} form={returnForm} setForm={setReturnForm} showCreate={showCreate} onOpen={()=>setShowCreate(true)} sales={rows} variants={variants} db={db} branchId={profile.branch_id||null} onClose={()=>{setShowCreate(false);returnDocNo.current='';setReturnForm(current=>({...current,docNo:''}))}} onSave={()=>runMutation(async()=>{const docNo=returnDocNo.current||(returnDocNo.current='RET-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,6).toUpperCase());// One door: the invoice is read back and compared with the number on the screen before anything is written.
+const written=await saveReturn(db,{saleId:returnForm.saleId,invoiceNo:(returnForm as any).invoiceNo||'',reason:returnForm.reason,docNo,lines:Object.entries(returnForm.lines||{}).map(([variantId,quantity])=>({variantId,quantity:Number(quantity)}))});// The number is kept across a retry of the SAME return and dropped once it is written: a successful save closes the form
 // without calling onClose, so the next return in the session reused the old number and the database refused it on
 // returns_branch_document_no_key. The form starts empty for the same reason.
-returnDocNo.current='';setReturnForm({saleId:'',reason:'',variant:'',quantity:'',docNo:'',lines:{}});return data},'تم تسجيل المرتجع وحركة المخزون العكسية.')} />}
+returnDocNo.current='';setReturnForm({saleId:'',reason:'',variant:'',quantity:'',docNo:'',invoiceNo:'',lines:{}} as any);return written},(written:any)=>`تم تسجيل مرتجع على الفاتورة ${written.invoiceNo}${written.refundMinor===null?'':' بقيمة '+(written.refundMinor/100).toFixed(2)+' ج.م'}، وحركة المخزون العكسية.`)} />}
       {currentModule==='orders'&&<OrdersPanel db={db} companyId={profile.company_id} role={profile.role}/>}
       {currentModule==='storefront'&&<StorefrontSettingsPage/>}
       {currentModule==='branches'&&canSeeBranches&&<Branches rows={filtered} employees={employees} branches={branches} currentRole={profile.role} busy={busy} showCreate={showCreate} form={branchForm} setForm={setBranchForm} staffForm={staffForm} setStaffForm={setStaffForm} onUpdateBranch={async (branch:any, patch:{name:string;active:boolean})=>{

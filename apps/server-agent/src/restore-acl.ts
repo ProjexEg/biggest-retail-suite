@@ -1,16 +1,20 @@
 import type { Pool } from 'pg';
 
 /**
- * The access rules 0246 establishes, replayed after a restore.
+ * The access rules a restore has to put back, in the order the migrations set them.
  *
- * A dump taken with `--no-acl` carries no grants, so a restore puts the tables back with whatever the server's
- * defaults give them - and on PostgreSQL the default for a function is EXECUTE to PUBLIC, which includes `anon`, the
- * publishable key that ships inside the storefront bundle. 0246 closed exactly that door on 37 functions, twelve of
- * which write. A restore therefore used to reopen every one of them while reporting success.
+ * A dump taken with `--no-acl` carries no grants, so a restore leaves PostgreSQL's default: EXECUTE on every function
+ * to PUBLIC, and PUBLIC includes `anon`, the publishable key that ships inside the storefront bundle. 0246 closed that
+ * door on 37 functions, and every migration after it that grants or revokes a function has been closing or opening one
+ * more - 0248 handed the policy helpers back to `anon` so a visitor's row-level check can run, 0250-0285 opened the
+ * console's own functions to `authenticated` and shut the rest.
  *
- * The statements below are copied verbatim from supabase/migrations/0246_a_function_is_private_until_a_role_is_named.sql
- * and are applied in its order. If a later migration revokes something else, add it here too: the check below proves
- * only the functions it names, and a rule that is not in this list is a rule a restore loses.
+ * This list is every access statement from 0246 onward, in file order, and the test beside it re-scans the migrations
+ * and refuses to let the two drift. It used to replay 0246 alone: a restore then reopened nothing but left `anon`
+ * without the eight helpers 0248 grants, so every storefront policy that calls one of them answered "permission
+ * denied" - the shop went down while the restore reported success.
+ *
+ * When a migration adds a grant or a revoke, add it here too; the test fails until you do.
  */
 export const POST_RESTORE_ACL: string[] = [
   "revoke execute on all functions in schema public from public, anon;",
@@ -57,64 +61,50 @@ export const POST_RESTORE_ACL: string[] = [
   "revoke execute on function public.write_change_log() from authenticated;",
   "grant execute on function public.store_catalog_page(uuid, uuid[], text, text, text, text, bigint, bigint, boolean, boolean, numeric, text, boolean, integer, integer) to anon;",
   "grant execute on function public.create_store_order(uuid, uuid, text, text, text, text, jsonb, text, text, text, jsonb) to anon;",
+  "grant execute on function public.current_company_id() to anon;",
+  "grant execute on function public.current_branch_id() to anon;",
+  "grant execute on function public.current_app_role() to anon;",
+  "grant execute on function public.my_stock_locations() to anon;",
+  "grant execute on function public.can_access_branch(uuid) to anon;",
+  "grant execute on function public.can_manage_storefront_grants(uuid, text) to anon;",
+  "grant execute on function public.can_edit_storefront_setting(uuid, text) to anon;",
+  "grant execute on function public.can_see_notification(uuid, uuid, text[], uuid) to anon;",
+  "revoke all on function public.console_post_delivery(uuid,text,text,timestamptz,jsonb,text,uuid,uuid) from public, anon;",
+  "grant execute on function public.console_post_delivery(uuid,text,text,timestamptz,jsonb,text,uuid,uuid) to authenticated;",
+  "revoke all on function public.transition_online_order(uuid,text) from public, anon;",
+  "grant execute on function public.transition_online_order(uuid,text) to authenticated;",
+  "revoke all on function public.mark_absence(uuid,date,text,text) from public, anon;",
+  "grant execute on function public.mark_absence(uuid,date,text,text) to authenticated;",
+  "revoke all on function public.cash_shift_one_a_day_guard() from public, anon, authenticated;",
+  "revoke all on function public.return_stock_transfer(uuid,text) from public, anon;",
+  "grant execute on function public.return_stock_transfer(uuid,text) to authenticated;",
+  "revoke all on function public.store_catalog_page(uuid, uuid[], text, text, text, text, bigint, bigint, boolean, boolean, numeric, text, boolean, integer, integer) from public;",
+  "grant execute on function public.store_catalog_page(uuid, uuid[], text, text, text, text, bigint, bigint, boolean, boolean, numeric, text, boolean, integer, integer) to anon, authenticated, service_role;",
+  "revoke all on function public.close_cash_shift(uuid,bigint) from public, anon;",
+  "grant execute on function public.close_cash_shift(uuid,bigint) to authenticated;",
+  "revoke all on function public.force_close_cash_shift(uuid,bigint,text) from public, anon;",
+  "grant execute on function public.force_close_cash_shift(uuid,bigint,text) to authenticated;",
+  "revoke all on function public.returns_respect_the_window() from public, anon, authenticated;",
+  "revoke all on function public.post_sale_return(uuid,text,text,jsonb) from public, anon;",
+  "grant execute on function public.post_sale_return(uuid,text,text,jsonb) to authenticated;",
+  "revoke all on function public.stock_balances_diff() from public, anon, authenticated;",
+  "revoke all on function public.stock_rollup_diff() from public, anon, authenticated;",
+  "grant execute on function public.stock_balances_diff() to service_role;",
+  "grant execute on function public.stock_rollup_diff() to service_role;",
+  "revoke all on function public.expire_permission_grants() from public, anon, authenticated;",
+  "grant execute on function public.expire_permission_grants() to service_role;",
+  "revoke all on function public.re_reserve_online_order(uuid) from public, anon;",
+  "grant execute on function public.re_reserve_online_order(uuid) to authenticated;",
+  "revoke all on function public.re_reserve_online_order(uuid) from public, anon;",
+  "grant execute on function public.re_reserve_online_order(uuid) to authenticated;",
+  "revoke all on function public.seed_company_governance(uuid) from public, anon, authenticated;",
+  "revoke all on function public.create_code_template_version(text, jsonb, boolean, uuid) from public, anon;",
+  "grant execute on function public.create_code_template_version(text, jsonb, boolean, uuid) to authenticated;",
+  "revoke all on function public.storefront_edit_map(uuid) from public, anon;",
+  "grant execute on function public.storefront_edit_map(uuid) to authenticated, service_role;",
+  "revoke all on function public.force_close_cash_shift(uuid,bigint,text) from public, anon;",
+  "grant execute on function public.force_close_cash_shift(uuid,bigint,text) to authenticated;",
+  "revoke all on function public.cash_shift_expected(uuid, timestamptz) from public, anon;",
+  "grant execute on function public.cash_shift_expected(uuid, timestamptz) to authenticated, service_role;",
+  "grant execute on function public.admin_expense_report(date, date, uuid) to authenticated;",
 ];
-
-/** Executable by `anon` only through the two doors 0246 names, and the calls that prove it. */
-const ANON_MUST_NOT_EXECUTE: { name: string; call: string }[] = [
-  { name: 'void_sale_core', call: 'select public.void_sale_core(null::uuid, null::uuid, null::uuid, null::text, null::uuid)' },
-  { name: 'write_audit', call: "select public.write_audit(null::text, null::text, null::text, null::jsonb, null::jsonb, null::uuid)" },
-  { name: 'next_document_no', call: 'select public.next_document_no(null::text)' },
-];
-
-const ANON_MUST_EXECUTE: { name: string; call: string }[] = [
-  { name: 'store_catalog_page', call: 'select public.store_catalog_page(null::uuid, null::uuid[], null::text, null::text, null::text, null::text, null::bigint, null::bigint, null::boolean, null::boolean, null::numeric, null::text, null::boolean, null::integer, null::integer)' },
-  { name: 'create_store_order', call: 'select public.create_store_order(null::uuid, null::uuid, null::text, null::text, null::text, null::text, null::jsonb, null::text, null::text, null::text, null::jsonb)' },
-];
-
-/** Replay the rules. A function the restored database does not have is skipped, not fatal: an older dump into a
- *  newer server is a legitimate restore. */
-export async function applyPostRestoreAcl(pool: Pool): Promise<{ applied: number; skipped: string[] }> {
-  const skipped: string[] = [];
-  let applied = 0;
-  for (const statement of POST_RESTORE_ACL) {
-    try {
-      await pool.query(statement);
-      applied += 1;
-    } catch (error) {
-      const code = (error as { code?: string }).code;
-      if (code === '42883') { skipped.push(statement); continue; } // undefined_function
-      throw new Error(`تعذر تطبيق قواعد الصلاحيات بعد الاسترجاع (${code || 'ERR'}): ${statement.slice(0, 120)} — ${(error as Error).message}`);
-    }
-  }
-  return { applied, skipped };
-}
-
-/**
- * Prove the result by calling the functions, not by reading a catalogue: as `anon`, a sensitive function must be
- * refused and a storefront door must open. Every call runs in a transaction that is rolled back.
- */
-export async function anonAccessCheck(pool: Pool): Promise<{ leaked: string[]; closed: string[]; doorsClosed: string[] }> {
-  const leaked: string[] = [];
-  const closed: string[] = [];
-  const doorsClosed: string[] = [];
-  const asAnon = async (call: string): Promise<'blocked' | 'ran'> => {
-    const client = await pool.connect();
-    try {
-      await client.query('begin');
-      await client.query('set local role anon');
-      try {
-        await client.query(call);
-        return 'ran';
-      } catch (error) {
-        return (error as { code?: string }).code === '42501' ? 'blocked' : 'ran';
-      } finally { await client.query('rollback').catch(() => undefined); }
-    } finally { client.release(); }
-  };
-  for (const entry of ANON_MUST_NOT_EXECUTE) {
-    if (await asAnon(entry.call) === 'ran') leaked.push(entry.name); else closed.push(entry.name);
-  }
-  for (const entry of ANON_MUST_EXECUTE) {
-    if (await asAnon(entry.call) === 'blocked') doorsClosed.push(entry.name);
-  }
-  return { leaked, closed, doorsClosed };
-}

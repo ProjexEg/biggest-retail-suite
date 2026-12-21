@@ -17,8 +17,11 @@ test('ringing a sale asks for sales.create', () => {
   assert.ok(route.indexOf('mayRingSale(') < route.indexOf('createSale('), 'the check runs before anything is written');
 });
 
-test('an empty matrix fails open, a matrix without the key does not', () => {
+test('a matrix that never arrived fails open, an empty one does not', () => {
+  // The two used to be the same empty array, so an account the office gave no selling key rang invoices because
+  // "we never found out" and "you hold no keys" looked identical. A failed read is now null, and only null trades.
   const fn = server.split('function mayRingSale(')[1]?.split('\n}')[0] || '';
-  assert.match(fn, /held\.length === 0\) return true/, 'no matrix is not permission to stop the counter');
+  assert.match(fn, /!Array\.isArray\(held\)\) return true/, 'a matrix that never arrived does not stop the counter');
+  assert.doesNotMatch(fn, /held\.length === 0/, 'an empty matrix is a matrix that arrived');
   assert.match(fn, /includes\('sales\.create'\)/, 'a matrix that arrived is enforced exactly');
 });
