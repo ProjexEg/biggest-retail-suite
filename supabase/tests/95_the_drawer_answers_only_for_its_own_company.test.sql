@@ -24,9 +24,16 @@ insert into public.cash_shifts(id, branch_id, device_id, cashier_id, opened_at, 
   ('00000000-0000-4000-8000-00000000095a', '20000000-0000-4000-8000-000000000001', 'TEST-95-A', 'aaaaaaaa-0000-4000-8000-00000000095c', '2020-06-01 20:00:00+02', 50000),
   ('ccdd0000-0000-4000-8000-000000000952', 'ccdd0000-0000-4000-8000-000000000951', 'TEST-95-B', 'aaaaaaaa-0000-4000-8000-00000000095d', '2020-06-01 20:00:00+02', 70000);
 
+-- One cash sale on the first branch, inside that shift's window: the test writes the money it counts instead of
+-- assuming some other file left a sale behind. 50,000 opening + 12,000 cash = 62,000, and the second company's
+-- branch has no sale at all, so its shift still answers its opening cash alone.
+insert into public.sales(id, company_id, branch_id, device_id, invoice_no, subtotal_minor, discount_minor, tax_minor, total_minor, paid_minor, status, occurred_at) values
+  ('00000000-0000-4000-8000-00000000095e', '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'TEST-95-A', 'INV-95-A', 12000, 0, 0, 12000, 12000, 'posted', '2020-06-01 21:00:00+02');
+insert into public.sale_payments(sale_id, method, amount_minor) values ('00000000-0000-4000-8000-00000000095e', 'cash', 12000);
+
 -- The first company's super admin sees its own drawer and nothing of the other company's.
 select t.login('aaaaaaaa-0000-4000-8000-000000000001');
-select t.ok(public.cash_shift_expected('00000000-0000-4000-8000-00000000095a', '2020-06-01 23:00:00+02') = 50000, 'a shift of my own company answers its opening cash');
+select t.ok(public.cash_shift_expected('00000000-0000-4000-8000-00000000095a', '2020-06-01 23:00:00+02') = 62000, 'a shift of my own company answers its opening cash plus the cash it took');
 select t.ok(public.cash_shift_expected('ccdd0000-0000-4000-8000-000000000952', '2020-06-01 23:00:00+02') is null, 'another company''s shift answers nothing');
 
 -- And the other company's cashier gets the mirror image, so the null is the company filter and not a missing row.
@@ -41,6 +48,6 @@ select t.logout();
 select t.login('aaaaaaaa-0000-4000-8000-000000000001');
 create temp table exp95 as select public.cash_shift_expected('00000000-0000-4000-8000-00000000095a', now()) as v;
 grant select on exp95 to public;
-select t.ok((select v from exp95) > 50000, 'the formula counts the branch''s cash takings since the shift opened');
+select t.ok((select v from exp95) = 62000, 'the formula counts the branch''s cash takings since the shift opened');
 select t.ok(public.close_cash_shift('00000000-0000-4000-8000-00000000095a', (select v from exp95)) = 0, 'the normal close still answers from the same formula');
 select t.logout();
