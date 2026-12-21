@@ -98,3 +98,9 @@ test('a sale dated days ahead answers in words the branch can act on', () => {
   const errors = readFileSync(new URL('./errors.ts', import.meta.url), 'utf8');
   assert.match(errors, /SALE_DATED_AHEAD: '[^']*ساعة الجهاز/);
 });
+
+test('the intake screen writes a money figure the same way every other screen does', () => {
+  // A local money() shadowed the module-level one and printed the number alone, up to three decimals, with no currency.
+  const panels = component('server-panels.tsx');
+  assert.doesNotMatch(panels, /fmt\(Number\(v\) \/ 100\)/);
+});

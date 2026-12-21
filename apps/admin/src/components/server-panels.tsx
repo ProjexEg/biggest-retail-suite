@@ -1307,7 +1307,9 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
       .then((res: any) => setAllLocs(res.data || []));
   }, [db, companyId]);
 
-  const money = (v: any) => (v == null ? '—' : fmt(Number(v) / 100));
+  // The module-level money() (line 26) is the one every other panel uses: currency, two decimals. A local copy that
+  // divided by 100 and printed the number alone read 12,345.675 with no currency in the intake and return messages.
+  const money = (v: any) => (v == null ? '—' : fmtMoney(v));
   const locOf = (branch: string) => locs.find((l) => l.branch_id === branch);
 
   async function onHand(branch: string, variant: string): Promise<number | null> {
