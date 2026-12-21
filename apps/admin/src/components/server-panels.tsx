@@ -890,7 +890,7 @@ export function CashboxLedger({ db, refreshKey, role }: { db: any; refreshKey: n
   // The panel told the reader «لا توجد خزائن» while its own request was still out, then filled with rows a moment later.
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    db.from('cash_shifts').select('id,branch_id,device_id,opened_at,opening_cash_minor,branches(name),profiles(full_name)')
+    db.from('cash_shifts').select('id,branch_id,device_id,opened_at,opening_cash_minor,branches(name),profiles!cash_shifts_cashier_id_fkey(full_name)')
       .is('closed_at', null).order('opened_at').limit(20)
       .then(async (r: any) => {
         const rows = Array.isArray(r.data) ? r.data : [];

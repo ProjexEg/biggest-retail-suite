@@ -119,9 +119,14 @@ export function normalizeProducts(data: unknown): Product[] {
      .filter((product: Product) => product.id && product.name && product.slug && product.variants.length > 0);
 }
 
+// The demo catalogue's media was retired from the bucket, but four category rows still point at it, and a cover that
+// 404s wins over the real photo of a piece in that category. A retired path is treated as no cover at all, so the tile
+// falls back to a product photo instead of a broken image.
+const RETIRED_MEDIA = '/demo-media/';
+
 export function normalizeCategories(data: unknown): StoreCategory[] {
   if (!Array.isArray(data)) return [];
-  return data.map((item: any) => ({ slug: String(item.slug || ''), name: String(item.name || ''), description: String(item.description || ''), imageUrl: typeof item.imageUrl === 'string' && item.imageUrl.startsWith('https://') ? item.imageUrl : '', updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : undefined })).filter((item: StoreCategory) => item.slug && item.name);
+  return data.map((item: any) => ({ slug: String(item.slug || ''), name: String(item.name || ''), description: String(item.description || ''), imageUrl: typeof item.imageUrl === 'string' && item.imageUrl.startsWith('https://') && !item.imageUrl.includes(RETIRED_MEDIA) ? item.imageUrl : '', updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : undefined })).filter((item: StoreCategory) => item.slug && item.name);
 }
 
 /** Normalise Arabic text for search: unify alef/hamza forms, taa marbuta, yaa, strip diacritics and tatweel. */

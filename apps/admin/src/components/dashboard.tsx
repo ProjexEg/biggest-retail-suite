@@ -402,7 +402,7 @@ export default function Dashboard(){
         branches:()=>db.from('branches').select('id,code,name,active,kind,shift_start_time,shift_end_time').eq('company_id',profile.company_id).order('name'),
         quotas:()=>db.from('branch_offline_quotas').select('id,branch_id,variant_id,allocated,consumed,valid_until,version,branches(name),variants(sku,size,color_name,models(name))').order('valid_until',{ascending:false}).limit(2000),
         attendance:()=>db.from('attendance_events').select('id,employee_id,event_type,occurred_at,clock_source,points,reason,profiles:profiles!attendance_events_employee_id_fkey(full_name),branches(name)').eq('company_id',profile.company_id).order('occurred_at',{ascending:false}).limit(300),
-        shifts:()=>db.from('cash_shifts').select('id,cashier_id,opened_at,closed_at,opening_cash_minor,actual_cash_minor,variance_minor,profiles(full_name),branches(name)').order('opened_at',{ascending:false}).limit(200),
+        shifts:()=>db.from('cash_shifts').select('id,cashier_id,opened_at,closed_at,opening_cash_minor,actual_cash_minor,variance_minor,profiles!cash_shifts_cashier_id_fkey(full_name),branches(name)').order('opened_at',{ascending:false}).limit(200),
         finance:()=>db.from('expenses').select('id,category,amount_minor,description,created_at,branches(name)').eq('company_id',profile.company_id).order('created_at',{ascending:false}).limit(250),
         store_insights:async()=>({data:[]}),provider_usage:async()=>({data:[]}),
         reports:()=>db.from('sales').select('id,total_minor,occurred_at,branch_id').eq('company_id',profile.company_id).order('occurred_at',{ascending:false}).limit(1000),
