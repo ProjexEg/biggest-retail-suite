@@ -15,10 +15,12 @@ insert into public.variants(id, model_id, sku, template_version, size, color_cod
   ('00000000-0000-4000-8000-00000000094c', '00000000-0000-4000-8000-00000000094a', 'TEST-94-A', 1, 'M', 'BLK', 'أسود'),
   ('00000000-0000-4000-8000-00000000094d', '00000000-0000-4000-8000-00000000094b', 'TEST-94-B', 1, 'L', 'BLK', 'أسود');
 
--- The window: 40 days ahead, so no other fixture's sale, return or expense lands in it.
+-- The window: 400 days back, outside the sixty days the demo data covers, so no other fixture's sale, return or
+-- expense lands in it. It used to sit 40 days ahead - which 0294 now refuses, because a sale dated days ahead is a
+-- clock that is wrong.
 insert into public.sales(id, company_id, branch_id, device_id, invoice_no, subtotal_minor, discount_minor, tax_minor, total_minor, paid_minor, status, occurred_at) values
-  ('00000000-0000-4000-8000-00000000094e', '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'TEST-94', 'INV-94-A', 20000, 0, 0, 20000, 20000, 'posted', (current_date + 40)::timestamp at time zone 'Africa/Cairo' + interval '5 hours'),
-  ('00000000-0000-4000-8000-00000000094f', '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'TEST-94', 'INV-94-B', 5000, 500, 0, 4500, 4500, 'posted', (current_date + 40)::timestamp at time zone 'Africa/Cairo' + interval '6 hours');
+  ('00000000-0000-4000-8000-00000000094e', '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'TEST-94', 'INV-94-A', 20000, 0, 0, 20000, 20000, 'posted', (current_date - 400)::timestamp at time zone 'Africa/Cairo' + interval '5 hours'),
+  ('00000000-0000-4000-8000-00000000094f', '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'TEST-94', 'INV-94-B', 5000, 500, 0, 4500, 4500, 'posted', (current_date - 400)::timestamp at time zone 'Africa/Cairo' + interval '6 hours');
 insert into public.sale_lines(sale_id, variant_id, quantity, unit_price_minor) values
   ('00000000-0000-4000-8000-00000000094e', '00000000-0000-4000-8000-00000000094c', 2, 10000),
   ('00000000-0000-4000-8000-00000000094e', '00000000-0000-4000-8000-00000000094d', 1, 7500),
@@ -26,11 +28,11 @@ insert into public.sale_lines(sale_id, variant_id, quantity, unit_price_minor) v
 
 -- Two orders in the same window: one paid, one not, so the paid count cannot be the order count.
 insert into public.online_orders(id, company_id, order_no, status, subtotal_minor, total_minor, idempotency_key, payment_status, created_at) values
-  ('00000000-0000-4000-8000-000000000941', '10000000-0000-4000-8000-000000000001', 'ON-94-PAID', 'pending', 5000, 5000, 'test-94-paid', 'paid', (current_date + 40)::timestamp at time zone 'Africa/Cairo' + interval '7 hours'),
-  ('00000000-0000-4000-8000-000000000942', '10000000-0000-4000-8000-000000000001', 'ON-94-UNPAID', 'confirmed', 3000, 3000, 'test-94-unpaid', 'unpaid', (current_date + 40)::timestamp at time zone 'Africa/Cairo' + interval '8 hours');
+  ('00000000-0000-4000-8000-000000000941', '10000000-0000-4000-8000-000000000001', 'ON-94-PAID', 'pending', 5000, 5000, 'test-94-paid', 'paid', (current_date - 400)::timestamp at time zone 'Africa/Cairo' + interval '7 hours'),
+  ('00000000-0000-4000-8000-000000000942', '10000000-0000-4000-8000-000000000001', 'ON-94-UNPAID', 'confirmed', 3000, 3000, 'test-94-unpaid', 'unpaid', (current_date - 400)::timestamp at time zone 'Africa/Cairo' + interval '8 hours');
 
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');
-create temp table ov94 as select public.admin_overview_stats(current_date + 40, current_date + 40) as answer;
+create temp table ov94 as select public.admin_overview_stats(current_date - 400, current_date - 400) as answer;
 grant select on ov94 to public;
 
 -- 20,000 - 8,000 + 5,000 - 4,000 - 500 = 12,500. The 7,500 line has no cost, so it is not profit.
