@@ -34,13 +34,17 @@ select t.logout();
 
 -- An admin and the super admin: the whole company.
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');
-select t.ok((public.admin_overview_stats(current_date, current_date)->>'expenses_minor')::bigint = 160000,
+-- The expected figure is read from the table the same rule reads, not written as a number: the point of the assertion
+-- is that the voided expense is out of it, and a hard number stops proving that the day another file adds an expense.
+select t.ok((public.admin_overview_stats(current_date, current_date)->>'expenses_minor')::bigint
+            = (select coalesce(sum(amount_minor), 0) from public.expenses where company_id = '10000000-0000-4000-8000-000000000001' and voided_at is null),
             'an admin''s overview counts both branches and leaves the voided one out');
 select t.ok((select count(*) from public.admin_cashbox_balances() cb where cb.cashbox_name like 'TEST-105-BOX-%') = 2,
             'an admin reads both boxes');
 select t.logout();
 
 select t.login('aaaaaaaa-0000-4000-8000-000000000001');
-select t.ok((public.admin_overview_stats(current_date, current_date)->>'expenses_minor')::bigint = 160000,
+select t.ok((public.admin_overview_stats(current_date, current_date)->>'expenses_minor')::bigint
+            = (select coalesce(sum(amount_minor), 0) from public.expenses where company_id = '10000000-0000-4000-8000-000000000001' and voided_at is null),
             'the super admin reads the same company figure');
 select t.logout();

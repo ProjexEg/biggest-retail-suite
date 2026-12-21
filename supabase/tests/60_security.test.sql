@@ -23,7 +23,13 @@ select t.ok((select count(*) from pg_proc p join pg_namespace n on n.oid = p.pro
     and p.proname not in ('store_catalog_page', 'create_store_order', 'current_company_id', 'current_branch_id',
                           'current_app_role', 'my_stock_locations', 'can_access_branch',
                           'can_manage_storefront_grants', 'can_edit_storefront_setting', 'can_see_notification')) = 0,
-  'anon executes nothing but the storefront doors and the policy helpers');
+  'anon executes nothing but the storefront doors and the policy helpers: ' || coalesce((select string_agg(p.proname, ', ' order by p.proname)
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.prokind = 'f'
+     and has_function_privilege('anon', p.oid, 'execute')
+     and p.proname not in ('store_catalog_page', 'create_store_order', 'current_company_id', 'current_branch_id',
+                           'current_app_role', 'my_stock_locations', 'can_access_branch',
+                           'can_manage_storefront_grants', 'can_edit_storefront_setting', 'can_see_notification')), 'none'));
 
 -- S1: anon reads no table at all. The shop's data reaches it through the API worker, never through PostgREST.
 select t.anon();

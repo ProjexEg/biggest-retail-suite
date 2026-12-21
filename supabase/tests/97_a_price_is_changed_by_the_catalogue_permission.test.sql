@@ -12,7 +12,7 @@ select t.logout();
 
 select t.login('aaaaaaaa-0000-4000-8000-000000000004');
 select t.ok(public.has_permission('catalog.manage') = false, 'a cashier does not carry catalog.manage');
-select t.fails($$select public.create_model_with_variants('TEST-97-C','منتج ٩٧ كاشير',12000,null,null,'[]'::jsonb)$$, 'FORBIDDEN', 'a cashier cannot create a product through the function');
+select t.fails($$select public.create_model_with_variants('TEST-97-3','منتج ٩٧ كاشير',12000,null,null,'[{"size":"L","colorName":"أسود"}]'::jsonb)$$, 'FORBIDDEN', 'a cashier cannot create a product through the function');
 select t.logout();
 
 select t.login('aaaaaaaa-0000-4000-8000-000000000005');
@@ -21,7 +21,7 @@ select t.logout();
 
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');
 select t.ok(public.has_permission('catalog.manage') = true, 'an admin carries catalog.manage');
-select t.ok((public.create_model_with_variants('TEST-97-A','منتج ٩٧',12000,null,null,'[]'::jsonb)) is not null, 'an admin creates a product through the function');
+select t.ok((public.create_model_with_variants('TEST-97-1','منتج ٩٧',12000,null,null,'[{"size":"L","colorName":"أسود"}]'::jsonb)) is not null, 'an admin creates a product through the function');
 select t.logout();
 
 select t.login('aaaaaaaa-0000-4000-8000-000000000001');

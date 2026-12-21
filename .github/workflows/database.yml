@@ -1,6 +1,9 @@
 name: Database
 
 # Runs every migration, then the SQL test suite and the demo seed, against a throw-away PostgreSQL.
+#
+# dev is in the push list on purpose: this gate proves the migrations apply from an empty database, and a migration is
+# written on dev. Waiting for the merge to main means the first red run is already on the branch everyone builds from.
 # Nothing here touches Supabase: scripts/test-db.mjs creates and drops its own database.
 #
 # The migrations schedule jobs with pg_cron (0162, 0204, 0211, 0219) and Supabase has the extension, but the plain
@@ -8,7 +11,7 @@ name: Database
 
 on:
   push:
-    branches: [release-dec18, main]
+    branches: [release-dec18, main, dev]
   pull_request:
     branches: [release-dec18, main]
   workflow_dispatch:
