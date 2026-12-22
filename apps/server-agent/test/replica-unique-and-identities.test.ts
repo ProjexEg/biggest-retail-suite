@@ -18,7 +18,7 @@ const source = readFileSync(join(here, '..', 'src', 'replica.ts'), 'utf8');
 const migrationsDir = join(here, '..', '..', '..', 'supabase', 'migrations');
 
 function methodBody(name: string): string {
-  const start = source.indexOf(`private async ${name}(`);
+  const start = source.indexOf(`async ${name}(`);
   assert.ok(start > 0, `${name} has to exist`);
   const end = source.indexOf('\n  }\n', start);
   return source.slice(start, end);
@@ -60,4 +60,12 @@ test('no migration seed creates permission rows for the retired roles', () => {
     }
   }
   assert.deepEqual(offenders, [], 'cashier and accountant are not part of the matrix any more');
+});
+
+test('a machine with no copy starts the first one itself, with nobody at the screen', () => {
+  const body = methodBody('resumeIfReady');
+  assert.match(body, /this\.start\(\)/, 'booting with the settings in place has to start the copy, not wait for a person');
+  assert.doesNotMatch(body, /status\.phase !== 'catchup'/, 'the old guard resumed only a copy that had already finished once');
+  assert.match(body, /'stopped'/, 'a copy a person stopped stays stopped');
+  assert.match(body, /'needs_resnapshot'/, 'a new copy after a pruned window stays a decision');
 });

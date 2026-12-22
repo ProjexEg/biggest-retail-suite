@@ -876,16 +876,31 @@ export class Replica {
   }
 
   /** Resumes the loop for a copy that is already complete, at process start. */
+  /**
+   * What the program does on its own at startup, with nobody in front of the screen.
+   *
+   * A branch machine has no operator: the shop opens, the till sells, and the copy of the cloud database has to be
+   * there before the first screen asks for it. Waiting for someone to sign in to the management screen and press
+   * "نسخ كامل" meant a fresh machine ran on an empty database until a person happened to do it - and the person who
+   * installed it has no reason to come back. So the first copy starts here, from the settings alone.
+   *
+   * Two states are a person's decision and are left alone: `stopped` (someone pressed stop) and `needs_resnapshot`
+   * (the cloud pruned past this machine's position, so a new copy has to be chosen). Everything else - never
+   * started, half copied, or failed - is picked up and carried on.
+   */
   async resumeIfReady(): Promise<void> {
     await this.ensureState();
     await this.restoreTriggers();
     const status = await this.status();
-    if (status.phase !== 'catchup' || !status.watermark) return;
+    if (status.phase === 'stopped' || status.phase === 'needs_resnapshot') return;
     if (!this.deps.cloudUrl() || !this.deps.backupKeySet()) {
       await this.patch({ phase: 'error', last_error: 'CLOUD_DATABASE_URL_MISSING_OR_KEY_MISSING' });
       return;
     }
-    this.running = true;
-    this.startLoop();
+    this.log(status.watermark
+      ? '[replica] resuming the copy of the cloud database on startup'
+      : '[replica] no copy on this machine yet: starting the first full copy on startup');
+    // start() takes the schema, the full copy and the backup that follows it, or resumes a copy that already began.
+    await this.start();
   }
 }
