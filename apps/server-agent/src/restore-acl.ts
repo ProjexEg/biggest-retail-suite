@@ -107,4 +107,6 @@ export const POST_RESTORE_ACL: string[] = [
   "revoke all on function public.cash_shift_expected(uuid, timestamptz) from public, anon;",
   "grant execute on function public.cash_shift_expected(uuid, timestamptz) to authenticated, service_role;",
   "grant execute on function public.admin_expense_report(date, date, uuid) to authenticated;",
+  // 0300: the movement roll-up is a view the screens read, and a restore that skips its grant leaves the screen blank.
+  "grant select on public.inventory_balances_movements to authenticated;",
 ];
