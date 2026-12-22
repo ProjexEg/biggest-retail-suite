@@ -1602,8 +1602,8 @@ const permitted = requirePerm(req, res, 'sales.create', 'allow'); if (!permitted
   if (session?.accessToken && branchId) {
     const open = await cloudOpenShift(session.accessToken, branchId);
     if (open && shiftIdToUse('', open)) {
-      db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name) values(?,?,?,?,?) on conflict(id) do nothing')
-        .run(shiftIdToUse('', open), open.cashier_id || null, String(open.opened_at), Number(open.opening_cash_minor || 0), null);
+      db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name,opened_device) values(?,?,?,?,?,?) on conflict(id) do nothing')
+        .run(shiftIdToUse('', open), open.cashier_id || null, String(open.opened_at), Number(open.opening_cash_minor || 0), null, String(open.device_id || 'console'));
       return res.status(200).json({
         id: shiftIdToUse('', open), openedAt: String(open.opened_at), openingCashMinor: Number(open.opening_cash_minor || 0), adopted: true,
         message: 'الفرع عنده وردية مفتوحة على جهاز تاني — الجهاز ده بيسجل عليها نفس الوردية. اقفلها من الجهاز اللي فتحها.',
@@ -1621,16 +1621,25 @@ const permitted = requirePerm(req, res, 'sales.create', 'allow'); if (!permitted
     }
   }
   const id = crypto.randomUUID(); const openedAt = clock.nowIso();
-  db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name) values(?,?,?,?,?)').run(id,cashierId,openedAt,parsed.data.openingCashMinor,staff?.displayName || process.env.BRANCH_CASHIER_NAME || null);
+  db.prepare('insert into shifts(id,cashier_id,opened_at,opening_cash_minor,cashier_name,opened_device) values(?,?,?,?,?,?)').run(id,cashierId,openedAt,parsed.data.openingCashMinor,staff?.displayName || process.env.BRANCH_CASHIER_NAME || null,process.env.BRANCH_DEVICE_ID||'device-local');
   addOutbox('shift.opened',{shiftId:id,cashierId,deviceId:process.env.BRANCH_DEVICE_ID||'device-local',openedAt,openingCashMinor:parsed.data.openingCashMinor});
   res.status(201).json({ id, openedAt, openingCashMinor: parsed.data.openingCashMinor });
 });
 app.post('/v1/shifts/close', async (req, res) => {
 const permitted = requirePerm(req, res, 'sales.create', 'allow'); if (!permitted) return;
-  const parsed = z.object({ actualCashMinor: z.number().int().nonnegative().max(100000000) }).safeParse(req.body);
+  const parsed = z.object({ actualCashMinor: z.number().int().nonnegative().max(100000000), confirmAdopted: z.boolean().optional() }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'INVALID_ACTUAL_CASH' });
   let shift = db.prepare('select * from shifts where closed_at is null order by opened_at desc limit 1').get() as any;
   if (!shift) return res.status(409).json({ error: 'NO_OPEN_SHIFT' });
+  // A device that joined the branch's day did not open this drawer and must not be the one that shuts it: a test
+  // machine, or a second till plugged in by mistake, closed a live Cairo shift and wrote a 100,000 variance into it.
+  // The device that opened the shift closes it; anyone else has to say so on purpose.
+  const thisDevice = process.env.BRANCH_DEVICE_ID || 'device-local';
+  const openedOn = String(shift.opened_device || '');
+  if (openedOn && openedOn !== thisDevice && parsed.data.confirmAdopted !== true) {
+    return res.status(409).json({ error: 'SHIFT_OPENED_ON_ANOTHER_DEVICE', openedOn,
+      message: 'الوردية دي مفتوحة على جهاز تاني. اقفلها من الجهاز اللي فتحها — أو أكّد إنك عايز تقفلها من هنا.' });
+  }
   // The close has to name the shift the office holds, or it is refused as SHIFT_NOT_FOUND and the drawer's money never
   // arrives. A till that opened its own while the line was down is re-pointed here, before anything is counted.
   try {
