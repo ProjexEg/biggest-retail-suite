@@ -1,4 +1,8 @@
 window.RECEIPT=(function(){
+// Money, as the printer draws it. This file used to lean on a `fmt` that index.html happens to define as a global, so
+// the receipt rendered only inside that one page: any other context - the office window, a test, a reprint from a
+// screen that loads receipt.js on its own - threw ReferenceError on the first line that printed a number.
+const fmt=n=>{const v=(Number(n)||0)/100;return v.toLocaleString('en-US',{minimumFractionDigits:v%1===0?0:2,maximumFractionDigits:2})+' ج.م'};
 const DEF={header:['BIGGEST'],showBranch:true,showAddress:true,showPhone:true,showCashier:true,showCustomer:true,showItemMeta:true,showUnitPrice:false,showTotal:true,showPayment:true,footer:['شكرًا لزيارتكم'],paper:576};
 let TPL=null;let LOGO=null;
 function logoImg(){if(!LOGO){LOGO=new Promise(res=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>res(null);im.src='../assets/brand/logo-black.png';});}return LOGO;}
