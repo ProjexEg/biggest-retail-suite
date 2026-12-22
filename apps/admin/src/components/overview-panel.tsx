@@ -133,6 +133,10 @@ export default function OverviewPanel({ db, role, canFinance: financeAllowed, on
 
       {error && <div className="inline-error" role="alert">{error}</div>}
 
+      {/* The alerts used to appear above the cards only once the numbers arrived, and every arrival pushed the
+          cards down by their height: the overview's CLS was 0.32, all of it this one jump. The slot is reserved at
+          the height of one row, and the alerts scroll sideways instead of wrapping into a second one. */}
+      <div className="ov-alerts-slot">
       {data && (pending.approvals > 0 || pending.sync > 0 || pending.held_returns > 0 || pending.held_returns_expired > 0 || stock.out_of_stock_rows > 0 || online.awaiting_payment > 0) && (
         <div className="ov-alerts">
           {pending.approvals > 0 && <button type="button" onClick={() => onNavigate('approvals')}><ClipboardCheck size={15} /> {num(pending.approvals)} طلب موافقة معلق</button>}
@@ -143,6 +147,7 @@ export default function OverviewPanel({ db, role, canFinance: financeAllowed, on
           {pending.held_returns_expired > 0 && <button type="button" onClick={() => onNavigate('returns')}><AlertTriangle size={15} /> {num(pending.held_returns_expired)} مرتجع انتهت مهلته وملوش فاتورة</button>}
         </div>
       )}
+      </div>
 
       <div className="stat-grid ov-grid">
         {loading && !data ? Array.from({ length: 8 }).map((_, i) => <div className="metric-card ov-skeleton" key={i} />) : cards.map((c) => (

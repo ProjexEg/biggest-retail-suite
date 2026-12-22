@@ -104,3 +104,15 @@ test('the intake screen writes a money figure the same way every other screen do
   const panels = component('server-panels.tsx');
   assert.doesNotMatch(panels, /fmt\(Number\(v\) \/ 100\)/);
 });
+
+test('the overview reserves the alerts row, so arriving numbers do not shove the cards down', () => {
+  // Measured on 22 Dec: the alert buttons rendered only after the figures arrived, and every load pushed the stat
+  // grid down by their height - 0.32 CLS on «نظرة عامة», nearly all of it that one jump. The slot has to exist in
+  // the markup before the data does, and it has to stay one row: a wrap to a second row is the same jump again.
+  const panel = component('overview-panel.tsx');
+  const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+  assert.match(panel, /<div className="ov-alerts-slot">/);
+  assert.ok(panel.indexOf('ov-alerts-slot') < panel.indexOf('stat-grid ov-grid'), 'the slot must sit above the cards');
+  assert.match(css, /\.ov-alerts-slot\{[^}]*min-height:\d+px/);
+  assert.match(css, /\.ov-alerts\{[^}]*flex-wrap:nowrap/);
+});
