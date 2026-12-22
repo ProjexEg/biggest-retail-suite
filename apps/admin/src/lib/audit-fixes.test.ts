@@ -116,3 +116,14 @@ test('the overview reserves the alerts row, so arriving numbers do not shove the
   assert.match(css, /\.ov-alerts-slot\{[^}]*min-height:\d+px/);
   assert.match(css, /\.ov-alerts\{[^}]*flex-wrap:nowrap/);
 });
+
+test('the intake screen does not offer a create button that opens nothing', () => {
+  // Measured on 22 Dec: «إجراء جديد» sat at the top of «الاستلام والتوريد» and did nothing when pressed - the panel
+  // owns its four named actions (توريد من مورد، استلام بدون مورد، مرتجعات الموردين، الجرد) and never reads the
+  // console's shared create flag. A dead control is worse than no control: it is the button a person presses first.
+  const console_ = component('dashboard.tsx');
+  const list = console_.match(/\{\[([^\]]*)\]\.includes\(currentModule\)&&!\(profile\.role==='branch'/) || null;
+  assert.ok(list, 'the shared create-button module list is gone; update this guard');
+  assert.doesNotMatch(list![1], /'intake'/);
+  assert.match(list![1], /'stock'/);
+});
