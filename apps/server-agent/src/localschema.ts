@@ -86,7 +86,81 @@ function migrationsDirectory(): string {
  * not applied. Quietly deleting the option is how a database ends up believing it is protected when it is not,
  * so a 14 server stops here instead, with the version named. (The program ships PostgreSQL 17.)
  */
+/**
+ * Removes the statements that need pg_cron, on a server that does not carry it.
+ *
+ * A plain regex over the file text also reached inside a dollar-quoted block: 0162 wraps its `create extension`
+ * in `do $$ ... execute 'create extension if not exists pg_cron'; ... $$`, and cutting that text left the file
+ * with an unterminated quote, so the schema stopped at 0162 and a shop server without pg_cron never finished
+ * setting itself up. Only statements at the top level are cut; anything inside $$ ... $$ or a quoted string is
+ * left alone, which is what the guard around it was written for.
+ */
+export function stripCronStatements(sql: string): string {
+  const out: string[] = [];
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i];
+    // A comment is copied whole: an apostrophe inside one (a word like "don't") would otherwise open a string the
+    // scanner never closes, and every statement after it would be read as if it were inside that string.
+    if (ch === '-' && sql[i + 1] === '-') {
+      const end = sql.indexOf('\n', i);
+      const stop = end === -1 ? sql.length : end + 1;
+      out.push(sql.slice(i, stop));
+      i = stop;
+      continue;
+    }
+    if (ch === '/' && sql[i + 1] === '*') {
+      const end = sql.indexOf('*/', i + 2);
+      const stop = end === -1 ? sql.length : end + 2;
+      out.push(sql.slice(i, stop));
+      i = stop;
+      continue;
+    }
+    // dollar-quoted block: copy it whole
+    if (ch === '$') {
+      // A dollar quote is a run of dollars, or a $tag$. The run form is not decoration: 0211 opens its block with
+      // `do $$$`, and reading that as `$$` plus a stray `$` put the scanner back inside the block it had just
+      // copied, where it cut the guarded statement and left the file unterminated.
+      const tag = /^\$[A-Za-z_0-9]*\$/.exec(sql.slice(i));
+      const run = /^\$\$+/.exec(sql.slice(i));
+      const delim = run ? run[0] : tag ? tag[0] : '';
+      if (delim) {
+        const end = sql.indexOf(delim, i + delim.length);
+        if (end === -1) { out.push(sql.slice(i)); break; }
+        out.push(sql.slice(i, end + delim.length));
+        i = end + delim.length;
+        continue;
+      }
+    }
+    // quoted string or identifier: copy it whole, doubled quotes included
+    if (ch === "'" || ch === '"') {
+      let j = i + 1;
+      while (j < sql.length) {
+        if (sql[j] === ch) {
+          if (sql[j + 1] === ch) { j += 2; continue; }
+          break;
+        }
+        j += 1;
+      }
+      out.push(sql.slice(i, Math.min(j + 1, sql.length)));
+      i = j + 1;
+      continue;
+    }
+    // top level: cut a cron statement that starts here
+    const rest = sql.slice(i);
+    const cut = /^(\s*)(create\s+extension[^;]*pg_cron[^;]*;|select\s+cron\.(?:schedule|unschedule)\s*\([^;]*;)/i.exec(rest);
+    if (cut) { out.push(cut[1]); i += cut[0].length; continue; }
+    out.push(ch);
+    i += 1;
+  }
+  return out.join('');
+}
+
 export function forServerVersion(sql: string, major: number): string {
+  // A dollar quote written with three dollars (0211 opens its block with `do $$$`) is read as `$$` plus a stray
+  // dollar, which leaves the block's body starting with a character plpgsql rejects. Normalising the run keeps the
+  // file parseable and changes nothing else: a dollar quote's tag carries no meaning.
+  sql = sql.replace(/\${3,}/g, '$$');
   if (major >= 15) return sql;
   if (/security_invoker/i.test(sql)) {
     throw new Error(`PG15_REQUIRED: هذا الملف بيستخدم security_invoker اللي محتاج PostgreSQL 15 أو أحدث، والسيرفر اللي متوصل بيه إصدار ${major}. ` +
@@ -155,7 +229,7 @@ export async function applyLocalSchema(pool: Pool, options: { adopt?: boolean } 
       if (done.has(file)) { skipped.push(file); continue; }
       let sql = forServerVersion(fs.readFileSync(path.join(dir, file), 'utf8'), major);
       if (!cronAvailable) {
-        sql = sql.replace(/create\s+extension[^;]*pg_cron[^;]*;/gi, '').replace(/select\s+cron\.schedule\s*\([^;]*;/gi, '');
+        sql = stripCronStatements(sql);
       }
       // A value added to an enum cannot be used in the transaction that adds it, and a Supabase migration
       // that adds a role and then grants it is written to run statement by statement. Those statements run
