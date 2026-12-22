@@ -1,0 +1,74 @@
+name: Database backup
+
+# The production database has no other copy. This is it: a full pg_dump every week, kept in R2 under
+# backups/biggest/YYYY-MM-DD.dump with its checksum and the counts of the shop's books beside it.
+#
+# Secrets (Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL       the production connection string (session pooler or direct, needs read on every schema)
+#   R2_ENDPOINT           https://<account-id>.r2.cloudflarestorage.com
+#   R2_BUCKET             the bucket that holds the dumps
+#   R2_ACCESS_KEY_ID      an R2 token with object read+write on that bucket only
+#   R2_SECRET_ACCESS_KEY
+on:
+  schedule:
+    - cron: '0 2 * * 0'   # Sunday 02:00 UTC (04:00 Cairo)
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: 'Why this backup was taken by hand'
+        required: false
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # The production server is PostgreSQL 17.12. pg_dump refuses a server newer than itself, and the runner's own
+      # client is older than the server, so the client comes from the PGDG repository, pinned to 17.
+      - name: Install pg_dump 17
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          pg_dump --version
+          test "$(pg_dump --version | grep -c ' 17\.')" = "1" || { echo "pg_dump is not 17"; exit 1; }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Take the backup and upload it
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          BACKUP_PREFIX: backups/biggest
+          PG_DUMP: pg_dump
+          PSQL: psql
+        run: node scripts/backup/backup.mjs
+
+      # The same check the daily job runs, right after the upload: a backup nobody verified is a file, not a backup.
+      - name: Check what was just written
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          BACKUP_PREFIX: backups/biggest
+          MAX_AGE_HOURS: '2'
+        run: node scripts/backup/verify.mjs
+
+      - name: Remove the working copy
+        if: always()
+        run: rm -rf .backup-work

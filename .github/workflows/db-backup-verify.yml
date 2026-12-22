@@ -1,0 +1,64 @@
+name: Database backup check
+
+# Runs every morning and answers one question: is there a usable backup, and is it recent?
+# If the answer is no, it opens an issue and fails the run, so the missing backup is visible without anyone
+# remembering to look.
+on:
+  schedule:
+    - cron: '0 3 * * *'   # 03:00 UTC (05:00 Cairo), an hour after the weekly job could still be finishing
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: db-backup-verify
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check the newest backup
+        id: check
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          BACKUP_PREFIX: backups/biggest
+          MAX_AGE_HOURS: '200'
+          MIN_BYTES: '1000000'
+        run: node scripts/backup/verify.mjs 2>&1 | tee verify.log
+
+      - name: Open an issue when the check fails
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo 'فحص النسخة الاحتياطية لقاعدة البيانات فشل.'
+            echo
+            echo '```'
+            cat verify.log 2>/dev/null || echo '(no output)'
+            echo '```'
+            echo
+            echo "التفاصيل: ${RUN_URL}"
+            echo
+            echo 'لو النسخة مش موجودة: شغّل workflow «Database backup» يدويًا من Actions، وبعدها اتأكد من الـsecrets.'
+          } > issue.md
+          # One open issue, updated - not a new one every morning.
+          existing=$(gh issue list --state open --search 'النسخة الاحتياطية in:title' --json number --jq '.[0].number' || true)
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file issue.md
+          else
+            gh issue create --title 'النسخة الاحتياطية لقاعدة البيانات: فحص فاشل' --body-file issue.md
+          fi
