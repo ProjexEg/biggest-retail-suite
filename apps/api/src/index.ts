@@ -1440,7 +1440,17 @@ async function loadStoreProducts(db: ReturnType<typeof dbFor>, companyId: string
   return ids.map(id => byId.get(id)).filter(Boolean).map((model: any) => storeProduct(model, stockByVariant, policy, base)).filter(Boolean);
 }
 
+// The catalogue is the shop's most requested page and its most expensive answer: six round trips before it can say
+// anything. A fifteen-second copy means a busy minute pays for it once, and an office edit still shows within fifteen
+// seconds - short enough that nobody waiting for their change thinks the console is broken. The copy lives in the
+// isolate's memory, so a different isolate answering at the same moment has its own and both expire on the same rule.
+const catalogCache = new Map<string, { at: number; body: any }>();
+const CATALOG_CACHE_MS = 15_000;
+
 app.get('/v1/store/catalog', async c => {
+  const cacheKey = new URL(c.req.url).pathname + new URL(c.req.url).search;
+  const cached = catalogCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < CATALOG_CACHE_MS) return c.json(cached.body);
   const company = await resolveStoreCompany(c.env);
   if ('error' in company) return c.json(jsonError(company.error, 503, company.message), 503);
   let db: ReturnType<typeof dbFor>;
@@ -1493,11 +1503,14 @@ app.get('/v1/store/catalog', async c => {
   }));
   // Filtering and paging both run in the database now, so the numbers the pager draws and the cards it shows come from
   // the same answer. `sizes` and `colors` are the facets of the filtered set, which is what the filter panel offers.
-  return c.json({
+  const body = {
     version: Date.now(), products, categories, inventoryMode: policy?.mode || null, updatedAt: new Date().toISOString(),
     page: filters.page, size: filters.size, total, pages: Math.max(1, Math.ceil(total / filters.size)),
     sizes: Array.isArray(page?.sizes) ? page.sizes : [], colors: Array.isArray(page?.colors) ? page.colors : [],
-  });
+  };
+  if (catalogCache.size > 200) catalogCache.clear();
+  catalogCache.set(cacheKey, { at: Date.now(), body });
+  return c.json(body);
 });
 
 // One product, for the product page. The page used to read the whole catalogue to find one slug, which is the entire
