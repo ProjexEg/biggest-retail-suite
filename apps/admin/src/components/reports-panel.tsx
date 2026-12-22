@@ -1,5 +1,6 @@
 'use client';
 
+import { isIsoDay } from '@/lib/dates';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { Panel } from './dashboard-panels';
@@ -46,6 +47,9 @@ export default function ReportsPanel({ db, role, branchId }: { db: any; role: st
     // report's sentence sitting above a tab it has nothing to do with.
     setError('');
     if (tab === 'products') return;
+    // A cleared or half-typed date used to reach the database and come back as a 500 over the report; the field's own
+    // hint says what to write, so the request is simply not sent until both ends are real days.
+    if (!isIsoDay(from) || !isIsoDay(to)) { setSales(null); setAtt([]); setExp([]); setError('اكتب تاريخ البداية وتاريخ النهاية بصيغة يوم/شهر/سنة.'); setLoading(false); return; }
     setLoading(true);
     const args = { p_from: from, p_to: to, p_branch: branch || null };
     try {

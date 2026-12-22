@@ -13,6 +13,9 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 /** ISO day -> what the field shows: 2026-12-09 -> 09/12/2026 */
 export const toDisplay = (iso: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso); return m ? `${m[3]}/${m[2]}/${m[1]}` : iso; };
 
+/** True only for the shape the panels hand the database: a real ISO day, never an empty or half-typed one. */
+export const isIsoDay = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
 /** Accepts dd/mm/yyyy, d/m/yyyy, dd-mm-yyyy, dd.mm.yyyy and yyyy-mm-dd; returns the ISO day or null. */
 export const parseDay = (raw: string): string | null => {
   const t = raw.trim().replace(/[\s.\-]+/g, '/');
