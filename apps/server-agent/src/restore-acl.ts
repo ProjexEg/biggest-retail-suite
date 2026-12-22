@@ -107,4 +107,66 @@ export const POST_RESTORE_ACL: string[] = [
   "revoke all on function public.cash_shift_expected(uuid, timestamptz) from public, anon;",
   "grant execute on function public.cash_shift_expected(uuid, timestamptz) to authenticated, service_role;",
   "grant execute on function public.admin_expense_report(date, date, uuid) to authenticated;",
+  // 0300: the movement roll-up is a view the screens read, and a restore that skips its grant leaves the screen blank.
+  "grant select on public.inventory_balances_movements to authenticated;",
 ];
+
+/** Executable by `anon` only through the two doors 0246 names, and the calls that prove it. */
+const ANON_MUST_NOT_EXECUTE: { name: string; call: string }[] = [
+  { name: 'void_sale_core', call: 'select public.void_sale_core(null::uuid, null::uuid, null::uuid, null::text, null::uuid)' },
+  { name: 'write_audit', call: 'select public.write_audit(null::text, null::text, null::text, null::jsonb, null::jsonb, null::uuid)' },
+  { name: 'next_document_no', call: 'select public.next_document_no(null::text)' },
+];
+
+const ANON_MUST_EXECUTE: { name: string; call: string }[] = [
+  { name: 'store_catalog_page', call: 'select public.store_catalog_page(null::uuid, null::uuid[], null::text, null::text, null::text, null::text, null::bigint, null::bigint, null::boolean, null::boolean, null::numeric, null::text, null::boolean, null::integer, null::integer)' },
+  { name: 'create_store_order', call: 'select public.create_store_order(null::uuid, null::uuid, null::text, null::text, null::text, null::text, null::jsonb, null::text, null::text, null::text, null::jsonb)' },
+];
+
+/** Replay the rules. A function the restored database does not have is skipped, not fatal: an older dump into a
+ *  newer server is a legitimate restore. */
+export async function applyPostRestoreAcl(pool: Pool): Promise<{ applied: number; skipped: string[] }> {
+  const skipped: string[] = [];
+  let applied = 0;
+  for (const statement of POST_RESTORE_ACL) {
+    try {
+      await pool.query(statement);
+      applied += 1;
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === '42883') { skipped.push(statement); continue; } // undefined_function
+      throw new Error(`تعذر تطبيق قواعد الصلاحيات بعد الاسترجاع (${code || 'ERR'}): ${statement.slice(0, 120)} — ${(error as Error).message}`);
+    }
+  }
+  return { applied, skipped };
+}
+
+/**
+ * Prove the result by calling the functions, not by reading a catalogue: as `anon`, a sensitive function must be
+ * refused and a storefront door must open. Every call runs in a transaction that is rolled back.
+ */
+export async function anonAccessCheck(pool: Pool): Promise<{ leaked: string[]; closed: string[]; doorsClosed: string[] }> {
+  const leaked: string[] = [];
+  const closed: string[] = [];
+  const doorsClosed: string[] = [];
+  const asAnon = async (call: string): Promise<'blocked' | 'ran'> => {
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('set local role anon');
+      try {
+        await client.query(call);
+        return 'ran';
+      } catch (error) {
+        return (error as { code?: string }).code === '42501' ? 'blocked' : 'ran';
+      } finally { await client.query('rollback').catch(() => undefined); }
+    } finally { client.release(); }
+  };
+  for (const entry of ANON_MUST_NOT_EXECUTE) {
+    if (await asAnon(entry.call) === 'ran') leaked.push(entry.name); else closed.push(entry.name);
+  }
+  for (const entry of ANON_MUST_EXECUTE) {
+    if (await asAnon(entry.call) === 'blocked') doorsClosed.push(entry.name);
+  }
+  return { leaked, closed, doorsClosed };
+}

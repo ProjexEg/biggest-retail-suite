@@ -57,6 +57,9 @@ try { db.exec('alter table shifts add column cashier_name text'); } catch {}
 try { db.exec('alter table sales add column cashier_id text'); } catch {}
 try { db.exec('alter table sale_lines add column list_price_minor integer'); } catch {}
 try { db.exec('alter table sale_lines add column discount_minor integer not null default 0'); } catch {}
+// Which device opened this drawer. A shift adopted from the cloud belongs to the device that opened it there, and a
+// till that only joined the day must not be the one that closes it: the column is what lets the close refuse.
+try { db.exec('alter table shifts add column opened_device text'); } catch {}
 // An offer is a price change, so the price it used to be is kept on the line: null means the piece was not on offer.
 try { db.exec('alter table sale_lines add column compare_at_minor integer'); } catch {}
 try { db.exec('alter table products add column compare_at_minor integer'); } catch {}

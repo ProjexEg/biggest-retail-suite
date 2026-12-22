@@ -135,6 +135,12 @@ export function readMirrorOne<T = any>(table: MirrorTable, id: string): T | null
 export function store(table: MirrorTable, rows: any[]) {
   const insert = db.prepare('insert into cloud_rows(table_name,id,payload) values(?,?,?) on conflict(table_name,id) do update set payload=excluded.payload');
   const clear = db.prepare('delete from cloud_rows where table_name=?');
+  // The shelf, the sale and the return all read stock_balances, and the mirror wrote the balances only into cloud_rows:
+  // a till that was never given an offline quota therefore showed an empty shelf while the branch had stock in the
+  // cloud, and could not sell a piece it owned. The two copies are kept together here, and the quota columns are left
+  // alone - they belong to the offline allowance, not to the cloud's count.
+  const upsertBalance = db.prepare(`insert into stock_balances(variant_id,location_id,on_hand,reserved) values(?,?,?,?)
+    on conflict(variant_id,location_id) do update set on_hand=excluded.on_hand, reserved=excluded.reserved`);
   // An empty answer is not the same as "this branch has nothing": a scoped account, a filter or a permissions
   // change can answer with no rows while the device already holds a perfectly good copy. Wiping it here is what
   // left a synced till saying "مفيش نسخة محفوظة" the moment the network dropped.
@@ -146,6 +152,9 @@ export function store(table: MirrorTable, rows: any[]) {
       // stock_balances has no id column: key it by location+variant so it still mirrors.
       const key = row.id || (row.variant_id ? `${row.location_id || ''}|${row.variant_id}` : `row-${index}`);
       insert.run(table, String(key), JSON.stringify(row));
+      if (table === 'balances' && row.variant_id && row.location_id) {
+        upsertBalance.run(String(row.variant_id), String(row.location_id), Number(row.on_hand || 0), Number(row.reserved || 0));
+      }
     });
   })();
 }

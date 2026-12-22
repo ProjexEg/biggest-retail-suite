@@ -1,4 +1,5 @@
 import { readProviderUsage, type ProviderUsageEnv } from './provider-usage';
+import { storeItemLine, sellableOnline } from './store-items';
 import { readStoreVisit } from './store-insights';
 import { batches } from './stock-batch';
 import { Hono } from 'hono';
@@ -1354,7 +1355,6 @@ async function resolveStoreScope(db: ReturnType<typeof dbFor>, companyId: string
 // The one definition of what the shop can sell: available_quantity (on hand minus live holds) minus the policy's
 // safety stock. apps/admin/src/lib/availability.ts carries the same function so the console shows the shop's number
 // instead of a second definition that reads 1 where the shop reads sold out. Change one, change both.
-const sellableOnline = (available: unknown, safety: unknown) => Math.max(0, Number(available || 0) - Math.max(0, Number(safety || 0)));
 
 // The page the shop draws is decided in the database (store_catalog_page): which models belong on it, how many there
 // are, and which sizes and colours the filter panel should offer. This side reads those models with their variants and
@@ -1440,7 +1440,17 @@ async function loadStoreProducts(db: ReturnType<typeof dbFor>, companyId: string
   return ids.map(id => byId.get(id)).filter(Boolean).map((model: any) => storeProduct(model, stockByVariant, policy, base)).filter(Boolean);
 }
 
+// The catalogue is the shop's most requested page and its most expensive answer: six round trips before it can say
+// anything. A fifteen-second copy means a busy minute pays for it once, and an office edit still shows within fifteen
+// seconds - short enough that nobody waiting for their change thinks the console is broken. The copy lives in the
+// isolate's memory, so a different isolate answering at the same moment has its own and both expire on the same rule.
+const catalogCache = new Map<string, { at: number; body: any }>();
+const CATALOG_CACHE_MS = 15_000;
+
 app.get('/v1/store/catalog', async c => {
+  const cacheKey = new URL(c.req.url).pathname + new URL(c.req.url).search;
+  const cached = catalogCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < CATALOG_CACHE_MS) return c.json(cached.body);
   const company = await resolveStoreCompany(c.env);
   if ('error' in company) return c.json(jsonError(company.error, 503, company.message), 503);
   let db: ReturnType<typeof dbFor>;
@@ -1493,11 +1503,14 @@ app.get('/v1/store/catalog', async c => {
   }));
   // Filtering and paging both run in the database now, so the numbers the pager draws and the cards it shows come from
   // the same answer. `sizes` and `colors` are the facets of the filtered set, which is what the filter panel offers.
-  return c.json({
+  const body = {
     version: Date.now(), products, categories, inventoryMode: policy?.mode || null, updatedAt: new Date().toISOString(),
     page: filters.page, size: filters.size, total, pages: Math.max(1, Math.ceil(total / filters.size)),
     sizes: Array.isArray(page?.sizes) ? page.sizes : [], colors: Array.isArray(page?.colors) ? page.colors : [],
-  });
+  };
+  if (catalogCache.size > 200) catalogCache.clear();
+  catalogCache.set(cacheKey, { at: Date.now(), body });
+  return c.json(body);
 });
 
 // One product, for the product page. The page used to read the whole catalogue to find one slug, which is the entire
@@ -1570,6 +1583,50 @@ app.get('/v1/store/availability', async c => {
   const stock = new Map<string, number>();
   for (const balance of balances || []) stock.set(balance.variant_id, (stock.get(balance.variant_id) || 0) + Number(balance.available_quantity || 0));
   return c.json({ ok: true, items: unique.map(variantId => ({ variantId, available: sellableOnline(stock.get(variantId) || 0, policy.safety_stock) })) });
+});
+
+
+app.post('/v1/store/items', async c => {
+  const company = await resolveStoreCompany(c.env);
+  if ('error' in company) return c.json(jsonError(company.error, 503, company.message), 503);
+  const body = await c.req.json().catch(() => ({} as any));
+  const requested = Array.isArray(body?.variantIds) ? body.variantIds : [];
+  const unique = [...new Set(requested.filter((value: unknown) => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)))] as string[];
+  if (!unique.length) return c.json(jsonError('INVALID_VARIANTS', 400, 'لم يتم تحديد قطع للتحقق من توفرها.'), 400);
+  if (unique.length > 20) return c.json(jsonError('TOO_MANY_VARIANTS', 400, 'التحقق يقبل حتى 20 قطعة في الطلب الواحد.'), 400);
+  let db: ReturnType<typeof dbFor>;
+  try { db = dbFor(c.env); } catch { return c.json(jsonError('SUPABASE_NOT_CONFIGURED', 503), 503); }
+  const companyId = company.id;
+  const scope = await resolveStoreScope(db, companyId, c.env);
+  if ('error' in scope) return c.json(jsonError(scope.error.code, scope.error.status as any, scope.error.message), scope.error.status as any);
+  const policy = scope.policy;
+  const locationIds = scope.locationIds;
+  if (!locationIds.length) return c.json(jsonError('INVENTORY_LOCATIONS_NOT_CONFIGURED', 503, 'لا توجد مواقع مخزون نشطة مرتبطة بسياسة المتجر.'), 503);
+  const { data: variants, error: variantsError } = await db.from('variants')
+    .select('id,model_id,sku,size,color_code,color_name,active,price_minor').in('id', unique);
+  if (variantsError) return c.json(jsonError('CATALOG_UNAVAILABLE', 503, 'تعذر قراءة القطع المطلوبة.'), 503);
+  const modelIds = [...new Set((variants || []).map((variant: any) => variant.model_id).filter(Boolean))];
+  const { data: models, error: modelsError } = modelIds.length
+    ? await db.from('models').select(STORE_MODEL_COLUMNS).in('id', modelIds).eq('company_id', companyId).eq('active', true).eq('published', true)
+    : { data: [], error: null } as any;
+  if (modelsError) return c.json(jsonError('CATALOG_UNAVAILABLE', 503, 'تعذر قراءة القطع المطلوبة.'), 503);
+  const { data: balances, error: balancesError } = await db.from('stock_balances')
+    .select('variant_id,available_quantity').eq('company_id', companyId)
+    .in('location_id', locationIds).in('variant_id', unique);
+  if (balancesError) return c.json(jsonError('INVENTORY_UNAVAILABLE', 503, 'تعذر التحقق من المخزون.'), 503);
+  const stockByVariant = new Map<string, number>();
+  for (const balance of balances || []) stockByVariant.set(balance.variant_id, (stockByVariant.get(balance.variant_id) || 0) + Number(balance.available_quantity || 0));
+  const byModel = new Map((models || []).map((model: any) => [model.id, model]));
+  const byVariant = new Map((variants || []).map((variant: any) => [variant.id, variant]));
+  const base = publicMediaBase(c.env.R2_PUBLIC_URL);
+  const items = unique.map(variantId => {
+    const variant: any = byVariant.get(variantId);
+    if (!variant || !variant.active || variant.price_minor == null) return null;
+    const model: any = byModel.get(variant.model_id);
+    if (!model) return null;
+    return storeItemLine(model, variant, stockByVariant, policy, base, resolveImageUrl);
+  }).filter(Boolean);
+  return c.json({ ok: true, items });
 });
 
 app.post('/v1/store/orders', async c => {

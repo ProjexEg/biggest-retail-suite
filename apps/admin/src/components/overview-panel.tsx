@@ -1,5 +1,6 @@
 'use client';
 
+import { isIsoDay } from '@/lib/dates';
 import { overviewKey, readOverviewCache, writeOverviewCache } from '../lib/overview-cache';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Boxes, CalendarClock, ClipboardCheck, FileText, RefreshCw, ShoppingBag, TrendingUp, Users, Wallet, Wifi } from 'lucide-react';
@@ -73,6 +74,7 @@ export default function OverviewPanel({ db, role, canFinance: financeAllowed, on
     // minute. Any write in the console clears every copy, so this can never show a figure older than the last save.
     const cached = readOverviewCache(key);
     if (cached) { setData(cached as any); setLoading(false); setError(''); return; }
+    if (!isIsoDay(from) || !isIsoDay(to)) { setData(null); setLoading(false); setError('اكتب تاريخ البداية وتاريخ النهاية بصيغة يوم/شهر/سنة.'); return; }
     setLoading(true); setError('');
     try {
       const { data: res, error } = await db.rpc('admin_overview_stats', { p_from: from, p_to: to, p_branch: branch || null });
