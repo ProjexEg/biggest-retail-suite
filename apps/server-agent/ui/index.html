@@ -25,7 +25,7 @@ pre{background:#111c15;color:#cfe3d5;padding:14px;border-radius:12px;max-height:
 #dbBanner{display:none;align-items:center;gap:10px;padding:12px 16px;border-radius:12px;margin-bottom:14px;font-weight:700}
 #dbBanner.preparing{display:flex;background:#fdf3e3;color:#8a5a12;border:1px solid #f0dcbb}
 #dbBanner.ready{display:flex;background:#e3f3e8;color:var(--ok);border:1px solid #c7e6d2}
-#dbBanner.failed{display:flex;background:#fbe6e3;color:var(--bad);border:1px solid #f2c9c3}
+#dbBanner.failed{display:flex;flex-wrap:wrap;background:#fbe6e3;color:var(--bad);border:1px solid #f2c9c3}
 #dbBanner small{font-weight:400}
 .spin{width:16px;height:16px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;display:inline-block;animation:sp 900ms linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
@@ -175,13 +175,23 @@ function dbBanner(){
  if(dbPoll){clearInterval(dbPoll);dbPoll=null}
  if(st==='failed'){
   b.className='failed';
-  b.innerHTML='<span>قاعدة البيانات مش جاهزة: <small>'+esc(h.databaseStateMessage||'مش بتستجيب.')+'</small></span><button class="btn" id="dbRetry">حاول تاني</button>';
+  // The sentence the shop reads is plain on purpose; whatever the machine actually said is one click away, because a
+  // connection error on a shop screen tells the person nothing he can act on.
+  b.innerHTML='<span>قاعدة البيانات مش شغالة. اضغط «حاول تاني»، ولو المشكلة فضلت كلم الدعم.</span>'
+   +'<button class="btn" id="dbRetry">حاول تاني</button>'
+   +'<button class="btn" id="dbMore" style="font-weight:400">تفاصيل</button>'
+   +'<div id="dbDetail" class="hide" style="width:100%;font-weight:400;direction:ltr;text-align:left;font-size:12px;opacity:.75"></div>';
+  var more=$('#dbMore');
+  if(more)more.onclick=function(){var d=$('#dbDetail');d.textContent=String(h.databaseStateMessage||'');d.classList.toggle('hide')};
   var r=$('#dbRetry');
   if(r)r.onclick=async function(){r.disabled=true;r.textContent='بحاول…';try{await api('/ui/api/database/retry',{method:'POST'});dbWasPreparing=true;b.className='preparing';b.innerHTML='<span class="spin"></span><span>بحاول أشغّلها تاني…</span>';if(dbPoll)clearInterval(dbPoll);dbPoll=setInterval(function(){load().catch(function(){})},2000)}catch(e){say(e.message,'bad');r.disabled=false;r.textContent='حاول تاني'}};
   return;
  }
  // Ready stays on the screen: the state of the database is the one thing this page must never leave to guesswork.
  b.className='ready';b.innerHTML='<span>قاعدة البيانات جاهزة ✓</span>';dbWasPreparing=false;
+ // The database can go away while the page is open (a service restart, the machine's disk, a stopped postgres). A
+ // green line that stays green through that is worse than no line at all, so the page keeps asking, slowly.
+ if(!dbPoll)dbPoll=setInterval(function(){load().catch(function(){})},4000);
 }
 function render(){dbBanner();setupRender();replicaRender();const h=state.health||{},c=state.config;
  $('#statusKv').innerHTML=[['الاتصال بالقاعدة',h.databaseConfigured?(h.databaseOk?'<span class="pill ok">متصلة</span>':'<span class="pill bad">فشل الاتصال</span>'):'<span class="pill bad">غير مضبوطة</span>'],

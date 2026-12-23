@@ -173,6 +173,10 @@ let pool = databaseUrl ? new Pool({ connectionString: databaseUrl, max: 5, idleT
  */
 let databaseState: 'preparing' | 'ready' | 'failed' = pool ? 'ready' : 'preparing';
 let databaseStateMessage = pool ? '' : 'قاعدة البيانات بتجهز…';
+// A connection that dies (the service is restarted, postgres is stopped, the machine's network drops) makes pg emit
+// 'error' on the idle client. With no listener that event ends the whole process - the shop's server would vanish
+// because its database blinked. The screen learns the database is down and offers «حاول تاني» instead.
+pool?.on('error', onPoolError);
 const port = cfg.port;
 const backupSecret = cfg.backupEncryptionKey;
 const serverToken = cfg.apiToken;
@@ -733,7 +737,19 @@ app.use((error: any, _req: express.Request, res: express.Response, next: express
 async function healthSnapshot() {
   let databaseOk = false;
   if (pool) {
-    try { await pool.query('select 1'); databaseOk = true; } catch { databaseOk = false; }
+    // The screen asks this every couple of seconds, and it asks precisely when the database is not answering. Waiting
+    // the full connection timeout here made the page that reports the problem the last thing to learn about it, so the
+    // probe gets a short leash and the state the program already knows is reported at once.
+    if (databaseState === 'preparing') {
+      databaseOk = false;
+    } else {
+      try {
+        databaseOk = await Promise.race([
+          pool.query('select 1').then(() => true),
+          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1200)),
+        ]);
+      } catch { databaseOk = false; }
+    }
   }
   const disk = fs.statfsSync(root);
   let backupTool: { available: boolean; executable?: string; error?: string };
@@ -998,6 +1014,14 @@ app.use((error: any, _req: express.Request, res: express.Response, _next: expres
  * seconds during which the old code had not opened its port at all, so the screen showed nothing and the machine
  * looked dead. The port opens first now; this runs behind it and the state travels in /health.
  */
+function onPoolError(error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  if (databaseState === 'failed' && databaseStateMessage === message) return;
+  databaseState = 'failed';
+  databaseStateMessage = message;
+  console.error(`[db] the connection was lost: ${message}`);
+}
+
 async function prepareDatabase(): Promise<void> {
   const started = Date.now();
   try {
@@ -1020,7 +1044,10 @@ async function prepareDatabase(): Promise<void> {
       for (const note of result.notes) console.log(`[db-service] ${note}`);
       if (!result.ok) { databaseState = 'failed'; databaseStateMessage = result.error || 'قاعدة البيانات مش بتستجيب.'; console.error(`[db] ${databaseStateMessage}`); return; }
     }
-    if (!pool) pool = new Pool({ connectionString: url, max: 5, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 });
+    if (!pool) {
+      pool = new Pool({ connectionString: url, max: 5, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 });
+      pool.on('error', onPoolError);
+    }
     await pool.query('select 1');
     databaseState = 'ready';
     databaseStateMessage = '';
