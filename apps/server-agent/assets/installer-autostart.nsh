@@ -133,6 +133,12 @@
   ; This helper inherits the uninstaller's current directory, and a folder cannot be removed while it
   ; is a process's current directory. Move out of it before touching it.
   FileWrite $1 'cd /d "%TEMP%"$\r$\n'
+  ; rmdir gives up on a path longer than the old 260-character limit, and the program's own files go deep enough to
+  ; hit it: the folder survived every uninstall for exactly that reason. robocopy mirrors an empty folder over it
+  ; first, which handles long paths, and the removal after it has almost nothing left to do.
+  FileWrite $1 'if not exist "%TEMP%\biggest-empty" md "%TEMP%\biggest-empty"$\r$\n'
+  FileWrite $1 'robocopy "%TEMP%\biggest-empty" "$INSTDIR\resources\app" /MIR /R:0 /W:0 /NJH /NJS /NFL /NDL /NP >nul 2>&1$\r$\n'
+  FileWrite $1 'rd /s /q "%TEMP%\biggest-empty" 2>nul$\r$\n'
   FileWrite $1 'set /a tries=0$\r$\n'
   FileWrite $1 ':again$\r$\n'
   FileWrite $1 'set /a tries+=1$\r$\n'
