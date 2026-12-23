@@ -119,7 +119,7 @@ function seedDatabase(dataDir, sessionToken, adminToken, stockToken) {
   // The keys are the ones the catalogue really has. 0034 grants shifts.review to branch and there is no
   // shifts.view, so this is the key a branch manager actually holds; the till's shifts screen hangs on the
   // shifts prefix, which is why that account sees its own branch's cashier shifts.
-  const permissions = ['stock.view', 'sales.view', 'attendance.view', 'shifts.review'];
+  const permissions = ['stock.view', 'sales.view', 'attendance.view', 'shifts.review', 'customers.create'];
   db.transaction(() => {
     const meta = db.prepare('insert into meta(key,value) values(?,?) on conflict(key) do update set value=excluded.value');
     meta.run('branch_location_id', locationId);
