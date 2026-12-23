@@ -1,9 +1,14 @@
 ; Machine-wide autostart for the local server, written so either installer can include it.
 ;
 ; The program must be running with nobody signed in and nobody opening it, so a scheduled task is the
-; mechanism: an ONSTART task as SYSTEM starts it at boot with no window (the program's --background
-; flag keeps it windowless), and a second task every two minutes starts it again if it is not running.
-; A Windows service would need a service wrapper around an Electron/Express program; this needs none.
+; mechanism: an ONSTART task starts it at boot with no window (the program's --background flag keeps it
+; windowless), and a second task every two minutes starts it again if it is not running.
+;
+; The tasks do NOT run as SYSTEM. PostgreSQL refuses to start under an administrative token, and a SYSTEM
+; task is the highest token there is - so the machine's own database never started on a real shop PC. They
+; run as a dedicated standard local account instead (provision-service-account.ps1 creates it, sets a fresh
+; random password and hands it to the task store, which keeps it encrypted). The account is removed on
+; uninstall. A Windows service would need a service wrapper around an Electron/Express program; this needs none.
 ;
 ; Usage from an installer's nsis.include:
 ;   !include "installer-autostart.nsh"
@@ -19,15 +24,15 @@
 !endif
 
 !macro AutoStartRegister
-  ; The boot task: as SYSTEM, highest privileges, hidden, no user needed.
-  nsExec::ExecToLog 'schtasks /Create /TN "${AUTOSTART_TASK}" /TR "\"$INSTDIR\${AUTOSTART_EXE}\" --background" /SC ONSTART /RU SYSTEM /RL HIGHEST /F'
-  ; The watchdog: every two minutes, start it only if it is not already running.
+  ; The watchdog's own body. It is written here because it is one line of cmd, not because it holds a secret.
   FileOpen $0 "$INSTDIR\server-watchdog.cmd" w
   FileWrite $0 '@echo off$\r$\n'
   FileWrite $0 'tasklist /FI "IMAGENAME eq ${AUTOSTART_EXE}" 2>nul | find /I "${AUTOSTART_EXE}" >nul$\r$\n'
   FileWrite $0 'if errorlevel 1 start "" "$INSTDIR\${AUTOSTART_EXE}" --background$\r$\n'
   FileClose $0
-  nsExec::ExecToLog 'schtasks /Create /TN "${AUTOSTART_TASK} Watchdog" /TR "\"$INSTDIR\server-watchdog.cmd\"" /SC MINUTE /MO 2 /RU SYSTEM /RL HIGHEST /F'
+  ; The account and both tasks, as a standard user so the embedded PostgreSQL is allowed to start. The script lives
+  ; in the program's own folder (assets/ ships with it) and takes the names from here.
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\resources\app\assets\provision-service-account.ps1" -InstallDir "$INSTDIR" -Exe "${AUTOSTART_EXE}" -Task "${AUTOSTART_TASK}"'
   ; Start it now, so the machine is serving before anyone reboots.
   nsExec::ExecToLog 'schtasks /Run /TN "${AUTOSTART_TASK}"'
 !macroend
@@ -43,6 +48,8 @@
   nsExec::ExecToLog 'schtasks /Delete /TN "${AUTOSTART_TASK} Watchdog" /F'
   nsExec::ExecToLog 'schtasks /End /TN "${AUTOSTART_TASK}"'
   nsExec::ExecToLog 'schtasks /Delete /TN "${AUTOSTART_TASK}" /F'
+  ; The account exists only for this program: it goes with it. Its profile folder goes too.
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -Command "if (Get-LocalUser -Name ''BIGGEST-SRV'' -ErrorAction SilentlyContinue) { Remove-LocalUser -Name ''BIGGEST-SRV'' -ErrorAction SilentlyContinue }; if (Test-Path ''C:\Users\BIGGEST-SRV'') { Remove-Item ''C:\Users\BIGGEST-SRV'' -Recurse -Force -ErrorAction SilentlyContinue }"'
   nsExec::ExecToLog 'taskkill /IM "${AUTOSTART_EXE}" /T /F'
   ; Give Windows a moment to release the program's files before the uninstaller deletes them.
   nsExec::ExecToLog 'cmd /c ping -n 4 127.0.0.1 >nul'

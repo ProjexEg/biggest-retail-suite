@@ -39,6 +39,22 @@ function WaitHealth([int]$seconds = 60) {
   while ((Get-Date) -lt $deadline) { if (HealthOk) { return $true }; Start-Sleep -Seconds 3 }
   return $false
 }
+# The whole reason this program exists is the shop's own copy of the database. A screen that answers while the
+# database behind it is down is the failure that shipped once already: the tasks ran as SYSTEM, PostgreSQL refused to
+# start under an administrative token, and /health still answered. So the check asks the database, not the port.
+function DatabaseReport {
+  try { return (Invoke-RestMethod -TimeoutSec 5 $healthUrl) } catch { return $null }
+}
+function WaitDatabase([int]$seconds = 90) {
+  $deadline = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $deadline) {
+    $body = DatabaseReport
+    if ($body -and $body.databaseOk -eq $true) { return $true }
+    Start-Sleep -Seconds 3
+  }
+  return $false
+}
+function PostgresRunning { return @(Get-Process -Name 'postgres' -ErrorAction SilentlyContinue).Count -gt 0 }
 function ShowDiagnostics {
   Write-Host '--- diagnostics ---'
   Write-Host "health url: $healthUrl"
@@ -52,6 +68,8 @@ function ShowDiagnostics {
   }
   Write-Host "== listening sockets on $(ServerPort):"
   Get-NetTCPConnection -LocalPort (ServerPort) -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort, State, OwningProcess | Format-Table | Out-String | Write-Host
+  Write-Host "== health: $(try { (DatabaseReport | ConvertTo-Json -Compress) } catch { 'no answer' })"
+  Write-Host "== postgres processes: $(@(Get-Process -Name 'postgres' -ErrorAction SilentlyContinue).Count)"
   Write-Host "== processes:"
   Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($Exe)) -ErrorAction SilentlyContinue | Select-Object Id, SessionId, MainWindowHandle, StartTime | Format-Table | Out-String | Write-Host
   if (Test-Path $Dir) { Write-Host "== $Dir"; Get-ChildItem $Dir | Select-Object Name, Length | Format-Table | Out-String | Write-Host }
@@ -67,7 +85,12 @@ Start-Sleep -Seconds 15
 Check 'boot task registered' (TaskExists $Task)
 Check 'watchdog task registered' (TaskExists "$Task Watchdog")
 $bootTask = schtasks /Query /TN $Task /V /FO LIST 2>$null | Out-String
-Check 'boot task runs as SYSTEM' ($bootTask -match 'SYSTEM') (($bootTask -split "`n" | Where-Object { $_ -match 'Run As User|User Name' }) -join ' ')
+# Not SYSTEM: PostgreSQL refuses to start under an administrative token, and a SYSTEM task is the highest there is.
+Check 'boot task runs as the service account' ($bootTask -match 'BIGGEST-SRV') (($bootTask -split "`n" | Where-Object { $_ -match 'Run As User|User Name' }) -join ' ')
+Check 'the service account exists and is not an administrator' (
+  (Get-LocalUser -Name 'BIGGEST-SRV' -ErrorAction SilentlyContinue) -and
+  -not (@(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'BIGGEST-SRV' }).Count)
+) 'BIGGEST-SRV'
 
 # 2. the task starts it, with no window
 schtasks /Run /TN $Task | Out-Null
@@ -79,6 +102,7 @@ if ($proc.Count) {
   Check 'no visible window' ($visible.Count -eq 0) "$($visible.Count) window(s) with a handle"
 }
 Check '/health answers within 60 s' (WaitHealth 60) $healthUrl
+Check 'the shop database is up and answering' (WaitDatabase 90) $(if (PostgresRunning) { 'postgres running' } else { 'no postgres process' })
 $log = Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\server-agent.log'
 Check 'the program wrote its log file' (Test-Path $log) $log
 if (-not (HealthOk) -and (Test-Path $log)) { Write-Host '--- the program log, because /health did not answer ---'; Get-Content $log -Tail 40 | ForEach-Object { Write-Host "   $_" } }
@@ -97,6 +121,7 @@ $back = @(ServerProcess)
 Check 'watchdog restarted it after a kill' ($back.Count -ge 1) $(if ($back.Count) { "pid $($back[0].Id)" } else { 'did not come back' })
 Check 'the restarted process is a new one' ($back.Count -ge 1 -and -not ($before -contains $back[0].Id)) "before=$($before -join ',') after=$($back | ForEach-Object { $_.Id } | Select-Object -First 1)"
 Check '/health answers after the restart within 60 s' (WaitHealth 60) $healthUrl
+Check 'the database comes back with it after the restart' (WaitDatabase 120) $(if (PostgresRunning) { 'postgres running' } else { 'no postgres process' })
 
 # 4. uninstall leaves nothing behind
 $uninstaller = Get-ChildItem $Dir -Filter 'Uninstall*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -115,6 +140,7 @@ if ($uninstaller) {
 
 } else { Check 'uninstaller present' $false $Dir }
 Check 'boot task removed' (-not (TaskExists $Task))
+Check 'service account removed' (-not (Get-LocalUser -Name 'BIGGEST-SRV' -ErrorAction SilentlyContinue)) 'BIGGEST-SRV'
 Check 'watchdog task removed' (-not (TaskExists "$Task Watchdog"))
 Check 'process stopped' (@(ServerProcess).Count -eq 0)
 Check 'program folder removed' (-not (Test-Path $Dir)) $Dir
