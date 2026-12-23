@@ -132,7 +132,25 @@ if (process.platform === 'win32' && cfg.embeddedDatabase === true && cfg.localDa
 const root = path.resolve(cfg.dataDir);
 const backupDir = path.resolve(cfg.backupDir || path.join(root, 'backups'));
 const archiveDir = path.join(root, 'archive');
-for (const directory of [root, backupDir, archiveDir]) fs.mkdirSync(directory, { recursive: true });
+for (const directory of [root, backupDir, archiveDir]) {
+  try {
+    fs.mkdirSync(directory, { recursive: true });
+  } catch (error) {
+    // A folder this program must write to and cannot is worth one repair attempt and a clear line, not a stack
+    // trace that ends the process: the shop's server would simply never start, and nothing would say why.
+    console.error(`[setup] could not create ${directory}: ${error instanceof Error ? error.message : String(error)}`);
+    if (process.platform === 'win32') {
+      try {
+        spawnSync('icacls', [path.dirname(directory), '/grant', '*S-1-5-18:(OI)(CI)F', '/grant',
+          '*S-1-5-32-544:(OI)(CI)F', '/T', '/C', '/Q'], { windowsHide: true, stdio: 'ignore' });
+        fs.mkdirSync(directory, { recursive: true });
+        console.log(`[setup] repaired the permissions on ${path.dirname(directory)} and created ${directory}`);
+      } catch (second) {
+        console.error(`[setup] still cannot create ${directory}: ${second instanceof Error ? second.message : String(second)}`);
+      }
+    }
+  }
+}
 
 const databaseUrl = cfg.localDatabaseUrl;
 const pool = databaseUrl ? new Pool({ connectionString: databaseUrl, max: 5, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 }) : null;

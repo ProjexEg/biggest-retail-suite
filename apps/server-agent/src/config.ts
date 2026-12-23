@@ -67,18 +67,18 @@ export const configFile = () => path.join(configDirectory(), 'server-config.json
 /**
  * The config file holds the backup key, the API token, the cloud report token and the operator's refresh token.
  * On this disk that is one file every local account could read, which is the same as publishing the backup key:
- * the encrypted backups sit on the same machine. So the folder is owner-only and the file is owner-only, with
- * the ACL spelled out on Windows (mode bits are advisory there) using SIDs, which read the same in any language.
+ * the encrypted backups sit on the same machine. So the file is owner-only, with the ACL spelled out on Windows
+ * (mode bits are advisory there) using SIDs, which read the same in any language.
+ *
+ * The folder is deliberately NOT locked down. It holds the database's data folder as well as this file, and a
+ * folder whose inherited permissions have been removed is a folder only its owner can enter: the server, started by
+ * the machine's boot task as SYSTEM, could not create its own data folder inside it and exited with EPERM before it
+ * served anything. The secret is in the file; protecting the file is what protects the secret.
  */
 export function protectSecrets(): void {
-  const directory = configDirectory();
   const file = configFile();
-  try { fs.chmodSync(directory, 0o700); } catch { /* a folder on a share may refuse; the ACL below is the guard there */ }
-  try { fs.chmodSync(file, 0o600); } catch { /* same */ }
-  if (process.platform === 'win32') {
-    restrictToOwnerWindows(directory);
-    restrictToOwnerWindows(file);
-  }
+  try { fs.chmodSync(file, 0o600); } catch { /* a file on a share may refuse; the ACL below is the guard there */ }
+  if (process.platform === 'win32') restrictToOwnerWindows(file);
 }
 
 /**
