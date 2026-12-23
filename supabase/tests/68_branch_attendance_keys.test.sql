@@ -17,14 +17,15 @@ select t.ok((select coalesce(bool_or(allowed), false) = false from public.role_p
               where role = 'branch' and permission = 'orders.manage'),
   'a branch does not hold orders.manage');
 
--- The whole matrix a branch ends with, named one by one: the ten it always had, plus the four attendance keys
+-- The whole matrix a branch ends with, named one by one: the nine it always had, plus the four attendance keys
 -- from 0252. Pinned by name because the live company and this tree have to answer the same question the same way.
+-- reports.view left the list in 0301: the reports are the office's screens, not the till's.
 select t.ok((select array_agg(permission order by permission) from public.role_permissions
               where role = 'branch' and allowed)
             = array['attendance.dispute_decide','attendance.generate_absences','attendance.leave_decide',
                     'attendance.manage','branches.view','catalog.view','customers.create','customers.manage',
-                    'reports.view','sales.create','sales.return','sales.view','shifts.review','stock.transfer'],
-  'a branch ends with exactly these fourteen keys, and nothing else');
+                    'sales.create','sales.return','sales.view','shifts.review','stock.transfer'],
+  'a branch ends with exactly these thirteen keys, and nothing else');
 
 select t.ok((select coalesce(bool_or(allowed), false) = false from public.role_permissions
               where role = 'branch' and permission = 'attendance.view_all'),

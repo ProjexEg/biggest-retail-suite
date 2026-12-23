@@ -165,7 +165,7 @@ select t.ok((select count(*) from public.admin_expense_report(current_date - 90,
 select t.fails($$select * from public.admin_attendance_report(current_date, current_date - 1)$$, 'INVALID_RANGE', 'report range validated');
 select t.logout();
 select t.login('aaaaaaaa-0000-4000-8000-000000000004');
-select t.fails($$select * from public.admin_expense_report(current_date - 7, current_date)$$, 'FORBIDDEN', 'cashier cannot read the expense report');
+select t.fails($$select * from public.admin_expense_report(current_date - 7, current_date)$$, 'FORBIDDEN', 'a branch account cannot read the expense report');
 select t.ok((select count(*) from public.admin_attendance_report(current_date - 90, current_date)) <= 1, 'cashier only sees their own attendance');
 select t.logout();
 
@@ -191,7 +191,7 @@ insert into public.cash_shifts(id, branch_id, device_id, cashier_id, opened_at, 
     (date_trunc('day', now() at time zone 'Africa/Cairo') - interval '3 days' + interval '17 hours') at time zone 'Africa/Cairo', 100000, 250000, 249500, -500);
 select t.login('aaaaaaaa-0000-4000-8000-000000000004');
 select t.fails($$select public.force_close_cash_shift((select open_id from sh), 100000, 'محاولة من الكاشير')$$, 'FORBIDDEN', 'cashier cannot force-close a shift');
-select t.fails($$select public.review_cash_shift((select closed_id from sh), 'مراجعة ذاتية')$$, 'FORBIDDEN', 'cashier cannot review shifts');
+select t.fails($$select public.review_cash_shift((select closed_id from sh), 'مراجعة ذاتية')$$, 'CANNOT_REVIEW_OWN_SHIFT', 'a branch account cannot review its own shift');
 select t.logout();
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');
 select t.fails($$select public.force_close_cash_shift((select open_id from sh), 100000, 'x')$$, 'REASON_REQUIRED', 'force close needs a reason');

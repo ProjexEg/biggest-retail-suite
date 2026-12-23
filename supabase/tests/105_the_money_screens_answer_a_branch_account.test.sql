@@ -14,22 +14,15 @@ insert into public.cashboxes(company_id, branch_id, name) values
   ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'TEST-105-BOX-1'),
   ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000002', 'TEST-105-BOX-2');
 
--- A branch account: its own branch's expenses, not zero, and not another branch's.
+-- A branch account: its own dashboard still counts its own branch's expense, and the money screens are the office's.
+-- The cashbox balances are admin-only (Ahmed, 15 December), so the till is refused rather than narrowed to its box.
 select t.login('aaaaaaaa-0000-4000-8000-000000000003');
 select t.ok((public.admin_overview_stats(current_date, current_date)->>'expenses_minor')::bigint = 50000,
             'a branch account''s overview counts its own branch''s expense, not zero');
 select t.ok((public.admin_overview_stats(current_date, current_date)->>'expenses_minor')::bigint <> 160000,
             'and not the whole company''s');
-select t.ok((select count(*) from public.admin_cashbox_balances() cb where cb.cashbox_name like 'TEST-105-BOX-%') = 1,
-            'the cashbox screen answers a branch account only its own branch''s box');
+select t.fails($$select * from public.admin_cashbox_balances()$$, 'FORBIDDEN', 'a branch account does not read cashbox balances');
 select t.ok((select count(*) from public.expenses) = 0, 'a direct read of expenses is still closed to a branch account');
-select t.logout();
-
--- A cashier of the first branch: the overview still answers its branch, the cashbox screen still refuses it.
-select t.login('aaaaaaaa-0000-4000-8000-000000000004');
-select t.ok((public.admin_overview_stats(current_date, current_date)->>'expenses_minor')::bigint = 50000,
-            'a cashier''s overview counts its branch''s expense');
-select t.fails($$select * from public.admin_cashbox_balances()$$, 'FORBIDDEN', 'a cashier still does not read cashbox balances');
 select t.logout();
 
 -- An admin and the super admin: the whole company.

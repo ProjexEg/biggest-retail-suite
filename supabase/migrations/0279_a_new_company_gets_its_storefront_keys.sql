@@ -42,7 +42,7 @@ begin
     ('attendance.generate_absences','super_admin,admin,branch'),
     ('attendance.view_all','super_admin,admin,accountant'),
     ('finance.manage','super_admin,admin,accountant'),
-    ('reports.view','super_admin,admin,branch,accountant'),
+    ('reports.view','super_admin,admin,accountant'),
     ('staff.manage','super_admin,admin'),
     ('settings.manage','super_admin,admin'),
     ('storefront.manage','super_admin,admin'),

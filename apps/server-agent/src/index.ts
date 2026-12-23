@@ -5,13 +5,14 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import cron from 'node-cron';
 import XLSX from 'xlsx';
 import { Pool } from 'pg';
 import { applyPostRestoreAcl, anonAccessCheck } from './restore-acl.js';
-import { loadConfig, saveConfig, ConfigError } from './config.js';
+import { loadConfig, saveConfig, configDirectory, configFile, ConfigError } from './config.js';
 import { apiFetch } from './http.js';
 import { signIn as operatorSignIn, refresh as operatorRefresh, logAction } from './auth.js';
 import { isUiSession, uiRouter } from './ui.js';
@@ -20,8 +21,110 @@ import { DeviceStore } from './devices.js';
 import { loopbackOnly } from './net.js';
 import { decryptEnvelope, encryptEnvelope } from './envelope.js';
 import { Replica, ReplicaNotStarted } from './replica.js';
+import { ensureDatabaseService, resetClusterPassword } from './pgservice.js';
 
 dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
+
+/**
+ * The server's own log file.
+ *
+ * The window writes one, but on a shop machine the server is what runs - the boot task starts it with no Electron
+ * around it - and a machine whose server says nothing anywhere cannot be supported. Everything the server prints
+ * goes to both the console and this file.
+ */
+function teeLogToFile(): void {
+  try {
+    const dir = configDirectory();
+    fs.mkdirSync(dir, { recursive: true });
+    const stream = fs.createWriteStream(path.join(dir, 'server-agent.log'), { flags: 'a' });
+    // A log file that cannot be written must never be the reason the server stops: an unhandled 'error' event on a
+    // stream takes the whole process down, and a shop machine would have a program that exits and says nothing.
+    let usable = true;
+    stream.on('error', () => { usable = false; });
+    for (const level of ['log', 'warn', 'error'] as const) {
+      const original = console[level].bind(console);
+      console[level] = (...args: unknown[]) => {
+        try { if (usable) stream.write(`${new Date().toISOString()} ${args.map((a) => (typeof a === 'string' ? a : String(a))).join(' ')}\n`); } catch { /* the console still has it */ }
+        original(...args);
+      };
+    }
+  } catch { /* no log file is not a reason to refuse to serve */ }
+}
+teeLogToFile();
+
+/**
+ * The database this machine carries, created on the first run.
+ *
+ * A shop PC gets the program installed and nothing else: no PostgreSQL, no administrator, nobody to run setup. The
+ * window used to create the cluster, which meant a machine that only ever ran the boot task had a server and no
+ * database. This runs before the settings are read, because it is what writes them.
+ */
+function bootstrapEmbeddedDatabase(): { ok: boolean; url?: string; message?: string } {
+  if (process.platform !== 'win32') return { ok: true };
+  // Configured already, or the person has their own database: nothing to do. A settings file that exists but does
+  // not point at any database is a machine that has never been set up, and it must still get its own.
+  let existing: Record<string, unknown> | null = null;
+  try { existing = JSON.parse(fs.readFileSync(configFile(), 'utf8')) as Record<string, unknown>; } catch { existing = null; }
+  if (existing && existing.localDatabaseUrl) return { ok: true, url: String(existing.localDatabaseUrl) };
+  if (existing) {
+    // The server refuses a settings file without a backup key, and a file without one cannot have written a backup,
+    // so it is set aside rather than overwritten: nothing that could be opened is lost.
+    const key = String(existing.backupEncryptionKey || '');
+    if (key.length < 32) {
+      try { fs.renameSync(configFile(), `${configFile()}.incomplete-${Date.now()}`); } catch { /* it is rewritten below */ }
+    }
+  }
+  // fileURLToPath, not .pathname: a URL escapes spaces as %20, and 'C:\Program%20Files\...' is a path that does
+  // not exist. That is how a machine with the database shipped inside it decided it had none.
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const binDir = path.resolve(here, '..', '..', 'pgsql', 'bin');
+  const initdb = path.join(binDir, 'initdb.exe');
+  if (!fs.existsSync(initdb)) {
+    console.log(`[db-bootstrap] no bundled database in this build: ${binDir}`);
+    return { ok: false, message: 'النسخة دي مش معاها قاعدة بيانات محلية.' };
+  }
+  try {
+    const fresh = loadConfig();                                  // defaults, with the secrets it generates itself
+    const pgData = path.join(path.resolve(fresh.dataDir), 'pgdata');
+    let password = fresh.embeddedDbPassword;
+    const clusterExists = fs.existsSync(path.join(pgData, 'PG_VERSION'));
+    // A cluster with no password in the settings is the shop's data with its key lost. It is not re-created: the
+    // password is reset instead, so the machine that has been selling all week still has its sales.
+    if (clusterExists && (!password || String(password).length < 16)) {
+      const replacement = crypto.randomBytes(24).toString('hex');
+      const reset = resetClusterPassword({ binDir, pgData, port: 5433, password: replacement });
+      for (const note of reset.notes) console.log(`[db-bootstrap] ${note}`);
+      if (!reset.ok) { console.error(`[db-bootstrap] ${reset.error}`); return { ok: false, message: reset.error }; }
+      password = replacement;
+    }
+    if (!clusterExists) {
+      password = crypto.randomBytes(24).toString('hex');
+      const pwfile = path.join(os.tmpdir(), `biggest-pg-${Date.now()}.txt`);
+      fs.writeFileSync(pwfile, password, { mode: 0o600 });
+      fs.mkdirSync(path.dirname(pgData), { recursive: true });
+      const init = spawnSync(initdb, ['-D', pgData, '-U', 'postgres', '--auth=scram-sha-256',
+        `--pwfile=${pwfile}`, '-E', 'UTF8', '--locale=C'], { encoding: 'utf8', windowsHide: true });
+      try { fs.rmSync(pwfile, { force: true }); } catch { /* the password is in the settings now */ }
+      if (init.status !== 0) {
+        console.error(`[db-bootstrap] initdb failed: ${(init.stderr || init.stdout || '').slice(0, 400)}`);
+        return { ok: false, message: 'تعذر إنشاء قاعدة البيانات المحلية.' };
+      }
+      console.log(`[db-bootstrap] created the database at ${pgData}`);
+    }
+    if (!password) return { ok: false, message: 'مفيش كلمة سر لقاعدة البيانات المحلية.' };
+    fresh.embeddedDatabase = true;
+    fresh.embeddedDbPassword = password;
+    fresh.localDatabaseUrl = `postgresql://postgres:${encodeURIComponent(password)}@127.0.0.1:5433/postgres`;
+    if (!fresh.pgDumpPath) fresh.pgDumpPath = path.join(binDir, 'pg_dump.exe');
+    saveConfig(fresh);
+    console.log('[db-bootstrap] the settings now point at the database this machine carries');
+    return { ok: true, url: fresh.localDatabaseUrl };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[db-bootstrap] ${message}`);
+    return { ok: false, message };
+  }
+}
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
@@ -42,10 +145,34 @@ if (cfg.pgDumpPath) process.env.PG_DUMP_PATH = cfg.pgDumpPath;
 const root = path.resolve(cfg.dataDir);
 const backupDir = path.resolve(cfg.backupDir || path.join(root, 'backups'));
 const archiveDir = path.join(root, 'archive');
-for (const directory of [root, backupDir, archiveDir]) fs.mkdirSync(directory, { recursive: true });
+for (const directory of [root, backupDir, archiveDir]) {
+  try {
+    fs.mkdirSync(directory, { recursive: true });
+  } catch (error) {
+    // A folder this program must write to and cannot is worth one repair attempt and a clear line, not a stack
+    // trace that ends the process: the shop's server would simply never start, and nothing would say why.
+    console.error(`[setup] could not create ${directory}: ${error instanceof Error ? error.message : String(error)}`);
+    if (process.platform === 'win32') {
+      try {
+        spawnSync('icacls', [path.dirname(directory), '/grant', '*S-1-5-18:(OI)(CI)F', '/grant',
+          '*S-1-5-32-544:(OI)(CI)F', '/T', '/C', '/Q'], { windowsHide: true, stdio: 'ignore' });
+        fs.mkdirSync(directory, { recursive: true });
+        console.log(`[setup] repaired the permissions on ${path.dirname(directory)} and created ${directory}`);
+      } catch (second) {
+        console.error(`[setup] still cannot create ${directory}: ${second instanceof Error ? second.message : String(second)}`);
+      }
+    }
+  }
+}
 
 const databaseUrl = cfg.localDatabaseUrl;
-const pool = databaseUrl ? new Pool({ connectionString: databaseUrl, max: 5, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 }) : null;
+let pool = databaseUrl ? new Pool({ connectionString: databaseUrl, max: 5, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 }) : null;
+/**
+ * What the database is doing right now: 'preparing' while the program brings it up, 'ready' when it answers, 'failed'
+ * when it does not. The screen and every request read this instead of waiting on a silent startup.
+ */
+let databaseState: 'preparing' | 'ready' | 'failed' = pool ? 'ready' : 'preparing';
+let databaseStateMessage = pool ? '' : 'قاعدة البيانات بتجهز…';
 const port = cfg.port;
 const backupSecret = cfg.backupEncryptionKey;
 const serverToken = cfg.apiToken;
@@ -545,6 +672,19 @@ app.use(express.json({ limit: '256kb' }));
 // own admin routes are for the person at this PC and are refused to everyone else.
 app.use(loopbackOnly(['/', '/ui', '/admin', '/health']));
 
+// Nothing that needs the database is allowed to hang while it is being brought up: it answers 503 with the state,
+// and the screen has something to show. The health endpoint and the screen itself stay open.
+app.use((req, res, next) => {
+  if (databaseState === 'ready') return next();
+  const open = req.path === '/health' || req.path === '/' || req.path.startsWith('/ui') || req.path.startsWith('/assets');
+  if (open) return next();
+  return res.status(503).json({
+    error: 'DATABASE_PREPARING',
+    message: databaseStateMessage || 'قاعدة البيانات بتجهز…',
+    databaseState,
+  });
+});
+
 /** Administrator on this machine: the machine token the desktop shell holds, or the signed-in admin screen. */
 const requireAdmin: express.RequestHandler = (req, res, next) => {
   if (safeTokenEqual(req.get('x-server-token'), serverToken)) return next();
@@ -624,6 +764,8 @@ async function healthSnapshot() {
     historyWrites: Boolean(cfg.cloudDatabaseUrl),
     lastBackupAt: listBackupFiles()[0]?.modifiedAt ?? null,
     databaseOk,
+    databaseState,
+    databaseStateMessage: databaseStateMessage || null,
     timezone,
     setupIssues,
   };
@@ -848,8 +990,50 @@ app.use((error: any, _req: express.Request, res: express.Response, _next: expres
   res.status(500).json({ error: 'INTERNAL_ERROR', message: 'خطأ غير متوقع في السيرفر. التفاصيل في سجل السيرفر.' });
 });
 
+/**
+ * Bring the database up without holding the port hostage.
+ *
+ * The first start on a shop machine creates a cluster, registers the service and waits for it to answer - tens of
+ * seconds during which the old code had not opened its port at all, so the screen showed nothing and the machine
+ * looked dead. The port opens first now; this runs behind it and the state travels in /health.
+ */
+async function prepareDatabase(): Promise<void> {
+  const started = Date.now();
+  try {
+    const boot = bootstrapEmbeddedDatabase();
+    if (!boot.ok) { databaseState = 'failed'; databaseStateMessage = boot.message || 'قاعدة البيانات مش جاهزة.'; console.error(`[db] ${databaseStateMessage}`); return; }
+    const url = boot.url || cfg.localDatabaseUrl;
+    if (!url) { databaseState = 'failed'; databaseStateMessage = 'رابط قاعدة البيانات المحلية غير مضبوط.'; console.error(`[db] ${databaseStateMessage}`); return; }
+    let parsed: URL | null = null;
+    try { parsed = new URL(url); } catch { parsed = null; }
+    // Loopback is what makes it this machine's own database; cfg.embeddedDatabase is read before this runs and is
+    // still false on a first start, so it cannot be the test here - that mistake skipped the service step entirely.
+    const loopback = parsed !== null && ['127.0.0.1', 'localhost', '::1'].includes(parsed.hostname);
+    if (process.platform === 'win32' && parsed !== null && loopback) {
+      const here = path.dirname(fileURLToPath(import.meta.url));
+      const result = ensureDatabaseService({
+        binDir: path.resolve(here, '..', '..', 'pgsql', 'bin'),
+        pgData: path.join(path.resolve(cfg.dataDir), 'pgdata'),
+        port: Number(parsed.port || 5433),
+      });
+      for (const note of result.notes) console.log(`[db-service] ${note}`);
+      if (!result.ok) { databaseState = 'failed'; databaseStateMessage = result.error || 'قاعدة البيانات مش بتستجيب.'; console.error(`[db] ${databaseStateMessage}`); return; }
+    }
+    if (!pool) pool = new Pool({ connectionString: url, max: 5, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 });
+    await pool.query('select 1');
+    databaseState = 'ready';
+    databaseStateMessage = '';
+    console.log(`[db] the database is ready after ${Math.round((Date.now() - started) / 1000)} s`);
+  } catch (error) {
+    databaseState = 'failed';
+    databaseStateMessage = error instanceof Error ? error.message : 'قاعدة البيانات مش جاهزة.';
+    console.error(`[db] ${databaseStateMessage}`);
+  }
+}
+
 const server = app.listen(port, '0.0.0.0', () => {
   console.log(`Server Agent listening on 0.0.0.0:${port} (${timezone}) - the shop screen stays on 127.0.0.1`);
+  void prepareDatabase();
   void detectLocalDatabase().then((url) => { if (url) console.log('[setup] restart to open the connection it just saved'); });
   void firstBackupIfNone();
 });

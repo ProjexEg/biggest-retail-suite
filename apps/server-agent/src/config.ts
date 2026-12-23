@@ -21,6 +21,11 @@ export type ServerConfig = {
   embeddedDatabase: boolean;
   /** Why the embedded database is not running, in the words the screen shows - set by the program, never by hand. */
   embeddedError?: string;
+  /**
+   * The superuser password of the database this machine carries, generated once when the cluster is created. It is
+   * never shown and never asked for; it exists so the local server can connect to its own database.
+   */
+  embeddedDbPassword?: string;
   /** The cloud database this machine keeps a full local copy of (Supabase's own Postgres connection). */
   cloudDatabaseUrl: string;
   /** Full copy + continuous catch-up, on by default once a cloud database is configured. */
@@ -62,22 +67,35 @@ export const configFile = () => path.join(configDirectory(), 'server-config.json
 /**
  * The config file holds the backup key, the API token, the cloud report token and the operator's refresh token.
  * On this disk that is one file every local account could read, which is the same as publishing the backup key:
- * the encrypted backups sit on the same machine. So the folder is owner-only and the file is owner-only, with
- * the ACL spelled out on Windows (mode bits are advisory there) using SIDs, which read the same in any language.
+ * the encrypted backups sit on the same machine. So the file is owner-only, with the ACL spelled out on Windows
+ * (mode bits are advisory there) using SIDs, which read the same in any language.
+ *
+ * The folder is deliberately NOT locked down. It holds the database's data folder as well as this file, and a
+ * folder whose inherited permissions have been removed is a folder only its owner can enter: the server, started by
+ * the machine's boot task as SYSTEM, could not create its own data folder inside it and exited with EPERM before it
+ * served anything. The secret is in the file; protecting the file is what protects the secret.
  */
 export function protectSecrets(): void {
-  const directory = configDirectory();
   const file = configFile();
-  try { fs.chmodSync(directory, 0o700); } catch { /* a folder on a share may refuse; the ACL below is the guard there */ }
-  try { fs.chmodSync(file, 0o600); } catch { /* same */ }
-  if (process.platform === 'win32') {
-    restrictToOwnerWindows(directory);
-    restrictToOwnerWindows(file);
-  }
+  try { fs.chmodSync(file, 0o600); } catch { /* a file on a share may refuse; the ACL below is the guard there */ }
+  if (process.platform === 'win32') restrictToOwnerWindows(file);
 }
 
-/** The current account's name for icacls: DOMAIN\user, so a local and a domain account are told apart. */
+/**
+ * The current account for icacls, as its SID.
+ *
+ * A name built from USERNAME and USERDOMAIN is only right when both variables describe the token that is actually
+ * running. They do not always: a program started by another process, a service, or a scheduled task can carry a
+ * different identity from the environment it inherited, and the ACE then protects the folder from the very account
+ * that has to use it - the server could not create its own log or read its own data folder. The token's own SID
+ * cannot be wrong.
+ */
 function windowsAccount(): string {
+  try {
+    const out = spawnSync('whoami', ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', windowsHide: true });
+    const sid = /"(S-1-[\d-]+)"/.exec(String(out.stdout || ''));
+    if (sid) return `*${sid[1]}`;
+  } catch { /* fall back to the environment */ }
   const user = (process.env.USERNAME || '').trim();
   if (!user) return '';
   const domain = (process.env.USERDOMAIN || '').trim();
@@ -90,7 +108,12 @@ function restrictToOwnerWindows(target: string): void {
   const grants = [account ? `${account}:F` : '', '*S-1-5-18:F', '*S-1-5-32-544:F'].filter(Boolean);
   if (!grants.length) return;
   try {
-    spawnSync('icacls', [target, '/inheritance:r', '/grant:r', ...grants], { windowsHide: true, stdio: 'ignore' });
+    // Grants first, inheritance second, in that order and in separate calls. One call with both can leave a folder
+    // whose inherited permissions are gone and whose explicit ones never landed: nobody but the owner can enter it,
+    // and the server - started by the boot task as SYSTEM - cannot create its own data folder inside. Each explicit
+    // grant survives the inheritance removal that follows it.
+    spawnSync('icacls', [target, ...grants.flatMap((grant) => ['/grant:r', grant])], { windowsHide: true, stdio: 'ignore' });
+    spawnSync('icacls', [target, '/inheritance:r'], { windowsHide: true, stdio: 'ignore' });
   } catch { /* icacls missing or the volume refuses ACLs: the mode bits above are what is left */ }
 }
 
