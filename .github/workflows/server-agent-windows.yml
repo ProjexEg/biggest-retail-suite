@@ -128,6 +128,12 @@ jobs:
             if ($body -and $body.embeddedDatabase -eq $true -and $body.databaseOk -eq $true) { $green = $true; break }
           }
           $cfg = Join-Path $env:PROGRAMDATA 'BIGGEST/server-agent'
+          # The program locks its settings folder to its own account, SYSTEM and Administrators - that is deliberate,
+          # the backup key lives there - and a runner process without that token cannot read the evidence it just
+          # produced. Take the folder back before reading it, and say who we are if that fails.
+          try { whoami /user | Tee-Object -FilePath ci-firstrun.log -Append } catch { }
+          try { whoami /groups | Select-String 'Mandatory Label' | Tee-Object -FilePath ci-firstrun.log -Append } catch { }
+          try { takeown /f $cfg /r /d Y 2>&1 | Out-Null; icacls $cfg /grant '*S-1-5-32-544:(OI)(CI)F' /t /c /q 2>&1 | Out-Null } catch { }
           # Diagnostics must never be the thing that fails: a log the runner cannot open is information, not a
           # reason to stop before anything has been said about the program.
           function Show([string]$title, [string]$path, [int]$tail = 60) {
