@@ -772,7 +772,13 @@ app.get('/v1/cloud/branches', async (req, res) => {
       const mine = locations.filter((location: any) => location.branch_id === branch.id && location.active !== false);
       const branchPlaces = mine.filter((location: any) => location.kind === 'branch');
       const warehouses = mine.filter((location: any) => location.kind === 'main_warehouse');
-      return { ...branch, warehouse_only: branchPlaces.length === 0 && warehouses.length > 0, warehouse_names: warehouses.map((w: any) => w.name) };
+      // The online store has a place but it is not a shop a transfer can go to: it is where the website's orders are
+      // held. A branch with no counter place and an online place is the storefront, and no screen offers it as a branch.
+      // The office's own rule: the online store is a branch row so online orders have a home in the reports (0133), and
+      // it is named by its code. It has no till, no drawer and no staff, so no screen may offer it as a place to work.
+      const storefrontOnly = String(branch.code || '').toUpperCase() === 'ONLINE'
+        || (branchPlaces.length === 0 && mine.some((location: any) => location.kind === 'online'));
+      return { ...branch, warehouse_only: branchPlaces.length === 0 && warehouses.length > 0, storefront_only: storefrontOnly, warehouse_names: warehouses.map((w: any) => w.name) };
     });
     res.json(annotated);
   } catch (error) {

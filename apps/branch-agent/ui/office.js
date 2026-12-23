@@ -1681,7 +1681,9 @@ window.OFFICE = (function () {
     let branches = [];
     try { branches = await api('/v1/cloud/branches'); }
     catch (error) { renderError('branches', error); }
-    const list = (Array.isArray(branches) ? branches : []).filter((row) => row && row.active !== false);
+    // The online store is not a branch a transfer can go to, so it is not in this list: it is where the website's
+    // orders sit, and offering it next to القاهرة and طنطا invites a transfer nobody can receive.
+    const list = (Array.isArray(branches) ? branches : []).filter((row) => row && row.active !== false && row.storefront_only !== true);
     $('branchesMeta').textContent = `${list.length} فرع · فرعك: ${(context && context.branch && context.branch.name) || '—'}`;
     renderPaged('branchesList', list, (row) => {
       const mine = String(row.id) === String(own);

@@ -1040,6 +1040,54 @@ app.post('/v1/admin/staff/create', async c => {
 // answered LOGIN_DELETE_FAILED for every account. With the profile gone the account has no role, no company and no
 // screen, so it cannot be used even in the moment before its login is removed. A profile that owns rows elsewhere
 // (a transfer, a shift, an attendance record) is refused by the same foreign keys, and the route says which way.
+// Stopping an account without deleting it.
+//
+// Deleting is refused while the account owns anything in the system - a device it registered, a sale, a shift - and the
+// message that refusal gives sent the office to a control that never existed. This is that control: the account keeps
+// its rows and its history, loses its sessions everywhere, and cannot sign in again until it is turned back on.
+app.patch('/v1/admin/staff/:id', async c => {
+  const auth = await authorizedCompanyAdmin(c);
+  if ('error' in auth) return authFailure(c, auth.error);
+  const userId = c.req.param('id');
+  if (!/^[0-9a-f-]{36}$/i.test(userId || '')) return c.json(jsonError('INVALID_USER', 400, 'معرّف الحساب غير صحيح.'), 400);
+  const schema = z.object({ active: z.boolean() }).strict();
+  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(jsonError('INVALID_ACTIVE_STATE', 400, 'حدّد الحالة المطلوبة: تنشيط أو إيقاف.'), 400);
+  if (userId === auth.profile.id && !parsed.data.active) return c.json(jsonError('CANNOT_STOP_SELF', 403, 'لا يمكنك إيقاف حسابك أنت. اطلب من مدير آخر إيقافه.'), 403);
+  const { data: target, error: targetError } = await auth.db.from('profiles')
+    .select('id,role,company_id,full_name,active').eq('id', userId).eq('company_id', auth.profile.company_id).maybeSingle();
+  if (targetError || !target) return c.json(jsonError('USER_NOT_FOUND', 404, 'الحساب غير موجود داخل شركتك.'), 404);
+  if (['super_admin','admin'].includes(target.role) && auth.profile.role !== 'super_admin') {
+    return c.json(jsonError('SUPER_ADMIN_REQUIRED', 403, 'إيقاف أو تنشيط حساب مدير نظام متاح للسوبر أدمن فقط.'), 403);
+  }
+  const { error: writeError } = await auth.db.from('profiles').update({ active: parsed.data.active }).eq('id', userId);
+  if (writeError) return c.json(jsonError('ACCOUNT_STATE_FAILED', 422, 'تعذر تغيير حالة الحساب: ' + writeError.message), 422);
+  // The row is read back before the answer is sent: a screen that says «متوقف» over a row that still says active is
+  // worse than an error, because the office stops looking.
+  const { data: after, error: readError } = await auth.db.from('profiles').select('id,active').eq('id', userId).maybeSingle();
+  if (readError || !after || after.active !== parsed.data.active) {
+    return c.json(jsonError('ACCOUNT_STATE_UNCONFIRMED', 500, 'الحالة مااتغيرتش زي ما اتطلبت. راجع الصف قبل إعادة المحاولة.'), 500);
+  }
+  let sessionsRevoked = 0;
+  if (!parsed.data.active) {
+    // A stopped account that still holds a live session is a stopped account that keeps working until it signs out.
+    const { data: revoked, error: revokeError } = await auth.db.rpc('revoke_user_sessions', { p_user: userId });
+    sessionsRevoked = typeof revoked === 'number' ? revoked : 0;
+    if (revokeError) console.error('[staff] session revoke failed', revokeError.message);
+  }
+  await auth.db.from('audit_logs').insert({
+    company_id: auth.profile.company_id,
+    actor_id: auth.profile.id,
+    branch_id: null,
+    action: parsed.data.active ? 'staff.activated' : 'staff.stopped',
+    entity: 'profile',
+    entity_id: userId,
+    before_data: { active: target.active === true },
+    after_data: { active: parsed.data.active, sessionsRevoked, by: auth.profile.id, at: new Date().toISOString() },
+  });
+  return c.json({ ok: true, userId, active: parsed.data.active, sessionsRevoked });
+});
+
 app.delete('/v1/admin/staff/:id', async c => {
   const auth = await authorizedCompanyAdmin(c);
   if ('error' in auth) return authFailure(c, auth.error);
@@ -1055,7 +1103,7 @@ app.delete('/v1/admin/staff/:id', async c => {
   const { error: profileError } = await auth.db.from('profiles').delete().eq('id', userId);
   if (profileError) {
     return c.json(jsonError('PROFILE_DELETE_FAILED', 409,
-      'الحساب مااتحذفش: سجل الموظف لسه مربوط بشغل عمله في النظام (' + profileError.message + '). راجع الشغل المربوط بيه، أو أوقف الحساب من شاشة الموظفين.'), 409);
+      'الحساب مااتحذفش: سجل الموظف لسه مربوط بشغل عمله في النظام (' + profileError.message + '). راجع الشغل المربوط بيه، أو استخدم «إيقاف» في شاشة الموظفين — الحساب بيسيب شغله وبيتوقف عن الدخول فورًا.'), 409);
   }
   const { error: loginError } = await auth.db.auth.admin.deleteUser(userId);
   // A login that was already gone is not a failure: the outcome the caller asked for is that it cannot sign in.
