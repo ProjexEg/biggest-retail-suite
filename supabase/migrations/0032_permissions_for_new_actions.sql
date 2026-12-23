@@ -7,7 +7,7 @@ insert into public.role_permissions(company_id, role, permission, allowed)
 select c.id, r.role::public.app_role, p.permission, (r.role = any (string_to_array(p.roles, ',')))
   from public.companies c
   cross join (values ('orders.manage','super_admin,admin'), ('orders.verify_payment','super_admin,admin,accountant'), ('customers.merge','super_admin,admin')) as p(permission, roles)
-  cross join (values ('super_admin'),('admin'),('branch_manager'),('cashier'),('stock_keeper'),('accountant')) as r(role)
+  cross join (values ('super_admin'),('admin'),('branch_manager'),('stock_keeper')) as r(role)
 on conflict (company_id, role, permission) do nothing;
 
 create or replace function public.set_order_payment_status(p_order uuid, p_status text, p_method text default null, p_reference text default null, p_note text default null)

@@ -26,7 +26,7 @@ select c.id, r.role::public.app_role, k.permission, (r.role = any(k.roles))
     ('catalog.view',     array['super_admin','admin','branch','cashier','stock_keeper']),
     ('customers.create', array['super_admin','admin','branch','cashier'])
   ) as k(permission, roles)
-  cross join (values ('super_admin'),('admin'),('branch'),('cashier'),('stock_keeper'),('accountant'),('online_manager'),('server_operator')) as r(role)
+  cross join (values ('super_admin'),('admin'),('branch'),('stock_keeper'),('online_manager'),('server_operator')) as r(role)
 on conflict (company_id, role, permission) do nothing;
 
 -- 2) the office keys leave the branch role. Each one is office work: it decides, administers, or runs the system.

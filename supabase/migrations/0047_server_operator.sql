@@ -6,7 +6,7 @@
 insert into public.role_permissions (company_id, role, permission, allowed)
 select c.id, r.role::public.app_role, k.key, (r.role = 'server_operator')
   from public.companies c
-  cross join (values ('server_operator'),('super_admin'),('admin'),('branch_manager'),('stock_keeper'),('accountant'),('cashier')) as r(role)
+  cross join (values ('server_operator'),('super_admin'),('admin'),('branch_manager'),('stock_keeper')) as r(role)
   cross join (values ('server.backup_run'),('server.backup_restore'),('server.settings'),('server.report_read'),('server.account_issue')) as k(key)
  where not exists (
    select 1 from public.role_permissions rp

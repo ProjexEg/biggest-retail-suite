@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { applyLocalSchema, forServerVersion } from '../src/localschema.js';
+import { applyLocalSchema, forServerVersion, stripCronStatements } from '../src/localschema.js';
 
 test('a view that needs security_invoker is not silently downgraded', () => {
   const sql = 'create view public.inventory_balances with (security_invoker = true) as select 1;';
@@ -100,4 +100,32 @@ test('an empty database is migrated normally', async () => {
     assert.deepEqual(report.applied, ['0001_core.sql']);
     assert.equal(report.adopted, undefined);
   } finally { delete process.env.LOCAL_SCHEMA_DIR; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the cron strip leaves a guarded block alone', () => {
+  // 0211 opens its block with `do $$$` and closes it with `end $$`, and the block it opens contains the very
+  // statement the strip looks for: `execute 'create extension if not exists pg_cron'`. Cutting that text left the
+  // file with an unterminated quote, and a shop server whose PostgreSQL carries no pg_cron stopped at 0211 and
+  // never finished setting itself up. Only top-level statements may be cut.
+  const guarded = "do $$$\nbegin\n  execute 'create extension if not exists pg_cron';\nend $$;\n";
+  const out = stripCronStatements(forServerVersion(guarded, 16));
+  assert.match(out, /execute 'create extension/);
+});
+
+test('a top-level cron statement is still removed', () => {
+  const sql = "create extension if not exists pg_cron;\ncreate table t(x int);\nselect cron.schedule('j','* * * * *','select 1');\n";
+  const out = stripCronStatements(sql);
+  assert.doesNotMatch(out, /create extension/i);
+  assert.doesNotMatch(out, /cron\.schedule/i);
+  assert.match(out, /create table t/);
+});
+
+test('an apostrophe in a comment does not swallow the rest of the file', () => {
+  // A comment is copied whole. Read as a string it never closes, and every statement after it looks quoted - which
+  // is how the same strip left 0162 with an unterminated quote.
+  const sql = "-- don't strip this; it is only a comment\ndo $$ begin perform 1; end $$;\ncreate extension if not exists pg_cron;\n";
+  const out = stripCronStatements(sql);
+  assert.match(out, /don't strip this/);
+  assert.match(out, /do \$\$ begin perform 1; end \$\$;/);
+  assert.doesNotMatch(out, /create extension/i);
 });

@@ -194,10 +194,21 @@ document.addEventListener('click',async e=>{const b=e.target.dataset?.b,v=e.targ
  if(v){try{await api('/ui/api/verify',{method:'POST',body:{file:v}});say('النسخة سليمة ويمكن فكّها.')}catch(x){say(x.message,'err')}}});
 $('#form').onsubmit=async e=>{e.preventDefault();const body=Object.fromEntries(new FormData(e.target).entries());body.backupIncludeMedia=String(body.backupIncludeMedia||'0')==='1';body.replicaEnabled=Boolean(body.replicaEnabled);for(const k of ['port','keepDaily','keepWeekly','keepMonthly'])body[k]=Number(body[k]);
  try{const r=await api('/ui/api/config',{method:'PUT',body});say('تم الحفظ. أعد تشغيل السيرفر لتسري التغييرات.');e.target.elements.newPassword.value='';e.target.elements.currentPassword.value='';e.target.elements.backupEncryptionKey.value='';e.target.elements.apiToken.value='';e.target.elements.cloudReportToken.value='';await load()}catch(x){say(x.message,'err')}};
-$('#testDb').onclick=async()=>{try{const r=await api('/ui/api/test-db',{method:'POST',body:{url:$('#form').elements.localDatabaseUrl.value}});say(r.message))}catch(x){say(x.message,'err')}};
+$('#testDb').onclick=async()=>{try{const r=await api('/ui/api/test-db',{method:'POST',body:{url:$('#form').elements.localDatabaseUrl.value}});say(r.message)}catch(x){say(x.message,'err')}};
 $('#genKey').onclick=async()=>{const r=await api('/ui/api/generate-secret',{method:'POST'});$('#form').elements.backupEncryptionKey.type='text';$('#form').elements.backupEncryptionKey.value=r.secret;say('انسخ المفتاح واحفظه في مكان آمن بره الجهاز قبل الحفظ، لأن النسخ الاحتياطية مش هتتفتح من غيره.')};
 $('#genRep').onclick=async()=>{const r=await api('/ui/api/generate-secret',{method:'POST'});$('#form').elements.cloudReportToken.type='text';$('#form').elements.cloudReportToken.value=r.secret;say('ضع نفس القيمة في BACKUP_REPORT_TOKEN بالـ API.')};
-$('#rsGo').onclick=async()=>{const dry=$('#rsDry').checked;if(!dry&&!confirm('ستُستعاد النسخة المحددة إلى قاعدة الهدف وتستبدل محتواها. هل أنت متأكد؟'))return;e=$('#rsGo');e.disabled=true;try{const r=await api('/ui/api/restore',{method:'POST',body:{file:$('#rsFile').value,targetUrl:$('#rsTarget').value,confirm:$('#rsConfirm').value,dryRun:dry,allowLive:$('#rsLive').checked}});say(dry?'النسخة صالحة: '+r.tocEntries+' عنصرًا قابلًا للاستعادة.':'تمت الاستعادة إلى '+r.target+' ('+r.publicTables+' جدولًا)'+(r.safetyBackup?' — نسخة الأمان: '+r.safetyBackup):''))}catch(x){say(x.message,'err')}e.disabled=false};
+$('#rsGo').onclick=async()=>{
+  const dry=$('#rsDry').checked;
+  if(!dry&&!confirm('ستُستعاد النسخة المحددة إلى قاعدة الهدف وتستبدل محتواها. هل أنت متأكد؟'))return;
+  const btn=$('#rsGo');btn.disabled=true;
+  try{
+    const r=await api('/ui/api/restore',{method:'POST',body:{file:$('#rsFile').value,targetUrl:$('#rsTarget').value,confirm:$('#rsConfirm').value,dryRun:dry,allowLive:$('#rsLive').checked}});
+    const okMsg='النسخة صالحة: '+r.tocEntries+' عنصرًا قابلًا للاستعادة.';
+    const doneMsg='تمت الاستعادة إلى '+r.target+' ('+r.publicTables+' جدولًا)'+(r.safetyBackup?' — نسخة الأمان: '+r.safetyBackup:'');
+    say(dry?okMsg:doneMsg);
+  }catch(x){say(x.message,'err')}
+  btn.disabled=false;
+};
 $('#genTok').onclick=async()=>{const r=await api('/ui/api/generate-secret',{method:'POST'});$('#form').elements.apiToken.type='text';$('#form').elements.apiToken.value=r.secret};
 $('#restart').onclick=async()=>{if(!confirm('سيُعاد تشغيل السيرفر الآن. إن لم يكن مثبتًا كخدمة فشغّله يدويًا من جديد. متابعة؟'))return;try{await api('/ui/api/restart',{method:'POST'});say('جارٍ إعادة التشغيل…');setTimeout(()=>location.reload(),4000)}catch(x){say(x.message,'err')}};
 boot();

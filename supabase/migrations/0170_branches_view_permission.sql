@@ -11,5 +11,5 @@
 insert into public.role_permissions(company_id, role, permission, allowed)
 select c.id, r.role::public.app_role, 'branches.view', (r.role in ('super_admin','admin','branch'))
   from public.companies c
-  cross join (values ('super_admin'),('admin'),('branch'),('cashier'),('stock_keeper'),('accountant'),('online_manager'),('server_operator')) as r(role)
+  cross join (values ('super_admin'),('admin'),('branch'),('stock_keeper'),('online_manager'),('server_operator')) as r(role)
 on conflict (company_id, role, permission) do nothing;

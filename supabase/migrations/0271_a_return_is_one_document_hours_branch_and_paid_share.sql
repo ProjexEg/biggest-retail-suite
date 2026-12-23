@@ -337,7 +337,7 @@ begin
   ) as t(permission, roles)
   loop
     foreach r in array enum_range(null::public.app_role) loop
-      continue when r::text = 'branch_manager';
+      continue when r::text in ('branch_manager','cashier','accountant');
       insert into public.role_permissions(company_id, role, permission, allowed)
       values (p_company, r, rec.permission, r::text = any(string_to_array(rec.roles, ',')))
       on conflict do nothing;

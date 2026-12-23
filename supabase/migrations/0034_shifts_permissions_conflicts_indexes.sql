@@ -272,7 +272,7 @@ select c.id, r.role::public.app_role, p.permission, (r.role = any (string_to_arr
     ('attendance.generate_absences','super_admin,admin,branch_manager'), ('attendance.recalculate','super_admin,admin'),
     ('shifts.review','super_admin,admin,accountant,branch_manager'), ('shifts.force_close','super_admin,admin'),
     ('sync.retry_outbox','super_admin,admin'), ('sync.resolve_conflicts','super_admin,admin')) as p(permission, roles)
-  cross join (values ('super_admin'),('admin'),('branch_manager'),('cashier'),('stock_keeper'),('accountant')) as r(role)
+  cross join (values ('super_admin'),('admin'),('branch_manager'),('stock_keeper')) as r(role)
 on conflict (company_id, role, permission) do nothing;
 
 create or replace function public.decide_attendance_leave(p_id uuid, p_approve boolean, p_reason text default null)

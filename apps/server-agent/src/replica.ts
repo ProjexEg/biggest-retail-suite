@@ -391,6 +391,50 @@ export class Replica {
     return copied;
   }
 
+  /**
+   * The rows behind each login: auth.identities.
+   *
+   * The staff rows point at auth.users, and a sign-in resolves an address to an account through the identity row.
+   * A copy that carries the accounts and not their identities answers "who is this" for nobody, so the two go in
+   * together, users first. `email` is a generated column in the cloud and is never written; where this machine's
+   * own table keeps it as a plain column it is filled from the same expression the cloud generates it with.
+   */
+  private async copyAuthIdentities(cloud: PoolClient): Promise<number> {
+    const { rows: shape } = await this.local.query(
+      `select column_name, is_generated from information_schema.columns
+        where table_schema = 'auth' and table_name = 'identities'`);
+    const columns = new Map((shape as Array<{ column_name: string; is_generated: string }>)
+      .map((column) => [column.column_name, column.is_generated]));
+    const copied = ['id', 'user_id', 'provider_id', 'provider', 'identity_data', 'last_sign_in_at', 'created_at', 'updated_at']
+      .filter((column) => columns.has(column));
+    const writableEmail = columns.get('email') === 'NEVER';
+    const list = copied.map(q).join(', ');
+    const update = copied.filter((column) => column !== 'id').map((column) => `${q(column)} = excluded.${q(column)}`).join(', ');
+    let written = 0;
+    let cursor: string | null = null;
+    for (;;) {
+      const { rows }: { rows: Array<Record<string, any>> } = await cloud.query(
+        `select id, user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at
+           from auth.identities ${cursor ? 'where id > $1' : ''} order by id limit $${cursor ? 2 : 1}`,
+        cursor ? [cursor, COPY_BATCH] : [COPY_BATCH]);
+      if (!rows.length) break;
+      await this.local.query(
+        `insert into auth.identities (${list})
+         select ${list} from jsonb_populate_recordset(null::auth.identities, $1::jsonb)
+         on conflict (id) do update set ${update}`,
+        [JSON.stringify(rows)]);
+      if (writableEmail) {
+        await this.local.query(
+          `update auth.identities set email = lower(identity_data ->> 'email') where id = any($1::uuid[]) and email is null`,
+          [rows.map((row) => row.id)]);
+      }
+      written += rows.length;
+      cursor = String(rows[rows.length - 1].id);
+      if (rows.length < COPY_BATCH) break;
+    }
+    return written;
+  }
+
   /** The full first copy. One cloud transaction, so the rows and the mark they were taken at agree. */
   private async snapshot(): Promise<string> {
     const cloud = await this.cloudPool().connect();
@@ -420,8 +464,10 @@ export class Replica {
       let copied = 0;
       let done = 0;
       const deferred: Array<{ table: string; row: Record<string, unknown> }> = [];
-      // Staff rows point at the auth table, so it goes in first (the same snapshot, same transaction).
+      // Staff rows point at the auth table, so it goes in first (the same snapshot, same transaction); the
+      // identities follow it because each one references a user.
       copied += await this.copyAuthUsers(cloud);
+      copied += await this.copyAuthIdentities(cloud);
       for (const table of tables) {
         const count = await this.copyTable(cloud, table, deferred);
         // Straight after each table: the next table's rows may reference it, and its own counter must
@@ -478,16 +524,32 @@ export class Replica {
     }
   }
 
-  /** The columns a unique constraint covers, so a clashing row can be found and replaced. */
+  /**
+   * The columns a unique constraint or a unique index covers, so a clashing row can be found and replaced.
+   *
+   * A 23505 names the index that refused the row, and not every unique index has a pg_constraint row behind it:
+   * notifications_dedupe_idx and twelve more in the cloud are plain `create unique index` statements. Reading
+   * only pg_constraint found no columns for those, so the row failed on every pass and the catch-up kept the
+   * whole window unacknowledged for good - the copy stopped moving and said nothing beyond one duplicate key.
+   * The index is what the database named, so the index is what is read.
+   */
   private async uniqueColumns(runner: Pool | PoolClient, constraint: string): Promise<string[]> {
     const cached = this.meta.get(`unique:${constraint}`);
     if (cached) return cached.columns;
     const { rows } = await runner.query(`
-      select array(select a.attname::text from pg_constraint c
-                     join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
-                    where c.oid = con.oid order by array_position(c.conkey, a.attnum))::text[] as columns
-        from pg_constraint con where con.conname = $1 limit 1`, [constraint]);
-    const columns = (rows[0]?.columns as string[]) || [];
+      select array(select a.attname::text
+                     from unnest(ix.indkey) with ordinality as k(attnum, ord)
+                     join pg_attribute a on a.attrelid = ix.indrelid and a.attnum = k.attnum
+                    where a.attnum > 0
+                    order by k.ord)::text[] as columns
+        from pg_index ix
+        join pg_class i on i.oid = ix.indexrelid
+        join pg_namespace n on n.oid = i.relnamespace
+       where i.relname = $1 and ix.indisunique and n.nspname = 'public'
+       limit 1`, [constraint]);
+    // An index on an expression (lower(email) and the like) has no column to compare: replacing a row by a
+    // guessed column would delete the wrong one, so such a row keeps failing loudly instead.
+    const columns = ((rows[0]?.columns as (string | null)[]) || []).filter((column): column is string => Boolean(column));
     this.meta.set(`unique:${constraint}`, { pk: columns, columns });
     return columns;
   }
@@ -526,7 +588,15 @@ export class Replica {
       const values = clashing.map((column) => data[column]);
       const notSame = pk.map((column, index) => `${q(column)} is distinct from $${clashing.length + index + 1}`).join(' or ');
       await runner.query(`delete from public.${q(table)} where ${where} and (${notSame})`, [...values, ...pk.map((column) => data[column])]);
-      await runner.query(sql, [JSON.stringify(data)]);
+      try {
+        await runner.query(sql, [JSON.stringify(data)]);
+      } catch (retry) {
+        // The row that clashed is gone and the cloud's row still points at a parent this machine has not copied
+        // yet: it belongs with the other rows waiting for their parent, not in a failed copy.
+        const second = retry as { code?: string; constraint?: string };
+        if (second.code === '23503') throw new MissingParentRow(table, data, second.constraint);
+        throw retry;
+      }
     }
   }
 
@@ -806,16 +876,31 @@ export class Replica {
   }
 
   /** Resumes the loop for a copy that is already complete, at process start. */
+  /**
+   * What the program does on its own at startup, with nobody in front of the screen.
+   *
+   * A branch machine has no operator: the shop opens, the till sells, and the copy of the cloud database has to be
+   * there before the first screen asks for it. Waiting for someone to sign in to the management screen and press
+   * "نسخ كامل" meant a fresh machine ran on an empty database until a person happened to do it - and the person who
+   * installed it has no reason to come back. So the first copy starts here, from the settings alone.
+   *
+   * Two states are a person's decision and are left alone: `stopped` (someone pressed stop) and `needs_resnapshot`
+   * (the cloud pruned past this machine's position, so a new copy has to be chosen). Everything else - never
+   * started, half copied, or failed - is picked up and carried on.
+   */
   async resumeIfReady(): Promise<void> {
     await this.ensureState();
     await this.restoreTriggers();
     const status = await this.status();
-    if (status.phase !== 'catchup' || !status.watermark) return;
+    if (status.phase === 'stopped' || status.phase === 'needs_resnapshot') return;
     if (!this.deps.cloudUrl() || !this.deps.backupKeySet()) {
       await this.patch({ phase: 'error', last_error: 'CLOUD_DATABASE_URL_MISSING_OR_KEY_MISSING' });
       return;
     }
-    this.running = true;
-    this.startLoop();
+    this.log(status.watermark
+      ? '[replica] resuming the copy of the cloud database on startup'
+      : '[replica] no copy on this machine yet: starting the first full copy on startup');
+    // start() takes the schema, the full copy and the backup that follows it, or resumes a copy that already began.
+    await this.start();
   }
 }
