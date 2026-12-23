@@ -23,6 +23,10 @@ extraResources:
     to: pgsql
     filter:
       - "**/*"
+  # The installer calls this by a path it can rely on. Under resources/ rather than inside the app folder: the
+  # custom install step runs before anything has reason to know how electron-builder laid the app out.
+  - from: assets/provision-service-account.ps1
+    to: provision-service-account.ps1
 # No archive: the program runs its service as a separate plain Node process, and that process cannot read
 # a script or its dependencies from inside app.asar. Unpacking only some folders left the service unable
 # to find express and pg, so the whole program stays as real files on disk.

@@ -30,9 +30,19 @@
   FileWrite $0 'tasklist /FI "IMAGENAME eq ${AUTOSTART_EXE}" 2>nul | find /I "${AUTOSTART_EXE}" >nul$\r$\n'
   FileWrite $0 'if errorlevel 1 start "" "$INSTDIR\${AUTOSTART_EXE}" --background$\r$\n'
   FileClose $0
-  ; The account and both tasks, as a standard user so the embedded PostgreSQL is allowed to start. The script lives
-  ; in the program's own folder (assets/ ships with it) and takes the names from here.
-  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\resources\app\assets\provision-service-account.ps1" -InstallDir "$INSTDIR" -Exe "${AUTOSTART_EXE}" -Task "${AUTOSTART_TASK}"'
+  ; The account and both tasks, as a standard user so the embedded PostgreSQL is allowed to start. The script ships in
+  ; resources/ (electron-builder extraResources) and the app folder is the fallback for a layout change; a path that is
+  ; not found used to be a silent no-op, which is how the tasks ended up never registered.
+  StrCpy $2 "$INSTDIR\resources\provision-service-account.ps1"
+  IfFileExists "$2" provision_run
+  StrCpy $2 "$INSTDIR\resources\app\assets\provision-service-account.ps1"
+  IfFileExists "$2" provision_run provision_missing
+  provision_run:
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$2" -InstallDir "$INSTDIR" -Exe "${AUTOSTART_EXE}" -Task "${AUTOSTART_TASK}"'
+  Goto provision_done
+  provision_missing:
+  DetailPrint "provision-service-account.ps1 is missing: the server cannot be registered to start at boot."
+  provision_done:
   ; Start it now, so the machine is serving before anyone reboots.
   nsExec::ExecToLog 'schtasks /Run /TN "${AUTOSTART_TASK}"'
 !macroend
