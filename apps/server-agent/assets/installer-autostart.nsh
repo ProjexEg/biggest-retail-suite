@@ -60,9 +60,15 @@
   FileOpen $0 "$INSTDIR\register-tasks.cmd" w
   FileWrite $0 '@echo off$\r$\n'
   FileWrite $0 'echo [%DATE% %TIME%] registering the boot task > "$INSTDIR\tasks.log"$\r$\n'
-  FileWrite $0 'schtasks /Create /TN "${AUTOSTART_TASK}" /SC ONSTART /RU SYSTEM /RL HIGHEST /TR "$INSTDIR\server-boot.cmd" /F >> "$INSTDIR\tasks.log" 2>&1$\r$\n'
+  ; The task action is cmd.exe, which always exists, with the script as its argument. Task Scheduler reported
+  ; "file not found" (0x80070002) for a task whose action was the script itself, and a task action that cannot be
+  ; executed says nothing anywhere.
+  FileWrite $0 'echo --- what the task will run: >> "$INSTDIR\tasks.log"$\r$\n'
+  FileWrite $0 'dir /b "$INSTDIR\*.cmd" >> "$INSTDIR\tasks.log" 2>&1$\r$\n'
+  FileWrite $0 'if exist "$INSTDIR\server-boot.cmd" (echo server-boot.cmd present >> "$INSTDIR\tasks.log") else (echo server-boot.cmd MISSING >> "$INSTDIR\tasks.log")$\r$\n'
+  FileWrite $0 'schtasks /Create /TN "${AUTOSTART_TASK}" /SC ONSTART /RU SYSTEM /RL HIGHEST /TR "cmd.exe /c \"$INSTDIR\server-boot.cmd\"" /F >> "$INSTDIR\tasks.log" 2>&1$\r$\n'
   FileWrite $0 'echo exit=%ERRORLEVEL% >> "$INSTDIR\tasks.log"$\r$\n'
-  FileWrite $0 'schtasks /Create /TN "${AUTOSTART_TASK} Watchdog" /SC MINUTE /MO 2 /RU SYSTEM /RL HIGHEST /TR "$INSTDIR\server-watchdog.cmd" /F >> "$INSTDIR\tasks.log" 2>&1$\r$\n'
+  FileWrite $0 'schtasks /Create /TN "${AUTOSTART_TASK} Watchdog" /SC MINUTE /MO 2 /RU SYSTEM /RL HIGHEST /TR "cmd.exe /c \"$INSTDIR\server-watchdog.cmd\"" /F >> "$INSTDIR\tasks.log" 2>&1$\r$\n'
   FileWrite $0 'echo exit=%ERRORLEVEL% >> "$INSTDIR\tasks.log"$\r$\n'
   ; A machine that ran an earlier build still carries the local account that build created; nothing uses it now.
   FileWrite $0 'net user BIGGEST-SRV /delete >> "$INSTDIR\tasks.log" 2>&1$\r$\n'
