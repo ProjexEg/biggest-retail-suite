@@ -140,6 +140,11 @@
   ; it, and both are written beside the program so the acceptance run can print them.
   FileOpen $0 "$INSTDIR\provision.cmd" w
   FileWrite $0 '@echo off$\r$\n'
+  ; The installer inherits its environment from whatever started it. When that is PowerShell 7, PSModulePath points at
+  ; the 7 modules and Windows PowerShell 5.1 cannot load its own: "ConvertTo-SecureString ... the module could not be
+  ; loaded", and every account cmdlet after it fails the same way. The 5.1 default path is set here so the script runs
+  ; the same way whether a person double-clicked the installer or CI ran it silently.
+  FileWrite $0 'set "PSModulePath=%ProgramFiles%\WindowsPowerShell\Modules;%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"$\r$\n'
   FileWrite $0 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\provision-service-account.ps1" -InstallDir "$INSTDIR" -Exe "${AUTOSTART_EXE}" -Task "${AUTOSTART_TASK}" > "$INSTDIR\provision.log" 2>&1$\r$\n'
   FileWrite $0 'exit /b %ERRORLEVEL%$\r$\n'
   FileClose $0
