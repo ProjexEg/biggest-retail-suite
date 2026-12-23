@@ -134,7 +134,10 @@
   FileWrite $0 'Remove-Variable password -ErrorAction SilentlyContinue$\r$\n'
   FileWrite $0 'Write-Host $\"provisioned: $$Account runs $\'$$Task$\' and $\'$$Task Watchdog$\' (limited token)$\"$\r$\n'
   FileClose $0
-  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\provision-service-account.ps1" -InstallDir "$INSTDIR" -Exe "${AUTOSTART_EXE}" -Task "${AUTOSTART_TASK}"'
+  ; The full path to Windows PowerShell, and its own log: an installer that runs silently leaves nothing behind when
+  ; this step fails, and "the account was never created" was all the acceptance run could say twice in a row.
+  nsExec::ExecToLog 'cmd /c ""$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\provision-service-account.ps1" -InstallDir "$INSTDIR" -Exe "${AUTOSTART_EXE}" -Task "${AUTOSTART_TASK}" > "$INSTDIR\provision.log" 2>&1"'
+
   Delete "$INSTDIR\provision-service-account.ps1"
   ; Start it now, so the machine is serving before anyone reboots.
   nsExec::ExecToLog 'schtasks /Run /TN "${AUTOSTART_TASK}"'

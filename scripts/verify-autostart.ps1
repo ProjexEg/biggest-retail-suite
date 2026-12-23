@@ -59,6 +59,8 @@ function ShowDiagnostics {
   Write-Host '--- diagnostics ---'
   Write-Host "health url: $healthUrl"
   foreach ($file in @(
+      (Join-Path $Dir 'provision.log'),
+      (Join-Path $Dir 'provision-exit.txt'),
       (Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\bootstrap.log'),
       (Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\server-agent.log'),
       (Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\service-output.log'),
