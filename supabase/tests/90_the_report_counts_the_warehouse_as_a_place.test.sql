@@ -1,6 +1,12 @@
 -- 90: the product-sales report files every sold piece under the place it left, and the warehouse/online shelf is one
 -- place of its own.
 --
+-- The day this file compares against is Cairo's, and it is written out in full: `date at time zone 'Africa/Cairo'`
+-- is the timestamp operator, so it returns a timestamp that Postgres then reads in the session's own zone. On a
+-- runner set to UTC that put the start of the Cairo day at 02:00 instead of 22:00 the evening before, and the
+-- report (which casts to timestamp first) counted a sale the assertion did not. `::timestamp at time zone` is the
+-- operator that means "this wall clock in this zone".
+--
 -- 0281 stops printing the online channel as if it were a branch. A piece sold online left a warehouse shelf, so it is
 -- counted there; a piece sold at a counter is counted on that branch. The units still come from the sale lines, so
 -- this file also proves the places add up to the row total and that the total is the direct sum of the source rows.
@@ -64,10 +70,10 @@ select t.ok(
   (select (r->>'qty')::int from rep, jsonb_array_elements(body->'rows') r where r->>'code' = 'RPT90')
   = (select coalesce(sum(sl.quantity),0) from public.sale_lines sl join public.sales s on s.id = sl.sale_id
       where s.status = 'posted' and sl.variant_id = 'ccdd0000-0000-4000-8000-000000000901'
-        and s.occurred_at >= (now() at time zone 'Africa/Cairo')::date at time zone 'Africa/Cairo')
+        and s.occurred_at >= (now() at time zone 'Africa/Cairo')::date::timestamp at time zone 'Africa/Cairo')
    + (select coalesce(sum(ol.quantity),0) from public.online_order_lines ol join public.online_orders o on o.id = ol.order_id
       where o.status = 'fulfilled' and ol.variant_id = 'ccdd0000-0000-4000-8000-000000000901'
-        and o.created_at >= (now() at time zone 'Africa/Cairo')::date at time zone 'Africa/Cairo'),
+        and o.created_at >= (now() at time zone 'Africa/Cairo')::date::timestamp at time zone 'Africa/Cairo'),
   'the row total is the direct sum of the sales and the fulfilled orders');
 
 select t.ok(
