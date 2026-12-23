@@ -317,7 +317,10 @@ async function main() {
       // The program carries eight screens; overview, models, labels, intake, orders and prints are not screens here
       // any more (the catalogue and the label printer live under the office, the print log under the invoices), so
       // this list is the menu that actually exists, not the one the older build had.
-      const wanted = ['stock', 'transfers', 'purchasing', 'attendance', 'requests'];
+      // The branches and staff screen hangs on no permission key of its own (VIEW_PERMISSIONS.branches is null), so it
+      // is offered to every account that signs in, the warehouse keeper included; whether he should see the staff list
+      // is the company matrix's call, not this test's.
+      const wanted = ['stock', 'transfers', 'purchasing', 'attendance', 'branches', 'requests'];
       if (shown.join(',') !== wanted.join(',')) fail(`expected nav ${wanted.join(', ')}; got ${shown.join(', ')}`);
       if (warehouseMode) {
         const kind = await cdp.evaluate(`window.OFFICE.context()?.location?.kind`);
