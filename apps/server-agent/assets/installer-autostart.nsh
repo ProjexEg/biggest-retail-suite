@@ -45,9 +45,14 @@
   FileWrite $0 '@echo off$\r$\n'
   FileWrite $0 'set "ELECTRON_RUN_AS_NODE=1"$\r$\n'
   FileWrite $0 'set "NODE_ENV=production"$\r$\n'
-  FileWrite $0 'cd /d "%~dp0"$\r$\n'
-  FileWrite $0 'echo [%DATE% %TIME%] starting the server >> "%~dp0boot.log"$\r$\n'
-  FileWrite $0 '"%~dp0${AUTOSTART_EXE}" "%~dp0dist\index.js" >> "%~dp0boot.log" 2>&1$\r$\n'
+  ; The program's own files live under resources\app in an installed build, not beside the exe: the first version
+  ; of this script asked for dist\index.js next to the exe and Node answered "Cannot find module", which is exactly
+  ; what boot.log is for.
+  FileWrite $0 'set "APP=%~dp0resources\app"$\r$\n'
+  FileWrite $0 'if not exist "%APP%\dist\index.js" set "APP=%~dp0"$\r$\n'
+  FileWrite $0 'cd /d "%APP%"$\r$\n'
+  FileWrite $0 'echo [%DATE% %TIME%] starting the server from %APP% >> "%~dp0boot.log"$\r$\n'
+  FileWrite $0 '"%~dp0${AUTOSTART_EXE}" "%APP%\dist\index.js" >> "%~dp0boot.log" 2>&1$\r$\n'
   FileWrite $0 'echo [%DATE% %TIME%] the server exited with %ERRORLEVEL% >> "%~dp0boot.log"$\r$\n'
   FileClose $0
 
