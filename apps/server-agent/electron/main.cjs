@@ -135,6 +135,28 @@ function readConfig() {
     return null;
   }
 }
+/**
+ * The two secrets the server refuses to start without, created if they are not there yet.
+ *
+ * The program writes the settings file before the server process exists (the database URL has to be in it), and the
+ * server treats a settings file that exists but has no backup key as a damaged one: it stops, because generating a
+ * fresh key would make every backup on that machine unreadable. Together that was a first run that wrote a file the
+ * server then refused to read - the server exited with 1 within half a second and the screen had nothing behind it.
+ * A key that is absent or shorter than the server's own minimum cannot have written a backup, so filling it in
+ * cannot orphan one.
+ */
+function ensureServerSecrets(stored) {
+  const filled = [];
+  for (const key of ['backupEncryptionKey', 'apiToken']) {
+    if (!stored[key] || String(stored[key]).length < 32) {
+      stored[key] = crypto.randomBytes(32).toString('hex');
+      filled.push(key);
+    }
+  }
+  if (filled.length) bootstrapLog(`created the settings the server needs to start: ${filled.join(', ')}`);
+  return stored;
+}
+
 function writeConfig(next) {
   try { fs.mkdirSync(CONFIG_DIR, { recursive: true }); fs.writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2), { mode: 0o600 }); } catch (error) { bootstrapLog(`config write failed: ${error.message}`); }
 }
@@ -181,7 +203,7 @@ function ensureEmbeddedDatabase() {
     stored.embeddedDatabase = true;
     stored.localDatabaseUrl = embeddedDbUrl(stored, port);
     if (!stored.pgDumpPath) stored.pgDumpPath = exe('pg_dump');
-    writeConfig(stored);
+    writeConfig(ensureServerSecrets(stored));
     startEmbeddedDatabase(bin, exe, pgData, port);
   } catch (error) { logLine(`embedded database setup failed: ${error.message}`); }
 }
