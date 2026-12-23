@@ -50,7 +50,10 @@
   ; what boot.log is for.
   FileWrite $0 'set "APP=%~dp0resources\app"$\r$\n'
   FileWrite $0 'if not exist "%APP%\dist\index.js" set "APP=%~dp0"$\r$\n'
-  FileWrite $0 'cd /d "%APP%"$\r$\n'
+  ; Never make the install folder the working directory: Windows will not remove a folder that is any process's
+  ; current directory, and the uninstall left two empty folders behind for exactly that reason. Every path below is
+  ; absolute, so nothing needs a working directory at all.
+  FileWrite $0 'cd /d "%TEMP%"$\r$\n'
   FileWrite $0 'echo [%DATE% %TIME%] starting the server from %APP% >> "%~dp0boot.log"$\r$\n'
   FileWrite $0 '"%~dp0${AUTOSTART_EXE}" "%APP%\dist\index.js" >> "%~dp0boot.log" 2>&1$\r$\n'
   FileWrite $0 'echo [%DATE% %TIME%] the server exited with %ERRORLEVEL% >> "%~dp0boot.log"$\r$\n'
