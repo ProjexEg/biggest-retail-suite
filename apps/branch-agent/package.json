@@ -1,6 +1,6 @@
 {
   "name": "@suite/branch-agent",
-  "version": "2.9.32",
+  "version": "2.9.33",
   "private": true,
   "type": "module",
   "main": "main.cjs",
