@@ -182,7 +182,7 @@ function ensureEmbeddedDatabase() {
     stored.localDatabaseUrl = embeddedDbUrl(stored, port);
     if (!stored.pgDumpPath) stored.pgDumpPath = exe('pg_dump');
     writeConfig(stored);
-    startPgProcess(exe('postgres'), pgData, port);
+    startEmbeddedDatabase(bin, exe, pgData, port);
   } catch (error) { logLine(`embedded database setup failed: ${error.message}`); }
 }
 
@@ -204,6 +204,101 @@ function isElevatedWindows() {
 }
 
 const ELEVATED_DB_MESSAGE = 'قاعدة البيانات اللي جوه البرنامج مش بتشتغل لما البرنامج يتفتح «كمسؤول» (Run as administrator) — ده منع من PostgreSQL نفسه. اقفل البرنامج وافتحه بشكل عادي، ومش هتحتاج تعمل حاجة تانية.';
+
+/**
+ * The database, as a Windows service of its own.
+ *
+ * PostgreSQL refuses to run under an administrative token, and the program itself runs as SYSTEM so it is there
+ * before anyone signs in. A separate service under NETWORK SERVICE is a standard account by construction: no local
+ * account to create, no password to carry, no "log on as a batch job" right to grant. The program only asks the
+ * service to run and then talks to it on loopback.
+ *
+ * Nothing here uses PowerShell: an installer-built program is 32-bit on Windows, and the cmdlets that create
+ * accounts live in a module the 32-bit shell does not have. `pg_ctl`, `sc` and `icacls` are plain programs and are
+ * the same in either bitness.
+ */
+const PG_SERVICE_NAME = 'biggest-pg';
+/** NETWORK SERVICE by SID: the name is localised, the SID is not. */
+const NETWORK_SERVICE_SID = '*S-1-5-20';
+
+function runProgram(file, args, timeout = 60000) {
+  return require('node:child_process').spawnSync(file, args, { encoding: 'utf8', windowsHide: true, timeout });
+}
+function sleepMs(ms) { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch { /* best effort */ } }
+
+/** The data folder belongs to the account the service runs as; the files initdb wrote belong to whoever ran it. */
+function grantDataFolder(pgData) {
+  const r = runProgram('icacls', [pgData, '/grant', `${NETWORK_SERVICE_SID}:(OI)(CI)F`, '/T', '/C', '/Q'], 300000);
+  if (r.status !== 0) logLine(`icacls on the data folder failed: ${(r.stderr || r.stdout || '').slice(0, 300)}`);
+  else logLine('the data folder is writable by the account the database service runs as');
+}
+
+/** absent, or the state Windows reports: RUNNING, STOPPED, START_PENDING, ... */
+function serviceState(name) {
+  const r = runProgram('sc', ['query', name], 30000);
+  if (r.status !== 0) return 'absent';
+  const m = /STATE\s*:\s*\d+\s+([A-Z_]+)/i.exec(String(r.stdout || ''));
+  return m ? m[1].toUpperCase() : 'unknown';
+}
+
+function registerPgService(pgCtl, pgData, port) {
+  const options = `-p ${port} -c listen_addresses=127.0.0.1`;
+  const reg = runProgram(pgCtl, ['register', '-N', PG_SERVICE_NAME, '-D', pgData, '-S', 'auto',
+    '-U', 'NT AUTHORITY\\NetworkService', '-o', options], 120000);
+  if (reg.status === 0) {
+    logLine(`registered the database service ${PG_SERVICE_NAME} (runs as NETWORK SERVICE)`);
+    return true;
+  }
+  // pg_ctl asks for a password in some builds even for a built-in account. The SCM entry it would have written is
+  // one `sc create` away, and that one never asks: a built-in service account has no password to give.
+  logLine(`pg_ctl register did not take: ${(reg.stderr || reg.stdout || '').slice(0, 200)}; registering with sc`);
+  const binPath = `"${pgCtl}" runservice -N "${PG_SERVICE_NAME}" -D "${pgData}" -w -o "${options}"`;
+  const created = runProgram('sc', ['create', PG_SERVICE_NAME, 'binPath=', binPath,
+    'obj=', 'NT AUTHORITY\\NetworkService', 'start=', 'auto', 'DisplayName=', 'BIGGEST Local Database'], 60000);
+  if (created.status !== 0) {
+    logLine(`sc create failed: ${(created.stderr || created.stdout || '').slice(0, 300)}`);
+    return false;
+  }
+  logLine(`registered the database service ${PG_SERVICE_NAME} with sc (runs as NETWORK SERVICE)`);
+  return true;
+}
+
+function startEmbeddedDatabase(bin, exe, pgData, port) {
+  if (process.platform !== 'win32') { startPgProcess(exe('postgres'), pgData, port); return; }
+  try {
+    const pgCtl = exe('pg_ctl');
+    grantDataFolder(pgData);
+    let state = serviceState(PG_SERVICE_NAME);
+    if (state === 'absent' && !registerPgService(pgCtl, pgData, port)) {
+      embeddedFailure = 'خدمة قاعدة البيانات مش متسجلة على الجهاز ده. أعد تثبيت البرنامج.';
+      return;
+    }
+    if (state !== 'RUNNING') {
+      const started = runProgram('sc', ['start', PG_SERVICE_NAME], 120000);
+      // 1056 is "an instance is already running", which is the state we wanted anyway.
+      if (started.status !== 0 && !/1056/.test(String(started.stdout || '') + String(started.stderr || ''))) {
+        logLine(`starting the database service failed: ${(started.stderr || started.stdout || '').slice(0, 300)}`);
+      }
+    }
+    // A service that is "running" is not a database that answers: poll pg_isready rather than believe the SCM.
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const ready = runProgram(exe('pg_isready'), ['-h', '127.0.0.1', '-p', String(port), '-U', 'postgres'], 15000);
+      if (ready.status === 0) {
+        embeddedFailure = null;
+        // The health endpoint reports the reason from the settings file, and an old build could have written one
+        // there. A database that answers must not keep reporting yesterday's failure.
+        try { const current = readConfig(); if (current && current.embeddedError) { delete current.embeddedError; writeConfig(current); } } catch { /* the answer is the evidence */ }
+        logLine(`database service ${PG_SERVICE_NAME} answers on 127.0.0.1:${port}`);
+        return;
+      }
+      sleepMs(1500);
+    }
+    embeddedFailure = 'خدمة قاعدة البيانات متسجلة بس مش بتستجيب. شوف Services → biggest-pg.';
+    logLine(`database service ${PG_SERVICE_NAME} did not answer on 127.0.0.1:${port}`);
+  } catch (error) {
+    logLine(`embedded database service failed: ${error.message}`);
+  }
+}
 
 function startPgProcess(exePath, pgData, port) {
   const logFile = path.join(CONFIG_DIR, 'postgres.log');

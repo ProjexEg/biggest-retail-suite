@@ -85,21 +85,24 @@ Write-Host "installing $Installer"
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
 # Print what the provisioning step left behind straight away: when the install registers nothing, this is the only
 # place the reason exists, and waiting until the end buries it under a dozen unrelated failures.
-foreach ($left in @('provision-exit.txt', 'provision.log')) {
-  $path = Join-Path $Dir $left
-  if (Test-Path $path) { Write-Host "== $left"; Get-Content $path | ForEach-Object { Write-Host "   $_" } }
-  else { Write-Host "== $left (missing right after install)" }
+# The database is a service of its own, registered by the program on first start. Say what Windows knows about it
+# straight away: when it is missing, everything after this is a symptom and this line is the cause.
+function ServiceState($name) {
+  $out = sc.exe query $name 2>$null | Out-String
+  if ($LASTEXITCODE -ne 0) { return 'absent' }
+  if ($out -match 'STATE\s*:\s*\d+\s+([A-Z_]+)') { return $Matches[1] }
+  return 'unknown'
 }
+Write-Host "== database service biggest-pg: $(ServiceState 'biggest-pg')"
 Start-Sleep -Seconds 15
 Check 'boot task registered' (TaskExists $Task)
 Check 'watchdog task registered' (TaskExists "$Task Watchdog")
 $bootTask = schtasks /Query /TN $Task /V /FO LIST 2>$null | Out-String
-# Not SYSTEM: PostgreSQL refuses to start under an administrative token, and a SYSTEM task is the highest there is.
-Check 'boot task runs as the service account' ($bootTask -match 'BIGGEST-SRV') (($bootTask -split "`n" | Where-Object { $_ -match 'Run As User|User Name' }) -join ' ')
-Check 'the service account exists and is not an administrator' (
-  (Get-LocalUser -Name 'BIGGEST-SRV' -ErrorAction SilentlyContinue) -and
-  -not (@(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'BIGGEST-SRV' }).Count)
-) 'BIGGEST-SRV'
+Check 'boot task runs as SYSTEM' ($bootTask -match 'SYSTEM') (($bootTask -split "`n" | Where-Object { $_ -match 'Run As User|User Name' }) -join ' ')
+# The database is not one of these tasks: PostgreSQL refuses an administrative token, and these run as SYSTEM.
+# It is its own service under NETWORK SERVICE, which is a standard account by construction.
+$service = ServiceState 'biggest-pg'
+Check 'the database service is registered' ($service -ne 'absent') $service
 
 # 2. the task starts it, with no window
 schtasks /Run /TN $Task | Out-Null
@@ -149,7 +152,7 @@ if ($uninstaller) {
 
 } else { Check 'uninstaller present' $false $Dir }
 Check 'boot task removed' (-not (TaskExists $Task))
-Check 'service account removed' (-not (Get-LocalUser -Name 'BIGGEST-SRV' -ErrorAction SilentlyContinue)) 'BIGGEST-SRV'
+Check 'database service removed' ((ServiceState 'biggest-pg') -eq 'absent') (ServiceState 'biggest-pg')
 Check 'watchdog task removed' (-not (TaskExists "$Task Watchdog"))
 Check 'process stopped' (@(ServerProcess).Count -eq 0)
 Check 'program folder removed' (-not (Test-Path $Dir)) $Dir
