@@ -35,7 +35,10 @@ const ERRORS: Record<string, string> = {
   NOTHING_TO_CHANGE: 'لم يتم إدخال بريد أو كلمة مرور جديدة.',
   CANNOT_DELETE_SELF: 'لا يمكنك حذف حسابك أنت. اطلب من مدير آخر حذفه.',
   LOGIN_DELETE_FAILED: 'تعذر حذف بيانات الدخول، فالحساب ما زال يقدر يسجّل. أعد المحاولة.',
-  PROFILE_DELETE_FAILED: 'اتشال الدخول، لكن سجل الموظف مااتحذفش. أوقف الحساب من شاشة الموظفين.',
+  PROFILE_DELETE_FAILED: 'الحساب مااتحذفش لأن ليه شغل مسجل في النظام. استخدم «إيقاف» بدل الحذف.',
+  CANNOT_STOP_SELF: 'لا يمكنك إيقاف حسابك أنت. اطلب من مدير آخر إيقافه.',
+  ACCOUNT_STATE_UNCONFIRMED: 'الحالة مااتغيرتش زي ما اتطلبت. راجع الصف قبل إعادة المحاولة.',
+  ACCOUNT_STATE_FAILED: 'تعذر تغيير حالة الحساب.',
 };
 const explain = (code: string | undefined, fallback: string) => (code && ERRORS[code]) || fallback;
 const when = (v: string | null) => fmtDateTime(v);
@@ -126,6 +129,32 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
     } finally { setBusy(false); }
   }
 
+  /**
+   * Stop an account, or let it back in.
+   *
+   * Deleting is refused while the account owns anything — a device it registered, a sale, a shift — and until now the
+   * only advice was to stop it somewhere that did not exist. This is that place: the account keeps its history, loses
+   * every open session, and cannot sign in until it is turned back on. The row is read back before the screen says so.
+   */
+  async function toggleActive(row: any) {
+    if (!row) return;
+    const next = !(row.active === true);
+    if (!next && !window.confirm(`إيقاف حساب «${row.fullName}»؟\n\nهيخرج من كل الأجهزة ومش هيقدر يسجّل دخول لحد ما ترجّعه. شغله وفواتيره بتفضل زي ما هي.`)) return;
+    setBusy(true); setErr('');
+    try {
+      const response = await workerFetch(db, `${API}/v1/admin/staff/${row.id}`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ active: next }), signal: AbortSignal.timeout(20_000),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) { setErr(explain(String(body.error || ''), body.message || 'تعذر تغيير حالة الحساب.')); return; }
+      notify(next ? 'تم تنشيط الحساب.' : `تم إيقاف الحساب${body.sessionsRevoked ? ` وإنهاء ${body.sessionsRevoked} جلسة مفتوحة` : ''}.`);
+      if (selected?.id === row.id) setSelected({ ...selected, active: next });
+      await load();
+    } catch {
+      setErr('تعذر الوصول إلى خدمة الحسابات. تحقق من الاتصال ثم أعد المحاولة.');
+    } finally { setBusy(false); }
+  }
+
   // Removing an account is the only way back from a mistake, so it says what it removes before it removes it, and it
   // never offers itself for your own account.
   async function removeAccount() {
@@ -166,7 +195,10 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
           <td>{roleName(r.customRoleId)}</td>
           <td>{r.active ? 'نشط' : 'موقوف'}</td>
           <td>{when(r.lastSignInAt)}</td>
-          <td><button className="secondary-action" onClick={() => { setSelected(r); setErr(''); }}>إدارة الدخول</button></td>
+          <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button className="secondary-action" onClick={() => { setSelected(r); setErr(''); }}>إدارة الدخول</button>
+            {r.id !== profile.id && <button className={r.active ? 'danger-action' : 'secondary-action'} disabled={busy} onClick={() => void toggleActive(r)}>{r.active ? 'إيقاف' : 'تنشيط'}</button>}
+          </td>
         </tr>) : <tr><td colSpan={8}>لا توجد حسابات.</td></tr>}</tbody>
       </table></div>
       {filtered.length > 0 && <TablePager pager={pager} label="حساب"/>}
@@ -196,7 +228,10 @@ export default function StaffAccountsPanel({ db, profile, notify }: Props) {
           {isSelf && <small className="form-hint" style={{ marginInlineStart: 8 }}>لا يمكنك تعديل دورك المخصص بنفسك.</small>}</div>
         <div className="danger-zone">
           <div><b>حذف الحساب</b><small>يشيل الدخول والصلاحيات نهائيًا. الحركات والفواتير اللي عملها بتفضل زي ما هي.</small></div>
-          <button type="button" className="danger-action" disabled={busy || isSelf} onClick={() => void removeAccount()}>حذف الحساب</button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {!isSelf && <button type="button" className="secondary-action" disabled={busy} onClick={() => void toggleActive(selected)}>{selected.active ? 'إيقاف الحساب' : 'تنشيط الحساب'}</button>}
+            <button type="button" className="danger-action" disabled={busy || isSelf} onClick={() => void removeAccount()}>حذف الحساب</button>
+          </div>
         </div>
       </form>
     </section>}

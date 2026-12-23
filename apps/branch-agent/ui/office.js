@@ -17,6 +17,9 @@ window.OFFICE = (function () {
     returns: { eyebrow: 'RETURNS', title: 'المرتجعات والاستبدال', hint: 'سجّل مرتجع من فاتورة، وشوف كل مرتجعات الفرع.' },
     attendance: { eyebrow: 'ATTENDANCE', title: 'الحضور والوردية', hint: 'حضور الفريق ونقاطه، وورديات الكاشير ونقدية كل وردية — في شاشة واحدة.' },
     requests: { eyebrow: 'PERMISSIONS', title: 'الصلاحيات والموافقات', hint: 'اطلب الصلاحية اللي محتاجها بسببها، وتابع رد الإدارة.' },
+    customers: { eyebrow: 'CUSTOMERS', title: 'العملاء', hint: 'العملاء اللي اشتروا من فرعك، بعدد فواتيرهم وإجمالي مشترياتهم وآخر زيارة.' },
+    reports: { eyebrow: 'REPORTS', title: 'التقارير', hint: 'مبيعات الفرع ومرتجعاته ومخزونه في الفترة اللي تختارها.' },
+    branches: { eyebrow: 'TEAM', title: 'الفروع والموظفون', hint: 'الفروع المتاحة للتحويل، وموظفين فرعك بس.' },
     labels: { eyebrow: 'LABELS', title: 'ملصقات المنتجات', hint: 'اطبع ملصقات المنتج بالمقاسات اللي تختارها على طابعة الملصقات، بتصميم الإدارة.' },
     prints: { eyebrow: 'PRINT LOG', title: 'سجل الطباعة', hint: 'كل مستند اتطبع من الجهاز — وزر واحد يعيد طباعة أي واحد بنفس الرقم والمحتوى.' },
   };
@@ -431,7 +434,10 @@ window.OFFICE = (function () {
   // the matrix only carries the office's management keys (attendance.manage, .view_all, .leave_decide ...), so a
   // branch account was locked out of its own attendance from every screen. Managing other people's attendance
   // stays in the office, behind those keys.
-  const VIEW_PERMISSIONS = { sell: 'sales', stock: 'stock', transfers: 'stock', purchasing: 'stock', sales: 'sales', returns: 'sales', attendance: null };
+  // The customers screen hangs on the customers key (a branch holds customers.create), the reports on the sales keys
+  // (its numbers are its own trading), and the team screen on nothing: a person may see the branch he works in and the
+  // people he works with, and the office keeps the keys that change them.
+  const VIEW_PERMISSIONS = { sell: 'sales', stock: 'stock', transfers: 'stock', purchasing: 'stock', sales: 'sales', returns: 'sales', attendance: null, customers: 'customers', reports: 'sales', branches: null };
   /** A warehouse account is not a cashier with things hidden: it works in the warehouse. The counter screens
    *  (sell, shifts) are not its job, and its stock screen is already its own location's stock, so it lands on
    *  stock instead of on a selling screen it cannot use. */
@@ -474,7 +480,7 @@ window.OFFICE = (function () {
     view = next;
     void applyPermissions();
     document.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === next));
-    const sections = ['sellView', 'stockView', 'transfersView', 'purchasingView', 'salesView', 'returnsView', 'attendanceView', 'requestsView'];
+    const sections = ['sellView', 'stockView', 'transfersView', 'purchasingView', 'salesView', 'returnsView', 'attendanceView', 'requestsView', 'customersView', 'reportsView', 'branchesView'];
     sections.forEach((id) => $(id).classList.toggle('hidden', id !== `${next}View`));
     $('cartAside').classList.toggle('hidden', next !== 'sell');
     // The day's numbers belong to the till. On the office screens they are a second header that says nothing about
@@ -550,7 +556,7 @@ window.OFFICE = (function () {
     if (!viewAllowed(name, await permissionKeys())) {
       // The screen furniture too: the invoice panel, the day's totals and the sync banner belong to a till this
       // account may not work, and leaving them on the glass is a till that looks open.
-      ['sellView', 'stockView', 'transfersView', 'purchasingView', 'salesView', 'returnsView', 'attendanceView', 'requestsView', 'cartAside', 'summary', 'syncIssues', 'lastSaleBar', 'lastReturnBar']
+      ['sellView', 'stockView', 'transfersView', 'purchasingView', 'salesView', 'returnsView', 'attendanceView', 'requestsView', 'customersView', 'reportsView', 'branchesView', 'cartAside', 'summary', 'syncIssues', 'lastSaleBar', 'lastReturnBar']
         .forEach((id) => $(id) && $(id).classList.add('hidden'));
       // And the greeting, which invites a sale this account cannot make. Two different states, two different
       // sentences: a machine that never saw this person online cannot work offline at all, and that is not the same
@@ -577,6 +583,9 @@ window.OFFICE = (function () {
       // One screen for the people and their drawer: the attendance events, then the shifts they opened and closed.
       else if (name === 'attendance') { await loadAttendance(); await loadShifts(); }
       else if (name === 'requests') await loadRequests();
+      else if (name === 'customers') await loadCustomers();
+      else if (name === 'reports') await loadReports();
+      else if (name === 'branches') await loadBranches();
     } catch (error) {
       renderError(name, error);
     }
@@ -584,7 +593,7 @@ window.OFFICE = (function () {
 
   const offlineSentence = (error) => (error && (error.status === 503 || error.code === 'CLOUD_OFFLINE' || error.code === 'CLOUD_UNREACHABLE') ? 'الشاشة دي تحتاج إنترنت — البيانات المحفوظة على الجهاز ظاهرة.' : `تعذر تحميل البيانات: ${(error && error.message) || ''}`);
   function renderError(name, error) {
-    const target = { stock: 'stockList', transfers: 'transfersList', sales: 'salesList', returns: 'returnsList', attendance: 'attendanceList', shifts: 'shiftsList', reports: 'reportsList', orders: 'ordersList', requests: 'requestsList' }[name];
+    const target = { stock: 'stockList', transfers: 'transfersList', sales: 'salesList', returns: 'returnsList', attendance: 'attendanceList', shifts: 'shiftsList', reports: 'reportsList', orders: 'ordersList', requests: 'requestsList', customers: 'customersList', branches: 'branchesList' }[name];
     // A screen with no table of its own still has to answer. It used to leave a silent empty list, so the same
     // unreachable cloud looked like "nothing here" on one screen and "needs internet" on the next.
     if (!target) { P.message(offlineSentence(error), 'error'); return; }
@@ -1539,22 +1548,23 @@ window.OFFICE = (function () {
     requestTimer = setTimeout(() => { searchForRequest().catch(() => {}); }, 250);
   });
 
-  // --- reports ---------------------------------------------------------------------------
-  // The website gives a branch account a reports screen; the till had none. These are computed from
-  // the same rows the till already mirrors, so a branch can read its numbers with the internet down.
+  // --- the branch's own reports -----------------------------------------------------------
+  // Sales, returns and stock, computed from the rows this device already mirrors, so the numbers are readable with the
+  // internet down. Expenses and the cash boxes are the office's: a branch reads its own trading, not the company's money.
   let reportTab = 'sales';
   const reportDay = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  function reportBounds() {
-    const from = $('reportsFrom').value ? new Date(`${$('reportsFrom').value}T00:00:00`).getTime() : null;
-    const to = $('reportsTo').value ? new Date(`${$('reportsTo').value}T23:59:59`).getTime() : null;
-    return { from, to };
-  }
-  const inReportRange = (iso) => { const t = Date.parse(iso); const { from, to } = reportBounds(); if (Number.isNaN(t)) return false; if (from && t < from) return false; if (to && t > to) return false; return true; };
+  const REPORT_TABLE = {
+    sales: { head: ['التاريخ', 'الفواتير', 'المبيعات', 'القطع', 'المرتجعات', 'الصافي'] },
+    returns: { head: ['المستند', 'التاريخ', 'الفاتورة الأصلية', 'السبب', 'القطع', 'المبلغ'] },
+    stock: { head: ['الموديل', 'SKU', 'المقاس', 'اللون', 'في المخزن', 'محجوز', 'متاح'] },
+  };
+  const reportRange = () => rangeOf('reports');
 
   function salesReportRows(sales, returns) {
+    const range = reportRange();
     const days = new Map();
     for (const sale of sales) {
-      if (!inReportRange(sale.occurred_at)) continue;
+      if (!within(sale.occurred_at, range)) continue;
       const key = reportDay(sale.occurred_at);
       const entry = days.get(key) || { day: key, invoices: 0, gross: 0, pieces: 0, refund: 0 };
       entry.invoices += 1;
@@ -1563,7 +1573,7 @@ window.OFFICE = (function () {
       days.set(key, entry);
     }
     for (const ret of returns) {
-      if (!inReportRange(ret.created_at)) continue;
+      if (!within(ret.created_at, range)) continue;
       const key = reportDay(ret.created_at);
       const entry = days.get(key) || { day: key, invoices: 0, gross: 0, pieces: 0, refund: 0 };
       entry.refund += (ret.return_lines || []).reduce((n, line) => n + Number(line.refund_minor || 0), 0);
@@ -1572,62 +1582,128 @@ window.OFFICE = (function () {
     return [...days.values()].sort((a, b) => b.day.localeCompare(a.day)).map((row) => ({ ...row, net: row.gross - row.refund }));
   }
 
-  function attendanceReportRows(events) {
-    const people = new Map();
-    for (const event of events) {
-      if (!inReportRange(event.occurred_at)) continue;
-      const name = event.profiles?.full_name || event.employee_id || '—';
-      const entry = people.get(name) || { name, days: new Set(), clockIn: 0, clockOut: 0, points: 0 };
-      entry.days.add(reportDay(event.occurred_at));
-      if (event.event_type === 'clock_in') entry.clockIn += 1;
-      if (event.event_type === 'clock_out') entry.clockOut += 1;
-      entry.points += Number(event.points || 0);
-      people.set(name, entry);
-    }
-    return [...people.values()].map((row) => ({ ...row, days: row.days.size })).sort((a, b) => b.points - a.points);
+  function returnsReportRows(returns) {
+    const range = reportRange();
+    return returns.filter((row) => within(row.created_at, range)).map((row) => ({
+      document: row.document_no || '—',
+      day: dayOnly(row.created_at),
+      invoice: (row.sales && row.sales.invoice_no) || '—',
+      reason: row.reason || '',
+      pieces: (row.return_lines || []).reduce((n, line) => n + Number(line.quantity || 0), 0),
+      refund: (row.return_lines || []).reduce((n, line) => n + Number(line.refund_minor || 0), 0),
+    })).sort((a, b) => String(b.day).localeCompare(String(a.day)));
   }
 
-  const REPORT_TABLE = {
-    sales: { head: ['التاريخ', 'الفواتير', 'المبيعات', 'القطع', 'المرتجعات', 'الصافي'] },
-    attendance: { head: ['الموظف', 'أيام', 'حضور', 'انصراف', 'النقاط'] },
-    expenses: { head: ['التاريخ', 'البند', 'المبلغ', 'ملاحظة'] },
-  };
+  function stockReportRows(balances) {
+    return balances.map((row) => ({
+      model: (row.variants && row.variants.models && row.variants.models.name) || '—',
+      sku: (row.variants && row.variants.sku) || '—',
+      size: (row.variants && row.variants.size) || '',
+      color: (row.variants && row.variants.color_name) || '',
+      onHand: Number(row.on_hand || 0),
+      reserved: Number(row.reserved || 0),
+      available: Number(row.available_quantity ?? (Number(row.on_hand || 0) - Number(row.reserved || 0))),
+    })).sort((a, b) => a.model.localeCompare(b.model) || a.sku.localeCompare(b.sku));
+  }
 
   async function loadReports(force) {
     const head = $('reportsHead');
+    if (!head) return;
     head.innerHTML = `<tr>${REPORT_TABLE[reportTab].head.map((title) => `<th>${esc(title)}</th>`).join('')}</tr>`;
     $('reportsTabs').querySelectorAll('[data-report]').forEach((button) => button.classList.toggle('active', button.dataset.report === reportTab));
     try {
       if (reportTab === 'sales') {
-        const sales = (await fetchMirror('sales', { refresh: force })).rows || [];
-        const returns = (await fetchMirror('returns', { refresh: force })).rows || [];
-        cache.reportSales = salesReportRows(sales, returns);
-        freshnessLine(await fetchMirror('sales'), 'reportsMeta');
-        $('reportsMeta').textContent = `مبيعات الفرع · ${cache.reportSales.length} يوم · آخر تحديث ${ago((await fetchMirror('sales')).ageMs)}`;
-        renderPaged('reportsList', cache.reportSales, (row) => `<tr><td><span dir="ltr">${esc(row.day)}</span></td><td>${row.invoices}</td><td>${money(row.gross)}</td><td>${row.pieces}</td><td>${money(row.refund)}</td><td><b>${money(row.net)}</b></td></tr>`, '<tr><td colspan="6"><div class="empty"><b>لا مبيعات في الفترة دي</b></div></td></tr>', () => loadReports().catch(() => {}));
-      } else if (reportTab === 'attendance') {
-        const meta = await fetchMirror('attendance', { refresh: force });
-        cache.reportAttendance = attendanceReportRows(meta.rows || []);
-        $('reportsMeta').textContent = `الحضور والنقاط · ${cache.reportAttendance.length} موظف · آخر تحديث ${ago(meta.ageMs)}`;
-        renderPaged('reportsList', cache.reportAttendance, (row) => `<tr><td>${esc(row.name)}</td><td>${row.days}</td><td>${row.clockIn}</td><td>${row.clockOut}</td><td>${row.points}</td></tr>`, '<tr><td colspan="5"><div class="empty"><b>لا حركات حضور في الفترة دي</b></div></td></tr>', () => loadReports().catch(() => {}));
+        const salesMeta = await fetchMirror('sales', { refresh: force });
+        const returnsMeta = await fetchMirror('returns', { refresh: force });
+        cache.reportSales = salesReportRows(salesMeta.rows || [], returnsMeta.rows || []);
+        const gross = cache.reportSales.reduce((n, row) => n + row.gross, 0);
+        const refund = cache.reportSales.reduce((n, row) => n + row.refund, 0);
+        $('reportsMeta').textContent = `${cache.reportSales.length} يوم · إجمالي ${money(gross)} · مرتجعات ${money(refund)} · صافي ${money(gross - refund)}`;
+        renderPaged('reportsList', cache.reportSales, (row) => `<tr><td><span dir="ltr">${esc(row.day)}</span></td><td>${row.invoices}</td><td>${money(row.gross)}</td><td>${row.pieces}</td><td>${money(row.refund)}</td><td><b>${money(row.net)}</b></td></tr>`, '<tr><td colspan="6"><div class="empty"><b>مفيش مبيعات في الفترة دي</b></div></td></tr>', () => loadReports().catch(() => {}));
+      } else if (reportTab === 'returns') {
+        const meta = await fetchMirror('returns', { refresh: force });
+        cache.reportReturns = returnsReportRows(meta.rows || []);
+        const total = cache.reportReturns.reduce((n, row) => n + row.refund, 0);
+        $('reportsMeta').textContent = `${cache.reportReturns.length} مرتجع · إجمالي ${money(total)}`;
+        renderPaged('reportsList', cache.reportReturns, (row) => `<tr><td><span dir="ltr">${esc(row.document)}</span></td><td><span dir="ltr">${esc(row.day)}</span></td><td><span dir="ltr">${esc(row.invoice)}</span></td><td>${esc(row.reason)}</td><td>${row.pieces}</td><td>${money(row.refund)}</td></tr>`, '<tr><td colspan="6"><div class="empty"><b>مفيش مرتجعات في الفترة دي</b></div></td></tr>', () => loadReports().catch(() => {}));
       } else {
-        const rows = await api('/v1/cloud/expenses');
-        cache.reportExpenses = (Array.isArray(rows) ? rows : rows.rows || []).filter((row) => inReportRange(row.spent_at || row.created_at));
-        $('reportsMeta').textContent = `المصروفات · ${cache.reportExpenses.length} بند`;
-        renderPaged('reportsList', cache.reportExpenses, (row) => `<tr><td><span dir="ltr">${esc(dayOnly(row.spent_at || row.created_at))}</span></td><td>${esc(row.category || row.title || '—')}</td><td>${money(row.amount_minor)}</td><td>${esc(row.description || row.note || '')}</td></tr>`, '<tr><td colspan="4"><div class="empty"><b>لا مصروفات في الفترة دي</b><br>المصروفات تُقرأ من الموقع وتحتاج إنترنت.</div></td></tr>', () => loadReports().catch(() => {}));
+        // A device that never synced its stock has no balances to report: that is an empty report with a reason, not a
+        // screen that failed. The stock screen itself says the same thing in its own words.
+        let balances = [];
+        let stockNote = '';
+        try { balances = (await fetchMirror('balances', { refresh: force })).rows || []; }
+        catch { stockNote = 'مفيش أرصدة مخزون محفوظة على الجهاز — اتصل بالنت مرة عشان تتحفظ.'; }
+        cache.reportStock = stockReportRows(balances);
+        const pieces = cache.reportStock.reduce((n, row) => n + row.available, 0);
+        $('reportsMeta').textContent = stockNote || `${cache.reportStock.length} صنف · ${pieces} قطعة متاحة`;
+        renderPaged('reportsList', cache.reportStock, (row) => `<tr><td>${esc(row.model)}</td><td><span dir="ltr">${esc(row.sku)}</span></td><td>${esc(row.size)}</td><td>${esc(row.color)}</td><td>${row.onHand}</td><td>${row.reserved}</td><td><b>${row.available}</b></td></tr>`, '<tr><td colspan="7"><div class="empty"><b>مفيش أرصدة على الفرع ده</b></div></td></tr>', () => loadReports().catch(() => {}));
       }
     } catch (error) { renderError('reports', error); }
   }
 
   function reportCsv() {
-    const tab = reportTab;
-    const rows = tab === 'sales' ? cache.reportSales || [] : tab === 'attendance' ? cache.reportAttendance || [] : cache.reportExpenses || [];
-    const body = tab === 'sales'
+    const rows = reportTab === 'sales' ? cache.reportSales || [] : reportTab === 'returns' ? cache.reportReturns || [] : cache.reportStock || [];
+    const body = reportTab === 'sales'
       ? rows.map((row) => [row.day, row.invoices, (row.gross / 100).toFixed(2), row.pieces, (row.refund / 100).toFixed(2), (row.net / 100).toFixed(2)])
-      : tab === 'attendance'
-        ? rows.map((row) => [row.name, row.days, row.clockIn, row.clockOut, row.points])
-        : rows.map((row) => [String(row.created_at || '').slice(0, 10), row.category || '', (Number(row.amount_minor || 0) / 100).toFixed(2), row.description || '']);
-    downloadCsv(`biggest-report-${tab}`, REPORT_TABLE[tab].head, body);
+      : reportTab === 'returns'
+        ? rows.map((row) => [row.document, row.day, row.invoice, row.reason, row.pieces, (row.refund / 100).toFixed(2)])
+        : rows.map((row) => [row.model, row.sku, row.size, row.color, row.onHand, row.reserved, row.available]);
+    downloadCsv(`biggest-report-${reportTab}`, REPORT_TABLE[reportTab].head, body);
+  }
+
+  // --- the branch's customers ---------------------------------------------------------------
+  // A customer reaches this screen by buying here. The company's customer file belongs to the office; the till lists the
+  // people it actually served, with what they bought and when they last came in.
+  async function loadCustomers() {
+    const range = rangeOf('customers');
+    const text = ($('customersSearch').value || '').trim().toLowerCase();
+    try {
+      const rows = await api('/v1/customers');
+      const all = Array.isArray(rows) ? rows : [];
+      cache.customers = all.filter((row) => within(row.last_at, range) && matches(text, row.name, row.phone, row.phone_last4));
+      $('customersMeta').textContent = `${cache.customers.length} عميل من ${all.length} في ملف الفرع`;
+      renderPaged('customersList', cache.customers, (row) => `<tr><td><b>${esc(row.name)}</b></td><td><span dir="ltr">${esc(row.phone || '—')}</span></td><td>${row.visits}</td><td>${money(row.total_minor)}</td><td><span dir="ltr">${esc(dayOnly(row.last_at))}</span></td><td><span dir="ltr">${esc(dayOnly(row.first_at))}</span></td></tr>`, '<tr><td colspan="6"><div class="empty"><b>مفيش عملاء على الفرع ده لسه</b><br>العميل بيظهر هنا أول ما يشتري من الفرع.</div></td></tr>', () => loadCustomers().catch(() => {}));
+    } catch (error) { renderError('customers', error); }
+  }
+
+  function customersCsv() {
+    const rows = cache.customers || [];
+    downloadCsv('biggest-customers', ['العميل', 'الهاتف', 'الفواتير', 'إجمالي المشتريات', 'آخر زيارة', 'أول زيارة'], rows.map((row) => [row.name, row.phone || '', row.visits, (Number(row.total_minor || 0) / 100).toFixed(2), dayOnly(row.last_at), dayOnly(row.first_at)]));
+  }
+
+  // --- the branches and the people -----------------------------------------------------------
+  // The branches a transfer can go to, and the staff of this branch. The office's list is the company's; this one names
+  // the branch the account belongs to and the people who work in it.
+  const ROLE_LABEL = { super_admin: 'مدير النظام', admin: 'إدارة', branch: 'مدير فرع', cashier: 'كاشير', stock_keeper: 'أمين مخزن', online_manager: 'مسؤول أونلاين', server_operator: 'مسؤول سيرفر' };
+
+  async function loadBranches() {
+    const own = (context && context.branch && context.branch.id) || (session && session.staff && session.staff.branchId) || '';
+    let branches = [];
+    try { branches = await api('/v1/cloud/branches'); }
+    catch (error) { renderError('branches', error); }
+    // The online store is not a branch a transfer can go to, so it is not in this list: it is where the website's
+    // orders sit, and offering it next to القاهرة and طنطا invites a transfer nobody can receive.
+    const list = (Array.isArray(branches) ? branches : []).filter((row) => row && row.active !== false && row.storefront_only !== true);
+    $('branchesMeta').textContent = `${list.length} فرع · فرعك: ${(context && context.branch && context.branch.name) || '—'}`;
+    renderPaged('branchesList', list, (row) => {
+      const mine = String(row.id) === String(own);
+      const place = mine ? 'فرعك' : row.warehouse_only ? `مخزن: ${(row.warehouse_names || []).join(' · ') || '—'}` : 'متاح للتحويل';
+      return `<tr><td><b>${esc(row.name)}</b></td><td><span dir="ltr">${esc(row.code || '—')}</span></td><td><span class="state green">نشط</span></td><td>${esc(place)}</td></tr>`;
+    }, '<tr><td colspan="4"><div class="empty"><b>مفيش فروع ظاهرة للحساب ده</b><br>قائمة الفروع بتيجي من الموقع وتحتاج إنترنت.</div></td></tr>', () => loadBranches().catch(() => {}));
+    try {
+      const meta = await fetchMirror('employees');
+      const attendance = (await fetchMirror('attendance')).rows || [];
+      const lastSeen = new Map();
+      for (const event of attendance) {
+        const id = String(event.employee_id || ''); const at = String(event.occurred_at || '');
+        if (id && (!lastSeen.get(id) || at > lastSeen.get(id))) lastSeen.set(id, at);
+      }
+      const people = (meta.rows || []).filter((row) => !own || !row.branch_id || String(row.branch_id) === String(own));
+      $('teamMeta').textContent = `${people.length} موظف على فرعك`;
+      renderPaged('teamList', people, (row) => `<tr><td><b>${esc(row.full_name || '—')}</b></td><td>${esc(ROLE_LABEL[row.role] || row.role || '—')}</td><td><span class="state ${row.active === false ? 'grey' : 'green'}">${row.active === false ? 'موقوف' : 'نشط'}</span></td><td><span dir="ltr">${esc(dayOnly(lastSeen.get(String(row.id))) || '—')}</span></td></tr>`, '<tr><td colspan="4"><div class="empty"><b>مفيش موظفين على فرعك</b></div></td></tr>', () => loadBranches().catch(() => {}));
+    } catch (error) {
+      $('teamList').innerHTML = `<tr><td colspan="4"><div class="empty"><b>تعذر تحميل الموظفين</b><br>${esc((error && error.message) || '')}</div></td></tr>`;
+    }
   }
 
   // --- online orders ---------------------------------------------------------------------
@@ -1990,6 +2066,14 @@ window.OFFICE = (function () {
   // The online orders and the reports screens left this program, so their wiring left with them: every handler below
   // belongs to a screen that is still on the nav.
   $('requestsReload').onclick = () => loadRequests().catch(() => {});
+  $('customersReload').onclick = () => loadCustomers().catch(() => {});
+  $('customersCsv').onclick = customersCsv;
+  $('branchesReload').onclick = () => loadBranches().catch(() => {});
+  $('reportsReload').onclick = () => loadReports(true).catch(() => {});
+  $('reportsCsv').onclick = reportCsv;
+  document.querySelectorAll('[data-report]').forEach((button) => button.addEventListener('click', () => { reportTab = button.dataset.report; void loadReports(); }));
+  bindFilters('customers', () => loadCustomers().catch(() => {}));
+  bindFilters('reports', () => loadReports().catch(() => {}));
   $('printsReload').onclick = () => loadPrints(true).catch(() => {});
   $('labelsReload').onclick = () => loadLabels(true).catch(() => {});
   $('labelsSearch').addEventListener('input', () => { clearTimeout(labelSearchTimer); labelSearchTimer = setTimeout(() => { searchLabels().catch(() => {}); }, 250); });

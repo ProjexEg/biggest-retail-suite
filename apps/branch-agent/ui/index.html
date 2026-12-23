@@ -395,7 +395,10 @@ table.grid tr:last-child td{border-bottom:0}
   <button class="mod" data-view="purchasing"><span class="ico-slot" data-icon="clipboard"></span> الاستلام والتوريد</button>
   <button class="mod" data-view="sales"><span class="ico-slot" data-icon="shopping-cart"></span> الفواتير</button>
   <button class="mod" data-view="returns"><span class="ico-slot" data-icon="refresh-cw"></span> المرتجعات والاستبدال</button>
+  <button class="mod" data-view="customers"><span class="ico-slot" data-icon="users"></span> العملاء</button>
+  <button class="mod" data-view="reports"><span class="ico-slot" data-icon="file-bar-chart"></span> التقارير</button>
   <button class="mod" data-view="attendance"><span class="ico-slot" data-icon="calendar-clock"></span> الحضور والوردية</button>
+  <button class="mod" data-view="branches"><span class="ico-slot" data-icon="store"></span> الفروع والموظفون</button>
   <button class="mod" data-view="requests"><span class="ico-slot" data-icon="shield-check"></span> الصلاحيات والموافقات</button>
 </nav>
 <div class="workspace" id="workspace">
@@ -582,6 +585,45 @@ table.grid tr:last-child td{border-bottom:0}
     </section>
 
 
+
+    <section id="customersView" class="hidden">
+      <div class="card"><div class="card-head"><h2>عملاء الفرع</h2><small id="customersMeta">العملاء اللي اشتروا من الفرع ده</small><div class="row-actions"><button class="btn small" id="customersReload">تحديث</button><button class="btn small" id="customersCsv">تصدير CSV</button></div></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed"><div class="search-row">
+          <label class="search-box"><span>⌕</span><input id="customersSearch" placeholder="اسم أو رقم هاتف…"/></label>
+          <label class="date-box">من <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="customersFrom"/></label>
+          <label class="date-box">إلى <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="customersTo"/></label>
+          <button class="btn" data-clear="customers">مسح</button>
+        </div></div>
+        <div class="table-wrap"><table class="grid" id="customersTable"><thead><tr><th>العميل</th><th>الهاتف</th><th>الفواتير</th><th>إجمالي المشتريات</th><th>آخر زيارة</th><th>أول زيارة</th></tr></thead><tbody id="customersList"></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="reportsView" class="hidden">
+      <div class="card"><div class="card-head"><h2>تقارير الفرع</h2><small id="reportsMeta">مبيعات ومرتجعات ومخزون الفرع</small><div class="row-actions"><button class="btn small" id="reportsReload">تحديث</button><button class="btn small" id="reportsCsv">تصدير CSV</button></div></div>
+        <div class="card-body" style="border-bottom:1px solid #eef1ed">
+          <div class="tabs-row" id="reportsTabs">
+            <button class="tab active" data-report="sales">المبيعات</button>
+            <button class="tab" data-report="returns">المرتجعات</button>
+            <button class="tab" data-report="stock">المخزون</button>
+          </div>
+          <div class="search-row" style="margin-top:10px">
+            <label class="date-box">من <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="reportsFrom"/></label>
+            <label class="date-box">إلى <input type="text" inputmode="numeric" dir="ltr" placeholder="dd/mm/yyyy" id="reportsTo"/></label>
+            <button class="btn" data-clear="reports">مسح</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table class="grid"><thead id="reportsHead"></thead><tbody id="reportsList"></tbody></table></div>
+      </div>
+    </section>
+
+    <section id="branchesView" class="hidden">
+      <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>الفروع المتاحة للتحويل</h2><small id="branchesMeta">الفروع اللي تقدر تحوّل منها أو ليها</small><button class="btn small" id="branchesReload">تحديث</button></div>
+        <div class="table-wrap"><table class="grid" id="branchesTable"><thead><tr><th>الفرع</th><th>الكود</th><th>الحالة</th><th>التحويل</th></tr></thead><tbody id="branchesList"></tbody></table></div>
+      </div>
+      <div class="card"><div class="card-head"><h2>موظفو الفرع</h2><small id="teamMeta">موظفين فرعك بس</small></div>
+        <div class="table-wrap"><table class="grid" id="teamTable"><thead><tr><th>الموظف</th><th>الوظيفة</th><th>الحالة</th><th>آخر حضور</th></tr></thead><tbody id="teamList"></tbody></table></div>
+      </div>
+    </section>
 
     <section id="requestsView" class="hidden">
       <div class="card" style="margin-bottom:14px"><div class="card-head"><h2>طلب صلاحية</h2><small>اطلب صلاحية بسببها، والإدارة هي اللي توافق</small></div>
