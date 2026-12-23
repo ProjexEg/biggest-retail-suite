@@ -128,18 +128,22 @@ jobs:
             if ($body -and $body.embeddedDatabase -eq $true -and $body.databaseOk -eq $true) { $green = $true; break }
           }
           $cfg = Join-Path $env:PROGRAMDATA 'BIGGEST/server-agent'
-          $srv = Join-Path $cfg 'server-agent.log'
-          if (Test-Path $srv) { Get-Content $srv -Tail 40 | Tee-Object -FilePath ci-firstrun.log }
-          $pglog = Join-Path $cfg 'postgres.log'
-          if (Test-Path $pglog) { '--- postgres.log (last 20) ---' | Tee-Object -FilePath ci-firstrun.log -Append; Get-Content $pglog -Tail 20 | Tee-Object -FilePath ci-firstrun.log -Append; Copy-Item $pglog 'postgres.log' -Force }
-          # The program's own Node service writes here. It is the only place a first-run failure of that process
-          # exists, and "service exited with 1" without it says nothing.
-          $diag = Join-Path $cfg 'service-diagnostic.log'
-          if (Test-Path $diag) { '--- service-diagnostic.log ---' | Tee-Object -FilePath ci-firstrun.log -Append; Get-Content $diag | Tee-Object -FilePath ci-firstrun.log -Append }
-          $svc = Join-Path $cfg 'service-output.log'
-          if (Test-Path $svc) { '--- service-output.log (last 60) ---' | Tee-Object -FilePath ci-firstrun.log -Append; Get-Content $svc -Tail 60 | Tee-Object -FilePath ci-firstrun.log -Append }
-          if (Test-Path $out) { Get-Content $out -Tail 40 | Tee-Object -FilePath ci-firstrun.log -Append }
-          if (Test-Path $err) { '--- stderr ---' | Tee-Object -FilePath ci-firstrun.log -Append; Get-Content $err -Tail 40 | Tee-Object -FilePath ci-firstrun.log -Append }
+          # Diagnostics must never be the thing that fails: a log the runner cannot open is information, not a
+          # reason to stop before anything has been said about the program.
+          function Show([string]$title, [string]$path, [int]$tail = 60) {
+            if (-not (Test-Path $path)) { "== $title (missing)" | Tee-Object -FilePath ci-firstrun.log -Append; return }
+            "== $title" | Tee-Object -FilePath ci-firstrun.log -Append
+            try { Get-Content $path -Tail $tail -ErrorAction Stop | Tee-Object -FilePath ci-firstrun.log -Append }
+            catch { "   (could not read: $($_.Exception.Message))" | Tee-Object -FilePath ci-firstrun.log -Append
+                    try { (Get-Acl $path).AccessToString | Tee-Object -FilePath ci-firstrun.log -Append } catch { } }
+          }
+          Show 'server-agent.log' (Join-Path $cfg 'server-agent.log') 40
+          Show 'service-diagnostic.log' (Join-Path $cfg 'service-diagnostic.log') 80
+          Show 'service-output.log' (Join-Path $cfg 'service-output.log') 60
+          Show 'postgres.log' (Join-Path $cfg 'postgres.log') 20
+          Show 'first-run stderr' $err 40
+          Show 'first-run stdout' $out 40
+          try { Copy-Item (Join-Path $cfg 'postgres.log') 'postgres.log' -Force -ErrorAction Stop } catch { }
           if ($body) { ($body | ConvertTo-Json -Depth 4) | Tee-Object -FilePath ci-firstrun.log -Append }
           try { taskkill /pid $proc.Id /T /F | Out-Null } catch { }
           # No elevation fallback any more: the database is a service running as NETWORK SERVICE, so an
