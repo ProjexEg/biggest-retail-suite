@@ -1008,8 +1008,8 @@ async function prepareDatabase(): Promise<void> {
     try { parsed = new URL(url); } catch { parsed = null; }
     // Loopback is what makes it this machine's own database; cfg.embeddedDatabase is read before this runs and is
     // still false on a first start, so it cannot be the test here - that mistake skipped the service step entirely.
-    const loopback = parsed && ['127.0.0.1', 'localhost', '::1'].includes(parsed.hostname);
-    if (process.platform === 'win32' && loopback) {
+    const loopback = parsed !== null && ['127.0.0.1', 'localhost', '::1'].includes(parsed.hostname);
+    if (process.platform === 'win32' && parsed !== null && loopback) {
       const here = path.dirname(fileURLToPath(import.meta.url));
       const result = ensureDatabaseService({
         binDir: path.resolve(here, '..', '..', 'pgsql', 'bin'),
