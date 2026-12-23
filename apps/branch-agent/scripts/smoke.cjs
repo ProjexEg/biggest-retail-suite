@@ -369,11 +369,9 @@ async function main() {
         else note(`${name}: ${rows} row(s)`);
       }
 
-      // The branch account must not reach a screen it holds no permission for, however it is asked. This fixture holds
-      // no reports.view, so reports stays hidden; a company that grants it to branch would see it, which is the
-      // matrix's call, not this test's. Attendance is not in that list: the fixture holds attendance.view, and the
-      // cashier shifts are part of that screen now, not a screen of their own.
-      const adminOnly = ['reports'];
+      // A branch account sees what the admin shows a branch: customers, reports (its own sales, returns and stock) and
+      // branches & staff. Nothing here is admin-only any more; the office-only screens are the ones checked below.
+      const adminOnly = [];
       const menu = await cdp.evaluate(`[...document.querySelectorAll('[data-view]')].filter((b) => !b.classList.contains('hidden')).map((b) => b.dataset.view).join(',')`);
       const shown = String(menu || '').split(',').filter(Boolean);
       for (const adminView of adminOnly) {
@@ -411,9 +409,40 @@ async function main() {
       if (merged.view !== 'attendance') fail(`clicking attendance left the app on "${merged.view}"`);
       else if (merged.shifts < 1 || merged.people < 1) fail(`the attendance screen drew ${merged.people} attendance rows and ${merged.shifts} shift rows`);
       else note(`attendance and shifts on one screen: ${merged.people} attendance rows, ${merged.shifts} shift rows`);
-      for (const gone of ['branches', 'orders', 'shifts']) {
+      for (const gone of ['orders', 'shifts']) {
         if ((merged.nav || []).includes(gone)) fail(`the ${gone} screen is still offered (menu: ${(merged.nav || []).join(',')})`);
       }
+      for (const wanted of ['customers', 'reports', 'branches']) {
+        if (!(merged.nav || []).includes(wanted)) fail(`the ${wanted} screen is missing for a branch account (menu: ${(merged.nav || []).join(',')})`);
+      }
+
+      // The reports screen a branch opens carries its own sales, returns and stock tabs only: the office's expenses and
+      // treasuries are not the branch's to see, and the screen must open when the menu entry is clicked.
+      const reportScreen = await cdp.evaluate(`(async () => {
+        const button = document.querySelector('[data-view="reports"]');
+        if (button) button.click();
+        await new Promise((r) => setTimeout(r, 1200));
+        const view = document.querySelector('[data-view].active');
+        const tabs = [...document.querySelectorAll('#reportsTabs [data-report]')].map((b) => b.dataset.report);
+        const text = (document.getElementById('reportsView') || document.body).innerText || '';
+        return { view: view ? view.dataset.view : '', tabs, office: /المصاريف|الخزائن/.test(text) };
+      })()`).catch(() => ({}));
+      if (reportScreen.view !== 'reports') fail(`clicking reports left the app on "${reportScreen.view}"`);
+      else if (!['sales', 'returns', 'stock'].every((tab) => (reportScreen.tabs || []).includes(tab))) fail(`the reports screen is missing a tab (tabs: ${(reportScreen.tabs || []).join(',')})`);
+      else if (reportScreen.office) fail('the reports screen shows the office expenses or treasuries to a branch account');
+      else note(`reports opens for a branch with tabs: ${(reportScreen.tabs || []).join(', ')}`);
+
+      // And the branches and staff screen opens for the same account.
+      const branchScreen = await cdp.evaluate(`(async () => {
+        const button = document.querySelector('[data-view="branches"]');
+        if (button) button.click();
+        await new Promise((r) => setTimeout(r, 1200));
+        const view = document.querySelector('[data-view].active');
+        const list = document.getElementById('branchesList');
+        return { view: view ? view.dataset.view : '', rows: list ? list.querySelectorAll('tr:not(:has(.empty))').length : -1 };
+      })()`).catch(() => ({}));
+      if (branchScreen.view !== 'branches') fail(`clicking branches left the app on "${branchScreen.view}"`);
+      else note(`branches and staff opens for a branch account (${branchScreen.rows} row(s))`);
 
       // The office's own accounts are refused at the door: the till is for the branch and the warehouse only.
       const refused = await cdp.evaluate(`(async () => {
