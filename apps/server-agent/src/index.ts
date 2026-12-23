@@ -60,7 +60,19 @@ teeLogToFile();
  */
 function bootstrapEmbeddedDatabase(): void {
   if (process.platform !== 'win32') return;
-  if (fs.existsSync(configFile())) return;                       // configured already, or the person's own database
+  // Configured already, or the person has their own database: nothing to do. A settings file that exists but does
+  // not point at any database is a machine that has never been set up, and it must still get its own.
+  let existing: Record<string, unknown> | null = null;
+  try { existing = JSON.parse(fs.readFileSync(configFile(), 'utf8')) as Record<string, unknown>; } catch { existing = null; }
+  if (existing && existing.localDatabaseUrl) return;
+  if (existing) {
+    // The server refuses a settings file without a backup key, and a file without one cannot have written a backup,
+    // so it is set aside rather than overwritten: nothing that could be opened is lost.
+    const key = String(existing.backupEncryptionKey || '');
+    if (key.length < 32) {
+      try { fs.renameSync(configFile(), `${configFile()}.incomplete-${Date.now()}`); } catch { /* it is rewritten below */ }
+    }
+  }
   const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
   const binDir = path.resolve(here, '..', '..', 'pgsql', 'bin');
   const initdb = path.join(binDir, 'initdb.exe');

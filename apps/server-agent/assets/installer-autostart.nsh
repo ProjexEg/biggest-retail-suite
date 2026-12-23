@@ -115,6 +115,10 @@
   ; folder behind. A short-lived helper removes whatever is left once the uninstaller has finished.
   ; Windows can hold a program's files for a while after the process dies, so one attempt is not
   ; enough: the helper keeps trying for a minute, and stops as soon as the folder is gone.
+  ; The program's own files, removed directly as well: a folder that only the cleanup helper has to remove is a
+  ; folder that stays behind whenever the helper cannot start.
+  RMDir /r "$INSTDIR\resources\app"
+  RMDir /r "$INSTDIR\resources"
   FileOpen $1 "$TEMP\biggest-uninstall-cleanup.cmd" w
   FileWrite $1 '@echo off$\r$\n'
   ; This helper inherits the uninstaller's current directory, and a folder cannot be removed while it
