@@ -59,6 +59,7 @@ function ShowDiagnostics {
   Write-Host '--- diagnostics ---'
   Write-Host "health url: $healthUrl"
   foreach ($file in @(
+      (Join-Path $Dir 'tasks.log'),
       (Join-Path $Dir 'provision.log'),
       (Join-Path $Dir 'provision-exit.txt'),
       (Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\bootstrap.log'),
@@ -94,6 +95,7 @@ function ServiceState($name) {
   return 'unknown'
 }
 Write-Host "== database service biggest-pg: $(ServiceState 'biggest-pg')"
+if (Test-Path (Join-Path $Dir 'tasks.log')) { Write-Host '== tasks.log'; Get-Content (Join-Path $Dir 'tasks.log') -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "   $_" } }
 Start-Sleep -Seconds 15
 Check 'boot task registered' (TaskExists $Task)
 Check 'watchdog task registered' (TaskExists "$Task Watchdog")

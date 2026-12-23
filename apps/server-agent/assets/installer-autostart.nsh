@@ -31,15 +31,32 @@
   FileWrite $0 'if errorlevel 1 start "" "$INSTDIR\${AUTOSTART_EXE}" --background$\r$\n'
   FileClose $0
 
-  ; Both tasks run as SYSTEM, registered with schtasks: a plain program that behaves the same whichever bitness the
-  ; installer is built as. The database is deliberately not one of them. It is a Windows service of its own running
-  ; as NETWORK SERVICE, because PostgreSQL refuses to start under an administrative token and SYSTEM is the highest
-  ; token there is. The program registers that service itself, on first start, where it can see the data folder.
-  nsExec::ExecToLog 'schtasks /Create /TN "${AUTOSTART_TASK}" /SC ONSTART /RU SYSTEM /RL HIGHEST /TR "$\"$INSTDIR\${AUTOSTART_EXE}$\" --background" /F'
-  nsExec::ExecToLog 'schtasks /Create /TN "${AUTOSTART_TASK} Watchdog" /SC MINUTE /MO 2 /RU SYSTEM /RL HIGHEST /TR "$\"$INSTDIR\server-watchdog.cmd$\"" /F'
+  ; The boot task points at this file rather than at the program itself. A task action with an embedded quoted path
+  ; ("\"C:\Program Files\...\" --background") is the kind of command line that either registers wrongly or does not
+  ; register at all, and schtasks reports neither: the install completes and the machine starts nothing. A .cmd file
+  ; beside the program has a path with no quotes inside it, so the task command is one plain string.
+  FileOpen $0 "$INSTDIR\server-boot.cmd" w
+  FileWrite $0 '@echo off$\r$\n'
+  FileWrite $0 '"$INSTDIR\${AUTOSTART_EXE}" --background$\r$\n'
+  FileClose $0
 
+  ; Both tasks run as SYSTEM. The database deliberately does not: PostgreSQL refuses to start under an
+  ; administrative token, so it is its own service running as NETWORK SERVICE, registered by the program on first
+  ; start (electron/main.cjs) where the data folder and its permissions are in front of it.
+  ;
+  ; The two schtasks calls run from a file and write their own exit codes: a silent install that registers nothing
+  ; is how a shop PC ends up with a screen and no server, and this is the third time that failure was invisible.
+  FileOpen $0 "$INSTDIR\register-tasks.cmd" w
+  FileWrite $0 '@echo off$\r$\n'
+  FileWrite $0 'echo [%DATE% %TIME%] registering the boot task > "$INSTDIR\tasks.log"$\r$\n'
+  FileWrite $0 'schtasks /Create /TN "${AUTOSTART_TASK}" /SC ONSTART /RU SYSTEM /RL HIGHEST /TR "$INSTDIR\server-boot.cmd" /F >> "$INSTDIR\tasks.log" 2>&1$\r$\n'
+  FileWrite $0 'echo exit=%ERRORLEVEL% >> "$INSTDIR\tasks.log"$\r$\n'
+  FileWrite $0 'schtasks /Create /TN "${AUTOSTART_TASK} Watchdog" /SC MINUTE /MO 2 /RU SYSTEM /RL HIGHEST /TR "$INSTDIR\server-watchdog.cmd" /F >> "$INSTDIR\tasks.log" 2>&1$\r$\n'
+  FileWrite $0 'echo exit=%ERRORLEVEL% >> "$INSTDIR\tasks.log"$\r$\n'
   ; A machine that ran an earlier build still carries the local account that build created; nothing uses it now.
-  nsExec::ExecToLog 'net user BIGGEST-SRV /delete'
+  FileWrite $0 'net user BIGGEST-SRV /delete >> "$INSTDIR\tasks.log" 2>&1$\r$\n'
+  FileClose $0
+  nsExec::ExecToLog '"$INSTDIR\register-tasks.cmd"'
 
   ; Start it now, so the machine is serving before anyone reboots.
   nsExec::ExecToLog 'schtasks /Run /TN "${AUTOSTART_TASK}"'
@@ -60,7 +77,9 @@
   ; removing the folder, and leaves a broken entry in Services on the shop PC.
   nsExec::ExecToLog 'sc stop biggest-pg'
   nsExec::ExecToLog 'cmd /c ping -n 4 127.0.0.1 >nul'
-  nsExec::ExecToLog '"$INSTDIR\resources\pgsql\bin\pg_ctl.exe" unregister -N biggest-pg'
+  ; sc delete, not pg_ctl unregister: the service entry has to go even if the shipped binary cannot run any more,
+  ; and a service whose files are gone stays in Services for good.
+  nsExec::ExecToLog 'sc delete biggest-pg'
   ; A machine that ran an earlier build still carries the local account that build created.
   nsExec::ExecToLog 'net user BIGGEST-SRV /delete'
   nsExec::ExecToLog 'taskkill /IM "${AUTOSTART_EXE}" /T /F'
