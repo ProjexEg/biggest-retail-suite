@@ -22,6 +22,13 @@ table{width:100%;border-collapse:collapse}th,td{padding:9px 8px;border-bottom:1p
 .msg{padding:10px 14px;border-radius:10px;margin-bottom:12px;font-weight:600}.msg.err{background:#fbe6e3;color:var(--bad)}.msg.ok{background:#e3f3e8;color:var(--ok)}
 pre{background:#111c15;color:#cfe3d5;padding:14px;border-radius:12px;max-height:420px;overflow:auto;direction:ltr;text-align:left;font-size:12px;white-space:pre-wrap}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.login{max-width:380px;margin:80px auto}.hide{display:none}
+#dbBanner{display:none;align-items:center;gap:10px;padding:12px 16px;border-radius:12px;margin-bottom:14px;font-weight:700}
+#dbBanner.preparing{display:flex;background:#fdf3e3;color:#8a5a12;border:1px solid #f0dcbb}
+#dbBanner.ready{display:flex;background:#e3f3e8;color:var(--ok);border:1px solid #c7e6d2}
+#dbBanner.failed{display:flex;flex-wrap:wrap;background:#fbe6e3;color:var(--bad);border:1px solid #f2c9c3}
+#dbBanner small{font-weight:400}
+.spin{width:16px;height:16px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;display:inline-block;animation:sp 900ms linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
@@ -32,6 +39,7 @@ pre{background:#111c15;color:#cfe3d5;padding:14px;border-radius:12px;max-height:
     <label>كلمة المرور<input type="password" id="pw" autocomplete="current-password"></label>
     <p id="loginHint" style="color:var(--mut)"></p><button class="btn pri" id="loginBtn" style="width:100%">دخول</button></section>
   <div id="app" class="hide">
+    <div id="dbBanner"></div>
     <nav id="tabs"><button data-t="status" class="on">الحالة</button><button data-t="backups">النسخ الاحتياطية</button><button data-t="settings">الإعدادات</button><button data-t="logs">السجل</button></nav>
     <section data-p="status">
       <div class="card" id="setupCard"><h3>التهيئة الأولى</h3><div id="setupRows" class="kv"></div><div id="setupFoot" style="margin-top:10px"></div></div>
@@ -154,7 +162,38 @@ function setupRender(){
    <p style="color:var(--mut);margin:8px 0 0">${esc(r.note||'')} المفتاح نفسه مش بيتعرض هنا عن قصد: الملف هو اللي تاخده معاك.</p></div>`;
   say('اتحفظ ملف المفتاح: '+r.file)}catch(e){say(e.message,'bad')}finally{k.disabled=false}};
 }
-function render(){setupRender();replicaRender();const h=state.health||{},c=state.config;
+let dbPoll=null,dbWasPreparing=false;
+function dbBanner(){
+ const h=(state&&state.health)||{},b=$('#dbBanner');if(!b)return;
+ const st=h.databaseState||(h.databaseOk?'ready':'preparing');
+ if(st==='preparing'){
+  dbWasPreparing=true;b.className='preparing';
+  b.innerHTML='<span class="spin"></span><span>قاعدة البيانات بتجهز… <small>بنجهزها دلوقتي، عادةً في حوالي ٧ ثواني. الشاشة هتتحدّث لوحدها.</small></span>';
+  if(!dbPoll)dbPoll=setInterval(function(){load().catch(function(){})},2000);
+  return;
+ }
+ if(dbPoll){clearInterval(dbPoll);dbPoll=null}
+ if(st==='failed'){
+  b.className='failed';
+  // The sentence the shop reads is plain on purpose; whatever the machine actually said is one click away, because a
+  // connection error on a shop screen tells the person nothing he can act on.
+  b.innerHTML='<span>قاعدة البيانات مش شغالة. اضغط «حاول تاني»، ولو المشكلة فضلت كلم الدعم.</span>'
+   +'<button class="btn" id="dbRetry">حاول تاني</button>'
+   +'<button class="btn" id="dbMore" style="font-weight:400">تفاصيل</button>'
+   +'<div id="dbDetail" class="hide" style="width:100%;font-weight:400;direction:ltr;text-align:left;font-size:12px;opacity:.75"></div>';
+  var more=$('#dbMore');
+  if(more)more.onclick=function(){var d=$('#dbDetail');d.textContent=String(h.databaseStateMessage||'');d.classList.toggle('hide')};
+  var r=$('#dbRetry');
+  if(r)r.onclick=async function(){r.disabled=true;r.textContent='بحاول…';try{await api('/ui/api/database/retry',{method:'POST'});dbWasPreparing=true;b.className='preparing';b.innerHTML='<span class="spin"></span><span>بحاول أشغّلها تاني…</span>';if(dbPoll)clearInterval(dbPoll);dbPoll=setInterval(function(){load().catch(function(){})},2000)}catch(e){say(e.message,'bad');r.disabled=false;r.textContent='حاول تاني'}};
+  return;
+ }
+ // Ready stays on the screen: the state of the database is the one thing this page must never leave to guesswork.
+ b.className='ready';b.innerHTML='<span>قاعدة البيانات جاهزة ✓</span>';dbWasPreparing=false;
+ // The database can go away while the page is open (a service restart, the machine's disk, a stopped postgres). A
+ // green line that stays green through that is worse than no line at all, so the page keeps asking, slowly.
+ if(!dbPoll)dbPoll=setInterval(function(){load().catch(function(){})},4000);
+}
+function render(){dbBanner();setupRender();replicaRender();const h=state.health||{},c=state.config;
  $('#statusKv').innerHTML=[['الاتصال بالقاعدة',h.databaseConfigured?(h.databaseOk?'<span class="pill ok">متصلة</span>':'<span class="pill bad">فشل الاتصال</span>'):'<span class="pill bad">غير مضبوطة</span>'],
  ['أداة pg_dump',h.backupTool?.available?'<span class="pill ok">جاهزة</span>':'<span class="pill bad">'+esc(h.backupTool?.error||'غير متاحة')+'</span>'],
  ['مكان البيانات','<span dir="ltr">'+esc(h.dataPath)+'</span>'],['مكان النسخ','<span dir="ltr">'+esc(h.backupPath)+'</span>'],
