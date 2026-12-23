@@ -31,7 +31,14 @@ function ServerPort {
   return 4399
 }
 $healthUrl = "http://127.0.0.1:$(ServerPort)/health"
-function HealthOk { try { return (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 $healthUrl).StatusCode -eq 200 } catch { return $false } }
+# A server that answers 503 is a server that answers: it is saying its database is not ready, which is a different
+# fact from a port nobody is listening on. The database itself is checked separately, below.
+function HealthOk {
+  try {
+    $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 $healthUrl
+    return @(200, 503) -contains [int]$r.StatusCode
+  } catch { return $false }
+}
 # A service that is still starting is not a service that failed. Poll instead of asking once, and say how
 # long it took: "did not answer within 60 s" is a different story from "answered 503".
 function WaitHealth([int]$seconds = 60) {
