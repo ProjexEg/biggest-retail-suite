@@ -19,7 +19,7 @@ select t.ok((select coalesce(bool_or(allowed), false) = false from public.role_p
 
 -- The whole matrix a branch ends with, named one by one: the nine it always had, plus the four attendance keys
 -- from 0252. Pinned by name because the live company and this tree have to answer the same question the same way.
--- reports.view left the list in 0301: the reports are the office's screens, not the till's.
+-- reports.view left the list in 0305: the reports are the office's screens, not the till's.
 select t.ok((select array_agg(permission order by permission) from public.role_permissions
               where role = 'branch' and allowed)
             = array['attendance.dispute_decide','attendance.generate_absences','attendance.leave_decide',
