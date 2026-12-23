@@ -134,9 +134,22 @@
   FileWrite $0 'Remove-Variable password -ErrorAction SilentlyContinue$\r$\n'
   FileWrite $0 'Write-Host $\"provisioned: $$Account runs $\'$$Task$\' and $\'$$Task Watchdog$\' (limited token)$\"$\r$\n'
   FileClose $0
-  ; The full path to Windows PowerShell, and its own log: an installer that runs silently leaves nothing behind when
-  ; this step fails, and "the account was never created" was all the acceptance run could say twice in a row.
-  nsExec::ExecToLog 'cmd /c ""$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\provision-service-account.ps1" -InstallDir "$INSTDIR" -Exe "${AUTOSTART_EXE}" -Task "${AUTOSTART_TASK}" > "$INSTDIR\provision.log" 2>&1"'
+  ; The call itself goes through a small .cmd file the installer writes, for two reasons: a silent installer leaves
+  ; nothing behind when this step fails (two acceptance runs could only say "the account was never created"), and
+  ; nested quoting inside nsExec is exactly the kind of thing that fails quietly. The wrapper takes its exit code with
+  ; it, and both are written beside the program so the acceptance run can print them.
+  FileOpen $0 "$INSTDIR\provision.cmd" w
+  FileWrite $0 '@echo off$\r$\n'
+  FileWrite $0 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\provision-service-account.ps1" -InstallDir "$INSTDIR" -Exe "${AUTOSTART_EXE}" -Task "${AUTOSTART_TASK}" > "$INSTDIR\provision.log" 2>&1$\r$\n'
+  FileWrite $0 'exit /b %ERRORLEVEL%$\r$\n'
+  FileClose $0
+  nsExec::ExecToStack '"$INSTDIR\provision.cmd"'
+  Pop $2
+  Pop $3
+  FileOpen $0 "$INSTDIR\provision-exit.txt" w
+  FileWrite $0 "exit=$2$\r$\n"
+  FileWrite $0 "$3"
+  FileClose $0
 
   Delete "$INSTDIR\provision-service-account.ps1"
   ; Start it now, so the machine is serving before anyone reboots.

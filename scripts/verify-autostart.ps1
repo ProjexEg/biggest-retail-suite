@@ -83,6 +83,13 @@ Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($Exe)) -ErrorAction Si
 # 1. install silently, the way a shop PC gets it
 Write-Host "installing $Installer"
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+# Print what the provisioning step left behind straight away: when the install registers nothing, this is the only
+# place the reason exists, and waiting until the end buries it under a dozen unrelated failures.
+foreach ($left in @('provision-exit.txt', 'provision.log')) {
+  $path = Join-Path $Dir $left
+  if (Test-Path $path) { Write-Host "== $left"; Get-Content $path | ForEach-Object { Write-Host "   $_" } }
+  else { Write-Host "== $left (missing right after install)" }
+}
 Start-Sleep -Seconds 15
 Check 'boot task registered' (TaskExists $Task)
 Check 'watchdog task registered' (TaskExists "$Task Watchdog")
