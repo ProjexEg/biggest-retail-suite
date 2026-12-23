@@ -106,8 +106,8 @@ $bootTask = schtasks /Query /TN $Task /V /FO LIST 2>$null | Out-String
 Check 'boot task runs as SYSTEM' ($bootTask -match 'SYSTEM') (($bootTask -split "`n" | Where-Object { $_ -match 'Run As User|User Name' }) -join ' ')
 # The database is not one of these tasks: PostgreSQL refuses an administrative token, and these run as SYSTEM.
 # It is its own service under NETWORK SERVICE, which is a standard account by construction.
-$service = ServiceState 'biggest-pg'
-Check 'the database service is registered' ($service -ne 'absent') $service
+# The service is registered by the server on its first start, which is the task below - not by the installer.
+Write-Host "== database service before the task ran: $(ServiceState 'biggest-pg')"
 
 # 2. the task starts it, with no window
 # The output is kept: a task that refuses to run says why, and swallowing it leaves only "not running".
@@ -122,6 +122,7 @@ if ($proc.Count) {
   Check 'no visible window' ($visible.Count -eq 0) "$($visible.Count) window(s) with a handle"
 }
 Check '/health answers within 60 s' (WaitHealth 60) $healthUrl
+Check 'the database service is running' ((ServiceState 'biggest-pg') -eq 'RUNNING') (ServiceState 'biggest-pg')
 Check 'the shop database is up and answering' (WaitDatabase 90) $(if (PostgresRunning) { 'postgres running' } else { 'no postgres process' })
 $log = Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\server-agent.log'
 Check 'the program wrote its log file' (Test-Path $log) $log
@@ -154,7 +155,7 @@ if ($uninstaller) {
   }
   # The folder can outlive the uninstaller by a few seconds while Windows releases the files; wait for it
   # rather than sampling once, and say how long it took.
-  $gone = (Get-Date).AddSeconds(75)
+  $gone = (Get-Date).AddSeconds(150)
   while ((Get-Date) -lt $gone -and (Test-Path $Dir)) { Start-Sleep -Seconds 3 }
   Write-Host "program folder gone: $(-not (Test-Path $Dir))"
 

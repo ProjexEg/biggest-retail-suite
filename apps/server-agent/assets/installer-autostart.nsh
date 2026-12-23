@@ -124,7 +124,7 @@
   FileWrite $1 ':again$\r$\n'
   FileWrite $1 'set /a tries+=1$\r$\n'
   FileWrite $1 'rmdir /s /q "$INSTDIR" 2>nul$\r$\n'
-  FileWrite $1 'if exist "$INSTDIR" if %tries% lss 20 ( ping -n 3 127.0.0.1 >nul & goto again )$\r$\n'
+  FileWrite $1 'if exist "$INSTDIR" if %tries% lss 50 ( ping -n 3 127.0.0.1 >nul & goto again )$\r$\n'
   FileWrite $1 'del "%~f0"$\r$\n'
   FileClose $1
   nsExec::ExecToLog 'cmd /c ""$TEMP\biggest-uninstall-cleanup.cmd""'

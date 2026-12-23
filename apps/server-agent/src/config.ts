@@ -21,6 +21,11 @@ export type ServerConfig = {
   embeddedDatabase: boolean;
   /** Why the embedded database is not running, in the words the screen shows - set by the program, never by hand. */
   embeddedError?: string;
+  /**
+   * The superuser password of the database this machine carries, generated once when the cluster is created. It is
+   * never shown and never asked for; it exists so the local server can connect to its own database.
+   */
+  embeddedDbPassword?: string;
   /** The cloud database this machine keeps a full local copy of (Supabase's own Postgres connection). */
   cloudDatabaseUrl: string;
   /** Full copy + continuous catch-up, on by default once a cloud database is configured. */

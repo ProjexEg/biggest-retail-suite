@@ -5,13 +5,13 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import cron from 'node-cron';
 import XLSX from 'xlsx';
 import { Pool } from 'pg';
 import { applyPostRestoreAcl, anonAccessCheck } from './restore-acl.js';
-import { loadConfig, saveConfig, ConfigError } from './config.js';
+import { loadConfig, saveConfig, configDirectory, configFile, ConfigError } from './config.js';
 import { apiFetch } from './http.js';
 import { signIn as operatorSignIn, refresh as operatorRefresh, logAction } from './auth.js';
 import { isUiSession, uiRouter } from './ui.js';
@@ -23,6 +23,74 @@ import { Replica, ReplicaNotStarted } from './replica.js';
 import { ensureDatabaseService } from './pgservice.js';
 
 dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
+
+/**
+ * The server's own log file.
+ *
+ * The window writes one, but on a shop machine the server is what runs - the boot task starts it with no Electron
+ * around it - and a machine whose server says nothing anywhere cannot be supported. Everything the server prints
+ * goes to both the console and this file.
+ */
+function teeLogToFile(): void {
+  try {
+    const dir = configDirectory();
+    fs.mkdirSync(dir, { recursive: true });
+    const stream = fs.createWriteStream(path.join(dir, 'server-agent.log'), { flags: 'a' });
+    for (const level of ['log', 'warn', 'error'] as const) {
+      const original = console[level].bind(console);
+      console[level] = (...args: unknown[]) => {
+        try { stream.write(`${new Date().toISOString()} ${args.map((a) => (typeof a === 'string' ? a : String(a))).join(' ')}\n`); } catch { /* the console still has it */ }
+        original(...args);
+      };
+    }
+  } catch { /* no log file is not a reason to refuse to serve */ }
+}
+teeLogToFile();
+
+/**
+ * The database this machine carries, created on the first run.
+ *
+ * A shop PC gets the program installed and nothing else: no PostgreSQL, no administrator, nobody to run setup. The
+ * window used to create the cluster, which meant a machine that only ever ran the boot task had a server and no
+ * database. This runs before the settings are read, because it is what writes them.
+ */
+function bootstrapEmbeddedDatabase(): void {
+  if (process.platform !== 'win32') return;
+  if (fs.existsSync(configFile())) return;                       // configured already, or the person's own database
+  const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  const binDir = path.resolve(here, '..', '..', 'pgsql', 'bin');
+  const initdb = path.join(binDir, 'initdb.exe');
+  if (!fs.existsSync(initdb)) { console.log(`[db-bootstrap] no bundled database in this build: ${binDir}`); return; }
+  try {
+    const fresh = loadConfig();                                  // defaults, with the secrets it generates itself
+    const pgData = path.join(path.resolve(fresh.dataDir), 'pgdata');
+    let password = fresh.embeddedDbPassword;
+    if (!fs.existsSync(path.join(pgData, 'PG_VERSION'))) {
+      password = crypto.randomBytes(24).toString('hex');
+      const pwfile = path.join(os.tmpdir(), `biggest-pg-${Date.now()}.txt`);
+      fs.writeFileSync(pwfile, password, { mode: 0o600 });
+      fs.mkdirSync(path.dirname(pgData), { recursive: true });
+      const init = spawnSync(initdb, ['-D', pgData, '-U', 'postgres', '--auth=scram-sha-256',
+        `--pwfile=${pwfile}`, '-E', 'UTF8', '--locale=C'], { encoding: 'utf8', windowsHide: true });
+      try { fs.rmSync(pwfile, { force: true }); } catch { /* the password is in the settings now */ }
+      if (init.status !== 0) {
+        console.error(`[db-bootstrap] initdb failed: ${(init.stderr || init.stdout || '').slice(0, 400)}`);
+        return;
+      }
+      console.log(`[db-bootstrap] created the database at ${pgData}`);
+    }
+    if (!password) return;
+    fresh.embeddedDatabase = true;
+    fresh.embeddedDbPassword = password;
+    fresh.localDatabaseUrl = `postgresql://postgres:${encodeURIComponent(password)}@127.0.0.1:5433/postgres`;
+    if (!fresh.pgDumpPath) fresh.pgDumpPath = path.join(binDir, 'pg_dump.exe');
+    saveConfig(fresh);
+    console.log('[db-bootstrap] the settings now point at the database this machine carries');
+  } catch (error) {
+    console.error(`[db-bootstrap] ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+bootstrapEmbeddedDatabase();
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
