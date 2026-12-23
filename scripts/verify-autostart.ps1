@@ -70,6 +70,21 @@ function ShowDiagnostics {
     if (Test-Path $file) { Write-Host "== $file"; Get-Content $file -Tail 40 | ForEach-Object { Write-Host "   $_" } }
     else { Write-Host "== $file (missing)" }
   }
+  # The settings decide everything below it, and the password must never be printed: the rest of the file is the
+  # evidence that says whether the machine knows about its own database.
+  $cfgFile = Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\server-config.json'
+  if (Test-Path $cfgFile) {
+    Write-Host '== server-config.json (secrets redacted)'
+    try {
+      $shown = Get-Content $cfgFile -Raw | ConvertFrom-Json
+      foreach ($name in 'embeddedDbPassword', 'backupEncryptionKey', 'apiToken', 'cloudDatabaseUrl') {
+        if ($shown.PSObject.Properties.Name -contains $name) { $shown.$name = '<set>' }
+      }
+      ($shown | Format-List | Out-String) -split "`n" | ForEach-Object { if ($_.Trim()) { Write-Host "   $_" } }
+    } catch { Write-Host "   (could not read: $($_.Exception.Message))" }
+  } else { Write-Host '== server-config.json (missing)' }
+  $cluster = Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\data\pgdata\PG_VERSION'
+  Write-Host "== the cluster file: $(if (Test-Path $cluster) { 'present' } else { 'missing' }) ($cluster)"
   Write-Host "== listening sockets on $(ServerPort):"
   Get-NetTCPConnection -LocalPort (ServerPort) -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort, State, OwningProcess | Format-Table | Out-String | Write-Host
   Write-Host "== health: $(try { (DatabaseReport | ConvertTo-Json -Compress) } catch { 'no answer' })"
