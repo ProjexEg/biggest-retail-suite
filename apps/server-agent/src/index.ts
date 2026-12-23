@@ -20,6 +20,7 @@ import { DeviceStore } from './devices.js';
 import { loopbackOnly } from './net.js';
 import { decryptEnvelope, encryptEnvelope } from './envelope.js';
 import { Replica, ReplicaNotStarted } from './replica.js';
+import { ensureDatabaseService } from './pgservice.js';
 
 dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
 
@@ -39,6 +40,23 @@ try {
   throw error;
 }
 if (cfg.pgDumpPath) process.env.PG_DUMP_PATH = cfg.pgDumpPath;
+// The machine starts this program from a scheduled task as SYSTEM, with no Electron code around it: the boot task
+// runs ELECTRON_RUN_AS_NODE on this file. Whoever starts the server has to be able to bring its database up, so the
+// database service is ensured here and not in the window.
+if (process.platform === 'win32' && cfg.embeddedDatabase === true && cfg.localDatabaseUrl
+  && /127\.0\.0\.1|localhost/.test(String(cfg.localDatabaseUrl))) {
+  let port = 5433;
+  try { port = Number(new URL(String(cfg.localDatabaseUrl)).port || 5433); } catch { /* the default is the default */ }
+  const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  const result = ensureDatabaseService({
+    binDir: path.resolve(here, '..', '..', 'pgsql', 'bin'),
+    pgData: path.join(path.resolve(cfg.dataDir), 'pgdata'),
+    port,
+  });
+  for (const note of result.notes) console.log(`[db-service] ${note}`);
+  if (!result.ok) console.error(`[db-service] ${result.error}`);
+}
+
 const root = path.resolve(cfg.dataDir);
 const backupDir = path.resolve(cfg.backupDir || path.join(root, 'backups'));
 const archiveDir = path.join(root, 'archive');
