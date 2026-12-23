@@ -1315,6 +1315,63 @@ app.get('/v1/catalog/search', async (req, res) => {
   }
 });
 
+/**
+ * The customers this branch has actually sold to.
+ *
+ * The website's customer file belongs to the company; a branch has no business reading a customer it never served. So
+ * the list is built from the branch's own sales - the ones this till recorded and the ones the mirror brought back -
+ * and a person with no sale here is not in it. Each sale is counted once, by its id, so a sale that both the device and
+ * the mirror know is not counted twice. Prices are what the branch took, not what the company earned.
+ */
+app.get('/v1/customers', (req, res) => {
+  const session = requireStaff(req, res); if (!session) return;
+  const text = String(req.query.q || '').trim().toLowerCase().slice(0, 80);
+  const bySale = new Map<string, { customer: any; total: number; at: string }>();
+  const alive = (status: unknown) => !['voided', 'void', 'cancelled'].includes(String(status || '').toLowerCase());
+  try {
+    for (const row of readMirror<any>('sales') || []) {
+      if (!row || !row.id || !alive(row.status)) continue;
+      const customer = Array.isArray(row.customers) ? row.customers[0] : row.customers;
+      bySale.set(String(row.id), { customer: customer || null, total: Number(row.total_minor || 0), at: String(row.occurred_at || '') });
+    }
+  } catch { /* a mirror that was never filled is an empty list, not a failed screen */ }
+  try {
+    const local = db.prepare(`select s.id, s.total_minor, s.occurred_at, s.status, s.training, c.id as customer_id, c.name, c.phone_normalized, c.phone_last4
+      from sales s join customers c on c.id = s.customer_id where s.customer_id is not null`).all() as any[];
+    for (const row of local) {
+      if (Number(row.training || 0) || !alive(row.status)) continue;
+      if (bySale.has(String(row.id))) continue;
+      bySale.set(String(row.id), { customer: { id: row.customer_id, name: row.name, phone_normalized: row.phone_normalized, phone_last4: row.phone_last4 }, total: Number(row.total_minor || 0), at: String(row.occurred_at || '') });
+    }
+  } catch { /* an older database still lists the mirrored customers */ }
+  const people = new Map<string, any>();
+  for (const sale of bySale.values()) {
+    const customer = sale.customer;
+    const id = customer && customer.id ? String(customer.id) : '';
+    if (!id) continue;
+    const entry = people.get(id) || {
+      id, name: customer.name || '—', phone_last4: String(customer.phone_last4 || ''), phone_normalized: String(customer.phone_normalized || ''),
+      visits: 0, total_minor: 0, first_at: sale.at, last_at: sale.at,
+    };
+    entry.visits += 1;
+    entry.total_minor += sale.total;
+    if (sale.at && (!entry.last_at || sale.at > entry.last_at)) entry.last_at = sale.at;
+    if (sale.at && (!entry.first_at || sale.at < entry.first_at)) entry.first_at = sale.at;
+    if (customer.name && entry.name === '—') entry.name = customer.name;
+    people.set(id, entry);
+  }
+  // The office decides whether a cashier may see a customer's whole number. Nothing arrived means no: privacy fails
+  // closed, and last-four is what the mirrored customers carry anyway.
+  const fullPhone = setting('customers.cashier_sees_full_phone', 'false') === 'true';
+  const digits = text.replace(/\D/g, '');
+  const rows = [...people.values()]
+    .filter((row) => !text || String(row.name).toLowerCase().includes(text) || String(row.phone_last4).includes(digits) || (digits.length > 3 && String(row.phone_normalized).includes(digits)))
+    .sort((a, b) => String(b.last_at || '').localeCompare(String(a.last_at || '')))
+    .slice(0, 500)
+    .map((row) => ({ id: row.id, name: row.name, phone: fullPhone && row.phone_normalized ? row.phone_normalized : `•••• ${row.phone_last4}`, phone_last4: row.phone_last4, visits: row.visits, total_minor: row.total_minor, first_at: row.first_at, last_at: row.last_at }));
+  res.json(rows);
+});
+
 app.get('/v1/customers/search', (req, res) => {
   const text = String(req.query.q || '').trim().slice(0, 80);
   if (!text) return res.json([]);
