@@ -11,21 +11,12 @@ insert into public.expenses(company_id, branch_id, category, amount_minor, creat
   ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'TEST-103-VOIDED', 70000, now(), now()),
   ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000002', 'TEST-103-BRANCH2', 90000, now(), null);
 
--- A branch account of the first branch.
+-- A branch account of the first branch: the expense report is the office's screen (Ahmed, 15 December), so the
+-- branch is refused outright - it does not get its own branch's figures either, and asking for one by id changes
+-- nothing because the call never reaches the rows.
 select t.login('aaaaaaaa-0000-4000-8000-000000000003');
-select t.ok((select r.total_minor from public.admin_expense_report(current_date, current_date) r where r.category = 'TEST-103-BRANCH1') = 50000,
-            'a branch account gets its own branch''s expense instead of FORBIDDEN');
-select t.ok(not exists (select 1 from public.admin_expense_report(current_date, current_date) r where r.category = 'TEST-103-BRANCH2'),
-            'and not another branch''s');
-select t.ok(not exists (select 1 from public.admin_expense_report(current_date, current_date) r where r.category = 'TEST-103-VOIDED'),
-            'and not a voided one');
-select t.ok(not exists (select 1 from public.admin_expense_report(current_date, current_date, '20000000-0000-4000-8000-000000000002') r where r.category = 'TEST-103-BRANCH2'),
-            'asking for another branch by id does not widen it');
-select t.logout();
-
--- A cashier is still refused, and a direct read of expenses is still closed to the branch account.
-select t.login('aaaaaaaa-0000-4000-8000-000000000004');
-select t.fails($$select * from public.admin_expense_report(current_date, current_date)$$, 'FORBIDDEN', 'a cashier does not get the expense report');
+select t.fails($$select * from public.admin_expense_report(current_date, current_date)$$, 'FORBIDDEN', 'a branch account does not get the expense report');
+select t.fails($$select * from public.admin_expense_report(current_date, current_date, '20000000-0000-4000-8000-000000000002')$$, 'FORBIDDEN', 'asking for a branch by id does not open it');
 select t.logout();
 
 select t.login('aaaaaaaa-0000-4000-8000-000000000003');

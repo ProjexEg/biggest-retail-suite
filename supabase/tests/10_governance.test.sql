@@ -36,9 +36,10 @@ select t.ok(public.set_inventory_policy(4, array['30000000-0000-4000-8000-000000
 select t.fails($$select public.set_inventory_policy(4, '{}', 1, true, false, null)$$, 'LOCATIONS_REQUIRED', 'mode 4 requires a location');
 select t.fails($$select public.set_inventory_policy(9, '{}', 1, true, false, null)$$, 'INVALID_MODE', 'invalid mode rejected');
 
--- G4: cashier cannot request grants.
+-- G4: a branch account can ask for a grant (the request screen is the branch's), and cannot decide its own request.
 select t.login('aaaaaaaa-0000-4000-8000-000000000004');
-select t.fails($$select public.request_permission('device.register','company','سبب واضح للطلب')$$, 'FORBIDDEN', 'cashier cannot request grants');
+select t.ok((select public.request_permission('device.register','branch','سبب واضح للطلب')) is not null, 'a branch account can request a grant');
+select t.fails($$select public.decide_permission((select id from public.permission_grants order by created_at desc limit 1), true)$$, 'SUPER_ADMIN_REQUIRED', 'a branch account cannot approve its own request');
 
 -- G5: admin and super admin may change the normal role matrix; a branch account may not.
 select t.login('aaaaaaaa-0000-4000-8000-000000000003');
