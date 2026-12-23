@@ -102,6 +102,11 @@
   ; sc delete, not pg_ctl unregister: the service entry has to go even if the shipped binary cannot run any more,
   ; and a service whose files are gone stays in Services for good.
   nsExec::ExecToLog 'sc delete biggest-pg'
+  ; The service entry is gone, but its process can outlive the request by a few seconds - and it holds the database's
+  ; own programs inside this folder, so nothing under resources can be removed while it runs. That is the folder that
+  ; kept surviving the uninstall.
+  nsExec::ExecToLog 'taskkill /IM postgres.exe /F'
+  nsExec::ExecToLog 'cmd /c ping -n 6 127.0.0.1 >nul'
   ; A machine that ran an earlier build still carries the local account that build created.
   nsExec::ExecToLog 'net user BIGGEST-SRV /delete'
   nsExec::ExecToLog 'taskkill /IM "${AUTOSTART_EXE}" /T /F'
