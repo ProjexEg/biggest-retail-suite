@@ -126,3 +126,61 @@ export function ensureDatabaseService(options: {
     return { ok: false, error: 'تعذر تشغيل خدمة قاعدة البيانات على الجهاز ده.', notes };
   }
 }
+
+/**
+ * Give an existing database a known superuser password.
+ *
+ * A machine can end up with a cluster and without the password that opens it: the settings file is what holds the
+ * password, and a settings file can be lost, replaced by an older one, or written by a build that did not know about
+ * it. The database is still the shop's data, so it is not deleted and not re-created - the password is reset the way
+ * a local administrator would reset it: trust the loopback connection for one restart, change the password, put the
+ * rules back.
+ */
+export function resetClusterPassword(options: {
+  binDir: string;
+  pgData: string;
+  port: number;
+  password: string;
+}): ServiceResult {
+  const notes: string[] = [];
+  const { binDir, pgData, port, password } = options;
+  if (process.platform !== 'win32') return { ok: true, notes };
+  const hba = path.join(pgData, 'pg_hba.conf');
+  if (!fs.existsSync(hba)) return { ok: false, error: 'ملف صلاحيات قاعدة البيانات مش موجود.', notes };
+  const original = fs.readFileSync(hba, 'utf8');
+  const restore = () => { try { fs.writeFileSync(hba, original); } catch { /* nothing else to do */ } };
+  try {
+    fs.writeFileSync(hba, [
+      '# Temporary rules written by the program to reset its own database password. Restored immediately after.',
+      'local   all   all                  trust',
+      'host    all   all   127.0.0.1/32   trust',
+      'host    all   all   ::1/128        trust',
+      '',
+    ].join('\n'));
+    // The service is the only way to run PostgreSQL unelevated on this machine, so it is restarted to pick the rules
+    // up; a database that is already running keeps its old rules until it is.
+    run('sc', ['stop', SERVICE_NAME], 120_000);
+    run('sc', ['start', SERVICE_NAME], 120_000);
+    const psql = path.join(binDir, 'psql.exe');
+    let changed = false;
+    for (let attempt = 0; attempt < 30 && !changed; attempt += 1) {
+      sleep(1500);
+      const ready = run(path.join(binDir, 'pg_isready.exe'), ['-h', '127.0.0.1', '-p', String(port)], 15_000);
+      if (ready.status !== 0) continue;
+      const result = run(psql, ['-h', '127.0.0.1', '-p', String(port), '-U', 'postgres', '-d', 'postgres',
+        '-w', '-c', `ALTER USER postgres WITH PASSWORD '${password}'`], 30_000);
+      if (result.status === 0) { changed = true; notes.push('reset the database password to the one in the settings'); }
+      else notes.push(`psql said: ${(result.stderr || result.stdout || '').slice(0, 200)}`);
+    }
+    restore();
+    run('sc', ['stop', SERVICE_NAME], 120_000);
+    run('sc', ['start', SERVICE_NAME], 120_000);
+    if (!changed) return { ok: false, error: 'تعذر ضبط كلمة مرور قاعدة البيانات المحلية.', notes };
+    return { ok: true, notes };
+  } catch (error) {
+    restore();
+    const message = error instanceof Error ? error.message : String(error);
+    notes.push(`resetting the database password failed: ${message}`);
+    return { ok: false, error: 'تعذر ضبط كلمة مرور قاعدة البيانات المحلية.', notes };
+  }
+}

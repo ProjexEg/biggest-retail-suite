@@ -21,7 +21,7 @@ import { DeviceStore } from './devices.js';
 import { loopbackOnly } from './net.js';
 import { decryptEnvelope, encryptEnvelope } from './envelope.js';
 import { Replica, ReplicaNotStarted } from './replica.js';
-import { ensureDatabaseService } from './pgservice.js';
+import { ensureDatabaseService, resetClusterPassword } from './pgservice.js';
 
 dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
 
@@ -84,7 +84,17 @@ function bootstrapEmbeddedDatabase(): void {
     const fresh = loadConfig();                                  // defaults, with the secrets it generates itself
     const pgData = path.join(path.resolve(fresh.dataDir), 'pgdata');
     let password = fresh.embeddedDbPassword;
-    if (!fs.existsSync(path.join(pgData, 'PG_VERSION'))) {
+    const clusterExists = fs.existsSync(path.join(pgData, 'PG_VERSION'));
+    // A cluster with no password in the settings is the shop's data with its key lost. It is not re-created: the
+    // password is reset instead, so the machine that has been selling all week still has its sales.
+    if (clusterExists && (!password || String(password).length < 16)) {
+      const replacement = crypto.randomBytes(24).toString('hex');
+      const reset = resetClusterPassword({ binDir, pgData, port: 5433, password: replacement });
+      for (const note of reset.notes) console.log(`[db-bootstrap] ${note}`);
+      if (!reset.ok) { console.error(`[db-bootstrap] ${reset.error}`); return; }
+      password = replacement;
+    }
+    if (!clusterExists) {
       password = crypto.randomBytes(24).toString('hex');
       const pwfile = path.join(os.tmpdir(), `biggest-pg-${Date.now()}.txt`);
       fs.writeFileSync(pwfile, password, { mode: 0o600 });
