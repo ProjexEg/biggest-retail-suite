@@ -333,6 +333,47 @@ function stopEmbeddedDatabase() {
   pgChild = null;
 }
 
+/**
+ * Why the program's own service died, in one block, the first time it dies.
+ *
+ * "service exited with 1" on a shop PC is a screen with no server behind it and no way to ask what happened. The
+ * answer is in four places - its own output, the port, the folders it writes to, and the settings it reads - so
+ * the program writes all four down as soon as it sees the exit, instead of leaving the next person to guess.
+ */
+function diagnoseServiceExit(code) {
+  const lines = [`service diagnostic: exit=${code ?? 'unknown'}`];
+  try {
+    const out = path.join(CONFIG_DIR, 'service-output.log');
+    if (fs.existsSync(out)) {
+      const text = fs.readFileSync(out, 'utf8').split(/\r?\n/).filter(Boolean);
+      lines.push(`service-output.log (last 50 of ${text.length}):`);
+      for (const line of text.slice(-50)) lines.push(`  ${line}`);
+    } else lines.push('service-output.log: missing');
+  } catch (error) { lines.push(`service-output.log unreadable: ${error.message}`); }
+  try {
+    const r = runProgram('netstat', ['-ano', '-p', 'TCP'], 20000);
+    const busy = String(r.stdout || '').split(/\r?\n/).filter((line) => /:4399\s/.test(line));
+    lines.push(`port 4399: ${busy.length ? busy.join(' | ') : 'free'}`);
+  } catch (error) { lines.push(`port check failed: ${error.message}`); }
+  for (const dir of [CONFIG_DIR, path.join(CONFIG_DIR, 'data')]) {
+    try {
+      fs.accessSync(dir, fs.constants.R_OK | fs.constants.W_OK);
+      lines.push(`${dir}: readable and writable`);
+    } catch (error) { lines.push(`${dir}: ${error.code || error.message}`); }
+  }
+  try {
+    const cfg = readConfig();
+    if (!cfg) lines.push('server-config.json: unreadable');
+    else {
+      const missing = ['localDatabaseUrl', 'embeddedDbPassword', 'backupEncryptionKey', 'apiToken', 'port'].filter((key) => !cfg[key]);
+      lines.push(`server-config.json: ${missing.length ? `missing ${missing.join(', ')}` : 'complete'}`);
+      lines.push(`database url host: ${String(cfg.localDatabaseUrl || '').replace(/:[^:@/]*@/, ':***@')}`);
+    }
+  } catch (error) { lines.push(`config check failed: ${error.message}`); }
+  for (const line of lines) logLine(line);
+  try { fs.writeFileSync(path.join(CONFIG_DIR, 'service-diagnostic.log'), lines.join('\n') + '\n'); } catch { /* the log above still has it */ }
+}
+
 function startServer() {
   // Inside the installer the program lives in app.asar, which is an archive, not a folder: it cannot be a
   // working directory, and a plain Node process cannot run a script from inside it. The service's files
@@ -360,6 +401,7 @@ function startServer() {
   logLine(`service started (pid ${child.pid})`);
   child.on('exit', (code) => {
     bootstrapLog(`service exited with ${code ?? 'unknown'}`);
+    if (code !== 0 && code !== null) diagnoseServiceExit(code);
     if (quitting) return;
     logLine(`service exited with ${code ?? 'unknown'}`);
     if (!BACKGROUND) {

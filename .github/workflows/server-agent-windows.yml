@@ -134,6 +134,8 @@ jobs:
           if (Test-Path $pglog) { '--- postgres.log (last 20) ---' | Tee-Object -FilePath ci-firstrun.log -Append; Get-Content $pglog -Tail 20 | Tee-Object -FilePath ci-firstrun.log -Append; Copy-Item $pglog 'postgres.log' -Force }
           # The program's own Node service writes here. It is the only place a first-run failure of that process
           # exists, and "service exited with 1" without it says nothing.
+          $diag = Join-Path $cfg 'service-diagnostic.log'
+          if (Test-Path $diag) { '--- service-diagnostic.log ---' | Tee-Object -FilePath ci-firstrun.log -Append; Get-Content $diag | Tee-Object -FilePath ci-firstrun.log -Append }
           $svc = Join-Path $cfg 'service-output.log'
           if (Test-Path $svc) { '--- service-output.log (last 60) ---' | Tee-Object -FilePath ci-firstrun.log -Append; Get-Content $svc -Tail 60 | Tee-Object -FilePath ci-firstrun.log -Append }
           if (Test-Path $out) { Get-Content $out -Tail 40 | Tee-Object -FilePath ci-firstrun.log -Append }
