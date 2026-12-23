@@ -98,6 +98,9 @@ function ShowDiagnostics {
 Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($Exe)) -ErrorAction SilentlyContinue | Stop-Process -Force
 
 # 1. install silently, the way a shop PC gets it
+# A clean install means a machine that has never had this program: its settings and its database folder go first, or
+# the run tests an upgrade while claiming to test a first start.
+Remove-Item -Recurse -Force (Join-Path $env:PROGRAMDATA 'BIGGEST') -ErrorAction SilentlyContinue
 Write-Host "installing $Installer"
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
 # Print what the provisioning step left behind straight away: when the install registers nothing, this is the only
