@@ -319,8 +319,12 @@ async function main() {
       // this list is the menu that actually exists, not the one the older build had.
       // The branches and staff screen hangs on no permission key of its own (VIEW_PERMISSIONS.branches is null), so it
       // is offered to every account that signs in, the warehouse keeper included; whether he should see the staff list
-      // is the company matrix's call, not this test's.
-      const wanted = ['stock', 'transfers', 'purchasing', 'attendance', 'branches', 'requests'];
+      // is the company matrix's call, not this test's. The reports screen hangs on the sales key, and the warehouse
+      // fixture holds that key on purpose (to prove the till, the invoices and the returns stay closed anyway), so
+      // reports is offered to him too: it carries his own sales, returns and stock, never the office's expenses.
+      const wanted = warehouseMode
+        ? ['stock', 'transfers', 'purchasing', 'reports', 'attendance', 'branches', 'requests']
+        : ['stock', 'transfers', 'purchasing', 'attendance', 'branches', 'requests'];
       if (shown.join(',') !== wanted.join(',')) fail(`expected nav ${wanted.join(', ')}; got ${shown.join(', ')}`);
       if (warehouseMode) {
         const kind = await cdp.evaluate(`window.OFFICE.context()?.location?.kind`);
