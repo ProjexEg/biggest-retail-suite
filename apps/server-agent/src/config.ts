@@ -108,7 +108,12 @@ function restrictToOwnerWindows(target: string): void {
   const grants = [account ? `${account}:F` : '', '*S-1-5-18:F', '*S-1-5-32-544:F'].filter(Boolean);
   if (!grants.length) return;
   try {
-    spawnSync('icacls', [target, '/inheritance:r', '/grant:r', ...grants], { windowsHide: true, stdio: 'ignore' });
+    // Grants first, inheritance second, in that order and in separate calls. One call with both can leave a folder
+    // whose inherited permissions are gone and whose explicit ones never landed: nobody but the owner can enter it,
+    // and the server - started by the boot task as SYSTEM - cannot create its own data folder inside. Each explicit
+    // grant survives the inheritance removal that follows it.
+    spawnSync('icacls', [target, ...grants.flatMap((grant) => ['/grant:r', grant])], { windowsHide: true, stdio: 'ignore' });
+    spawnSync('icacls', [target, '/inheritance:r'], { windowsHide: true, stdio: 'ignore' });
   } catch { /* icacls missing or the volume refuses ACLs: the mode bits above are what is left */ }
 }
 
