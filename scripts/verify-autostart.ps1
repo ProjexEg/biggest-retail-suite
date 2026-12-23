@@ -60,6 +60,7 @@ function ShowDiagnostics {
   Write-Host "health url: $healthUrl"
   foreach ($file in @(
       (Join-Path $Dir 'tasks.log'),
+      (Join-Path $Dir 'boot.log'),
       (Join-Path $Dir 'provision.log'),
       (Join-Path $Dir 'provision-exit.txt'),
       (Join-Path $env:PROGRAMDATA 'BIGGEST\server-agent\bootstrap.log'),
@@ -95,6 +96,8 @@ function ServiceState($name) {
   return 'unknown'
 }
 Write-Host "== database service biggest-pg: $(ServiceState 'biggest-pg')"
+Write-Host '== the boot task as Windows sees it:'
+schtasks /Query /TN $Task /V /FO LIST 2>&1 | Select-String 'TaskName|Status|Last Run Time|Last Result|Run As User|Task To Run' | ForEach-Object { Write-Host "   $_" }
 if (Test-Path (Join-Path $Dir 'tasks.log')) { Write-Host '== tasks.log'; Get-Content (Join-Path $Dir 'tasks.log') -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "   $_" } }
 Start-Sleep -Seconds 15
 Check 'boot task registered' (TaskExists $Task)
@@ -107,7 +110,10 @@ $service = ServiceState 'biggest-pg'
 Check 'the database service is registered' ($service -ne 'absent') $service
 
 # 2. the task starts it, with no window
-schtasks /Run /TN $Task | Out-Null
+# The output is kept: a task that refuses to run says why, and swallowing it leaves only "not running".
+Write-Host "schtasks /Run $Task ->"
+schtasks /Run /TN $Task 2>&1 | ForEach-Object { Write-Host "   $_" }
+if (Test-Path (Join-Path $Dir 'boot.log')) { Write-Host '== boot.log (right after the task ran)'; Get-Content (Join-Path $Dir 'boot.log') | ForEach-Object { Write-Host "   $_" } }
 Start-Sleep -Seconds 30
 $proc = @(ServerProcess)
 Check 'process running after the task started it' ($proc.Count -ge 1) $(if ($proc.Count) { "pid $($proc[0].Id)" } else { 'not running' })

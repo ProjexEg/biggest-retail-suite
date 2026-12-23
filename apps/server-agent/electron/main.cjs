@@ -396,6 +396,22 @@ function diagnoseServiceExit(code) {
   try { fs.writeFileSync(path.join(CONFIG_DIR, 'service-diagnostic.log'), lines.join('\n') + '\n'); } catch { /* the log above still has it */ }
 }
 
+/**
+ * Whether something is already listening on the program's port.
+ *
+ * netstat rather than a connect: this runs before the window exists and must not wait on anything. The address is
+ * loopback only, which is the only place this program ever listens.
+ */
+function portAlreadyServing() {
+  try {
+    const cfg = readConfig() || {};
+    const port = Number(cfg.port || 4399);
+    const r = runProgram('netstat', ['-ano', '-p', 'TCP'], 15000);
+    const listening = String(r.stdout || '').split(/\r?\n/).some((line) => line.includes(`:${port} `) && /LISTENING/i.test(line));
+    return listening;
+  } catch { return false; }
+}
+
 function startServer() {
   // Inside the installer the program lives in app.asar, which is an archive, not a folder: it cannot be a
   // working directory, and a plain Node process cannot run a script from inside it. The service's files
@@ -405,6 +421,14 @@ function startServer() {
   if (!fs.existsSync(entry)) {
     logLine(`service entry missing: ${entry}`);
     if (!BACKGROUND) dialog.showMessageBox({ type: 'error', title: 'ملفات البرنامج غير مكتملة', message: 'لم يتم العثور على dist/index.js داخل البرنامج.' });
+    return;
+  }
+  // The server may already be running: on a shop machine the boot task starts it with no Electron around it, and a
+  // person opening the program must not start a second copy that fights it for the port. If the port already
+  // answers, the program is only the window.
+  if (portAlreadyServing()) {
+    logLine('the server is already running on this machine; this window will use it');
+    bootstrapLog('service not spawned: the port already answers');
     return;
   }
   bootstrapLog(`spawning the service: ${entry}`);

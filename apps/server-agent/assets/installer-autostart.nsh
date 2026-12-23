@@ -28,16 +28,27 @@
   FileOpen $0 "$INSTDIR\server-watchdog.cmd" w
   FileWrite $0 '@echo off$\r$\n'
   FileWrite $0 'tasklist /FI "IMAGENAME eq ${AUTOSTART_EXE}" 2>nul | find /I "${AUTOSTART_EXE}" >nul$\r$\n'
-  FileWrite $0 'if errorlevel 1 start "" "$INSTDIR\${AUTOSTART_EXE}" --background$\r$\n'
+  FileWrite $0 'if not errorlevel 1 exit /b 0$\r$\n'
+  FileWrite $0 'start "" /b "%~dp0server-boot.cmd"$\r$\n'
   FileClose $0
 
   ; The boot task points at this file rather than at the program itself. A task action with an embedded quoted path
   ; ("\"C:\Program Files\...\" --background") is the kind of command line that either registers wrongly or does not
   ; register at all, and schtasks reports neither: the install completes and the machine starts nothing. A .cmd file
   ; beside the program has a path with no quotes inside it, so the task command is one plain string.
+  ; The task runs the server itself, as a plain Node process, not the program window. A scheduled task has no
+  ; desktop session, and an Electron program started there never comes up - which is why a machine that booted
+  ; cleanly still had nothing answering on its port. ELECTRON_RUN_AS_NODE makes the same binary a plain Node
+  ; runtime, with the same files and the same settings; the window is for the person who opens it.
+  ; boot.log is written here because "the task ran and nothing happened" has to say something.
   FileOpen $0 "$INSTDIR\server-boot.cmd" w
   FileWrite $0 '@echo off$\r$\n'
-  FileWrite $0 '"$INSTDIR\${AUTOSTART_EXE}" --background$\r$\n'
+  FileWrite $0 'set "ELECTRON_RUN_AS_NODE=1"$\r$\n'
+  FileWrite $0 'set "NODE_ENV=production"$\r$\n'
+  FileWrite $0 'cd /d "%~dp0"$\r$\n'
+  FileWrite $0 'echo [%DATE% %TIME%] starting the server >> "%~dp0boot.log"$\r$\n'
+  FileWrite $0 '"%~dp0${AUTOSTART_EXE}" "%~dp0dist\index.js" >> "%~dp0boot.log" 2>&1$\r$\n'
+  FileWrite $0 'echo [%DATE% %TIME%] the server exited with %ERRORLEVEL% >> "%~dp0boot.log"$\r$\n'
   FileClose $0
 
   ; Both tasks run as SYSTEM. The database deliberately does not: PostgreSQL refuses to start under an
