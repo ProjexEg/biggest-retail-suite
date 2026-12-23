@@ -36,10 +36,14 @@ function teeLogToFile(): void {
     const dir = configDirectory();
     fs.mkdirSync(dir, { recursive: true });
     const stream = fs.createWriteStream(path.join(dir, 'server-agent.log'), { flags: 'a' });
+    // A log file that cannot be written must never be the reason the server stops: an unhandled 'error' event on a
+    // stream takes the whole process down, and a shop machine would have a program that exits and says nothing.
+    let usable = true;
+    stream.on('error', () => { usable = false; });
     for (const level of ['log', 'warn', 'error'] as const) {
       const original = console[level].bind(console);
       console[level] = (...args: unknown[]) => {
-        try { stream.write(`${new Date().toISOString()} ${args.map((a) => (typeof a === 'string' ? a : String(a))).join(' ')}\n`); } catch { /* the console still has it */ }
+        try { if (usable) stream.write(`${new Date().toISOString()} ${args.map((a) => (typeof a === 'string' ? a : String(a))).join(' ')}\n`); } catch { /* the console still has it */ }
         original(...args);
       };
     }

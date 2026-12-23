@@ -81,8 +81,21 @@ export function protectSecrets(): void {
   }
 }
 
-/** The current account's name for icacls: DOMAIN\user, so a local and a domain account are told apart. */
+/**
+ * The current account for icacls, as its SID.
+ *
+ * A name built from USERNAME and USERDOMAIN is only right when both variables describe the token that is actually
+ * running. They do not always: a program started by another process, a service, or a scheduled task can carry a
+ * different identity from the environment it inherited, and the ACE then protects the folder from the very account
+ * that has to use it - the server could not create its own log or read its own data folder. The token's own SID
+ * cannot be wrong.
+ */
 function windowsAccount(): string {
+  try {
+    const out = spawnSync('whoami', ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', windowsHide: true });
+    const sid = /"(S-1-[\d-]+)"/.exec(String(out.stdout || ''));
+    if (sid) return `*${sid[1]}`;
+  } catch { /* fall back to the environment */ }
   const user = (process.env.USERNAME || '').trim();
   if (!user) return '';
   const domain = (process.env.USERDOMAIN || '').trim();
