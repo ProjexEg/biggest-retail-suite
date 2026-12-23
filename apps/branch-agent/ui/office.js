@@ -168,6 +168,26 @@ window.OFFICE = (function () {
     }
   });
 
+  /**
+   * The office stopped this account. Only a clear answer from the server gets here: the request wrapper calls this for
+   * ACCOUNT_INACTIVE and for nothing else, so an unreachable server, a timeout or a working offline day never signs
+   * anybody out. The session goes, the sign-in screen comes back, and the sentence stays where the person reads it.
+   */
+  function sessionStopped(message) {
+    const reason = message || 'الحساب موقوف — كلم الإدارة.';
+    try { localStorage.removeItem(SESSION_KEY); } catch { /* a storage that refuses still signs out in memory */ }
+    if (window.branchConfig?.setSession) window.branchConfig.setSession('').catch(() => {});
+    session = null; context = null; permissionCache = null; permissionRun++;
+    for (const key of Object.keys(cache)) delete cache[key];
+    $('userName').textContent = 'غير مسجل';
+    $('userBranch').textContent = 'سجّل الدخول';
+    $('userAvatar').textContent = '؟';
+    showAuth();
+    const error = $('signinError');
+    if (error) { error.textContent = reason; error.classList.remove('hidden'); }
+    P.message(reason, 'error');
+  }
+
   $('signOutBtn').onclick = async () => {
     try { await api('/v1/auth/logout', { method: 'POST', body: '{}' }); } catch { /* already gone */ }
     localStorage.removeItem(SESSION_KEY);
@@ -2097,6 +2117,7 @@ window.OFFICE = (function () {
   boot();
   return {
     reload: (name) => loadView(name),
+    sessionStopped,
     loadReturns,
     loadSales,
     // The catalogue and the documents list live in parity.js and share this pager, so every table pages the same way.

@@ -724,7 +724,7 @@ function normCode(v){return String(v==null?'':v).replace(/[٠-٩۰-۹]/g,(d)=>{c
 let cart=[],customer=null,currentShift=null,history=[];let currentInvoice='';
 function makeInvoice(){return 'BG-'+new Date().toISOString().slice(2,10).replaceAll('-','')+'-'+Math.floor(10000+Math.random()*89999)}
 function setInvoice(){currentInvoice=makeInvoice();$('invoiceNo').textContent=currentInvoice}
-async function request(path,opts={}){if(!window.branchConfig?.request)throw new Error('واجهة الاتصال الآمن غير متاحة. أعد تشغيل برنامج الفرع.');const result=await window.branchConfig.request(path,{method:opts.method||'GET',body:opts.body||null});const data=result.data||{};if(!result.ok){const e=new Error(data.message||data.error||'تعذر تنفيذ العملية');e.code=data.error;e.status=result.status;throw e}return data}
+async function request(path,opts={}){if(!window.branchConfig?.request)throw new Error('واجهة الاتصال الآمن غير متاحة. أعد تشغيل برنامج الفرع.');const result=await window.branchConfig.request(path,{method:opts.method||'GET',body:opts.body||null});const data=result.data||{};if(!result.ok){const e=new Error(data.message||data.error||'تعذر تنفيذ العملية');e.code=data.error;e.status=result.status;if(data.error==='ACCOUNT_INACTIVE'&&window.OFFICE&&window.OFFICE.sessionStopped)window.OFFICE.sessionStopped(data.message);throw e}return data}
 // A pill keeps its words on a wide till; on a narrow one it is the dot and the same words on hover/for a reader.
 function setPill(id,tone,text){const node=$(id);if(!node)return;node.setAttribute('aria-label',text);node.setAttribute('title',text);node.innerHTML='<i class="dot'+(tone?' '+tone:'')+'"></i><span class="pill-text"> '+esc(text)+'</span>'}
 function message(text,type='ok'){

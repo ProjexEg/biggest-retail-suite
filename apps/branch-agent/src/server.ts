@@ -153,12 +153,49 @@ app.post('/v1/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+/**
+ * Is the person at this till still allowed to work?
+ *
+ * The office can stop an account, and a stopped account that keeps selling is the worst of both worlds: the office
+ * believes it is closed and the shop keeps taking money under it. Once every ten minutes, and only when the cloud
+ * actually answers, this asks for the account's own row. Three answers are possible and only one closes anything:
+ *   - the row says active = false -> the session ends here and the till says «الحساب موقوف»;
+ *   - the row says active = true  -> nothing happens;
+ *   - no answer at all (no internet, a timeout, a refused token, a row this account may not read) -> nothing happens,
+ *     because a shop that cannot reach the office must still be able to sell.
+ */
+const ACCOUNT_CHECK_MS = 10 * 60_000;
+const accountChecks = new Map<string, number>();
+async function accountStopped(session: StaffSession, token: string): Promise<boolean> {
+  if (!session.accessToken) return false; // an offline sign-in has nothing to ask with, and nothing to prove
+  const userId = session.staff.userId;
+  const now = clock.now().getTime();
+  if (now - (accountChecks.get(userId) || 0) < ACCOUNT_CHECK_MS) return false;
+  accountChecks.set(userId, now);
+  try {
+    const rows = await selectRows(`profiles?select=active&id=eq.${encodeURIComponent(userId)}`, session.accessToken);
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (row && row.active === false) {
+      closeSession(token);
+      accountChecks.delete(userId);
+      console.log('[auth] the office stopped this account; its session ended on this device');
+      return true;
+    }
+    return false;
+  } catch {
+    return false; // no answer is not an answer: the till keeps working
+  }
+}
+
 app.use(async (req, res, next) => {
   if (!STAFF_SIGNIN_ENABLED || !STAFF_ROUTES.some((pattern) => pattern.test(req.path))) return next();
   const session = await resolveStaff(sessionToken(req));
   if (!session) return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع.' });
   const wrongJob = notATillAccount(session.staff.role);
   if (wrongJob) return res.status(403).json(wrongJob);
+  if (await accountStopped(session, sessionToken(req) || '')) {
+    return res.status(403).json({ error: 'ACCOUNT_INACTIVE', message: 'الحساب موقوف — كلم الإدارة.' });
+  }
   (req as any).staff = session;
   rememberSession(session);
   next();
