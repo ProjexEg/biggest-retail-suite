@@ -847,6 +847,7 @@ app.use(uiRouter({
   replicaStart: () => replica.start(),
   replicaStop: () => replica.stop(),
   restart: () => { console.log('[restart requested from UI]'); process.exit(0); },
+  retryDatabase: () => { databaseState = 'preparing'; databaseStateMessage = 'قاعدة البيانات بتجهز…'; void prepareDatabase(); },
 }));
 
 app.post('/admin/backup', requireServerToken, async (req, res) => {

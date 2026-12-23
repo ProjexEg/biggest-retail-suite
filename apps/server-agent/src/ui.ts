@@ -26,6 +26,8 @@ type Deps = {
   replicaStop: () => Promise<unknown>;
   /** The machines asking to join the shop's network, and the ones already on it. */
   devices?: DeviceStore;
+  /** Try again to bring the machine's own database up, after the screen said it was not ready. */
+  retryDatabase?: () => void;
 };
 
 const sessions = new Map<string, number>();
@@ -130,6 +132,13 @@ export function uiRouter(deps: Deps): Router {
   router.get('/ui/api/session', (req, res) => { const exp = sessions.get(cookie(req, 'sa_session')); res.json({ authenticated: Boolean(exp && exp > Date.now()), needsPassword: !loadConfig().adminPasswordHash }); });
   router.post('/ui/api/logout', (req, res) => { sessions.delete(cookie(req, 'sa_session')); res.setHeader('Set-Cookie', 'sa_session=; Max-Age=0; Path=/'); res.json({ ok: true }); });
 
+  // The screen offers "حاول تاني" when the database did not come up. It asks here rather than restarting the server:
+  // the preparation is the same work, run again, and the state travels back through /health.
+  router.post('/ui/api/database/retry', auth, (_req, res) => {
+    if (!deps.retryDatabase) return res.status(501).json({ error: 'RETRY_UNAVAILABLE', message: 'المحاولة التانية مش متاحة في النسخة دي.' });
+    deps.retryDatabase();
+    return res.json({ ok: true, message: 'بحاول أشغّل قاعدة البيانات تاني.' });
+  });
   router.get('/ui/api/state', auth, async (_req, res) => {
     res.json({ config: mask(loadConfig()), runningConfigFile: configFile(), health: await deps.health(), backups: deps.listBackups() });
   });
