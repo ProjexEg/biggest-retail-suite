@@ -66,7 +66,7 @@ type Props<T> = {
   select: string;
   columns: Col<T>[];
   /** fixed server-side conditions, e.g. [['company_id','eq',id]] */
-  base?: [string, 'eq' | 'neq' | 'is' | 'gte' | 'lte' | 'in', unknown][];
+  base?: [string, 'eq' | 'neq' | 'is' | 'gte' | 'lte' | 'in' | 'or', unknown][];
   filters?: FilterDef[];
   /** own-table text columns searched with ilike */
   searchColumns?: string[];
@@ -188,7 +188,9 @@ export default function ServerTable<T extends Record<string, any>>(props: Props<
 
   const build = useCallback((withCount: boolean) => {
     let q = db.from(table).select(select, withCount ? { count: 'exact' } : undefined);
-    for (const [column, op, value] of base) q = (q as any)[op](column, value);
+    // `or` takes one filter string instead of a column and a value: PostgREST reads it as "either side matches",
+    // which is how a transfer is scoped to the branch it leaves or the branch it arrives at.
+    for (const [column, op, value] of base) q = op === 'or' ? (q as any).or(String(value)) : (q as any)[op](column, value);
     for (const f of filters) {
       const v = values[f.key];
       if (!v) continue;

@@ -36,7 +36,7 @@ export default function ProductSalesPanel({ db, from, to, branch, canExport }: {
       if (failure) throw failure;
       if (!isProductSalesResult(result)) throw new Error('INCOMPLETE_PRODUCT_SALES');
       setData(result);
-    } catch (failure) { setError(reportLoadMessage(failure)); setData(null); }
+    } catch (failure) { setError(reportLoadMessage(failure, 'admin_product_sales')); setData(null); }
     finally { setLoading(false); }
   }, [db, from, to, branch]);
   useEffect(() => { void load(); }, [load]);

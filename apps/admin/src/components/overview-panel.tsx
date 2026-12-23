@@ -82,7 +82,7 @@ export default function OverviewPanel({ db, role, canFinance: financeAllowed, on
       if (!isOverviewResult(res,canFinance)) throw new Error('INCOMPLETE_OVERVIEW');
       writeOverviewCache(key, res);
       setData(res);
-    } catch(error) { setError(reportLoadMessage(error));setData(null); }
+    } catch(error) { setError(reportLoadMessage(error, 'admin_overview_stats'));setData(null); }
     finally { setLoading(false); }
   }, [db, from, to, branch,canFinance,userId]);
   useEffect(() => { void load(); }, [load]);

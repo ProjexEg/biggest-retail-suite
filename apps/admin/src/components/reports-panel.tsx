@@ -62,7 +62,7 @@ export default function ReportsPanel({ db, role, branchId }: { db: any; role: st
         if (!Array.isArray(data)) throw new Error('INCOMPLETE_REPORT');
         if (tab === 'attendance') setAtt(data); else setExp(data);
       }
-    } catch(error) {setError(reportLoadMessage(error));if(tab==='sales')setSales(null);else if(tab==='attendance')setAtt([]);else setExp([]);}
+    } catch(error) {setError(reportLoadMessage(error, tab === 'sales' ? 'admin_overview_stats' : tab === 'attendance' ? 'admin_attendance_report' : 'admin_expense_report'));if(tab==='sales')setSales(null);else if(tab==='attendance')setAtt([]);else setExp([]);}
     finally {setLoading(false);}
   }, [db, tab, from, to, branch]);
   useEffect(() => { void load(); }, [load]);

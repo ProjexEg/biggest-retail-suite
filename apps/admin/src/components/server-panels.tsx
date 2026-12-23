@@ -4,6 +4,7 @@ import { scopedAttendanceFilters, attendanceScope, type AttendanceProfile } from
 import { heldBackBySafety, sellableOnline } from '@/lib/availability';
 import { permissionLabel, permissionInfo } from '@/lib/permission-labels';
 import { isOnlineBranch } from '@/lib/branches';
+import { branchCustomerBase, fetchBranchCustomerIds, locationScopeFilter } from '@/lib/branch-scope';
 import { friendlyDbError } from '@/lib/errors';
 import PromptModal from './prompt-modal';
 import { useEffect, useRef, useState } from 'react';
@@ -199,8 +200,29 @@ function Duplicates({ db, onClose, onMerged }: { db: any; onClose: () => void; o
   );
 }
 
-export function CustomersPanel({ db, companyId, role }: { db: any; companyId: string; role: string }) {
+export function CustomersPanel({ db, companyId, role, branchId }: { db: any; companyId: string; role: string; branchId?: string | null }) {
   const [refresh, setRefresh] = useState(0);
+  // A branch account reads the customers it actually served, not the company's whole book: the table carries no
+  // branch of its own, so the branch's customers come from its sales. Until that list has answered the table is not
+  // asked anything, and it says «جارٍ التحميل…» instead of showing an empty answer as «لا يوجد عملاء».
+  const scopedToBranch = role === 'branch' && Boolean(branchId);
+  const [branchCustomerIds, setBranchCustomerIds] = useState<string[] | null>(scopedToBranch ? null : []);
+  const [scopeError, setScopeError] = useState('');
+  useEffect(() => {
+    if (!scopedToBranch || !branchId) { setBranchCustomerIds([]); return; }
+    let cancelled = false;
+    setBranchCustomerIds(null);
+    setScopeError('');
+    void (async () => {
+      try {
+        const ids = await fetchBranchCustomerIds(db, companyId, branchId);
+        if (!cancelled) setBranchCustomerIds(ids);
+      } catch (failure: any) {
+        if (!cancelled) { setScopeError(friendlyDbError(failure?.message || '') || 'تعذر تحديد عملاء الفرع.'); setBranchCustomerIds([]); }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [db, companyId, branchId, scopedToBranch]);
   const [create, setCreate] = useState(false);
   const [dups, setDups] = useState(false);
   const [form, setForm] = useState({ name: '', phone: '', governorate: '' });
@@ -275,8 +297,15 @@ export function CustomersPanel({ db, companyId, role }: { db: any; companyId: st
   return (
     <>
       <Panel title="ملفات العملاء" sub="رقم الهاتف المطبَّع هو هوية العميل، لذلك لا يتكرر. استخدم كشف التكرار لاكتشاف نفس العميل بأرقام مختلفة.">
+        {scopedToBranch && (
+          <p className="form-hint" role="status">
+            {branchCustomerIds === null ? 'جارٍ تحديد عملاء فرعك…' : `بتشوف عملاء فرعك بس: ${fmt(branchCustomerIds.length)} عميل اشتروا من الفرع. عملاء باقي الفروع مش ظاهرين لحساب الفرع.`}
+          </p>
+        )}
+        {scopeError && <div className="inline-error" role="alert">{scopeError}</div>}
         <ServerTable db={db} table="customers" select="id,name,phone_normalized,phone_last4,governorate,source,created_at"
-          base={[['company_id', 'eq', companyId], ['merged_into', 'is', null]]} columns={columns} filters={filters} searchColumns={['name_normalized', 'phone_normalized']} searchPlaceholder="اسم أو رقم هاتف…"
+          base={scopedToBranch ? branchCustomerBase(companyId, branchCustomerIds || []) : [['company_id', 'eq', companyId], ['merged_into', 'is', null]]}
+          ready={!scopedToBranch || branchCustomerIds !== null} columns={columns} filters={filters} searchColumns={['name_normalized', 'phone_normalized']} searchPlaceholder="اسم أو رقم هاتف…"
           defaultSort={{ column: 'created_at', asc: false }} refreshKey={refresh} exportName="customers" canExport={ADMIN_ROLES.includes(role)} emptyTitle="لا يوجد عملاء" emptyHint="أضف أول عميل أو انتظر أول طلب من المتجر."
           onRowClick={canManage ? (row) => openEdit(row) : undefined}
           toolbar={<>{canManage && <button type="button" className="secondary-action" onClick={() => setDups(true)}><Copy size={14} /> كشف التكرار</button>}<button type="button" className="primary-action compact" onClick={() => setCreate(true)}><Plus size={15} /> عميل جديد</button></>} />
@@ -437,6 +466,14 @@ export function StockTable({ db, companyId, locations, locationIds, hideLocation
     emptyTitle="لا توجد أرصدة" emptyHint="تظهر الأرصدة بعد إدخال بضاعة أو تسوية مخزون." rowClassName={(r) => Number(r.on_hand) <= 0 ? 'row-alert' : undefined}  ready={ready}/>;
 }
 
+// A branch reads the transfers that touch its own location: the ones it sent and the ones sent to it. The office and
+// the warehouse read every transfer in the company.
+function transferBase(companyId: string, locationId?: string | null) {
+  const base: [string, 'eq' | 'or', unknown][] = [['company_id', 'eq', companyId]];
+  if (locationId) base.push(['', 'or', locationScopeFilter(locationId)]);
+  return base;
+}
+
 export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, onDispatch, onReceive, onRefuse, onDelete, myLocationId, onlineLocationIds, companyWide, me, companyName: companyNameProp }: { db: any; companyId: string; refreshKey: number; canAct: boolean; onApprove: (id: string) => void; onDispatch: (id: string) => void; onReceive: (row: any) => void; onRefuse?: (id: string, reason: string) => void; onDelete?: (id: string) => void; myLocationId?: string | null; onlineLocationIds?: string[]; companyWide?: boolean; me?: string | null; companyName?: string }) {
   const [receiving, setReceiving] = useState<any>(null);
   const [refusing, setRefusing] = useState<any>(null);
@@ -511,7 +548,7 @@ export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, o
   const ready = receiving && lines(receiving).every((l: any) => Number(qtys[l.variant_id] || 0) >= 0 && Number(qtys[l.variant_id] || 0) <= remaining(receiving, l.variant_id));
   return <>
     <ServerTable db={db} table="transfers" select="id,document_no,status,created_at,created_by,from:locations!transfers_from_location_fkey(id,name),to:locations!transfers_to_location_fkey(id,name),from_location,to_location,transfer_lines(variant_id,quantity_sent,quantity_received,variants(sku,size,color_name,models(name)))"
-      base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['document_no']} searchPlaceholder="رقم المستند…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="transfers" canExport emptyTitle="لا توجد تحويلات" detail={detail} />
+      base={transferBase(companyId, companyWide ? null : myLocationId)} columns={columns} filters={filters} searchColumns={['document_no']} searchPlaceholder="رقم المستند…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="transfers" canExport emptyTitle="لا توجد تحويلات" detail={detail} />
     {tracking && <TransferTimeline db={db} transfer={tracking} onClose={() => setTracking(null)} />}
     {refusing && onRefuse && <PromptModal title={`رفض أو إلغاء التحويل ${refusing.document_no}`} label="سبب الرفض أو الإلغاء" hint="السبب بيتسجل في سجل النشاط ويظهر للطرف التاني. لو التحويل اتبعت فعلًا، الرفض بيرجّع الكمية لصاحبها." minLength={3} multiline confirmLabel="رفض التحويل" onCancel={() => setRefusing(null)} onSubmit={(reason) => { onRefuse(refusing.id, reason); setRefusing(null); }} />}
     {receiving && <Modal title={`فحص واستلام التحويل ${receiving.document_no}`} onClose={() => setReceiving(null)}>
@@ -645,7 +682,7 @@ const SHIFT_ERR: [string, string][] = [
 ];
 const shiftMsg = (m: string) => SHIFT_ERR.find(([k]) => m.includes(k))?.[1] || m;
 
-export function ShiftsPanel({ db, role }: { db: any; role: string }) {
+export function ShiftsPanel({ db, role, companyId, branchId }: { db: any; role: string; companyId?: string; branchId?: string | null }) {
   const [branches, setBranches] = useState<{ value: string; label: string; online?: boolean }[]>([]);
   // A shift opens on a counter with a drawer; the online channel has no drawer, so it is not offered and it
   // cannot be the default branch a clerk lands on.
@@ -661,8 +698,11 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
-  const canAct = ['super_admin', 'admin', 'branch'].includes(role);
-  useEffect(() => { db.from('branches').select('id,name,code,kind').eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name, online: isOnlineBranch(b) })))); }, [db]);
+  // A cashier shift is the office's drawer, not the branch's: opening one and closing another cashier's shift with
+  // «إغلاق إداري» is a supervisor's act, and a branch account was offered both buttons. Read-only for anyone else.
+  const canAct = ['super_admin', 'admin'].includes(role);
+  const scopedToBranch = role === 'branch' && Boolean(branchId);
+  useEffect(() => { db.from('branches').select('id,name,code,kind').eq('active', true).order('name').then((r: any) => setBranches((r.data || []).filter((b: any) => !companyId || !b.company_id || b.company_id === companyId).map((b: any) => ({ value: b.id, label: b.name, online: isOnlineBranch(b) })))); }, [db, companyId]);
 
   // The shift row is the answer: opening a shift writes one, and a screen that says «تم فتح الوردية» over no row
   // leaves the branch without a drawer to sell against.
@@ -676,6 +716,14 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
     setOk(label); setRefresh((n) => n + 1); return true;
   }
   const hoursOpen = (r: any) => (Date.now() - new Date(r.opened_at).getTime()) / 3_600_000;
+  // The list carried no condition of its own: the shifts of every branch, for whoever opened the page. A cash shift
+  // has no company column - the company comes through its branch - so the condition is the branch itself, and the
+  // policy that already limits a branch account to its own stays the second line of the same answer.
+  function shiftBase(branch?: string | null) {
+    const base: [string, 'eq', unknown][] = [];
+    if (branch) base.push(['branch_id', 'eq', branch]);
+    return base;
+  }
 
   const columns: Col[] = [
     { key: 'cashier', header: 'الكاشير', render: (r) => <b>{dash(r.profiles?.full_name)}</b>, exportValue: (r) => r.profiles?.full_name },
@@ -699,7 +747,7 @@ export function ShiftsPanel({ db, role }: { db: any; role: string }) {
             <button type="button" className="primary-action" onClick={() => { setOpening(true); setOBranch(shopBranches[0]?.value || ''); setOFloat(''); setError(''); }}>فتح وردية</button>
           </div>
         )}
-        <ServerTable db={db} table="cash_shifts" select="id,cashier_id,opened_at,closed_at,closed_by,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor,reviewed_at,review_note,force_closed,profiles!cash_shifts_cashier_id_fkey(full_name),closed_by_profile:profiles!cash_shifts_closed_by_fkey(full_name),branches(name)" columns={columns}
+        <ServerTable db={db} table="cash_shifts" base={shiftBase(scopedToBranch ? branchId : null)} select="id,cashier_id,opened_at,closed_at,closed_by,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor,reviewed_at,review_note,force_closed,profiles!cash_shifts_cashier_id_fkey(full_name),closed_by_profile:profiles!cash_shifts_closed_by_fkey(full_name),branches(name)" columns={columns}
           filters={[{ key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches },
             { key: 'state', label: 'الحالة', kind: 'select', column: 'force_closed', options: [{ value: 'true', label: 'إغلاق إداري' }, { value: 'false', label: 'إغلاق عادي أو مفتوحة' }] },
             { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'opened_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'opened_at' }]}

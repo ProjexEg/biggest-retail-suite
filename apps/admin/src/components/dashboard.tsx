@@ -782,7 +782,7 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
           const {data:check}=await db.from('models').select('id,code').eq('id',createdId).maybeSingle();
           if(!check)throw new CatalogActionMessage('الموديل ما اتسجلش في القائمة — أعد المحاولة، ولو تكرر راجع كود الموديل.');
           return data},'تم إنشاء الموديل ومتغيراته ذريًا باستخدام قالب الأكواد النشط.').then((ok:any)=>{if(ok)setModelForm(BLANK_MODEL_FORM);return ok})} /></PanelBoundary>}
-      {currentModule==='customers'&&<CustomersPanel db={db} companyId={profile.company_id} role={profile.role}/>}
+      {currentModule==='customers'&&<CustomersPanel db={db} companyId={profile.company_id} role={profile.role} branchId={profile.branch_id||null}/>}
       {currentModule==='stock'&&<Stock table={<StockTable db={db} companyId={profile.company_id} locations={stockLocations} locationIds={branchLocationIds} ready={stockLocations.length>0} hideLocationFilter={branchScoped} refreshKey={version} role={profile.role}/>} rows={filtered} locations={ownLocations} variants={variants} form={adjustmentForm} setForm={setAdjustmentForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(async()=>{
           const {data,error}=await db.rpc('post_stock_adjustment',{p_location:adjustmentForm.location,p_reason:adjustmentForm.reason,p_lines:[{variantId:adjustmentForm.variant,quantityDelta:Number(adjustmentForm.quantityDelta)}]});
           if(error)throw error;
@@ -881,7 +881,11 @@ returnDocNo.current='';setReturnForm({saleId:'',reason:'',variant:'',quantity:''
           if(data.event_type!==attendanceForm.event)return 'الحدث اتحفظ بنوع مختلف. حدّث الصفحة وتحقق.';
           return null;
         })} />}
-      {currentModule==='shifts'&&<ShiftsPanel db={db} role={profile.role}/>}
+      {currentModule==='shifts'&&(['super_admin','admin'].includes(profile.role)
+        ? <ShiftsPanel db={db} role={profile.role} companyId={profile.company_id} branchId={profile.branch_id||null}/>
+        : <section className="panel"><header className="panel-head"><div><h3>ورديات الكاشير</h3><p>فتح الوردية وإغلاقها ومراجعة فروق الخزينة عمل إداري.</p></div></header>
+            <div className="inline-error" role="alert">الشاشة دي للإدارة فقط: حسابك يقدر يشوف بياناته التانية، لكن ورديات الكاشير ومراجعتها وإغلاقها إداريًا للإدارة.</div>
+          </section>)}
       {currentModule==='finance'&&<Finance table={<ExpensesTable db={db} companyId={profile.company_id} refreshKey={version} branches={branches} role={profile.role} onVoid={(row:any,reason:string)=>runMutation(async()=>{const {error}=await db.rpc('void_expense',{p_expense:row.id,p_reason:reason});if(error)throw error;return {ok:true};},'تم إلغاء المصروف ورجوع المبلغ للخزينة.')}/>} rows={filtered} branches={branches} cashboxes={cashboxes} form={expenseForm} setForm={setExpenseForm} showCreate={showCreate} issue={error} busy={busy} onClose={()=>setShowCreate(false)} onSave={()=>{const log:any[]=(window as any).__expenseLog=((window as any).__expenseLog||[]);const k=expenseKey;return runVerified(async()=>{let r:any;try{r=await db.rpc('create_expense',{p_branch:expenseForm.branch||null,p_cashbox:expenseForm.cashbox||null,p_category:expenseForm.category,p_amount_minor:Math.round(Number(expenseForm.amount)*100),p_description:expenseForm.description,p_client_key:k});}catch(e:any){log.push({key:k,threw:String((e&&e.message)||e)});throw e;}log.push({key:k,error:r&&r.error?String(r.error.message||r.error):null});lastExpenseId.current=typeof r?.data==='string'?r.data:null;return r},'تم تسجيل المصروف؛ وتم خصمه من الخزنة المحددة إذا تم اختيارها.',async()=>{
           const id=typeof lastExpenseId==='string'?lastExpenseId:null;
           if(!id)return null;

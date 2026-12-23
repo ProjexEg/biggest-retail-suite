@@ -819,9 +819,15 @@ function Devices({ db, profile, notify }: Props) {
   const [f, setF] = useState({ deviceId: '', branch: '' });
   const [issued, setIssued] = useState('');
   const [tick, setTick] = useState(0);
+  // A registered device is not a reporting device. «نشط» here only means the row is enabled and may sync; whether it
+  // has ever told the office what settings it holds is a second fact, and the settings screen reads it as zero while
+  // this one showed two active tills. Both screens now answer the same question the same way.
+  const [reported, setReported] = useState<Record<string, string>>({});
   const { err, busy, run } = useAction(notify);
   const load = useCallback(async () => {
     try { setBranches(await fetchAllPages<any>((from, to) => db.from('branches').select('id,name').eq('company_id', profile.company_id).eq('active', true).order('name').order('id').range(from, to))); } catch (e: any) { notify(e.message || 'تعذر تحميل الفروع'); }
+    const beats = await db.from('device_heartbeats').select('device_id,received_at');
+    if (!beats.error) setReported(Object.fromEntries((beats.data || []).map((row: any) => [String(row.device_id), String(row.received_at || '')])));
     setTick((n) => n + 1);
   }, [db, profile.company_id, notify]);
   useEffect(() => { void load(); }, [load]);
@@ -842,8 +848,10 @@ function Devices({ db, profile, notify }: Props) {
     if (row.branch_id !== f.branch) return 'الجهاز اتسجل على فرع تاني. حدّث الصفحة وتحقق قبل ما تدّي الرمز لأحد.';
     return null;
   });
+  const activeCount = Object.keys(reported).length;
   return <Box title="أجهزة الفروع (المزامنة)" sub="الرمز السري يظهر مرة واحدة فقط ويُخزن في القاعدة كبصمة SHA-256؛ لا يمكن استرجاعه لاحقًا. الأجهزة المعلّمة «بيانات تجريبية» أنشأها العرض التجريبي ولم تتصل من فرع حقيقي.">
     <ErrorLine text={err} />
+    <p className="form-hint" role="status">«نشط» معناها الجهاز مسجّل ومسموح له يزامن، مش إنه بيبلّغ. الأجهزة اللي بعتت بلاغ إعدادات: <b>{activeCount}</b>. جهاز «مفيش بلاغ» مسجّل وساكت — شغّله أو حدّث برنامج الفرع عنده، وشاشة «ما يعرفه كل جهاز» هتفضل تقول صفر لحد ما يبعت.</p>
     <ServerTable db={db} table="sync_devices_safe" select="id,branch_id,last_cursor,last_seen_at,active" base={[['company_id', 'eq', profile.company_id]]}
       refreshKey={tick} exportName="sync-devices" canExport emptyTitle="لا توجد أجهزة مسجلة." searchColumns={['id']} searchPlaceholder="معرف الجهاز…" defaultSort={{ column: 'last_seen_at', asc: false }}
       columns={[
@@ -852,6 +860,10 @@ function Devices({ db, profile, notify }: Props) {
         { key: 'seen', header: 'آخر مزامنة', sort: 'last_seen_at', render: (r: any) => fdate(r.last_seen_at), exportValue: (r: any) => r.last_seen_at },
         { key: 'cur', header: 'المؤشر', sort: 'last_cursor', render: (r: any) => r.last_cursor ?? 0, exportValue: (r: any) => r.last_cursor },
         { key: 'st', header: 'الحالة', sort: 'active', render: (r: any) => (r.active ? 'نشط' : 'ملغى'), exportValue: (r: any) => (r.active ? 'نشط' : 'ملغى') },
+        { key: 'beat', header: 'بلاغ الإعدادات', render: (r: any) => reported[String(r.id)]
+          ? <span className="state green" title={fdate(reported[String(r.id)])}>بلّغ {fdate(reported[String(r.id)])}</span>
+          : <span className="state red" title="الجهاز مسجّل ونشط، لكنه مبعش بلاغ إعدادات ولا مرة: الشاشة اللي تحت بتقرأ صفر">مفيش بلاغ</span>,
+          exportValue: (r: any) => reported[String(r.id)] || 'مفيش بلاغ' },
         { key: 'act', header: '', render: (r: any) => r.active ? <button className="secondary-action" disabled={busy} onClick={() => { if (window.confirm('سيتوقف هذا الجهاز عن المزامنة فورًا. متابعة؟')) void run(() => db.rpc('revoke_sync_device', { p_device_id: r.id }), 'تم إلغاء الجهاز', load); }}>إلغاء</button> : null },
       ] as Col[]}
       filters={[

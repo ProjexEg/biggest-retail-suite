@@ -26,16 +26,21 @@ export default function DeviceSettingsPanel({ db }: { db: any }) {
   const [branches, setBranches] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [registered, setRegistered] = useState(0);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
-    const [reports, brs] = await Promise.all([
+    const [reports, brs, registered] = await Promise.all([
       db.from('device_heartbeats').select('device_id,branch_id,received_at,sent_at,app_version,last_sync_at,last_bootstrap_at,from_bootstrap,silent_keys,keys').order('received_at', { ascending: false }),
       db.from('branches').select('id,name').eq('active', true),
+      // The registration list is the other half of this screen's answer: a till can be registered and enabled there
+      // while it has never sent one report here, and a person reading «صفر» alone would think nothing is installed.
+      db.from('sync_devices_safe').select('id,active').eq('active', true),
     ]);
     if (reports.error) setError(reports.error.message);
     setRows(reports.data || []);
+    setRegistered((registered.data || []).length);
     setBranches(Object.fromEntries((brs.data || []).map((b: any) => [b.id, b.name])));
     setLoading(false);
   }, [db]);
@@ -64,7 +69,7 @@ export default function DeviceSettingsPanel({ db }: { db: any }) {
       </div>
 
       {rows.length === 0 && !loading && (
-        <div className="inline-error" role="alert">لا يوجد أي جهاز أرسل بلاغ إعدادات. أي تِل شغّال دلوقتي بيلعب بقيم افتراضية ومحدش عارف.</div>
+        <div className="inline-error" role="alert">لا يوجد أي جهاز أرسل بلاغ إعدادات. أي تِل شغّال دلوقتي بيلعب بقيم افتراضية ومحدش عارف.{registered > 0 ? ` فيه ${registered} جهاز مسجّل ونشط في «أجهزة الفروع (المزامنة)» ومبعتش بلاغ — التسجيل مش بلاغ.` : ''}</div>
       )}
 
       <table className="pro-table">
