@@ -117,6 +117,10 @@
   ; enough: the helper keeps trying for a minute, and stops as soon as the folder is gone.
   ; The program's own files, removed directly as well: a folder that only the cleanup helper has to remove is a
   ; folder that stays behind whenever the helper cannot start.
+  ; Files the machine's own server created belong to SYSTEM, and an uninstaller that cannot take them back leaves the
+  ; folder behind for good. Take ownership, grant, then remove.
+  nsExec::ExecToLog 'takeown /f "$INSTDIR" /r /d Y'
+  nsExec::ExecToLog 'icacls "$INSTDIR" /grant *S-1-5-32-544:(OI)(CI)F /t /c /q'
   RMDir /r "$INSTDIR\resources\app"
   RMDir /r "$INSTDIR\resources"
   FileOpen $1 "$TEMP\biggest-uninstall-cleanup.cmd" w

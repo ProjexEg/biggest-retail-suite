@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import cron from 'node-cron';
 import XLSX from 'xlsx';
@@ -73,7 +74,9 @@ function bootstrapEmbeddedDatabase(): void {
       try { fs.renameSync(configFile(), `${configFile()}.incomplete-${Date.now()}`); } catch { /* it is rewritten below */ }
     }
   }
-  const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  // fileURLToPath, not .pathname: a URL escapes spaces as %20, and 'C:\Program%20Files\...' is a path that does
+  // not exist. That is how a machine with the database shipped inside it decided it had none.
+  const here = path.dirname(fileURLToPath(import.meta.url));
   const binDir = path.resolve(here, '..', '..', 'pgsql', 'bin');
   const initdb = path.join(binDir, 'initdb.exe');
   if (!fs.existsSync(initdb)) { console.log(`[db-bootstrap] no bundled database in this build: ${binDir}`); return; }
@@ -131,7 +134,7 @@ if (process.platform === 'win32' && cfg.embeddedDatabase === true && cfg.localDa
   && /127\.0\.0\.1|localhost/.test(String(cfg.localDatabaseUrl))) {
   let port = 5433;
   try { port = Number(new URL(String(cfg.localDatabaseUrl)).port || 5433); } catch { /* the default is the default */ }
-  const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  const here = path.dirname(fileURLToPath(import.meta.url));
   const result = ensureDatabaseService({
     binDir: path.resolve(here, '..', '..', 'pgsql', 'bin'),
     pgData: path.join(path.resolve(cfg.dataDir), 'pgdata'),
