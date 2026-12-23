@@ -224,6 +224,11 @@ let storeInsightsRateSalt: string | undefined;
 
 // This endpoint is deliberately best-effort and separate from the usual API limiter.
 // Do not persist network addresses as part of analytics.
+// The store reports a page view with a POST. A browser, a link checker or a monitoring probe that asks the same
+// address with a GET is not an error and has nothing to record: answer it with an empty 204 instead of a 404 that
+// reads like a broken shop in every network panel.
+app.get('/v1/store/insights', c => c.body(null, 204));
+
 app.post('/v1/store/insights', async c => {
   c.header('Cache-Control', 'no-store');
   c.header('X-Content-Type-Options', 'nosniff');

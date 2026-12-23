@@ -14,6 +14,10 @@ type StoreContextValue = {
   removeFromCart: (variantId: string) => void;
   setQuantity: (variantId: string, quantity: number) => { ok: boolean; message?: string };
   toggleWishlist: (product: Product | string) => void;
+  // A saved piece the page could not draw is asked for by id, and what comes back is kept as a snapshot.
+  rememberProducts: (products: Product[]) => void;
+  // An id the shop says it does not have any more leaves the list, so the header count and the page agree.
+  forgetWishlist: (ids: string[]) => void;
   clearCart: () => void;
   cartCount: number;
   cartTotal: number;
@@ -102,6 +106,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         // The piece itself is kept on the way in, and dropped on the way out, so the page never has to guess.
         if (adding) { if (typeof target !== 'string') setSavedProducts(previous => previous.some(item => item.id === id) ? previous : [...previous, snapshotOf(target)]); }
         else setSavedProducts(previous => previous.filter(item => item.id !== id));
+      },
+      rememberProducts(products) {
+        if (!Array.isArray(products) || !products.length) return;
+        setSavedProducts(previous => {
+          const known = new Set(previous.map(item => item.id));
+          const added = products.filter(item => item && item.id && item.slug && !known.has(item.id)).map(snapshotOf);
+          return added.length ? [...previous, ...added] : previous;
+        });
+      },
+      forgetWishlist(ids) {
+        if (!Array.isArray(ids) || !ids.length) return;
+        const gone = new Set(ids);
+        setWishlist(previous => previous.filter(id => !gone.has(id)));
+        setSavedProducts(previous => previous.filter(item => !gone.has(item.id)));
       },
       clearCart() { setCart([]); },
     };
