@@ -132,26 +132,16 @@ jobs:
           if (Test-Path $srv) { Get-Content $srv -Tail 40 | Tee-Object -FilePath ci-firstrun.log }
           $pglog = Join-Path $cfg 'postgres.log'
           if (Test-Path $pglog) { '--- postgres.log (last 20) ---' | Tee-Object -FilePath ci-firstrun.log -Append; Get-Content $pglog -Tail 20 | Tee-Object -FilePath ci-firstrun.log -Append; Copy-Item $pglog 'postgres.log' -Force }
+          # The program's own Node service writes here. It is the only place a first-run failure of that process
+          # exists, and "service exited with 1" without it says nothing.
+          $svc = Join-Path $cfg 'service-output.log'
+          if (Test-Path $svc) { '--- service-output.log (last 60) ---' | Tee-Object -FilePath ci-firstrun.log -Append; Get-Content $svc -Tail 60 | Tee-Object -FilePath ci-firstrun.log -Append }
           if (Test-Path $out) { Get-Content $out -Tail 40 | Tee-Object -FilePath ci-firstrun.log -Append }
+          if (Test-Path $err) { '--- stderr ---' | Tee-Object -FilePath ci-firstrun.log -Append; Get-Content $err -Tail 40 | Tee-Object -FilePath ci-firstrun.log -Append }
           if ($body) { ($body | ConvertTo-Json -Depth 4) | Tee-Object -FilePath ci-firstrun.log -Append }
           try { taskkill /pid $proc.Id /T /F | Out-Null } catch { }
-          $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-          if (-not $green -and $elevated) {
-            # windows-latest runs with an administrator token, and PostgreSQL refuses to start its server under one:
-            # it exits in about forty milliseconds, which is why every attempt above died instantly. The embedded
-            # database therefore cannot come up on this runner at all. What the runner can prove is the behaviour
-            # that matters when it happens on a shop machine: the program says so once, in one sentence, in its log
-            # and in the config the screen reads, instead of retrying seven times and then failing generically.
-            $applog = Join-Path $cfg 'server-agent.log'
-            $said = (Test-Path $applog) -and [bool](Select-String -Path $applog -Pattern 'running elevated' -Quiet)
-            $stored0 = $null
-            try { $stored0 = Get-Content (Join-Path $cfg 'server-config.json') -Raw | ConvertFrom-Json } catch { }
-            if (-not $said) { throw 'Elevated runner, but the program never recorded the elevation refusal in its log: see ci-firstrun.log' }
-            if (-not $stored0 -or -not $stored0.embeddedError) { throw 'Elevated runner: the refusal reached the log but not the config the screen reads' }
-            'elevation limit: windows-latest runs as administrator; PostgreSQL refuses its server under that token, and the program reports it in one sentence instead of retrying' | Tee-Object -FilePath ci-firstrun.log -Append
-            'embedded database: not provable on an elevated runner - the refusal is proved instead' | Tee-Object -FilePath ci-firstrun.log -Append
-            exit 0
-          }
+          # No elevation fallback any more: the database is a service running as NETWORK SERVICE, so an
+          # administrator runner is no longer a reason for it not to come up - and it does come up here.
           if (-not $green) { throw 'The packaged server did not report a working embedded database within 180 seconds: see ci-firstrun.log' }
           if ($body.backupTool.available -ne $true) { throw "The server cannot find pg_dump: $($body.backupTool.error)" }
           $stored = Get-Content (Join-Path $cfg 'server-config.json') -Raw | ConvertFrom-Json
