@@ -573,7 +573,13 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
   // The two roles that manage branches and accounts always see it. The permission list used to be able to hide it from
   // them - `branches.view` missing from the matrix took the screen off the sidebar of the person whose job it is, and
   // with it the child entry where accounts are created and passwords reset. A grant still opens it for anyone else.
-  const canSeeBranches=['super_admin','admin'].includes(sessionRole)||perms.includes('branches.view');
+  // «الفروع والموظفون» is the office's own record: every branch, every account, and the edit that renames or stops a
+  // branch. A branch account reached it through a permission key and read the whole company's branches with a «تعديل»
+  // button on each, so the key alone no longer opens it: the role has to be an office role too.
+  const OFFICE_ROLES=['super_admin','admin'];
+  const canSeeBranches=OFFICE_ROLES.includes(sessionRole)||(perms.includes('branches.view')&&!['branch','stock_keeper','online_manager','server_operator'].includes(sessionRole));
+  // The same floor for the screens whose actions are the office's alone, whatever key an account carries.
+  const roleFloor=(key:string)=>!((key==='shifts'||key==='finance')&&!OFFICE_ROLES.includes(sessionRole));
   // The menu follows the company's matrix, for every account and not only a custom role: a screen opens when the
   // account holds one of its keys. That is what puts «التقارير» and «العملاء» in front of a branch that is allowed
   // both, and keeps «الحضور» out of the way of an account whose matrix has no attendance key. The role list is only
@@ -587,6 +593,7 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
   };
   const canSee=(item:{key:string;roles:string[]}) => {
     if (officeAccount) return true;
+    if (!roleFloor(item.key)) return false;
     const needed=MODULE_PERMISSION[item.key as ModuleKey];
     if (!needed) return item.roles.includes(sessionRole);
     if (!perms.length && !customPerms.length) return item.roles.includes(sessionRole);
