@@ -82,7 +82,7 @@ test('a closed shift says who closed it, not only who opened it', () => {
   const panels = component('server-panels.tsx');
   assert.match(panels, /closed_by/);
   assert.match(panels, /closed_by_profile:profiles!cash_shifts_closed_by_fkey\(full_name\)/);
-  assert.match(panels, /أقفلها: \{dash\(r\.closed_by_profile\.full_name\)\}/);
+  assert.match(panels, /أقفلها: \{dash\(closerOf\(r\)\)\}/);
 });
 
 test('the console carries no dead overview prefetch', () => {
