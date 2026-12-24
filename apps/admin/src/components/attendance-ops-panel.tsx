@@ -177,8 +177,12 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
         <div className="att-punch-item"><span>الحضور</span><b dir="ltr">{time(mine.in)}</b></div>
         <div className="att-punch-item"><span>الانصراف</span><b dir="ltr">{time(mine.out)}</b></div>
         <div className="att-punch-actions">
-          <button type="button" className="primary-action" disabled={busy || !!mine.in} onClick={() => void punch('clock_in')}>تسجيل الحضور</button>
-          <button type="button" className="secondary-action" disabled={busy || !mine.in || !!mine.out} onClick={() => void punch('clock_out')}>تسجيل الانصراف</button>
+          {!mayPunch ? <p className="form-hint">دورك الحالي مالوش تسجيل حضور من الشاشة دي.</p>
+            : noBranch ? <p className="form-hint">حسابك غير مربوط بفرع، والحضور بيتسجل على فرع. اربطه بفرع من شاشة الموظفين.</p>
+            : <>
+              <button type="button" className="primary-action" disabled={busy || !!mine.in} onClick={() => void punch('clock_in')}>تسجيل الحضور</button>
+              <button type="button" className="secondary-action" disabled={busy || !mine.in || !!mine.out} onClick={() => void punch('clock_out')}>تسجيل الانصراف</button>
+            </>}
         </div>
       </div>
     </section>
