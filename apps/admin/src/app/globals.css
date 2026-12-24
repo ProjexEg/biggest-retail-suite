@@ -784,7 +784,9 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
 /* Custom roles screen: a plain form under a plain table, so an admin sees what a role holds and who holds it. */
 .custom-roles-panel{display:grid;gap:18px}
 .custom-roles-panel .panel-heading.sub{margin-top:6px}
-.custom-roles-panel .row-actions{display:flex;gap:6px;flex-wrap:wrap}
+.custom-roles-panel .row-actions{display:flex;gap:6px;flex-wrap:nowrap;align-items:center;justify-content:flex-end}
+.custom-roles-panel .row-actions .table-action{white-space:nowrap}
+.custom-roles-panel .pro-table th:last-child,.custom-roles-panel .pro-table td:last-child{white-space:nowrap;width:1%}
 .custom-roles-panel .custom-role-form{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));padding:14px;border:1px solid #edf0ec;border-radius:12px;background:#fbfcfb}
 .custom-roles-panel .permissions-picker{grid-column:1/-1}
 .custom-roles-panel .permission-list{display:grid;gap:10px;max-height:280px;overflow:auto;padding:8px;border:1px solid #edf0ec;border-radius:10px;background:#fff}
@@ -799,7 +801,8 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
 @media(max-width:760px){
   .custom-roles-panel .custom-role-form{grid-template-columns:1fr;padding:10px}
   .custom-roles-panel .permission-item{min-width:0;width:100%}
-  .custom-roles-panel .row-actions{justify-content:flex-start}
+  .custom-roles-panel .row-actions{justify-content:flex-start;flex-wrap:wrap}
+  .custom-roles-panel .pro-table td:last-child{width:auto}
 }
 
 /* ------------------------------------------------------------------------------------------------
