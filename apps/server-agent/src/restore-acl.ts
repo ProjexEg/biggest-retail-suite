@@ -109,6 +109,13 @@ export const POST_RESTORE_ACL: string[] = [
   "grant execute on function public.admin_expense_report(date, date, uuid) to authenticated;",
   // 0300: the movement roll-up is a view the screens read, and a restore that skips its grant leaves the screen blank.
   "grant select on public.inventory_balances_movements to authenticated;",
+  // 0306 re-creates the two drawer functions (the day window and the forced close), and a re-created function carries
+  // PostgreSQL's default again: EXECUTE to PUBLIC. The grants are repeated here because a restore replays this list in
+  // migration order, and the last statement to touch a function is the one that decides who may call it.
+  "revoke all on function public.force_close_cash_shift(uuid,bigint,text) from public, anon;",
+  "grant execute on function public.force_close_cash_shift(uuid,bigint,text) to authenticated;",
+  "revoke all on function public.cash_shift_expected(uuid, timestamptz) from public, anon;",
+  "grant execute on function public.cash_shift_expected(uuid, timestamptz) to authenticated;",
 ];
 
 /** Executable by `anon` only through the two doors 0246 names, and the calls that prove it. */
