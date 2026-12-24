@@ -157,9 +157,13 @@ test('the Excel export keeps a numeric-looking code as text', () => {
   assert.match(source('data-table.tsx'), /exportCell\(c\.exportValue!\(row\)\)/);
 });
 
-test('the bell covers every role that gets checks and never prints a raw database message', () => {
+test('the bell asks for checks only for the roles the function answers, and never prints a raw database message', () => {
   const file = source('notification-bell.tsx');
-  assert.match(file, /'online_manager'\]/);
+  // run_system_checks refuses every role but these four (0145). The bell used to name online_manager too, so every
+  // online account paid a failed request and a red console line eight seconds into the session for a call nothing on
+  // the page depends on. The list here has to be the function's list.
+  assert.match(file, /const CHECK_ROLES = \['super_admin', 'admin', 'stock_keeper', 'branch'\];/);
+  assert.doesNotMatch(file, /'online_manager'\]/);
   assert.doesNotMatch(file, /setError\(e\.message\)/);
 });
 

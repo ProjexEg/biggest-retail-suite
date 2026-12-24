@@ -1,0 +1,34 @@
+name: Unit tests
+
+# Every package already carries its own `test` script (`tsx --test`), and nothing ran them: the installer workflows
+# build and package, they do not test. A change that broke a rule the tests guard — the API's route guards, the till's
+# permissions, the console's first paint — could reach main and a release without one of them being executed.
+#
+# This runs the whole workspace on every push to dev or main and on every pull request.
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run every package's tests
+        run: pnpm -r --if-present test
