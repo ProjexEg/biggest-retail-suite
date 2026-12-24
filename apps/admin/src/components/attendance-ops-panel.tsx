@@ -49,13 +49,16 @@ const ABS_KIND: Record<string, string> = { unexcused: 'غياب بدون عذر'
 const PUNCH_ROLES = ['super_admin', 'admin', 'branch', 'cashier'];
 function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; call: Call; refresh: number }) {
   const [mine, setMine] = useState<{ in?: string; out?: string }>({});
+  const [readError, setReadError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     (async () => {
       // The branch's day starts at Cairo midnight, whatever timezone the phone or the office laptop is set to.
-      const { data } = await db.from('attendance_events').select('event_type,occurred_at')
+      const { data, error: readError } = await db.from('attendance_events').select('event_type,occurred_at')
         .eq('employee_id', profile.id).in('event_type', ['clock_in', 'clock_out'])
         .gte('occurred_at', cairoStartOfDay(cairoToday())).order('occurred_at', { ascending: true });
+      // A failed read is not a day with no punches: it would offer «تسجيل حضور» to someone already clocked in.
+      if (readError) { setReadError(`تعذر قراءة حضورك اليوم (${readError.message}). حدّث الصفحة قبل ما تسجّل.`); return; }
       const rows = (data || []) as { event_type: string; occurred_at: string }[];
       setMine({
         in: rows.filter((r) => r.event_type === 'clock_in').pop()?.occurred_at,
@@ -93,7 +96,10 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
   useEffect(() => {
     if (!profile.branch_id) return;
     (async () => {
-      const { data } = await db.from('cash_shifts').select('id,opened_at').eq('branch_id', profile.branch_id).is('closed_at', null).limit(1);
+      const { data, error: shiftReadError } = await db.from('cash_shifts').select('id,opened_at').eq('branch_id', profile.branch_id).is('closed_at', null).limit(1);
+      // Not knowing whether a shift is open is not the same as knowing it is closed: the screen would offer to open a
+      // second drawer over a live one.
+      if (shiftReadError) { setCountError(`تعذر قراءة وردية اليوم (${shiftReadError.message}). حدّث الصفحة قبل فتح وردية.`); return; }
       setDay(((data || [])[0] as any) || null);
     })();
   }, [db, profile.branch_id, refresh]);
@@ -132,6 +138,7 @@ function SelfPunch({ db, profile, call, refresh }: { db: any; profile: Profile; 
     setBusy(false);
   };
   return <div className="att-ops-top">
+    {readError && <div className="inline-error" role="alert">{readError}</div>}
     {opening && <PromptModal
       title="فتح يوم الفرع"
       label="النقدية الافتتاحية في الدرج (ج.م)"

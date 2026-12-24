@@ -184,7 +184,10 @@ function Inbox({ db, profile, notify }: Props) {
     return run(async () => {
       const res = await db.rpc('decide_permission', { p_grant: id, p_approve: approve, p_minutes: minutes, p_uses: useCount });
       if (res?.error) return res;
-      const { data } = await db.from('permission_grants').select('status,remaining_uses,expires_at').eq('id', id).maybeSingle();
+      const { data, error: readError } = await db.from('permission_grants').select('status,remaining_uses,expires_at').eq('id', id).maybeSingle();
+      // A read that failed is not a row that is missing: telling the person «لم أجد الطلب» over a database error sends
+      // them to check a record that is there.
+      if (readError) throw new Error(`تعذر قراءة الطلب بعد القرار (${readError.message}). حدّث الصفحة وتحقق قبل ما تعيد المحاولة.`);
       const want = approve ? 'approved' : 'rejected';
       if (!data) throw new Error('لم أجد الطلب بعد القرار. حدّث الصفحة وتحقق من سجل التصاريح.');
       if (data.status !== want) throw new Error(`الطلب ما زال «${data.status}» ولم يتغيّر. حدّث الصفحة وتحقق من سجل التصاريح.`);
@@ -224,7 +227,8 @@ function Inbox({ db, profile, notify }: Props) {
         // still open. The row says whether it ended.
         const res = await db.rpc('revoke_permission_grant', { p_grant: id });
         if (res?.error) return res;
-        const { data } = await db.from('permission_grants').select('status,revoked_at').eq('id', id).maybeSingle();
+        const { data, error: readError } = await db.from('permission_grants').select('status,revoked_at').eq('id', id).maybeSingle();
+        if (readError) throw new Error(`تعذر قراءة الصلاحية بعد الإلغاء (${readError.message}). حدّث الصفحة وتحقق.`);
         if (!data) throw new Error('لم أجد الصلاحية بعد الإلغاء. حدّث الصفحة وتحقق من سجل التصاريح.');
         if (data.status !== 'expired' || !data.revoked_at) throw new Error('الصلاحية ما زالت مفتوحة بعد طلب الإلغاء. حدّث الصفحة وتحقق من سجل التصاريح.');
         return { data: null };

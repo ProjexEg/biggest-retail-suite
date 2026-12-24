@@ -515,7 +515,9 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
       const result = await callTransferWithRetry(call);
       if (isTransferBusy(result?.error)) throw new Error(transferBusyMessage(kind));
       if (result?.error) return result;
-      const { data } = await db.from('transfers').select('status').eq('id', id).maybeSingle();
+      const { data, error: readError } = await db.from('transfers').select('status').eq('id', id).maybeSingle();
+      // The action was decided from the row's status: a read that failed must stop the action, not be read as «no status».
+      if (readError) throw new Error(`تعذر قراءة حالة التحويل (${readError.message}) — ما اتعملش أي إجراء. حدّث الصفحة.`);
       const outcome = transferOutcome(kind, data ?? null);
       if (!outcome.ok) throw new Error(outcome.message);
       return { data: null };

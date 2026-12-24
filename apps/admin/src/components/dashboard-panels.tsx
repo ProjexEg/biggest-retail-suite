@@ -408,8 +408,15 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
     (async () => {
       const { data: saleHead } = await db.from('sales').select('id,invoice_no,total_minor,paid_minor,occurred_at,customers(name)').eq('id', form.saleId).maybeSingle();
       if (alive) setSaleRow(saleHead || null);
-      const { data: saleLines } = await db.from('sale_lines').select('id,variant_id,quantity,unit_price_minor,variants(sku,models(name))').eq('sale_id', form.saleId).order('id');
-      const { data: rets } = await db.from('returns').select('id').eq('original_sale_id', form.saleId);
+      const { data: saleLines, error: linesError } = await db.from('sale_lines').select('id,variant_id,quantity,unit_price_minor,variants(sku,models(name))').eq('sale_id', form.saleId).order('id');
+      if (linesError) {
+        // An empty form over a failed read looks like an invoice with no lines, and the clerk starts typing a return by
+        // hand against a sale that has them. Say what happened and stop.
+        if (alive) { setLines([]); setFound(`تعذر تحميل أصناف الفاتورة (${linesError.message}). حدّث الصفحة وجرب تاني.`); }
+        return;
+      }
+      const { data: rets, error: returnsError } = await db.from('returns').select('id').eq('original_sale_id', form.saleId);
+      if (returnsError) { if (alive) setFound(`تعذر قراءة مرتجعات الفاتورة (${returnsError.message}) — الكميات القابلة للإرجاع غير معروفة. حدّث الصفحة.`); return; }
       const ids = (rets || []).map((row: any) => row.id);
       let returned: any[] = [];
       if (ids.length) { const { data } = await db.from('return_lines').select('variant_id,quantity').in('return_id', ids); returned = data || []; }
@@ -510,7 +517,10 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
         <div className="model-row-actions">
           <button type="button" className="secondary-action" disabled={!pickVariant || Number(pickQty) < 1} onClick={async () => {
             // The price of the replacement comes from the variant itself, so the difference is money and not a guess.
-            const { data } = await db.from('variants').select('id,price_minor,models(base_price_minor)').eq('id', pickVariant).maybeSingle();
+            const { data, error: priceError } = await db.from('variants').select('id,price_minor,models(base_price_minor)').eq('id', pickVariant).maybeSingle();
+            // A price that did not arrive is not a free item: the line used to be added at zero and the difference the
+            // customer pays was wrong by the whole price.
+            if (priceError || !data) { setFound(`تعذر قراءة سعر البديل (${priceError?.message || 'الصنف غير موجود'}). ما اتضافش للفاتورة.`); return; }
             const unit = Number((data as any)?.price_minor ?? (data as any)?.models?.base_price_minor ?? 0);
             setReplacement((current) => [...current, { variantId: pickVariant, quantity: pickQty, unit }]);
             setPickVariant(''); setPickQty('1');
