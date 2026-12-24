@@ -101,7 +101,7 @@ export function ProductBuyBox({ product, live: initialLive }: { product: Product
     if (match) selectVariant(match.id);
   }
   function handleAdd() {
-    if (!selected) { setNotice('هذا المنتج لا يحتوي على مقاسات متاحة للشراء.'); return; }
+    if (!selected) { setNotice(sizes.length ? 'اختر المقاس الأول، وبعدها ضيف القطعة للحقيبة.' : 'هذا المنتج لا يحتوي على مقاسات متاحة للشراء.'); return; }
     const result = addToCart(fresh, selected, quantity);
     setNotice(result.ok ? 'تمت إضافة القطعة إلى الحقيبة.' : result.message || 'تعذر إضافة القطعة.');
   }
@@ -120,7 +120,7 @@ export function ProductBuyBox({ product, live: initialLive }: { product: Product
     <div className="detail-stock">{selected ? live ? (selected.available ? `متاح · ${selected.available} قطعة` : 'غير متوفر') : 'تظهر الكمية الفعلية بعد ربط المخزون' : 'غير متاح حاليًا'}</div>
     <div className="detail-buy-row">
       <div className="detail-quantity"><button aria-label="تقليل الكمية" onClick={() => setQuantity(q => Math.max(1, q - 1))}><Minus size={15} /></button><b aria-live="polite">{quantity}</b><button aria-label="زيادة الكمية" onClick={() => setQuantity(q => Math.min(selected?.available ?? 10, q + 1))} disabled={selected?.available !== undefined && quantity >= selected.available}><Plus size={15} /></button></div>
-      <button className="fashion-button dark" onClick={handleAdd} disabled={!selected || (live && (selected.available || 0) <= 0)}>أضف إلى الحقيبة <ArrowLeft size={16} /></button>
+      <button className="fashion-button dark" onClick={handleAdd} disabled={live && !!selected && (selected.available || 0) <= 0}>أضف إلى الحقيبة <ArrowLeft size={16} /></button>
       <button className={`detail-save ${saved ? 'active' : ''}`} onClick={() => toggleWishlist(fresh)} aria-label="المفضلة"><Heart fill={saved ? 'currentColor' : 'none'} /></button>
     </div>
     {notice && <div className="detail-notice">{notice}</div>}

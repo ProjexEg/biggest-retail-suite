@@ -93,7 +93,7 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
         <Link aria-label={`حقيبة التسوق ${cartCount}`} href="/cart" className="store-count-link"><ShoppingBag size={20}/><small>{cartCount}</small></Link>
       </div>
     </header>
-    {searchOpen && <div className="store-search-bar" dir="rtl" ref={searchRef}><Search size={18}/><input autoFocus placeholder="ابحث باسم القطعة أو كود الموديل" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') search(); }}/><button onClick={search}>بحث</button><button aria-label="إغلاق البحث" onClick={() => setSearchOpen(false)}><X size={18}/></button></div>}
+    {searchOpen && <div className="store-search-bar" dir="rtl" ref={searchRef}><Search size={18}/><input autoFocus placeholder="ابحث باسم القطعة أو كود الموديل" aria-label="بحث في المنتجات" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') search(); }}/><button onClick={search}>بحث</button><button aria-label="إغلاق البحث" onClick={() => setSearchOpen(false)}><X size={18}/></button></div>}
   </>;
 }
 

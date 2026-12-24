@@ -15,7 +15,10 @@ type Tab = 'all' | 'unread' | 'archived';
 
 // Every role that reads the bell: the online manager watches waiting orders, the stock keeper and the branch watch
 // stock and devices, and the office watches everything.
-const CHECK_ROLES = ['super_admin', 'admin', 'stock_keeper', 'branch', 'online_manager'];
+// The roles run_system_checks answers for, and it has to match the function's own guard: online_manager was in the
+// list while the function refuses that role with FORBIDDEN, so every online account paid a failed request and a red
+// console line eight seconds after opening the console, for a call nothing on the page depends on.
+const CHECK_ROLES = ['super_admin', 'admin', 'stock_keeper', 'branch'];
 const when = (v: string) => fmtDateTime(v);
 
 export default function NotificationBell({ db, role, validModules, onNavigate }: {

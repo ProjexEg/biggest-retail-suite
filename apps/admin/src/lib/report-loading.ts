@@ -34,6 +34,12 @@ export function reportLoadMessage(error: unknown, call?: string) {
     console.error(`[admin] report load failed${named}`, detail, error);
     return `التقرير ده محتاج تحديث قاعدة البيانات${named}: الدالة مش موجودة على السيرفر. بلّغ مدير النظام قبل الاعتماد على الشاشة.`;
   }
+  // 57014 is Postgres cancelling the statement on its own timeout. The same call answered in under a second a moment
+  // later, so it is a busy server, not a broken report: say so instead of showing the database's English sentence.
+  if (detail.includes('57014') || detail.includes('statement timeout')) {
+    console.error(`[admin] report load failed${named}`, detail, error);
+    return 'السيرفر اتأخر في حساب التقرير (مهلة). اضغط تحديث — البيانات نفسها سليمة، الحساب بس وقع تحت حمل.';
+  }
   if (detail.includes('INCOMPLETE')) {
     console.error(`[admin] report load failed${named}`, detail, error);
     return `السيرفر رد بشكل ناقص${named}. اضغط تحديث، ولو تكرر بلّغ مدير النظام.`;

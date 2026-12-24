@@ -1,3 +1,7 @@
+-- SHARED NUMBER: this file and 0060_branch_reads_other_branch_balances.sql both carry 0060. They are applied in filename order, and the
+-- ledger records each file by its full name, so 0060_order_holds_until_confirmed_or_cancelled.sql runs second — 0060_branch_reads_other_branch_balances.sql runs the other side of that
+-- order. Nothing here depends on the intent of a number; the order is the alphabet. A new migration takes a
+-- number nobody has used (see supabase/migrations/README.md).
 -- 0060: an online order keeps its stock until it is confirmed-and-delivered or cancelled.
 --
 -- Until now the hold was a 20-minute timer: the reservation quietly stopped counting once it passed, while the

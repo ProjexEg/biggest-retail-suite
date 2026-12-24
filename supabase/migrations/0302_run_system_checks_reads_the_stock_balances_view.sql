@@ -65,7 +65,7 @@ begin
     if public.emit_notification(c, 'attendance.open', 'warning', 'حضور مفتوح بدون انصراف', r.full_name, array['admin','branch'], r.branch_id, null, 'attendance_event', r.id::text, 'attendance', 'open:' || r.id::text) then n := n + 1; end if;
   end loop;
   return n;
-end $function$
+end $function$;
 
 
 notify pgrst, 'reload schema';

@@ -1,3 +1,7 @@
+-- SHARED NUMBER: this file and 0060_order_holds_until_confirmed_or_cancelled.sql both carry 0060. They are applied in filename order, and the
+-- ledger records each file by its full name, so 0060_branch_reads_other_branch_balances.sql runs first — 0060_order_holds_until_confirmed_or_cancelled.sql runs the other side of that
+-- order. Nothing here depends on the intent of a number; the order is the alphabet. A new migration takes a
+-- number nobody has used (see supabase/migrations/README.md).
 -- 0060_branch_reads_other_branch_balances.sql
 -- A branch may see the balances of the other branches so it can ask them for stock, and still may not
 -- see the main warehouse, the online store location, or anything outside its company. Read only: every

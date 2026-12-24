@@ -308,7 +308,7 @@ export function CustomersPanel({ db, companyId, role, branchId }: { db: any; com
           ready={!scopedToBranch || branchCustomerIds !== null} columns={columns} filters={filters} searchColumns={['name_normalized', 'phone_normalized']} searchPlaceholder="اسم أو رقم هاتف…"
           defaultSort={{ column: 'created_at', asc: false }} refreshKey={refresh} exportName="customers" canExport={ADMIN_ROLES.includes(role)} emptyTitle="لا يوجد عملاء" emptyHint="أضف أول عميل أو انتظر أول طلب من المتجر."
           onRowClick={canManage ? (row) => openEdit(row) : undefined}
-          toolbar={<>{canManage && <button type="button" className="secondary-action" onClick={() => setDups(true)}><Copy size={14} /> كشف التكرار</button>}<button type="button" className="primary-action compact" onClick={() => setCreate(true)}><Plus size={15} /> عميل جديد</button></>} />
+          toolbar={<>{canManage && <button type="button" className="secondary-action" onClick={() => setDups(true)}><Copy size={14} /> كشف التكرار</button>}{canManage && <button type="button" className="primary-action compact" onClick={() => setCreate(true)}><Plus size={15} /> عميل جديد</button>}</>} />
       </Panel>
       {create && (
         <Modal title="إضافة عميل" onClose={() => setCreate(false)}>
@@ -681,6 +681,9 @@ const SHIFT_ERR: [string, string][] = [
   ['SHIFT_ALREADY_OPEN', 'فيه وردية مفتوحة للكاشير ده — اقفلها الأول.'], ['INVALID_OPENING_CASH', 'رصيد البداية غير صالح.'], ['INVALID_CASHIER', 'الكاشير مش تابع للفرع ده.'], ['INVALID_BRANCH', 'الفرع غير صالح.'],
 ];
 const shiftMsg = (m: string) => SHIFT_ERR.find(([k]) => m.includes(k))?.[1] || m;
+// A shift the office closed by force has no `closed_by` — the database writes `force_closed_by` for that path, and the
+// screen showed «إغلاق إداري» over no name at all. Either name is the answer to «who closed it».
+const closerOf = (r: any): string | null => r?.closed_by_profile?.full_name || r?.force_closed_by_profile?.full_name || null;
 
 export function ShiftsPanel({ db, role, companyId, branchId }: { db: any; role: string; companyId?: string; branchId?: string | null }) {
   const [branches, setBranches] = useState<{ value: string; label: string; online?: boolean }[]>([]);
@@ -729,7 +732,7 @@ export function ShiftsPanel({ db, role, companyId, branchId }: { db: any; role: 
     { key: 'cashier', header: 'الكاشير', render: (r) => <b>{dash(r.profiles?.full_name)}</b>, exportValue: (r) => r.profiles?.full_name },
     { key: 'branch', header: 'الفرع', render: (r) => dash(r.branches?.name), exportValue: (r) => r.branches?.name },
     { key: 'open', header: 'فتح الوردية', sort: 'opened_at', render: (r) => when(r.opened_at), exportValue: (r) => r.opened_at },
-    { key: 'close', header: 'إغلاق الوردية', sort: 'closed_at', render: (r) => r.closed_at ? <>{when(r.closed_at)}{r.force_closed && <span className="state amber"> إغلاق إداري</span>}{r.closed_by_profile?.full_name && <small className="form-hint" style={{ display: 'block' }}>أقفلها: {dash(r.closed_by_profile.full_name)}</small>}</> : <span className={`state ${hoursOpen(r) > 16 ? 'red' : 'amber'}`}>مفتوحة منذ {Math.floor(hoursOpen(r))} ساعة</span>, exportValue: (r) => [r.closed_at, r.closed_by_profile?.full_name].filter(Boolean).join(' · ') },
+    { key: 'close', header: 'إغلاق الوردية', sort: 'closed_at', render: (r) => r.closed_at ? <>{when(r.closed_at)}{r.force_closed && <span className="state amber"> إغلاق إداري</span>}{closerOf(r) && <small className="form-hint" style={{ display: 'block' }}>أقفلها: {dash(closerOf(r))}</small>}</> : <span className={`state ${hoursOpen(r) > 16 ? 'red' : 'amber'}`}>مفتوحة منذ {Math.floor(hoursOpen(r))} ساعة</span>, exportValue: (r) => [r.closed_at, closerOf(r)].filter(Boolean).join(' · ') },
     { key: 'op', header: 'رصيد البداية', render: (r) => money(r.opening_cash_minor), exportValue: (r) => Number(r.opening_cash_minor) / 100 },
     { key: 'exp', header: 'المتوقع', render: (r) => r.closed_at ? money(r.expected_cash_minor) : '—', exportValue: (r) => r.expected_cash_minor == null ? '' : Number(r.expected_cash_minor) / 100 },
     { key: 'act', header: 'الفعلي', render: (r) => r.closed_at ? money(r.actual_cash_minor) : '—', exportValue: (r) => r.actual_cash_minor == null ? '' : Number(r.actual_cash_minor) / 100 },
@@ -747,7 +750,7 @@ export function ShiftsPanel({ db, role, companyId, branchId }: { db: any; role: 
             <button type="button" className="primary-action" onClick={() => { setOpening(true); setOBranch(shopBranches[0]?.value || ''); setOFloat(''); setError(''); }}>فتح وردية</button>
           </div>
         )}
-        <ServerTable db={db} table="cash_shifts" base={shiftBase(scopedToBranch ? branchId : null)} select="id,cashier_id,opened_at,closed_at,closed_by,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor,reviewed_at,review_note,force_closed,profiles!cash_shifts_cashier_id_fkey(full_name),closed_by_profile:profiles!cash_shifts_closed_by_fkey(full_name),branches(name)" columns={columns}
+        <ServerTable db={db} table="cash_shifts" base={shiftBase(scopedToBranch ? branchId : null)} select="id,cashier_id,opened_at,closed_at,closed_by,opening_cash_minor,expected_cash_minor,actual_cash_minor,variance_minor,reviewed_at,review_note,force_closed,profiles!cash_shifts_cashier_id_fkey(full_name),closed_by_profile:profiles!cash_shifts_closed_by_fkey(full_name),force_closed_by_profile:profiles!cash_shifts_force_closed_by_fkey(full_name),branches(name)" columns={columns}
           filters={[{ key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches },
             { key: 'state', label: 'الحالة', kind: 'select', column: 'force_closed', options: [{ value: 'true', label: 'إغلاق إداري' }, { value: 'false', label: 'إغلاق عادي أو مفتوحة' }] },
             { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'opened_at' }, { key: 'to', label: 'إلى تاريخ', kind: 'date_to', column: 'opened_at' }]}

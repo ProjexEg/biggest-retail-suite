@@ -515,7 +515,9 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
       const result = await callTransferWithRetry(call);
       if (isTransferBusy(result?.error)) throw new Error(transferBusyMessage(kind));
       if (result?.error) return result;
-      const { data } = await db.from('transfers').select('status').eq('id', id).maybeSingle();
+      const { data, error: readError } = await db.from('transfers').select('status').eq('id', id).maybeSingle();
+      // The action was decided from the row's status: a read that failed must stop the action, not be read as «no status».
+      if (readError) throw new Error(`تعذر قراءة حالة التحويل (${readError.message}) — ما اتعملش أي إجراء. حدّث الصفحة.`);
       const outcome = transferOutcome(kind, data ?? null);
       if (!outcome.ok) throw new Error(outcome.message);
       return { data: null };
@@ -573,7 +575,12 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
   // The two roles that manage branches and accounts always see it. The permission list used to be able to hide it from
   // them - `branches.view` missing from the matrix took the screen off the sidebar of the person whose job it is, and
   // with it the child entry where accounts are created and passwords reset. A grant still opens it for anyone else.
-  const canSeeBranches=['super_admin','admin'].includes(sessionRole)||perms.includes('branches.view');
+  // A key opens a screen; the office's actions inside it are a second question, answered where the actions live. The
+  // branches screen stays open to a branch on purpose (branches.view is granted to it) and shows no edit or staff list.
+  const OFFICE_ROLES=['super_admin','admin'];
+  const canSeeBranches=OFFICE_ROLES.includes(sessionRole)||perms.includes('branches.view');
+  // The same floor for the screens whose actions are the office's alone, whatever key an account carries.
+  const roleFloor=(key:string)=>!((key==='shifts'||key==='finance')&&!OFFICE_ROLES.includes(sessionRole));
   // The menu follows the company's matrix, for every account and not only a custom role: a screen opens when the
   // account holds one of its keys. That is what puts «التقارير» and «العملاء» in front of a branch that is allowed
   // both, and keeps «الحضور» out of the way of an account whose matrix has no attendance key. The role list is only
@@ -587,6 +594,7 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
   };
   const canSee=(item:{key:string;roles:string[]}) => {
     if (officeAccount) return true;
+    if (!roleFloor(item.key)) return false;
     const needed=MODULE_PERMISSION[item.key as ModuleKey];
     if (!needed) return item.roles.includes(sessionRole);
     if (!perms.length && !customPerms.length) return item.roles.includes(sessionRole);

@@ -1,3 +1,7 @@
+-- SHARED NUMBER: this file and 0046a_app_role_values.sql both carry 0046. They are applied in filename order, and the
+-- ledger records each file by its full name, so 0046_fast_inventory_balances.sql runs first — 0046a_app_role_values.sql runs the other side of that
+-- order. Nothing here depends on the intent of a number; the order is the alphabet. A new migration takes a
+-- number nobody has used (see supabase/migrations/README.md).
 -- 0046_fast_inventory_balances.sql
 -- The stock screen took more than six seconds. The view ran the reservations aggregate
 -- TWICE per row as a correlated subquery (once for reserved, once for available_quantity),

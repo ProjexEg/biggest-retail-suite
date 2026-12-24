@@ -77,7 +77,14 @@ export default function OverviewPanel({ db, role, canFinance: financeAllowed, on
     if (!isIsoDay(from) || !isIsoDay(to)) { setData(null); setLoading(false); setError('اكتب تاريخ البداية وتاريخ النهاية بصيغة يوم/شهر/سنة.'); return; }
     setLoading(true); setError('');
     try {
-      const { data: res, error } = await db.rpc('admin_overview_stats', { p_from: from, p_to: to, p_branch: branch || null });
+      // A statement timeout on the server is not the answer to the question: the same call has come back in under a
+      // second right afterwards. One retry, then the person reads the sentence and can press تحديث themselves.
+      const ask = () => db.rpc('admin_overview_stats', { p_from: from, p_to: to, p_branch: branch || null });
+      let { data: res, error } = await ask();
+      if (error && String(error.code || error.message || '').includes('57014')) {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        ({ data: res, error } = await ask());
+      }
       if (error) throw error;
       if (!isOverviewResult(res,canFinance)) throw new Error('INCOMPLETE_OVERVIEW');
       writeOverviewCache(key, res);

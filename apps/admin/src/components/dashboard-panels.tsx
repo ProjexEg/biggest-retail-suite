@@ -408,8 +408,15 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
     (async () => {
       const { data: saleHead } = await db.from('sales').select('id,invoice_no,total_minor,paid_minor,occurred_at,customers(name)').eq('id', form.saleId).maybeSingle();
       if (alive) setSaleRow(saleHead || null);
-      const { data: saleLines } = await db.from('sale_lines').select('id,variant_id,quantity,unit_price_minor,variants(sku,models(name))').eq('sale_id', form.saleId).order('id');
-      const { data: rets } = await db.from('returns').select('id').eq('original_sale_id', form.saleId);
+      const { data: saleLines, error: linesError } = await db.from('sale_lines').select('id,variant_id,quantity,unit_price_minor,variants(sku,models(name))').eq('sale_id', form.saleId).order('id');
+      if (linesError) {
+        // An empty form over a failed read looks like an invoice with no lines, and the clerk starts typing a return by
+        // hand against a sale that has them. Say what happened and stop.
+        if (alive) { setLines([]); setFound(`تعذر تحميل أصناف الفاتورة (${linesError.message}). حدّث الصفحة وجرب تاني.`); }
+        return;
+      }
+      const { data: rets, error: returnsError } = await db.from('returns').select('id').eq('original_sale_id', form.saleId);
+      if (returnsError) { if (alive) setFound(`تعذر قراءة مرتجعات الفاتورة (${returnsError.message}) — الكميات القابلة للإرجاع غير معروفة. حدّث الصفحة.`); return; }
       const ids = (rets || []).map((row: any) => row.id);
       let returned: any[] = [];
       if (ids.length) { const { data } = await db.from('return_lines').select('variant_id,quantity').in('return_id', ids); returned = data || []; }
@@ -510,7 +517,10 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
         <div className="model-row-actions">
           <button type="button" className="secondary-action" disabled={!pickVariant || Number(pickQty) < 1} onClick={async () => {
             // The price of the replacement comes from the variant itself, so the difference is money and not a guess.
-            const { data } = await db.from('variants').select('id,price_minor,models(base_price_minor)').eq('id', pickVariant).maybeSingle();
+            const { data, error: priceError } = await db.from('variants').select('id,price_minor,models(base_price_minor)').eq('id', pickVariant).maybeSingle();
+            // A price that did not arrive is not a free item: the line used to be added at zero and the difference the
+            // customer pays was wrong by the whole price.
+            if (priceError || !data) { setFound(`تعذر قراءة سعر البديل (${priceError?.message || 'الصنف غير موجود'}). ما اتضافش للفاتورة.`); return; }
             const unit = Number((data as any)?.price_minor ?? (data as any)?.models?.base_price_minor ?? 0);
             setReplacement((current) => [...current, { variantId: pickVariant, quantity: pickQty, unit }]);
             setPickVariant(''); setPickQty('1');
@@ -556,6 +566,10 @@ export function Branches({ rows, employees, branches, currentRole, busy, showCre
   /** The branch record's own fields. This is the one screen that edits them: the store screen owns the printed lines. */
   onUpdateBranch?: (branch: any, patch: { name: string; active: boolean }) => Promise<void>;
 }) {
+  // A branch reads the branches screen by design (branches.view is granted to it), but the office owns the record: the
+  // edit, the create and the company's staff list are not a branch's to see. The database refuses the write anyway;
+  // offering a button that can only fail is the defect.
+  const office = ['super_admin', 'admin'].includes(currentRole);
   const [editing, setEditing] = useState<any>(null);
   const [editName, setEditName] = useState('');
   const [editActive, setEditActive] = useState(true);
@@ -570,7 +584,7 @@ export function Branches({ rows, employees, branches, currentRole, busy, showCre
     catch (reason) { setEditError(reason instanceof Error ? reason.message : 'تعذر حفظ بيانات الفرع.'); }
     finally { setEditBusy(false); }
   }
-  return <><Panel title="الفروع" sub="إدارة الفروع النشطة وأكوادها. اسم الفرع وحالته بيتعدلوا من هنا وبس؛ شاشة المتجر بتعدل العنوان والتليفون المطبوعين."><Table headers={onUpdateBranch ? ['كود الفرع','اسم الفرع','الحالة','إجراء'] : ['كود الفرع','اسم الفرع','الحالة']} rows={rows.map((row) => [<b className="code-text">{text(row.code)}</b>, row.name, <Status value={row.active ? 'active' : 'inactive'}/>, ...(onUpdateBranch ? [<button type="button" className="table-action" onClick={() => openBranch(row)}>تعديل</button>] : [])])}/></Panel>
+  return <><Panel title="الفروع" sub="إدارة الفروع النشطة وأكوادها. اسم الفرع وحالته بيتعدلوا من هنا وبس؛ شاشة المتجر بتعدل العنوان والتليفون المطبوعين."><Table headers={onUpdateBranch && office ? ['كود الفرع','اسم الفرع','الحالة','إجراء'] : ['كود الفرع','اسم الفرع','الحالة']} rows={rows.map((row) => [<b className="code-text">{text(row.code)}</b>, row.name, <Status value={row.active ? 'active' : 'inactive'}/>, ...(onUpdateBranch && office ? [<button type="button" className="table-action" onClick={() => openBranch(row)}>تعديل</button>] : [])])}/></Panel>
     {editing && <Modal title={`تعديل الفرع ${editing.code || ''}`} onClose={() => setEditing(null)}>
       {editError && <div className="inline-error" role="alert">{editError}</div>}
       <p className="form-hint">الاسم بيظهر على الإيصالات وتقارير الفرع. إيقاف الفرع بيخفيه من شاشات البيع والتحويل، ومش بيمسح بياناته.</p>
@@ -579,7 +593,7 @@ export function Branches({ rows, employees, branches, currentRole, busy, showCre
         <Field label="حالة الفرع"><select value={editActive ? 'active' : 'inactive'} onChange={(event) => setEditActive(event.target.value === 'active')}><option value="active">نشط</option><option value="inactive">موقوف</option></select></Field>
       </div>
       <button type="button" className="primary-action" disabled={editBusy} onClick={() => void saveBranch()}>حفظ بيانات الفرع</button>
-    </Modal>}<Panel title="الموظفون والحسابات" sub="يتم إنشاء الحسابات من الإدارة دون إرسال رسائل تفعيل"><Table headers={['اسم الموظف','الدور','الفرع','الحالة']} rows={employees.map((employee) => [employee.full_name, ROLE_NAMES[String(employee.role)] || employee.role, branches.find((branch) => branch.id === employee.branch_id)?.name || '—', <Status value={employee.active ? 'active' : 'inactive'}/>])}/></Panel>
+    </Modal>}{office && <Panel title="الموظفون والحسابات" sub="يتم إنشاء الحسابات من الإدارة دون إرسال رسائل تفعيل"><Table headers={['اسم الموظف','الدور','الفرع','الحالة']} rows={employees.map((employee) => [employee.full_name, ROLE_NAMES[String(employee.role)] || employee.role, branches.find((branch) => branch.id === employee.branch_id)?.name || '—', <Status value={employee.active ? 'active' : 'inactive'}/>])}/></Panel>}
     {showCreate && <Modal title="إدارة الفروع وحسابات الموظفين" onClose={onClose}><div className="form-grid"><Field label="كود الفرع الجديد"><input value={form.code} onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))}/></Field><Field label="اسم الفرع الجديد"><input value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}/></Field></div><button type="button" className="secondary-action" disabled={busy || !form.code.trim() || !form.name.trim()} onClick={onSave}>إنشاء الفرع <Plus size={15}/></button><hr/><h3>إنشاء حساب موظف</h3><form onSubmit={(event) => event.preventDefault()}><div className="form-grid"><Field label="الاسم الكامل"><input value={staffForm.fullName} onChange={(event) => setStaffForm((current) => ({ ...current, fullName: event.target.value }))}/></Field><Field label="البريد الإلكتروني"><input type="email" name="username" autoComplete="username" value={staffForm.email} onChange={(event) => setStaffForm((current) => ({ ...current, email: event.target.value }))}/></Field><Field label="كلمة المرور المؤقتة"><input type="password" name="new-password" autoComplete="new-password" minLength={10} value={staffForm.password} onChange={(event) => setStaffForm((current) => ({ ...current, password: event.target.value }))}/></Field><Field label="الدور"><select value={staffForm.role} onChange={(event) => setStaffForm((current) => ({ ...current, role: event.target.value }))}><option value="branch">فرع</option><option value="stock_keeper">مسؤول مخزون</option><option value="online_manager">مسؤول أونلاين</option><option value="admin">مدير نظام</option></select></Field><Field label="الفرع"><SelectOptions options={withoutOnlineBranch(branches).map((branch) => ({ id: branch.id, label: branch.name }))} value={staffForm.branchId} onChange={(branchId) => setStaffForm((current) => ({ ...current, branchId }))} placeholder="اختر الفرع"/></Field></div><p className="form-hint">الدور الأعلى من صلاحية منشئ الحساب يجب أن يُرفض من الخادم. لا يتم إنشاء سوبر أدمن من هذه الشاشة.</p><button type="button" className="primary-action" disabled={busy || !staffForm.fullName.trim() || !staffForm.email.trim() || staffForm.password.length < 10} onClick={onInvite}>إنشاء حساب الموظف <Users size={16}/></button><small className="muted">صلاحية المنشئ الحالية: {currentRole}</small></form></Modal>}
   </>;
 }

@@ -1,3 +1,7 @@
+-- SHARED NUMBER: this file and 0061_set_variant_price.sql both carry 0061. They are applied in filename order, and the
+-- ledger records each file by its full name, so 0061_size_prices.sql runs second — 0061_set_variant_price.sql runs the other side of that
+-- order. Nothing here depends on the intent of a number; the order is the alphabet. A new migration takes a
+-- number nobody has used (see supabase/migrations/README.md).
 -- 0061: a size may carry its own price.
 --
 -- His decision: the admin sets the price per size, and a size without one falls back to the product price.

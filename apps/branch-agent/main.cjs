@@ -78,6 +78,9 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/catalog\/models\/[0-9a-f-]{36}$/i,
     // What this till actually enforces and where it came from; the receipt's return-window line reads it.
     /^\/v1\/settings\/state$/,
+    // The customers screen reads the list itself, not only the search box: `GET /v1/customers` was missing here while
+    // the screen called it, so the installed program answered LOCAL_ROUTE_NOT_ALLOWED and the screen stayed empty.
+    /^\/v1\/customers(?:\?[^#]*)?$/,
     /^\/v1\/customers\/search(?:\?.*)?$/,
     /^\/v1\/sales(?:\?[^#]*)?$/,
     /^\/v1\/sales\/[0-9a-f-]{36}\/receipt$/i,
@@ -89,7 +92,7 @@ function isAllowedLocalPath(pathname, method) {
     /^\/v1\/print\/printers$/,
     /^\/v1\/auth\/session$/,
     /^\/v1\/cloud\/context$/,
-    /^\/v1\/cloud\/(?:stock|availability|transfers|returns|attendance|employees|schedule|points|shifts|branches|expenses|queue|mirror)(?:\?[^#]*)?$/,
+    /^\/v1\/cloud\/(?:stock|balances|availability|transfers|returns|attendance|employees|schedule|points|shifts|branches|expenses|queue|mirror)(?:\?[^#]*)?$/,
     /^\/v1\/backup\/summary$/,
     /^\/v1\/cloud\/sales(?:\?[^#]*)?$/,
     /^\/v1\/cloud\/sales\/[0-9a-f-]{36}$/i,

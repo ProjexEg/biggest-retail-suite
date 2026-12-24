@@ -1,3 +1,7 @@
+-- SHARED NUMBER: this file and 0170_branches_view_permission.sql both carry 0170. They are applied in filename order, and the
+-- ledger records each file by its full name, so 0170_permission_scope_comes_from_the_account.sql runs second — 0170_branches_view_permission.sql runs the other side of that
+-- order. Nothing here depends on the intent of a number; the order is the alphabet. A new migration takes a
+-- number nobody has used (see supabase/migrations/README.md).
 -- The scope of a request is the account's, not the caller's choice: a branch request is always its own branch,
 -- everyone else requests for the company. The parameter stays for compatibility and is ignored.
 create or replace function public.request_permission(p_permission text, p_scope text, p_reason text)
