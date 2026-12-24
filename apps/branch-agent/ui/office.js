@@ -206,7 +206,8 @@ window.OFFICE = (function () {
     $('userAvatar').textContent = String(staff.displayName || staff.email || '؟').trim().charAt(0);
     $('userBranch').textContent = 'جارٍ قراءة الفرع…';
     await loadContext();
-    if (isWarehouseAccount()) setView('overview');
+    // The overview screen left the till; a warehouse account lands on the stock it works.
+    if (isWarehouseAccount()) setView('stock');
     await applyPermissions();
     // Land on a screen this account may open. The till used to open on the selling screen for everybody, so a stock
     // keeper or an accountant could ring a sale the matrix never gave them.
@@ -216,7 +217,7 @@ window.OFFICE = (function () {
       // account the office never gave a key.
       $('sellView').classList.add('hidden');
       P.message('الحساب ده مالوش صلاحيات على الجهاز ده — الإدارة تمنحه الصلاحية.', 'error');
-    } else if (!open.includes(view)) setView(open.includes('overview') ? 'overview' : open[0]);
+    } else if (!open.includes(view)) setView(open[0]);
     hideAuth();
     await refreshSummaryQuiet();
     // setView, not loadView: it paints the screen's own heading and the greeting too. Calling loadView alone left the

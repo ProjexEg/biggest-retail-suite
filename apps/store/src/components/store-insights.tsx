@@ -6,7 +6,7 @@ import { getPublicApiBase } from '@/lib/store-env';
 
 const VISITOR = 'biggest.insights.visitor.v1';
 const VISIT = 'biggest.insights.visit.v1';
-const PUBLIC_PATHS = new Set(['/', '/shop', '/search', '/collections', '/new-arrivals', '/branches', '/size-guide', '/shipping-returns', '/about', '/contact', '/cart', '/checkout', '/account', '/wishlist']);
+const PUBLIC_PATHS = new Set(['/', '/shop', '/search', '/collections', '/branches', '/size-guide', '/shipping-returns', '/about', '/contact', '/cart', '/checkout', '/account', '/wishlist']);
 const DAY = 86_400_000;
 const INACTIVITY = 30 * 60_000;
 let lastPage: string | undefined;

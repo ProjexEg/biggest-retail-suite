@@ -199,7 +199,7 @@ export function AccountPermissions({ db, companyId, employees }: { db: any; comp
     setLoading(true);
     (async () => {
       try {
-        const { data: me } = await db.from('profiles').select('id,role,custom_role_id').eq('id', person.id).maybeSingle();
+        const { data: me } = await db.from('profiles_admin').select('id,role,custom_role_id').eq('id', person.id).maybeSingle();
         if (!alive) return;
         const custom = me?.custom_role_id || null;
         setCustomRole(custom);

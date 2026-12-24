@@ -144,11 +144,12 @@ export default function OverviewPanel({ db, role, canFinance: financeAllowed, on
           cards down by their height: the overview's CLS was 0.32, all of it this one jump. The slot is reserved at
           the height of one row, and the alerts scroll sideways instead of wrapping into a second one. */}
       <div className="ov-alerts-slot">
-      {data && (pending.approvals > 0 || pending.sync > 0 || pending.held_returns > 0 || pending.held_returns_expired > 0 || stock.out_of_stock_rows > 0 || online.awaiting_payment > 0) && (
+      {data && (pending.approvals > 0 || pending.sync > 0 || pending.held_returns > 0 || pending.held_returns_expired > 0 || stock.out_of_stock_rows > 0 || stock.low_stock_rows > 0 || online.awaiting_payment > 0) && (
         <div className="ov-alerts">
           {pending.approvals > 0 && <button type="button" onClick={() => onNavigate('approvals')}><ClipboardCheck size={15} /> {num(pending.approvals)} طلب موافقة معلق</button>}
           {pending.sync > 0 && <button type="button" onClick={() => onNavigate('quotas')}><Wifi size={15} /> {num(pending.sync)} عملية فرع لم تُزامَن بعد</button>}
           {stock.out_of_stock_rows > 0 && <button type="button" onClick={() => onNavigate('stock')}><AlertTriangle size={15} /> {num(stock.out_of_stock_rows)} صنف/مقاس نافد في المواقع</button>}
+          {stock.low_stock_rows > 0 && <button type="button" onClick={() => onNavigate('stock')}><AlertTriangle size={15} /> {num(stock.low_stock_rows)} صنف/مقاس قارب على النفاد</button>}
           {!branch && online.awaiting_payment > 0 && <button type="button" onClick={() => onNavigate('orders')}><ShoppingBag size={15} /> {num(online.awaiting_payment)} طلب إلكتروني بانتظار تحقق الدفع</button>}
           {pending.held_returns > 0 && <button type="button" onClick={() => onNavigate('returns')}><AlertTriangle size={15} /> {num(pending.held_returns)} مرتجع مستني فاتورته توصل</button>}
           {pending.held_returns_expired > 0 && <button type="button" onClick={() => onNavigate('returns')}><AlertTriangle size={15} /> {num(pending.held_returns_expired)} مرتجع انتهت مهلته وملوش فاتورة</button>}

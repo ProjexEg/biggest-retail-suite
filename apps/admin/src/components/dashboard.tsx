@@ -111,6 +111,7 @@ const BranchAvailability=screen(()=>import('./server-panels').then(m=>m.BranchAv
 const CashboxLedger=screen(()=>import('./server-panels').then(m=>m.CashboxLedger));
 const BackupRunsPanel=screen(()=>import('./server-panels').then(m=>m.BackupRunsPanel));
 const CustomersPanel=screen(()=>import('./server-panels').then(m=>m.CustomersPanel));
+const SuppliersPanel=screen(()=>import('./server-panels').then(m=>m.SuppliersPanel));
 const ExpensesTable=screen(()=>import('./server-panels').then(m=>m.ExpensesTable));
 const QuarantinePanel=screen(()=>import('./server-panels').then(m=>m.QuarantinePanel));
 const SyncConflictsPanel=screen(()=>import('./server-panels').then(m=>m.SyncConflictsPanel));
@@ -132,7 +133,7 @@ const ProviderUsagePanel=screen(()=>import('./provider-usage-panel').then(m=>m.d
 const ReportsPanel=screen(()=>import('./reports-panel').then(m=>m.default));
 
 type Profile = { id:string; company_id:string; branch_id:string|null; full_name:string; role:string };
-type ModuleKey = 'overview'|'models'|'labels'|'intake'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'account_permissions'|'audit'|'settings'|'approvals'|'team_admin'|'roles'|'system_admin'|'attendance_ops'|'notifications'|'store_insights'|'provider_usage';
+type ModuleKey = 'overview'|'models'|'labels'|'intake'|'suppliers'|'stock'|'transfers'|'purchasing'|'sales'|'returns'|'orders'|'storefront'|'customers'|'branches'|'quotas'|'attendance'|'shifts'|'finance'|'reports'|'permissions'|'account_permissions'|'audit'|'settings'|'approvals'|'team_admin'|'roles'|'system_admin'|'attendance_ops'|'notifications'|'store_insights'|'provider_usage';
 // The storefront module shows the real editor, not a door to it.
 const StorefrontSettingsPage = dynamic(() => import('@/components/storefront-settings-panel').then(m => m.StorefrontSettingsPanel), { ssr: false, loading: () => <div className="loading-line"><span/>جارٍ تحميل إدارة المتجر…</div> });
 
@@ -174,47 +175,62 @@ const MODULE_PERMISSION:Partial<Record<ModuleKey,string[]>>={
 type NavItem2 = NavItem & { children?: NavChild[] };
 const nav: NavItem2[] = [
   { key: 'overview', label: 'نظرة عامة', icon: LayoutDashboard, group: 'الرئيسية', roles: ['super_admin', 'admin', 'stock_keeper', 'online_manager'] },
-  { key: 'models', label: 'المنتجات والصور', icon: Package, group: 'المتجر والمخزون', roles: ['super_admin', 'admin', 'stock_keeper', 'online_manager'],
+  // The shop is one destination with two screens: what the catalogue holds, and the site it feeds.
+  { key: 'models', label: 'المنتجات', icon: Package, group: 'المتجر', roles: ['super_admin', 'admin', 'stock_keeper', 'online_manager'],
     children: [
-      { key: 'labels', label: 'طباعة QR والباركود', roles: ['super_admin', 'admin', 'stock_keeper'] },
+      { key: 'labels', label: 'طباعة الملصقات', roles: ['super_admin', 'admin', 'stock_keeper'] },
     ] },
-  // Each of these is its own destination in the sidebar. They share nothing but their group: no tab strip inside
-  // a page, and every route keeps working exactly as before.
-  { key: 'stock', label: 'المخزون', icon: Boxes, group: 'المتجر والمخزون', roles: ['super_admin', 'admin', 'stock_keeper', 'branch'] },
-  { key: 'transfers', label: 'التحويلات', icon: Truck, group: 'المتجر والمخزون', roles: ['super_admin', 'admin', 'stock_keeper', 'branch'] },
-  { key: 'purchasing', label: 'الاستلام والتوريد', icon: Clipboard, group: 'المتجر والمخزون', roles: ['super_admin', 'admin', 'stock_keeper'] },
-  { key: 'sales', label: 'الفواتير', icon: ShoppingCart, group: 'البيع', roles: ['super_admin', 'admin', 'branch'] },
-  { key: 'returns', label: 'المرتجعات والاستبدال', icon: RefreshCw, group: 'البيع', roles: ['super_admin', 'admin', 'branch'] },
-  { key: 'orders', label: 'الطلبات الإلكترونية', icon: ShoppingBag, group: 'البيع', roles: ['super_admin', 'admin', 'online_manager', 'stock_keeper'],
-    children: [{ key: 'storefront', label: 'المتجر الإلكتروني', roles: ['super_admin', 'admin', 'online_manager'] }] },
-  { key: 'customers', label: 'العملاء', icon: Users, group: 'البيع', roles: ['super_admin', 'admin'] },
-  { key: 'branches', label: 'الفروع والموظفون', icon: Store, group: 'الفريق', roles: ['super_admin', 'admin'],
+  { key: 'storefront', label: 'إدارة المتجر', icon: Store, group: 'المتجر', roles: ['super_admin', 'admin', 'online_manager'] },
+  // Stock is one destination: the balances, what arrives into them, who it arrives from, and what moves between them.
+  { key: 'stock', label: 'المخزون', icon: Boxes, group: 'المخزون والبيع', roles: ['super_admin', 'admin', 'stock_keeper', 'branch'],
     children: [
-      { key: 'team_admin', label: 'الموظفون والحضور (إدارة)', roles: ['super_admin', 'admin'] },
-      { key: 'roles', label: 'الأدوار المخصصة', roles: ['super_admin', 'admin'] },
-      { key: 'quotas', label: 'حصص البيع دون اتصال', roles: ['super_admin', 'admin'] },
+      { key: 'purchasing', label: 'الاستلام والتوريد', roles: ['super_admin', 'admin', 'stock_keeper'] },
+      { key: 'suppliers', label: 'الموردون', roles: ['super_admin', 'admin', 'stock_keeper'] },
+      { key: 'transfers', label: 'التحويلات', roles: ['super_admin', 'admin', 'stock_keeper', 'branch'] },
     ] },
-  { key: 'attendance', label: 'الحضور والورديات', icon: CalendarClock, group: 'الفريق', roles: ['super_admin', 'admin', 'branch', 'stock_keeper'],
+  // A sale and its return are one loop, so they share one destination.
+  { key: 'sales', label: 'البيع والمرتجعات', icon: ShoppingCart, group: 'المخزون والبيع', roles: ['super_admin', 'admin', 'branch'],
+    children: [{ key: 'returns', label: 'المرتجعات', roles: ['super_admin', 'admin', 'branch'] }] },
+  { key: 'orders', label: 'الطلبات الإلكترونية', icon: ShoppingBag, group: 'المخزون والبيع', roles: ['super_admin', 'admin', 'online_manager', 'stock_keeper'] },
+  { key: 'customers', label: 'العملاء', icon: Users, group: 'المخزون والبيع', roles: ['super_admin', 'admin'] },
+  // A branch, the people who work in it, what each of them may do, and what their till may sell offline.
+  { key: 'branches', label: 'الفروع والفريق', icon: Store, group: 'الفريق', roles: ['super_admin', 'admin'],
     children: [
-      { key: 'shifts', label: 'ورديات الكاشير', roles: ['super_admin', 'admin'] },
-      { key: 'attendance_ops', label: 'الحضور والإجازات', roles: ['super_admin', 'admin', 'branch'] },
+      { key: 'team_admin', label: 'الموظفون والحسابات', roles: ['super_admin', 'admin'] },
+      { key: 'roles', label: 'الأدوار', roles: ['super_admin', 'admin'] },
+      { key: 'quotas', label: 'حصص الأوفلاين', roles: ['super_admin', 'admin'] },
     ] },
-  { key: 'finance', label: 'الخزائن والمصروفات', icon: Wallet, group: 'الفريق', roles: ['super_admin', 'admin'] },
+  // Attendance is the day, the log, and the leave and dispute that hang off them. The cashier shift is cash.
+  { key: 'attendance', label: 'الحضور', icon: CalendarClock, group: 'الفريق', roles: ['super_admin', 'admin', 'branch', 'stock_keeper'],
+    children: [
+      { key: 'attendance_ops', label: 'الإجازات والاعتراضات', roles: ['super_admin', 'admin', 'branch'] },
+    ] },
+  { key: 'finance', label: 'الخزائن والمصروفات', icon: Wallet, group: 'الفريق', roles: ['super_admin', 'admin'],
+    children: [{ key: 'shifts', label: 'ورديات الكاشير', roles: ['super_admin', 'admin'] }] },
   { key: 'reports', label: 'التقارير', icon: FileBarChart, group: 'الإدارة', roles: ['super_admin', 'admin'],
     children: [
-      { key: 'audit', label: 'سجل النشاط', roles: ['super_admin', 'admin'] },
       { key: 'store_insights', label: 'زيارات المتجر', roles: ['super_admin', 'admin'] },
       { key: 'provider_usage', label: 'استهلاك الخدمات', roles: ['super_admin'] },
     ] },
+  // Access control, the approvals that grant it, each account's own keys, and the audit trail they leave.
   { key: 'permissions', label: 'الصلاحيات والموافقات', icon: ShieldCheck, group: 'الإدارة', roles: ALL_ROLES,
-    children: [{ key: 'approvals', label: 'الموافقات', roles: ['super_admin', 'admin'] }] },
-  { key: 'account_permissions', label: 'صلاحيات الحسابات', icon: Users, group: 'الإدارة', roles: ['super_admin', 'admin'] },
+    children: [
+      { key: 'approvals', label: 'الموافقات', roles: ['super_admin', 'admin'] },
+      { key: 'account_permissions', label: 'صلاحيات الحسابات', roles: ['super_admin', 'admin'] },
+      { key: 'audit', label: 'سجل النشاط', roles: ['super_admin', 'admin'] },
+    ] },
   { key: 'settings', label: 'الإعدادات', icon: Settings, group: 'الإدارة', roles: ['super_admin', 'admin'],
     children: [
-      { key: 'notifications', label: 'إعدادات الإشعارات', roles: ['super_admin', 'admin'] },
-      { key: 'system_admin', label: 'إعدادات النظام المتقدمة', roles: ['super_admin', 'admin'] },
+      { key: 'notifications', label: 'الإشعارات', roles: ['super_admin', 'admin'] },
+      { key: 'system_admin', label: 'إعدادات متقدمة', roles: ['super_admin', 'admin'] },
     ] },
 ];
+
+/**
+ * The receiving screen used to have a second address of its own. A bookmark or a link sent to someone still lands on
+ * the screen that absorbed it instead of on "الصفحة مش موجودة".
+ */
+const SCREEN_ALIASES:Record<string,ModuleKey>={ intake:'purchasing' };
 
 
 
@@ -222,6 +238,7 @@ const titleMap:Record<ModuleKey,{title:string;description:string;code:string}>={
  overview:{title:'نظرة عامة على النشاط',description:'مؤشرات الفروع والمبيعات والمخزون من قاعدة البيانات المركزية.',code:'BUSINESS OVERVIEW'},
  models:{title:'الموديلات والمنتجات',description:'إدارة الموديلات والأكواد والمقاسات والألوان والأسعار.',code:'PRODUCT CATALOG'},
  labels:{title:'ملصقات المنتجات',description:'إنشاء ملصقات SKU قابلة للطباعة مع QR وCode 128 لكل مقاس ولون.',code:'SKU LABEL STUDIO'},
+ suppliers:{title:'الموردون',description:'سجل الموردين اللي بتستلم منهم، وربط مستندات التوريد بأسمائهم.',code:'SUPPLIERS'},
  intake:{title:'الاستلام والتوريد',description:'استلام بضاعة بلا مورد أو تكلفة، مع سجل مستندات الاستلام.',code:'STOCK INTAKE'},
  purchasing:{title:'الاستلام والتوريد',description:'كل ما يدخل المخزن: توريد من مورد بتكلفة، استلام بدون مورد، مرتجع للمورد، وجرد يقارن الرف بالنظام.',code:'RECEIVING'},
  stock:{title:'المخازن والأرصدة',description:'الأرصدة المحسوبة من دفتر حركات المخزون، وليست أرقامًا قابلة للتعديل مباشرة.',code:'INVENTORY'},
@@ -335,7 +352,7 @@ export default function Dashboard(){
     return()=>window.clearTimeout(timer);
   },[]);
   const go=(key:ModuleKey)=>{setActive(key);setShowCreate(false);setModelCreate(false);setSearch('');setMobileOpen(false);if(typeof window!=='undefined'&&window.location.hash!=='#/'+key)window.location.hash='#/'+key};
-  useEffect(()=>{const read=()=>{const key=window.location.hash.replace(/^#\/?/,'');if(key&&(titleMap as any)[key]){setUnknownRoute('');setActive(key as ModuleKey)}else if(key){setUnknownRoute(key)}else{setUnknownRoute('')}};read();window.addEventListener('hashchange',read);return()=>window.removeEventListener('hashchange',read)},[]);
+  useEffect(()=>{const read=()=>{const raw=window.location.hash.replace(/^#\/?/,'');const key=SCREEN_ALIASES[raw]||raw;if(key&&(titleMap as any)[key]){setUnknownRoute('');setActive(key as ModuleKey);if(raw!==key)window.location.hash='#/'+key}else if(key){setUnknownRoute(key)}else{setUnknownRoute('')}};read();window.addEventListener('hashchange',read);return()=>window.removeEventListener('hashchange',read)},[]);
 
   useEffect(()=>{
     const client=getSupabase();setDb(client);if(!client){setAuthReady(true);return;}
@@ -418,6 +435,7 @@ export default function Dashboard(){
       // dead prefetch can be deleted rather than left behind to typecheck.
       const jobs:Partial<Record<ModuleKey,()=>Promise<any>>>={
         purchasing:()=>Promise.resolve({data:[],error:null}),
+        suppliers:()=>Promise.resolve({data:[],error:null}),
         notifications:()=>Promise.resolve({data:[],error:null}),
         roles:()=>Promise.resolve({data:[],error:null}),
         storefront:()=>Promise.resolve({data:[],error:null}),
@@ -671,6 +689,8 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
     if(routeKeys.includes(key as ModuleKey))setActive(key as ModuleKey);
   },[permsReady,routeKeys.join(','),active]);
   const groups=[...new Set(allowed.map(x=>x.group))];
+  // The destination the current screen belongs to, so the tab strip under the page title lists its siblings.
+  const activeGroup=allowed.find(item=>item.key===currentModule||(item.children||[]).some(child=>child.key===currentModule));
 
   // The sign-in stage is the page's main content, not a div among others: it is the one thing a screen reader should be
   // able to jump to, and the only failing accessibility audit on the console was that it was not a landmark.
@@ -709,6 +729,7 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
     {mobileOpen&&<button type="button" className="mobile-scrim" onClick={()=>setMobileOpen(false)} tabIndex={-1} aria-hidden="true"/>}
     <main className="admin-main"><header className="admin-topbar"><div className="topbar-left"><button className="mobile-nav-toggle" aria-label="القائمة" aria-expanded={mobileOpen} onClick={()=>setMobileOpen(true)}><Menu size={20}/></button><div className="breadcrumbs">BIGGEST <span>/</span> {meta.title}</div></div><div className="topbar-right"><span className="secure-label"><Wifi size={14}/> اتصال آمن</span><NotificationBell db={db} role={profile.role} validModules={allowed.map(x=>x.key)} onNavigate={(k)=>{if(allowed.some(x=>x.key===k))go(k as ModuleKey)}}/><div className="user-chip"><span>{profile.full_name.slice(0,1)}</span><div><b>{profile.full_name}</b>{showRole&&<small>{roleLabel}</small>}</div><ChevronDown size={14}/></div></div></header>
       <div className="admin-content">{error&&<div className="notice error" role="alert"><X size={16}/>{error}{loadFailed && <button type="button" className="secondary-action" onClick={()=>{setError('');void loadData()}}>إعادة التحميل</button>}<button type="button" aria-label="إخفاء الرسالة" onClick={()=>setError('')}><X size={14}/></button></div>}{success&&<div className="notice success" role="status"><Check size={16}/>{success}</div>}{unknownRoute&&<section className="data-panel"><div className="panel-heading"><div><b>الصفحة مش موجودة</b><small>العنوان اللي فتحته مش شاشة في النظام. يمكن الرابط قديم أو فيه غلطة كتابة.</small></div></div><p className="form-hint">العنوان: <span dir="ltr" className="code-text">{unknownRoute}</span></p><button type="button" className="primary-action" onClick={()=>{const target=allowed[0]?.key||'overview';setUnknownRoute('');window.location.hash='#/'+target;setActive(target as ModuleKey)}}>روح لأول شاشة عندك</button></section>}{sessionLost&&<div className="notice error" role="alert"><span><b>انتهت جلسة الدخول ولم يُحفظ آخر تعديل.</b> اللي كتبته لسه على الشاشة — سجّل الدخول من جديد، وبعدها اضغط حفظ تاني. لو الشاشة اتمسحت، التعديل كان لازم يتكتب من الأول.</span><button type="button" className="secondary-action" onClick={()=>setSessionLost(false)}>حاول تاني</button><button type="button" className="secondary-action" onClick={async()=>{await db.auth.signOut().catch(()=>null);window.location.reload();}}>تسجيل الدخول</button></div>}{!unknownRoute&&<div className="page-intro"><div><div className="eyebrow">{meta.code}</div><h1>{meta.title}</h1><p>{meta.description}</p></div><div className="intro-actions"><div className="last-updated"><span className="status-dot"/> اتصال مباشر بقاعدة البيانات</div>{['models','stock','transfers','permissions','attendance','quotas','finance','branches','settings'].includes(currentModule)&&!(profile.role==='branch'&&currentModule==='stock')&&!(currentModule==='attendance'&&!attendanceScope(profile).admin)&&<button className="primary-action compact" onClick={()=>{if(currentModule==='models'){setModelCreate(true);return;}setShowCreate(true);}}><Plus size={16}/> إجراء جديد</button>}</div></div>}
+      {!unknownRoute&&activeGroup&&(activeGroup.children||[]).length>0&&<div className="notif-tabs ops-tabs" role="tablist" aria-label={activeGroup.label}>{[{key:activeGroup.key,label:activeGroup.label},...(activeGroup.children||[])].map(tab=><button key={tab.key} type="button" role="tab" aria-selected={currentModule===tab.key} className={currentModule===tab.key?'active':''} onClick={()=>go(tab.key)}>{tab.label}</button>)}</div>}
       {allowed.length===0&&<section className="data-panel" style={{ padding: 20 }}><b>حسابك مفعّل، ومفيش شاشات مخصصة لدورك في لوحة الإدارة.</b><p className="form-hint" style={{ marginTop: 8 }}>دور «{(roleLabel||'')}» بيشتغل من التطبيق المخصص له. لو محتاج تشوف شاشة هنا، مدير النظام يضيفها لدورك من الصلاحيات.</p></section>}
       {!unknownRoute&&<>      {allowed.length>0&&currentModule==='overview'&&<OverviewPanel db={db} role={profile.role} userId={profile.id} canFinance={allowed.some(x=>x.key==='finance')} onNavigate={(k)=>go(k as ModuleKey)}/>}
       {currentModule==='labels'&&<PanelBoundary name="labels"><Labels variants={variants}/></PanelBoundary> }
@@ -791,6 +812,7 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
           if(!check)throw new CatalogActionMessage('الموديل ما اتسجلش في القائمة — أعد المحاولة، ولو تكرر راجع كود الموديل.');
           return data},'تم إنشاء الموديل ومتغيراته ذريًا باستخدام قالب الأكواد النشط.').then((ok:any)=>{if(ok)setModelForm(BLANK_MODEL_FORM);return ok})} /></PanelBoundary>}
       {currentModule==='customers'&&<CustomersPanel db={db} companyId={profile.company_id} role={profile.role} branchId={profile.branch_id||null}/>}
+      {currentModule==='suppliers'&&<PanelBoundary name="suppliers"><SuppliersPanel db={db} companyId={profile.company_id} role={profile.role}/></PanelBoundary>}
       {currentModule==='stock'&&<Stock table={<StockTable db={db} companyId={profile.company_id} locations={stockLocations} locationIds={branchLocationIds} ready={stockLocations.length>0} hideLocationFilter={branchScoped} refreshKey={version} role={profile.role}/>} rows={filtered} locations={ownLocations} variants={variants} form={adjustmentForm} setForm={setAdjustmentForm} showCreate={showCreate} onClose={()=>setShowCreate(false)} onSave={()=>runMutation(async()=>{
           const {data,error}=await db.rpc('post_stock_adjustment',{p_location:adjustmentForm.location,p_reason:adjustmentForm.reason,p_lines:[{variantId:adjustmentForm.variant,quantityDelta:Number(adjustmentForm.quantityDelta)}]});
           if(error)throw error;

@@ -16,10 +16,10 @@ type NavLink = { label: string; href: string };
 const primaryNav: NavLink[] = [
   { label: 'الرئيسية', href: '/' },
   { label: 'كل المنتجات', href: '/shop' },
-  { label: 'العروض', href: '/offers' },
+  { label: 'العروض', href: '/shop?offers=1' },
   { label: 'المجموعات', href: '/collections' },
   { label: 'الفروع', href: '/branches' },
-  { label: 'وصل حديثًا', href: '/new-arrivals' },
+  { label: 'وصل حديثًا', href: '/shop?mode=new' },
   { label: 'دليل المقاسات', href: '/size-guide' },
 ];
 const secondaryNav: NavLink[] = [
@@ -54,7 +54,7 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
   const configuredPrimary = configured.length ? configured.slice(0, 5) : primaryNav;
   // الفروع and العروض never give way: both are destinations the owner wants in front of the customer. Whatever the
   // configured list adds fills the remaining slots, so the row keeps its five and nothing is pushed out twice.
-  const guaranteed: NavLink[] = [{ label: 'الفروع', href: '/branches' }, { label: 'العروض', href: '/offers' }];
+  const guaranteed: NavLink[] = [{ label: 'الفروع', href: '/branches' }, { label: 'العروض', href: '/shop?offers=1' }];
   const missing = guaranteed.filter(item => !configuredPrimary.some(link => link.href === item.href));
   const primaryLinks = missing.length ? [...configuredPrimary.slice(0, Math.max(0, 5 - missing.length)), ...missing] : configuredPrimary;
   const knownHrefs = new Set(primaryLinks.map(item => item.href));
@@ -66,7 +66,7 @@ export function StoreHeader({ initial }: { initial?: { config: import('@/lib/sto
   // gap from the icon group instead of squeezing against it.
   // الفروع stays visible at every width: it is a destination he wants in front of the customer. The home link
   // steps aside first because the logo already goes home, then the two seasonal ones.
-  const optionalHrefs = new Set(['/new-arrivals', '/size-guide', '/']);
+  const optionalHrefs = new Set(['/shop?mode=new', '/size-guide', '/']);
   // One line per destination: a link that is already in the row is not repeated inside the menu.
   const menuLinks = [...moreLinks, ...primaryLinks.filter(item => optionalHrefs.has(item.href))]
     .filter(item => item.href && item.label)

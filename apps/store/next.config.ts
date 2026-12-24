@@ -15,6 +15,14 @@ const config: NextConfig = {
     formats: ['image/avif', 'image/webp'],
     remotePatterns: [{ protocol: 'https', hostname: 'pub-d2261e5d24b44836b200c522409791d7.r2.dev' }],
   },
+  async redirects() {
+    // Each of these was a second page of the same cards. The list lives on /shop with the rule in the address now,
+    // so the old address answers with a permanent redirect instead of rendering a duplicate page.
+    return [
+      { source: '/offers', destination: '/shop?offers=1', permanent: true },
+      { source: '/new-arrivals', destination: '/shop?mode=new', permanent: true },
+    ];
+  },
   async headers() {
     // Build output and the brand/icon files never change under the same name, so they are cached for a year.
     // Everything else stays revalidated, which keeps the storefront content fresh.

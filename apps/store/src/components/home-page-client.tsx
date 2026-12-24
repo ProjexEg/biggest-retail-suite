@@ -1,5 +1,6 @@
 'use client';
 import Image from 'next/image';
+import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowUpLeft, Ruler, ShieldCheck, Truck } from 'lucide-react';
 import { useCatalog } from '@/lib/use-catalog';
@@ -26,6 +27,12 @@ export default function HomePageClient({ initial }: { initial: { products: impor
   const displayProducts = featured.length ? featured : products.slice(0, 4);
   const fresh = products.filter(product => product.isNewArrival).slice(0, 4);
   const heroImage = home.heroImageUrl && /^https:\/\//i.test(home.heroImageUrl) ? home.heroImageUrl : '';
+  // A hero picture that 404s used to leave the front of the shop as an empty grey box with a broken icon. The URL is
+  // set by the office, so the page cannot assume the file is still in the bucket: it steps to a product photo, and
+  // then to the brand panel, instead of showing the shopper a hole.
+  const heroSpare = products.find(product => product.images[0] && product.images[0] !== heroImage)?.images[0] || '';
+  const [heroSrc, setHeroSrc] = useState(heroImage);
+  const heroFallback = heroSrc !== heroSpare ? heroSpare : '';
   // a category without its own cover photo borrows the first photo of one of its products, so no card renders blank
   const categoryImage = (slug: string, cover?: string) => cover || products.find(product => product.categorySlug === slug && product.images.length)?.images[0] || products.find(product => product.images.length)?.images[0] || '';
   const featureImage = (home.featureImageUrl && /^https:\/\//i.test(home.featureImageUrl) ? home.featureImageUrl : '')
@@ -34,7 +41,7 @@ export default function HomePageClient({ initial }: { initial: { products: impor
   return <main className="fashion-home menswear-home" dir="rtl">
     <section className="fashion-hero menswear-hero">
       <div className="fashion-hero-copy"><span className="fashion-kicker">{home.heroEyebrow || 'BIG & TALL MENSWEAR'}</span><h1>{home.heroTitle || 'مقاسك الحقيقي،\nأسلوبك الكامل.'}</h1><p>{home.heroDescription || brand.description || 'ملابس رجالي بمقاسات كبيرة، مع تفاصيل واضحة للمقاسات والألوان والتوفر.'}</p><div className="fashion-hero-actions"><Link href="/shop" className="fashion-button dark">تسوق الملابس الرجالي <ArrowLeft size={16}/></Link><Link href="/size-guide" className="fashion-text-link">دليل المقاسات <Ruler size={16}/></Link></div><div className="fashion-hero-foot"><span>{home.heroFootPrimary || 'BIGGEST · MEN'}</span><span>{home.heroFootSecondary || 'BUILT FOR BIG & TALL'}</span></div></div>
-      {heroImage ? <div className="fashion-hero-image"><Image src={heroImage} alt={brand.name || 'BIGGEST menswear collection'} fill priority sizes="(max-width:760px) 100vw, 45vw" style={{objectFit:'contain'}}/><div className="hero-image-tag"><span>BIG & TALL</span><b>Made<br/>To Fit</b></div></div> : <div className="menswear-hero-panel"><span>BIGGEST</span><strong>BIG<br/> & TALL</strong><small>MEN'S COLLECTION</small></div>}
+      {heroSrc ? <div className="fashion-hero-image"><Image src={heroSrc} alt={brand.name || 'BIGGEST menswear collection'} fill priority sizes="(max-width:760px) 100vw, 45vw" style={{objectFit:'contain'}} onError={()=>setHeroSrc(heroFallback)}/><div className="hero-image-tag"><span>BIG & TALL</span><b>Made<br/>To Fit</b></div></div> : <div className="menswear-hero-panel"><span>BIGGEST</span><strong>BIG<br/> & TALL</strong><small>MEN'S COLLECTION</small></div>}
     </section>
     <section className="fashion-promise menswear-promise"><div><Truck/><span><b>{home.promiseOneTitle || 'تفاصيل التوصيل'}</b><small>{home.promiseOneText || 'راجع سياسة الشحن المعتمدة قبل الطلب'}</small></span></div><div><Ruler/><span><b>{home.promiseTwoTitle || 'دليل المقاسات'}</b><small>{home.promiseTwoText || 'قارن قياسات القطعة قبل الاختيار'}</small></span></div><div><ShieldCheck/><span><b>{home.promiseThreeTitle || 'توفر واضح'}</b><small>{home.promiseThreeText || 'تحقق من المقاس واللون قبل الطلب'}</small></span></div></section>
     {browsableCategories.length > 0 && <section className="fashion-collections section-frame"><div className="section-heading-pro"><div><span className="fashion-kicker">BIGGEST MENSWEAR</span><h2>{home.collectionsTitle || 'تسوق حسب النوع'}</h2><p>{home.collectionsDescription || 'تصنيفات الملابس الرجالي الكبيرة المتاحة حاليًا.'}</p></div><Link href="/collections">كل التصنيفات <ArrowLeft size={15}/></Link></div><div className="collection-grid-pro">{browsableCategories.slice(0, 4).map((category, index) => <CollectionCard key={category.slug} category={category} image={categoryImage(category.slug, category.imageUrl)} index={index} kicker={home.collectionKicker || "MEN'S COLLECTION"}/>)}</div></section>}

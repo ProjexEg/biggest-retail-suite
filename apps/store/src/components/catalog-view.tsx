@@ -11,7 +11,7 @@ import { normalizeArabic, formatNumber, searchScore, currencyLabelOf } from '@/l
 import { EmptyState } from './empty-state';
 import type { Product, StoreCategory } from '@/lib/catalog';
 
-export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق ملابس رجالي بمقاسات كبيرة من BIGGEST.', initialCategory = '', initialQuery = '', mode = 'all', initial, headingExtra, initialPage = 1, initialSize = 20 }: { title?: string; subtitle?: string; initialCategory?: string; initialQuery?: string; mode?: 'all'|'new'; initial?: { products: Product[]; categories: StoreCategory[]; live: boolean; total?: number; pages?: number }; headingExtra?: ReactNode; initialPage?: number; initialSize?: number }) {
+export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق ملابس رجالي بمقاسات كبيرة من BIGGEST.', initialCategory = '', initialQuery = '', mode = 'all', initial, headingExtra, initialPage = 1, initialSize = 20 }: { title?: string; subtitle?: string; initialCategory?: string; initialQuery?: string; mode?: 'all'|'new'|'offers'; initial?: { products: Product[]; categories: StoreCategory[]; live: boolean; total?: number; pages?: number }; headingExtra?: ReactNode; initialPage?: number; initialSize?: number }) {
   // #4: an 18-piece catalogue was offered 30 and 50 per page. A size larger than the collection is noise, so the
   // list keeps the default and adds a bigger page only when there is something to fill it.
   const ALL_SIZES = [20, 30, 50];
@@ -56,6 +56,7 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
       max: maxPrice ? Number(maxPrice) : undefined,
       sort,
       newOnly: mode === 'new',
+      offers: mode === 'offers',
     },
   });
   // The page number lives in the address bar, so /shop?page=2 opens on page two and a shared link keeps its page.
@@ -103,7 +104,7 @@ export function CatalogView({ title = 'كل القطع', subtitle = 'تسوق م
     setPage(1);
   }, [filterSignature]);
   useEffect(() => {
-    setFiltersActive(Boolean(query.trim() || (category && category !== 'الكل') || selectedSize || selectedColor || minPrice || maxPrice || mode === 'new'));
+    setFiltersActive(Boolean(query.trim() || (category && category !== 'الكل') || selectedSize || selectedColor || minPrice || maxPrice || mode !== 'all'));
   }, [query, category, selectedSize, selectedColor, minPrice, maxPrice, mode]);
   // With no filter the API answers one page and says how many pages there are; with a filter the list is narrowed
   // here, so the count comes from what is left.

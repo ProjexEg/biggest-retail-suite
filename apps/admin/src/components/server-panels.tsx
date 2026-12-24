@@ -338,6 +338,64 @@ export function CustomersPanel({ db, companyId, role, branchId }: { db: any; com
   );
 }
 
+/* -------------------------------------------------------------- Suppliers */
+export function SuppliersPanel({ db, companyId, role }: { db: any; companyId: string; role: string }) {
+  const [refresh, setRefresh] = useState(0);
+  const [editing, setEditing] = useState<any>(null);
+  const [form, setForm] = useState({ name: '', phone: '', notes: '', active: true });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const canManage = ADMIN_ROLES.includes(role);
+  function openNew() { setError(''); setForm({ name: '', phone: '', notes: '', active: true }); setEditing({}); }
+  function openRow(row: any) { if (!canManage) return; setError(''); setForm({ name: row.name || '', phone: row.phone || '', notes: row.notes || '', active: row.active !== false }); setEditing(row); }
+  async function save() {
+    const name = form.name.trim();
+    // The table itself refuses a blank name and a duplicate name per company; say it here first in Arabic.
+    if (name.length < 1 || name.length > 120) { setError('اسم المورد لازم يكون بين حرف و120 حرف.'); return; }
+    setBusy(true); setError('');
+    const payload = { company_id: companyId, name, phone: form.phone.trim() || null, notes: form.notes.trim() || null, active: form.active };
+    const result = editing?.id
+      ? await db.from('suppliers').update(payload).eq('id', editing.id)
+      : await db.from('suppliers').insert(payload);
+    setBusy(false);
+    if (result.error) {
+      setError(result.error.code === '23505' ? 'فيه مورد مسجل بنفس الاسم. افتحه وعدّله بدل ما تضيف واحد جديد.' : (result.error.message || 'تعذر حفظ المورد.'));
+      return;
+    }
+    setEditing(null); setRefresh(n => n + 1);
+  }
+  const columns: Col[] = [
+    { key: 'name', header: 'المورد', sort: 'name', render: (r) => <b className="clamp-cell" title={r.name}>{r.name}</b>, exportValue: (r) => r.name },
+    { key: 'phone', header: 'التليفون', render: (r) => r.phone ? <span dir="ltr" className="code-text">{r.phone}</span> : dash(r.phone), exportValue: (r) => r.phone },
+    { key: 'notes', header: 'ملاحظات', render: (r) => <span className="clamp-cell" title={r.notes || ''}>{dash(r.notes)}</span>, exportValue: (r) => r.notes },
+    { key: 'state', header: 'الحالة', render: (r) => <span className={`state ${r.active === false ? 'grey' : 'green'}`}>{r.active === false ? 'موقوف' : 'نشط'}</span> },
+    { key: 'created', header: 'أُضيف', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
+  ];
+  return <>
+    <Panel title="الموردون" sub="سجل الموردين اللي بتستلم منهم: الاسم والتليفون والملاحظات. مستند الاستلام بيربط التوريد بالمورد من هنا.">
+      <ServerTable db={db} table="suppliers" select="id,name,phone,notes,active,created_at"
+        base={[['company_id', 'eq', companyId]]} columns={columns}
+        searchColumns={['name', 'phone']} searchPlaceholder="اسم مورد أو تليفون…"
+        defaultSort={{ column: 'name', asc: true }} refreshKey={refresh} exportName="suppliers" canExport={canManage}
+        onRowClick={canManage ? (row: any) => openRow(row) : undefined}
+        emptyTitle="مفيش موردين مسجلين" emptyHint={canManage ? 'أضف أول مورد، وبعدها الاستلام يقدر يربط التوريد باسمه.' : 'الأدمن يضيف الموردين، وبعدها تقدر تربط بيهم الاستلام.'}
+        toolbar={canManage ? <button type="button" className="primary-action compact" onClick={openNew}><Plus size={15} /> مورد جديد</button> : undefined} />
+    </Panel>
+    {editing && <Modal title={editing.id ? 'تعديل مورد' : 'مورد جديد'} onClose={() => setEditing(null)}>
+      {error && <div className="inline-error" role="alert">{error}</div>}
+      <div className="form-grid">
+        <Field label="اسم المورد"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={120} /></Field>
+        <Field label="التليفون"><input inputMode="tel" dir="ltr" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="01012345678" /></Field>
+      </div>
+      <div className="form-stack" style={{ marginTop: 12 }}>
+        <Field label="ملاحظات"><textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
+        <label className="template-check"><input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} /> المورد نشط</label>
+      </div>
+      <button type="button" className="primary-action" disabled={busy} onClick={save}>حفظ المورد <Users size={16} /></button>
+    </Modal>}
+  </>;
+}
+
 /* ------------------------------------------------------------------ Audit */
 export function AuditPanel({ db, companyId, role }: { db: any; companyId: string; role: string }) {
   const [open, setOpen] = useState<any>(null);
