@@ -1429,10 +1429,13 @@ app.get('/v1/customers/search', (req, res) => {
 
 
 /** The sentence a shop operator reads when a form is wrong: Arabic, naming the field that failed. */
-function validationMessage(error: { issues?: Array<{ path?: Array<string|number>; message?: string }> }, fallback: string): string {
+function validationMessage(error: { issues?: Array<{ path?: Array<string|number>; message?: string; code?: string }> }, fallback: string, kind: 'sale' | 'return' = 'return'): string {
   const issue = error.issues?.[0];
+  const lineProblem = kind === 'sale'
+    ? (issue?.code === 'too_big' ? 'كمية القطعة في الفاتورة أكبر من المسموح (٥٠).' : 'كمية القطعة في الفاتورة لازم تكون أكبر من صفر.')
+    : 'كمية المرتجع لازم تكون أكبر من صفر.';
   const field = issue?.path?.[0] === 'reason' ? 'سبب المرتجع لازم ٣ حروف على الأقل.'
-    : issue?.path?.[0] === 'lines' ? 'كمية المرتجع لازم تكون أكبر من صفر.'
+    : issue?.path?.[0] === 'lines' ? lineProblem
     : issue?.path?.[0] === 'saleId' ? 'رقم الفاتورة غير صحيح.'
     : issue?.path?.[0] === 'documentNo' ? 'رقم المرتجع غير صحيح.'
     : issue?.path?.[0] === 'invoiceNo' ? 'رقم الفاتورة غير صحيح.'
@@ -1450,7 +1453,7 @@ app.post('/v1/sales', (req, res) => {
     payments: z.array(z.object({ method: z.enum(['cash','card','instapay','wallet','other']), amountMinor: z.number().int().nonnegative(), reference: z.string().max(100).optional() })).min(1).max(10).optional(),
   }).strict();
   const parsed = schema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: 'INVALID_SALE', message: validationMessage(parsed.error, 'بيانات الفاتورة غير مكتملة أو غير صحيحة.'), details: parsed.error.flatten() });
+  if (!parsed.success) return res.status(400).json({ error: 'INVALID_SALE', message: validationMessage(parsed.error, 'بيانات الفاتورة غير مكتملة أو غير صحيحة.', 'sale'), details: parsed.error.flatten() });
   if (!db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_REQUIRED', message: 'يجب فتح وردية قبل تسجيل البيع.' });
   // The cashier on the invoice is a person, never an empty column: a sale that carries nobody wrecks the reports the
   // office reads. A request with no session is recorded against the last person who signed in on this device; a device
