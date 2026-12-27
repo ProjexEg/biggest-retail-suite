@@ -39,7 +39,7 @@ export function decryptEnvelope(secret: string, envelope: Buffer): Buffer {
       return Buffer.concat([decipher.update(body), decipher.final()]);
     }
   } catch {
-    throw new Error('Backup cannot be decrypted: wrong encryption key or the file is corrupted.');
+    throw new Error('النسخة مش قابلة للفك: مفتاح التشفير غلط أو الملف تالف.');
   }
-  throw new Error('Invalid backup format or header.');
+  throw new Error('الملف ده مش نسخة احتياطية بالشكل الصح (الترويسة غلط).');
 }

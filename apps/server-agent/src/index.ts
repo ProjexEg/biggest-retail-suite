@@ -584,7 +584,7 @@ async function restoreBackup(input: { file: string; targetUrl: string; confirm?:
     if (live && !input.allowLive) throw new Error('الهدف هو قاعدة التشغيل الحالية. استعد إلى قاعدة جديدة للتجربة، أو فعّل «السماح بالكتابة فوق قاعدة التشغيل» صراحةً بعد إيقاف الفروع.');
   }
   const dump = await readDump(input.file);
-  let aclResult: { applied: number; skipped: number } | undefined;
+  let aclResult: { applied: number; skipped: number; missing: string[] } | undefined;
   let anonClosed: string[] = [];
   const tool = resolvePgRestoreExecutable();
   const temporary = tempDumpPath();
@@ -628,7 +628,10 @@ async function restoreBackup(input: { file: string; targetUrl: string; confirm?:
         if (anon.leaked.length) {
           throw new Error(`الاسترجاع ساب ${anon.leaked.join(' و ')} قابلة للتنفيذ بمفتاح anon. القاعدة دي مفتوحة لمفتاح المتجر — متستخدمهاش قبل ما تتقفل (0246).`);
         }
-        aclResult = { applied: acl.applied, skipped: acl.skipped.length };
+        aclResult = { applied: acl.applied, skipped: acl.skipped.length, missing: acl.missing };
+        // A restore that could not put back an access rule the database has no relation for is still a restore:
+        // say which ones in the log, so nobody has to guess later why a table has no grant.
+        for (const statement of acl.missing) console.error(`[restore] قاعدة الهدف ملهاش العلاقة دي، الصلاحية اتجاهلت: ${statement.slice(0, 160)}`);
         anonClosed = anon.closed;
       } finally { await pool.end().catch(() => undefined); }
     }
