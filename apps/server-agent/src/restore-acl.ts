@@ -116,6 +116,15 @@ export const POST_RESTORE_ACL: string[] = [
   "grant execute on function public.force_close_cash_shift(uuid,bigint,text) to authenticated;",
   "revoke all on function public.cash_shift_expected(uuid, timestamptz) from public, anon;",
   "grant execute on function public.cash_shift_expected(uuid, timestamptz) to authenticated;",
+  // 0307 re-creates admin_product_sales and takes it off the publishable key: the product report is the console's, and
+  // the storefront account that could reach it before is the reason the function was rebuilt. A restore that skips this
+  // line hands the report back to anon, so the revoke and the grant travel together in this list too.
+  "revoke all on function public.admin_product_sales(date,date,uuid) from public, anon;",
+  "grant execute on function public.admin_product_sales(date,date,uuid) to authenticated;",
+  // 0308 re-creates store_catalog_page for the availability-first order. Its grants are the same doors 0246 opened, and
+  // they are replayed last because a re-created function carries PostgreSQL's default again until they are.
+  "revoke all on function public.store_catalog_page(uuid, uuid[], text, text, text, text, bigint, bigint, boolean, boolean, numeric, text, boolean, integer, integer) from public;",
+  "grant execute on function public.store_catalog_page(uuid, uuid[], text, text, text, text, bigint, bigint, boolean, boolean, numeric, text, boolean, integer, integer) to anon, authenticated, service_role;",
 ];
 
 /** Executable by `anon` only through the two doors 0246 names, and the calls that prove it. */
