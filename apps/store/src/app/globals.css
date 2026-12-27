@@ -496,3 +496,43 @@ html{color-scheme:only light;background:#f8f7f3;forced-color-adjust:none}
 .menswear-hero-panel strong{display:block;font:400 clamp(40px,5.5vw,68px)/1.2 'Alexandria',sans-serif;letter-spacing:-1px;color:#20241f}
 .menswear-hero-panel small{font:12px 'Alexandria',sans-serif;letter-spacing:2.5px;color:#6b6e66}
 @media(max-width:390px){.menswear-hero-panel{min-height:240px;padding:18px;gap:9px}.menswear-hero-panel strong{font-size:34px;line-height:1.25;letter-spacing:0}.menswear-hero-panel span,.menswear-hero-panel small{font-size:12px;letter-spacing:1.8px}}
+
+/* ------------------------------------------------------------------------------------------------
+   Touch targets.
+   Every control a finger has to hit is at least 44x44 - the size a thumb lands on without aiming.
+   These are minimums, so anything already larger keeps its size and nothing changes for the mouse.
+   Text inside the control is untouched: only the box around it grows.
+   Prose links inside a paragraph are left as they are; growing those to 44 would break the line.
+------------------------------------------------------------------------------------------------ */
+.store-nav a,.nav-more-toggle,
+.store-announcement-phone,
+.store-footer-col a,.store-footer-contact a,
+.store-footer-branches li a,.store-footer-branches-all,
+.fashion-text-link,.section-heading-pro>a,
+.skip-link{min-height:44px;display:inline-flex;align-items:center}
+
+.category-pills button,
+.filter-pill-list .filter-pill,
+.catalog-filters .filter-group>button,
+.filter-reset,
+.catalog-page-size button,
+.catalog-pager .pager-page,.catalog-pager .pager-step{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
+
+.catalog-search input,.catalog-select select,.sort-control select,.price-range input{min-height:44px}
+
+.detail-sizes button,.detail-colors button,.detail-save,
+.detail-quantity button,
+.cart-qty button,.cart-line-total button{min-height:44px;min-width:44px}
+
+.fashion-product-name,.product-title{min-height:44px;display:flex;align-items:center}
+.catalog-breadcrumb a{min-height:44px;display:inline-flex;align-items:center}
+.store-footer-social a{width:44px;height:44px}
+
+@media(max-width:760px){
+  .catalog-pager .pager-page{min-width:44px;height:44px}
+  .catalog-page-size button{min-width:44px}
+}
+.store-footer-branch,.store-footer-branch-all{min-height:44px;display:inline-flex;align-items:center}
+.catalog-filters button.filter-reset{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
+.store-nav a,.nav-more-toggle{min-width:44px;justify-content:center}
+.catalog-breadcrumb a{min-width:44px;justify-content:center}
