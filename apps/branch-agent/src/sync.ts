@@ -433,6 +433,15 @@ async function syncOnce(): Promise<boolean> {
 }
 
 export function startSync() {
+  // A restart is a fresh line to the server, so the first cycle must not sit out a backoff this machine set while
+  // the internet was down: the event waits for its `next_attempt_at`, the loop finds nothing to send, and a shop
+  // that just came back online watches a sale sit for a minute over a working connection (measured: ~70s).
+  // Only the retryable states are released; the attempt count stays, so a queue that keeps failing still walks
+  // to 'blocked' on its own schedule, and 'rejected' is never retried.
+  try {
+    const released = db.prepare("update outbox set next_attempt_at=null where status in ('pending','failed') and next_attempt_at is not null").run();
+    if (released.changes) console.log(`[sync] ${released.changes} queued event(s) released for the first attempt after this start`);
+  } catch (error) { console.error('[sync] could not release the queue for the first attempt:', (error as Error).message); }
   let timer: NodeJS.Timeout | null = null;
   let idleDelay = IDLE_DELAY_MIN_MS;
   let errorDelay = ERROR_DELAY_MIN_MS;
