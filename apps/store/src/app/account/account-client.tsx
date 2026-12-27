@@ -29,8 +29,10 @@ export default function AccountPage() {
       const response = await fetch(`${api}/v1/store/order-status`,{method:'POST',signal:AbortSignal.timeout(12000),headers:{'content-type':'application/json'},body:JSON.stringify({orderNo:orderNo.trim(),phone:phone.trim()})});
       const data = await response.json().catch(()=>({}));
       if (!response.ok || typeof data.orderNo !== 'string') {
-        if (response.status === 404) { setErrorKind('notfound');setError('راجع رقم الطلب ورقم الموبايل المسجل وقت الشراء.'); }
-        else if (response.status === 400) { setErrorKind('input');setError('راجع صيغة رقم الطلب ورقم الموبايل ثم أعد المحاولة.'); }
+        // The tracker answers a mistyped order number or phone with 200 and ok:false, so the browser logs no error for a
+        // person typing; the older status codes stay handled for a client that has not reloaded yet.
+        if (data.error === 'ORDER_NOT_FOUND' || response.status === 404) { setErrorKind('notfound');setError('راجع رقم الطلب ورقم الموبايل المسجل وقت الشراء.'); }
+        else if (data.error === 'INVALID_PHONE' || data.error === 'INVALID_TRACKING_REQUEST' || response.status === 400) { setErrorKind('input');setError('راجع صيغة رقم الطلب ورقم الموبايل ثم أعد المحاولة.'); }
         else {
           setErrorKind('unavailable');
           if (response.status !== 429) console.error('[order status] unexpected response',{status:response.status,code:data.error});
