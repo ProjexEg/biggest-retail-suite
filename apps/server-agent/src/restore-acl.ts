@@ -141,8 +141,13 @@ const ANON_MUST_EXECUTE: { name: string; call: string }[] = [
 
 /** Replay the rules. A function the restored database does not have is skipped, not fatal: an older dump into a
  *  newer server is a legitimate restore. */
-export async function applyPostRestoreAcl(pool: Pool): Promise<{ applied: number; skipped: string[] }> {
+export async function applyPostRestoreAcl(pool: Pool): Promise<{ applied: number; skipped: string[]; missing: string[] }> {
   const skipped: string[] = [];
+  // A relation this database does not have is not a reason to abandon a restore that already wrote the data:
+  // the list is built from today's migrations, and an older dump (or a database built before a migration that
+  // created a view) has nothing to grant on. Stopping here left the operator reading «فشل» over a database that
+  // was already restored, with half its grants applied. The statement is recorded and carried into the report.
+  const missing: string[] = [];
   let applied = 0;
   for (const statement of POST_RESTORE_ACL) {
     try {
@@ -151,10 +156,11 @@ export async function applyPostRestoreAcl(pool: Pool): Promise<{ applied: number
     } catch (error) {
       const code = (error as { code?: string }).code;
       if (code === '42883') { skipped.push(statement); continue; } // undefined_function
+      if (code === '42P01' || code === '3F000') { missing.push(statement); continue; } // undefined_table / undefined_schema
       throw new Error(`تعذر تطبيق قواعد الصلاحيات بعد الاسترجاع (${code || 'ERR'}): ${statement.slice(0, 120)} — ${(error as Error).message}`);
     }
   }
-  return { applied, skipped };
+  return { applied, skipped, missing };
 }
 
 /**

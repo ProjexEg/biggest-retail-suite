@@ -960,3 +960,23 @@ fieldset.locked .label-design,fieldset.locked .label-design-fields{pointer-event
    banner rises above the dialog instead of hiding behind it: a refused save that looked like a button doing nothing
    was the same bug on the expenses form, the leave request and the return screen. */
 body.modal-open .admin-content>.notice.error{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:80;max-width:min(92vw,620px);margin:0;box-shadow:0 16px 44px #0f1b1440}
+
+/* ------------------------------------------------------------------------------------------------
+   Touch targets.
+   Every control a finger has to hit is at least 44x44 - the size a thumb lands on without aiming - on
+   every screen of the console, not only the shop. These are minimums: anything already larger keeps its
+   size and the mouse loses nothing. Text inside a control is untouched; only the box around it grows.
+   A link inside a paragraph is left alone; growing those to 44 would break the line.
+------------------------------------------------------------------------------------------------ */
+.admin-nav-tab,.primary-action,.secondary-action,.danger-action,.link-button,
+.table-action,.row-actions button,.model-row-actions button,.drawer-actions button,
+.modal-close,.tpager-btn,.tp-btn,.preset-chip,.ops-tabs button,.notif-tabs button,
+.att-punch-actions button,.att-more,.att-close-month,.category-toggle,
+.sidebar-bottom .local-status,.signout-button{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+
+.modal-close,.tpager-btn,.tp-btn,.preset-chip,.ops-tabs button,.notif-tabs button{min-width:44px}
+
+.form-stack input:not([type="checkbox"]):not([type="radio"]),
+.form-stack select,.form-stack textarea,
+.table-search input,.att-picker-search input,
+.att-counts input,.att-counts select{min-height:44px}
