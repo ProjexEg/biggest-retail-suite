@@ -1,4 +1,5 @@
 import { readProviderUsage, type ProviderUsageEnv } from './provider-usage';
+import { trackingMiss } from './tracking';
 import { storeItemLine, sellableOnline } from './store-items';
 import { readStoreVisit } from './store-insights';
 import { batches } from './stock-batch';
@@ -1782,9 +1783,9 @@ app.post('/v1/store/order-status', async c => {
   if ('error' in trackCompany) return c.json(jsonError(trackCompany.error, 503, trackCompany.message), 503);
   const schema = z.object({ orderNo: z.string().trim().min(6).max(40), phone: z.string().trim().min(8).max(30) }).strict();
   const parsed = schema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json(jsonError('INVALID_TRACKING_REQUEST', 400, 'أدخل رقم الطلب ورقم الموبايل بشكل صحيح.'), 400);
+  if (!parsed.success) return c.json(trackingMiss('INVALID_TRACKING_REQUEST'));
   const phone = normalizeEgyptPhone(parsed.data.phone);
-  if (!isEgyptMobile(phone)) return c.json(jsonError('INVALID_PHONE', 400, 'رقم الموبايل غير صحيح.'), 400);
+  if (!isEgyptMobile(phone)) return c.json(trackingMiss('INVALID_PHONE'));
   const db = dbFor(c.env);
   const { data, error } = await db.from('online_orders')
     .select('id,order_no,status,payment_status,shipping_status,total_minor,created_at,reserved_until,customers!inner(phone_normalized)')
@@ -1793,7 +1794,7 @@ app.post('/v1/store/order-status', async c => {
     .eq('customers.phone_normalized', phone)
     .maybeSingle();
   if (error) return c.json(jsonError('TRACKING_UNAVAILABLE', 503, 'تعذر الوصول إلى بيانات الطلب الآن.'), 503);
-  if (!data) return c.json(jsonError('ORDER_NOT_FOUND', 404, 'لم يتم العثور على طلب يطابق رقم الطلب ورقم الموبايل.'), 404);
+  if (!data) return c.json(trackingMiss('ORDER_NOT_FOUND'));
   // The lines the customer ordered, and whether the shop is still holding them: the pieces go back on sale the moment a
   // hold lapses, so a customer looking at «قيد الانتظار» with no word about it is the call this answer is here to stop.
   const [linesResult, holdsResult] = await Promise.all([

@@ -32,6 +32,7 @@ import { revalidateStore } from '@/lib/revalidate-store';
 import NotificationBell from './notification-bell';
 import PanelBoundary from './panel-boundary';
 import { workerFetch, SESSION_EXPIRED_EVENT } from '@/lib/authed-fetch';
+import { sessionJustEnded, SESSION_ENDED_NOTICE } from '@/lib/session-end';
 import { useDismissable } from '@/lib/dismissable';
 import { withSessionRetry } from '@/lib/supabase-call';
 import VariantPicker, { DbContext, BusyContext } from './variant-picker';
@@ -271,6 +272,10 @@ export default function Dashboard(){
   // A session that ends mid-edit used to look exactly like a working screen: every write refused, nothing said. When the
   // worker says the session is gone and the refresh did not bring it back, the console says so and keeps what was typed.
   const [sessionLost,setSessionLost]=useState(false);
+  // A session that ended by itself (a refresh token that ran out while the tab was closed, a revoked sign-in) drops the
+  // console back to the sign-in card. This remembers that it happened so the card can say why instead of looking like a
+  // fresh visit.
+  const [sessionEnded,setSessionEnded]=useState(false);
   useEffect(()=>{const onLost=()=>setSessionLost(true);window.addEventListener(SESSION_EXPIRED_EVENT,onLost);return()=>window.removeEventListener(SESSION_EXPIRED_EVENT,onLost);},[]);
   // The console wears the shop's own name instead of a word baked into the code: the office changes the brand once in
   // the storefront settings and the shop and the console say the same thing. A database that refuses the read leaves
@@ -344,6 +349,10 @@ export default function Dashboard(){
     // a "no session" answer clears this and shows the sign-in form - but the console no longer waits for a token refresh
     // to find out whether it may draw a menu it drew last time.
     const cached=readCachedProfile();
+    // Whether this tab was showing a signed-in person a moment ago. The cached profile is the answer on a reload: the
+    // session is gone, the menu is still on screen, and the sign-in card that follows must say the session ended rather
+    // than look like a first visit.
+    let hadSession=!!cached;
     if(cached){setProfile(cached as any);setAuthReady(true);setBooted(true);}
     // A check that never answers left the screen on «جارٍ التحقق من الجلسة…» for good. The watchdog now runs until the
     // screen is actually ready — not until the session resolves — because the profile load can hang just as well, and that
@@ -358,7 +367,8 @@ export default function Dashboard(){
     },6000);
     const loadFromSession=(session:any)=>{
       if(disposed)return;
-      if(!session?.user){lastLoadedUser='';setProfile(null);clearCachedProfile();setAuthReady(true);document.documentElement.removeAttribute('data-session');return;}
+      if(!session?.user){if(sessionJustEnded(hadSession,session))setSessionEnded(true);lastLoadedUser='';setProfile(null);clearCachedProfile();setAuthReady(true);document.documentElement.removeAttribute('data-session');return;}
+      hadSession=true;setSessionEnded(false);
       if(lastLoadedUser===session.user.id)return;
       lastLoadedUser=session.user.id;
       window.setTimeout(()=>{if(!disposed)void loadProfile(client,session.user);},0);
@@ -675,7 +685,7 @@ approvals:async()=>({data:[]}),team_admin:async()=>({data:[]}),attendance_ops:as
   // The sign-in stage is the page's main content, not a div among others: it is the one thing a screen reader should be
   // able to jump to, and the only failing accessibility audit on the console was that it was not a landmark.
   const loginCard=(checking:boolean)=><main className="auth-stage">
-    <div className="auth-card auth-card-wide auth-pre auth-in"><img src="/brand/logo-black-2.webp" alt={brandName}/><span className="eyebrow">{brandName} · RETAIL OPERATIONS</span><h1>تسجيل الدخول</h1><p>ادخل إلى مساحة إدارة الشركة والفروع.</p><form onSubmit={signIn} className="auth-form" noValidate><label>البريد الإلكتروني<input name="email" required type="email" defaultValue={login.email} placeholder="name@company.com" autoComplete="username"/></label><label>كلمة المرور<input name="password" required type="password" defaultValue={login.password} placeholder="••••••••••" autoComplete="current-password"/></label>{loginError&&<div className="inline-error" role="alert">{loginError}</div>}<button className="primary-action" disabled={loginBusy||checking}>{loginBusy||checking?'جارٍ التحقق…':'دخول آمن'} <ArrowLeft size={16}/></button></form><small>لا يوجد تسجيل ذاتي أو رسائل تفعيل. يتم إنشاء أول سوبر أدمن يدويًا، والحسابات التالية من لوحة الإدارة.</small></div>
+    <div className="auth-card auth-card-wide auth-pre auth-in"><img src="/brand/logo-black-2.webp" alt={brandName}/><span className="eyebrow">{brandName} · RETAIL OPERATIONS</span><h1>تسجيل الدخول</h1><p>ادخل إلى مساحة إدارة الشركة والفروع.</p>{sessionEnded&&<div className="inline-error" role="alert">{SESSION_ENDED_NOTICE}</div>}<form onSubmit={signIn} className="auth-form" noValidate><label>البريد الإلكتروني<input name="email" required type="email" defaultValue={login.email} placeholder="name@company.com" autoComplete="username"/></label><label>كلمة المرور<input name="password" required type="password" defaultValue={login.password} placeholder="••••••••••" autoComplete="current-password"/></label>{loginError&&<div className="inline-error" role="alert">{loginError}</div>}<button className="primary-action" disabled={loginBusy||checking}>{loginBusy||checking?'جارٍ التحقق…':'دخول آمن'} <ArrowLeft size={16}/></button></form><small>لا يوجد تسجيل ذاتي أو رسائل تفعيل. يتم إنشاء أول سوبر أدمن يدويًا، والحسابات التالية من لوحة الإدارة.</small></div>
     <div className="auth-checking"><div className="auth-spinner"/>جارٍ التحقق من الجلسة…</div>
   </main>;
   // A visitor with a stored session sees the console's frame straight away; a visitor without one sees the sign-in form.
