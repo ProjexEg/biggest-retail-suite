@@ -9,6 +9,7 @@ import dynamic from 'next/dynamic';
 const ReceiptDesignPanel = dynamic(() => import('./receipt-design-panel'), { ssr: false, loading: () => <div className="loading-line"><span/>جارٍ تحميل مصمم الإيصال…</div> });
 
 import { friendlyDbError } from '@/lib/errors';
+import { startIdleSignout } from '@/lib/idle-signout';
 import { saveReturn } from '@/lib/return-save';
 import { transferOutcome, callTransferWithRetry, isTransferBusy, transferBusyMessage, type TransferAction } from '@/lib/transfer-result';
 import { startSessionCheck } from '@/lib/session-boot';
@@ -398,6 +399,13 @@ export default function Dashboard(){
     if(typeof document!=='undefined')document.addEventListener('visibilitychange',onVisible);
     return()=>{disposed=true;window.clearTimeout(watchdog);subscription.unsubscribe();keepalive.stop();if(typeof document!=='undefined')document.removeEventListener('visibilitychange',onVisible);};
   },[]);
+  // Thirty minutes with nobody touching the screen ends the session: the console can sit open on a shop desk all
+  // day, and a signed-in session nobody is using is not the same thing as a person at the desk.
+  useEffect(()=>{
+    if(!db||!profile?.id)return;
+    const watch=startIdleSignout({signOut:()=>{void db.auth.signOut();}});
+    return()=>watch.stop();
+  },[db,profile?.id]);
   async function loadProfile(client:any,user:any){
     const userId=String(user?.id||'');
     if(!userId){setProfile(null);setAuthReady(true);return;}
