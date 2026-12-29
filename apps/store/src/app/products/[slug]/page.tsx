@@ -1,10 +1,20 @@
-import { connection } from 'next/server';
 import { ProductInsight } from '@/components/store-insights';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { ProductDetail } from '@/components/pages/product-detail';
 import { getServerProduct, getServerStoreData, getServerStorefront, getStoreBaseUrl } from '@/lib/store-api';
 // The middleware generates a fresh CSP nonce per document. Only the data fetches are cached.
+// The catalogue moves when an admin changes it, and the console revalidates this page by tag; until then a
+// generated copy is served from the edge instead of being rebuilt for every visitor.
+export const revalidate = 60;
+
+// The pieces the shop already has are generated at build; a piece added later is generated the first time it is
+// asked for and then served from the edge like the rest.
+export async function generateStaticParams() {
+  const data = await getServerStoreData({ page: 1, size: 500 });
+  return data.products.map((product) => ({ slug: product.slug }));
+}
+
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const product = await getServerProduct(slug);
@@ -23,7 +33,6 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
-  await connection();
   const { slug } = await params;
   let decodedSlug = slug;
   try { decodedSlug = decodeURIComponent(slug); } catch { notFound(); }

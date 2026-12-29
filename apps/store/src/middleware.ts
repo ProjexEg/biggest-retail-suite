@@ -11,7 +11,12 @@ export function middleware(request: NextRequest) {
   // taken at build time nor a nonce issued per request can ever match it. It gets its own policy instead: scripts stay
   // limited to this origin and the one third party the shop loads, which stops an injected external script, and the
   // inline allowance is the price of keeping the page cached.
-  if (request.nextUrl.pathname === '/') {
+  // The catalogue pages are generated once and served from the edge (see revalidate in products/ and collections/),
+  // so they are in the same position as the home page: a document that was built earlier cannot carry a nonce
+  // minted for this request. They take the same policy the home page has carried since it became ISR.
+  const path = request.nextUrl.pathname;
+  const cachedDocument = path === '/' || path === '/shop' || path.startsWith('/collections/') || path.startsWith('/products/');
+  if (cachedDocument) {
     const homeCsp = [
       "default-src 'self'",
       `script-src 'self' 'unsafe-inline' https://connect.facebook.net${devEvalHome}`,

@@ -1,4 +1,3 @@
-import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CatalogView } from '@/components/catalog-view';
@@ -7,6 +6,15 @@ import { getServerStoreData, getServerStorefront } from '@/lib/store-api';
 function normalizeSlug(raw: string): string {
   try { return decodeURIComponent(raw).trim().toLowerCase(); }
   catch { return raw.trim().toLowerCase(); }
+}
+
+// The catalogue moves when an admin changes it, and the console revalidates this page by tag; until then a
+// generated copy is served from the edge instead of being rebuilt for every visitor.
+export const revalidate = 60;
+
+export async function generateStaticParams() {
+  const data = await getServerStoreData({ page: 1, size: 1 });
+  return data.categories.map((category) => ({ slug: category.slug }));
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
@@ -20,7 +28,6 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return { title: `${category.name} رجالي بمقاسات كبيرة`, description: category.description || `تسوق ${category.name} رجالي بمقاسات كبيرة من ${brand}.`, alternates: { canonical: `/collections/${category.slug}` } };
 }
 export default async function CollectionPage({ params }: { params: Promise<{ slug: string }> }) {
-  await connection();
   const { slug } = await params;
   const wanted = normalizeSlug(slug);
   const [initial, { config }] = await Promise.all([getServerStoreData({ page: 1, size: 60 }, { category: wanted }), getServerStorefront()]);

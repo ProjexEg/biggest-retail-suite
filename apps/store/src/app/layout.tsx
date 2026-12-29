@@ -1,3 +1,4 @@
+import { after } from 'next/server';
 import './globals.css';
 import type { Metadata, Viewport } from 'next';
 import { StoreProvider } from '@/components/store-provider';
@@ -66,8 +67,8 @@ export async function generateViewport(): Promise<Viewport> {
 }
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // Every page passes through here, so the expired-checkout sweep runs even on a visit that never opens the shop.
-  // It was called from the catalogue reads only, and the content pages (about, contact, branches…) never swept at all.
-  void releaseExpiredReservations();
+  // It runs after the response is sent: it is housekeeping, and a request that waits for it can never be cached.
+  after(() => releaseExpiredReservations());
   const { config, branches, returnsWindowDays } = await getServerStorefront();
   const base = getStoreBaseUrl();
   const brand = config.brand || {};
