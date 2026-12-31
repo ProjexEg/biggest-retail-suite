@@ -21,6 +21,11 @@ export function useCatalog(initial?: InitialCatalog, slice?: { page: number; siz
   const [colors, setColors] = useState<string[]>(initial?.colors || []);
   const [attempt,setAttempt] = useState(0);
   const retry = () => setAttempt(n => n + 1);
+  // What the list on screen was built from. Until the answer for the filters the customer has now arrives, the drawn
+  // products belong to the previous question - and showing them under the new count is how a search for «هودى» drew the
+  // whole catalogue under «24 نتيجة».
+  const filterKey = JSON.stringify({ ...(options?.filters || {}), page: slice?.page ?? null, size: slice?.size ?? null });
+  const [appliedKey, setAppliedKey] = useState<string | null>(initial?.live ? filterKey : null);
   useEffect(() => {
     // A page whose server render already carries exactly what it draws keeps it; refetching the whole
     // catalogue here is what doubled the home page's cost in the browser.
@@ -58,6 +63,7 @@ export function useCatalog(initial?: InitialCatalog, slice?: { page: number; siz
         setSizes(Array.isArray(body.sizes) ? body.sizes : []);
         setColors(Array.isArray(body.colors) ? body.colors : []);
         setCategories(normalizeCategories(body.categories));
+        setAppliedKey(filterKey);
         setLive(true); setError('');
       })
       // A failed refresh is said out loud even when the server already drew a list: a page that shows a count over an
@@ -66,5 +72,8 @@ export function useCatalog(initial?: InitialCatalog, slice?: { page: number; siz
       .finally(() => { clearTimeout(timeout); if (!controller.signal.aborted) setLoading(false); });
     return () => { clearTimeout(timeout); controller.abort(); };
   }, [initial?.live, attempt, slice?.page, slice?.size, options?.fetchOnMount, options?.filters?.fit, options?.filters?.category, options?.filters?.color, options?.filters?.q, options?.filters?.min, options?.filters?.max, options?.filters?.sort, options?.filters?.offers, options?.filters?.newOnly]);
-  return { products, categories, live, loading, error, retry, total, pages, sizes, colors };
+  // `stale`: the filters on screen are not the ones the drawn products answered. The caller uses it to keep the old grid
+  // out of the way until the new answer lands, instead of showing pieces that do not match the count above them.
+  const stale = appliedKey !== filterKey;
+  return { products, categories, live, loading, error, retry, total, pages, sizes, colors, stale };
 }
