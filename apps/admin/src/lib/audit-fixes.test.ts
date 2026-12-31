@@ -31,13 +31,13 @@ test('the store screen edits the printed lines of a branch, never its name or wh
 
 test('the warehouse does not read a customer phone number on the orders screen', () => {
   const orders = component('orders-panel.tsx');
-  assert.match(orders, /customerPhoneFor\(role, customer\?\.phone_normalized\)/);
+  assert.match(orders, /rpc\('order_customer_phone'/);
   assert.match(orders, /wa\.url && seesCustomerPhone\(role\)/);
-  assert.match(orders, /const w = seesCustomerPhone\(role\) \? orderWhatsApp\(r\)/);
+  assert.doesNotMatch(orders, /customers\(name,phone_normalized/);
   // The shipping sheet is the one place the number is still printed in full: that paper goes to the courier.
   const sheets = orders.split('order-print-sheet');
   assert.ok(sheets.length > 1, 'the shipping sheet still exists');
-  assert.match(sheets[1], /customer\?\.phone_normalized/);
+  assert.match(sheets[1], /fullPhone/);
 });
 
 test('the store screen asks the database once for what it may edit', () => {
@@ -122,7 +122,9 @@ test('the intake screen does not offer a create button that opens nothing', () =
   // owns its four named actions (توريد من مورد، استلام بدون مورد، مرتجعات الموردين، الجرد) and never reads the
   // console's shared create flag. A dead control is worse than no control: it is the button a person presses first.
   const console_ = component('dashboard.tsx');
-  const list = console_.match(/\{\[([^\]]*)\]\.includes\(currentModule\)&&!\(profile\.role==='branch'/) || null;
+  // The button is hidden for a branch account outright (it opened create-branch and create-employee for a till),
+  // so the guard reads the list and the role rule as they are written today.
+  const list = console_.match(/\{\[([^\]]*)\]\.includes\(currentModule\)&&profile\.role!=='branch'/) || null;
   assert.ok(list, 'the shared create-button module list is gone; update this guard');
   assert.doesNotMatch(list![1], /'intake'/);
   assert.match(list![1], /'stock'/);

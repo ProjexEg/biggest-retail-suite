@@ -6,6 +6,8 @@ import { permissionLabel, permissionInfo } from '@/lib/permission-labels';
 import { isOnlineBranch } from '@/lib/branches';
 import { branchCustomerBase, fetchBranchCustomerIds, locationScopeFilter } from '@/lib/branch-scope';
 import { friendlyDbError } from '@/lib/errors';
+import { canonicalReturnReason } from '@/lib/return-reasons';
+import { maskCustomerPhone } from '@/lib/customer-privacy';
 import PromptModal from './prompt-modal';
 import { useEffect, useRef, useState } from 'react';
 import { CollapsibleBox } from './collapsible';
@@ -188,7 +190,7 @@ function Duplicates({ db, onClose, onMerged }: { db: any; onClose: () => void; o
               {list.map((r: any) => (
                 <label key={r.customer_id} className={`dup-row ${keep[k] === r.customer_id ? 'chosen' : ''}`}>
                   <input type="radio" name={k} checked={keep[k] === r.customer_id} onChange={() => setKeep((p) => ({ ...p, [k]: r.customer_id }))} />
-                  <span><b>{r.name}</b> <span dir="ltr" className="code-text">{r.phone_normalized}</span><small>{dash(r.governorate)} · {Number(r.online_orders)} طلب · {Number(r.sales)} فاتورة · {when(r.created_at)}</small></span>
+                  <span><b>{r.name}</b> <span dir="ltr" className="code-text">{maskCustomerPhone(r.phone_normalized)}</span><small>{dash(r.governorate)} · {Number(r.online_orders)} طلب · {Number(r.sales)} فاتورة · {when(r.created_at)}</small></span>
                 </label>
               ))}
               <button type="button" className="table-action" disabled={busy || !keep[k]} onClick={() => merge(k)}><Copy size={13} /> دمج في السجل المختار</button>
@@ -240,21 +242,29 @@ export function CustomersPanel({ db, companyId, role, branchId }: { db: any; com
     const phone = normalizeEgypt(form.phone);
     if (phone.length < 12 || form.name.trim().length < 2) { setError('تحقق من الاسم ورقم الهاتف (١٠ أرقام على الأقل بعد الصفر).'); return; }
     setBusy(true); setError('');
-    const exists = await db.from('customers').select('id,name').eq('company_id', companyId).eq('phone_normalized', phone).maybeSingle();
-    if (exists.data) { setError(`هذا الرقم مسجل بالفعل باسم «${exists.data.name}».`); setBusy(false); return; }
+    // The number is not a column this screen may read; the database answers "is it taken?" by role.
+    const exists = await db.rpc('customer_lookup_by_phone', { p_phone: phone });
+    const taken = Array.isArray(exists.data) ? exists.data[0] : null;
+    if (taken) { setError(`هذا الرقم مسجل بالفعل باسم «${taken.name}».`); setBusy(false); return; }
     // The insert answers with the row it wrote: a customer who is not in the row did not get saved, and closing the
     // form over that leaves the clerk believing the customer exists.
-    const { data: created, error: e } = await db.from('customers').insert({ company_id: companyId, name: form.name.trim(), phone_normalized: phone, phone_last4: phone.slice(-4), governorate: form.governorate.trim() || null, source: 'admin' }).select('id,name,phone_normalized').single();
+    const { data: created, error: e } = await db.from('customers').insert({ company_id: companyId, name: form.name.trim(), phone_normalized: phone, phone_last4: phone.slice(-4), governorate: form.governorate.trim() || null, source: 'admin' }).select('id,name,phone_last4').single();
     setBusy(false);
     if (e) { setError(friendlyDbError(e.message)); return; }
-    if (!created || created.phone_normalized !== phone || created.name !== form.name.trim()) { setError('العميل ما اتحفظش زي ما اتكتب. راجع الاسم والرقم قبل إعادة المحاولة.'); return; }
+    if (!created || created.phone_last4 !== phone.slice(-4) || created.name !== form.name.trim()) { setError('العميل ما اتحفظش زي ما اتكتب. راجع الاسم والرقم قبل إعادة المحاولة.'); return; }
     setCreate(false); setForm({ name: '', phone: '', governorate: '' }); setRefresh((n) => n + 1);
   }
 
   function openEdit(row: any) {
     setEditing(row);
-    setEditForm({ name: String(row?.name || ''), phone: String(row?.phone_normalized || ''), governorate: String(row?.governorate || '') });
+    setEditForm({ name: String(row?.name || ''), phone: '', governorate: String(row?.governorate || '') });
     setEditError('');
+    // The full number comes from the function that checks the role before it answers; a role that may not read it gets
+    // an empty box and retypes it, which is the same edit either way.
+    db.rpc('customer_phone_full', { p_customer: row.id }).then((r: any) => {
+      const full = typeof r?.data === 'string' ? r.data : '';
+      if (full) setEditForm((cur) => (cur.name === String(row?.name || '') ? { ...cur, phone: full } : cur));
+    }).catch(() => undefined);
   }
 
   async function saveEdit() {
@@ -264,12 +274,13 @@ export function CustomersPanel({ db, companyId, role, branchId }: { db: any; com
     const patch = customerPatch(editForm);
     setEditBusy(true); setEditError('');
     // The phone is the customer's identity, so the same number on another row is the same person, not a second one.
-    const clash = await db.from('customers').select('id,name').eq('company_id', companyId).eq('phone_normalized', patch.phone_normalized).neq('id', editing.id).maybeSingle();
+    const clash = await db.rpc('customer_lookup_by_phone', { p_phone: patch.phone_normalized });
     if (clash.error) { setEditBusy(false); setEditError(friendlyDbError(clash.error.message)); return; }
-    if (clash.data) { setEditBusy(false); setEditError(`هذا الرقم مسجل بالفعل باسم «${clash.data.name}». استخدم كشف التكرار لدمج العميلين بدل تعديل الرقم هنا.`); return; }
+    const other = (Array.isArray(clash.data) ? clash.data : []).find((row: any) => String(row.id) !== String(editing.id));
+    if (other) { setEditBusy(false); setEditError(`هذا الرقم مسجل بالفعل باسم «${other.name}». استخدم كشف التكرار لدمج العميلين بدل تعديل الرقم هنا.`); return; }
     const { error: writeError } = await db.from('customers').update(patch).eq('id', editing.id).eq('company_id', companyId);
     if (writeError) { setEditBusy(false); setEditError(friendlyDbError(writeError.message)); return; }
-    const { row, error: readError } = await readBack(db, 'customers', { id: editing.id }, 'id,name,phone_normalized,governorate');
+    const { row, error: readError } = await readBack(db, 'customers', { id: editing.id }, 'id,name,phone_last4,governorate');
     setEditBusy(false);
     if (readError) { setEditError(UNCONFIRMED); return; }
     if (!row) { setEditError(MISSING_ROW); return; }
@@ -283,7 +294,9 @@ export function CustomersPanel({ db, companyId, role, branchId }: { db: any; com
   const customerSource = (value: unknown) => { const key = String(value || '').trim().toLowerCase(); const labels: Record<string, string> = { admin: 'لوحة الإدارة', store: 'المتجر', pos: 'نقطة البيع', online: 'الأونلاين', branch: 'الفرع', website: 'الموقع', import: 'استيراد', whatsapp: 'واتساب' }; return labels[key] || (key ? String(value) : ''); };
   const columns: Col[] = [
     { key: 'name', header: 'الاسم', sort: 'name', render: (r) => <b className="clamp-cell" title={r.name}>{r.name}</b>, exportValue: (r) => r.name },
-    { key: 'phone', header: 'الهاتف', render: (r) => <span dir="ltr" className="code-text">{r.phone_normalized}</span>, exportValue: (r) => r.phone_normalized },
+    // The last four digits are what the screen gets: the full number is answered one row at a time, by a function that
+    // checks the caller's role (0315).
+    { key: 'phone', header: 'الهاتف', render: (r) => <span dir="ltr" className="code-text">{maskCustomerPhone(r.phone_last4 ? `0000000${r.phone_last4}` : '')}</span>, exportValue: (r) => String(r.phone_last4 || '') },
     { key: 'gov', header: 'المحافظة', sort: 'governorate', render: (r) => dash(r.governorate), exportValue: (r) => r.governorate },
     { key: 'src', header: 'المصدر', sort: 'source', render: (r) => dash(customerSource(r.source)), exportValue: (r) => customerSource(r.source) },
     { key: 'created', header: 'تاريخ التسجيل', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
@@ -303,9 +316,9 @@ export function CustomersPanel({ db, companyId, role, branchId }: { db: any; com
           </p>
         )}
         {scopeError && <div className="inline-error" role="alert">{scopeError}</div>}
-        <ServerTable db={db} table="customers" select="id,name,phone_normalized,phone_last4,governorate,source,created_at"
+        <ServerTable db={db} table="customers" select="id,name,phone_last4,governorate,source,created_at"
           base={scopedToBranch ? branchCustomerBase(companyId, branchCustomerIds || []) : [['company_id', 'eq', companyId], ['merged_into', 'is', null]]}
-          ready={!scopedToBranch || branchCustomerIds !== null} columns={columns} filters={filters} searchColumns={['name_normalized', 'phone_normalized']} searchPlaceholder="اسم أو رقم هاتف…"
+          ready={!scopedToBranch || branchCustomerIds !== null} columns={columns} filters={filters} searchColumns={['name_normalized', 'phone_last4']} searchPlaceholder="اسم أو آخر ٤ أرقام…"
           defaultSort={{ column: 'created_at', asc: false }} refreshKey={refresh} exportName="customers" canExport={ADMIN_ROLES.includes(role)} emptyTitle="لا يوجد عملاء" emptyHint="أضف أول عميل أو انتظر أول طلب من المتجر."
           onRowClick={canManage ? (row) => openEdit(row) : undefined}
           toolbar={<>{canManage && <button type="button" className="secondary-action" onClick={() => setDups(true)}><Copy size={14} /> كشف التكرار</button>}{canManage && <button type="button" className="primary-action compact" onClick={() => setCreate(true)}><Plus size={15} /> عميل جديد</button>}</>} />
@@ -382,6 +395,13 @@ export function AuditPanel({ db, companyId, role }: { db: any; companyId: string
 }
 
 /* ------------------------------------------------- Stock / transfers / money */
+/** Whole days since a document was written, or null when the date cannot be read. */
+function ageDays(value: unknown): number | null {
+  const at = Date.parse(String(value || ''));
+  if (!Number.isFinite(at)) return null;
+  return Math.floor((Date.now() - at) / 86_400_000);
+}
+
 const TRANSFER_STATUS: Record<string, string> = { draft: 'مسودة', approved: 'معتمد', preparing: 'قيد التجهيز', in_transit: 'قيد التوصيل', partially_received: 'استلام جزئي', completed: 'مستلم', cancelled: 'مرفوض' };
 
 export function StockTable({ db, companyId, locations, locationIds, hideLocationFilter, refreshKey, role, ready }: { db: any; companyId: string; locations: { id: string; name: string }[]; locationIds?: string[]; hideLocationFilter?: boolean; refreshKey: number; role: string; ready?: boolean }) {
@@ -507,6 +527,15 @@ export function TransfersTable({ db, companyId, refreshKey, canAct, onApprove, o
     { key: 'from', header: 'من', render: (r) => dash(r.from?.name), exportValue: (r) => r.from?.name },
     { key: 'to', header: 'إلى', render: (r) => dash(r.to?.name), exportValue: (r) => r.to?.name },
     { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <span className={`state ${r.status === 'completed' ? 'green' : r.status === 'cancelled' ? 'red' : r.status === 'draft' ? 'grey' : 'amber'}`}>{TRANSFER_STATUS[r.status] || r.status}</span>, exportValue: (r) => TRANSFER_STATUS[r.status] },
+    // Three transfers have been «قيد التوصيل» for 22 to 37 days with the stock deducted and nobody receiving it, and
+    // four more sit «معتمد» for 9 to 41 days and were never sent. The age is the only thing that shows it.
+    { key: 'age', header: 'العمر', render: (r) => {
+      const days = ageDays(r.created_at);
+      if (days === null) return <span className="muted">—</span>;
+      if (r.status === 'in_transit' && days >= 3) return <span className="state red">في الطريق {days} يوم</span>;
+      if ((r.status === 'approved' || r.status === 'preparing') && days >= 3) return <span className="state amber">معتمد {days} يوم ومتبعتش</span>;
+      return <span className="muted">—</span>;
+    }, exportValue: (r) => String(ageDays(r.created_at) ?? '') },
     { key: 'qty', header: 'مرسل / مستلم', render: (r) => { const s = lines(r).reduce((n: number, l: any) => n + Number(l.quantity_sent || 0), 0); const g = lines(r).reduce((n: number, l: any) => n + Number(l.quantity_received || 0), 0); return `${s} / ${g}`; } },
     { key: 'created', header: 'التاريخ', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
     { key: 'lines', header: 'الأصناف', exportOnly: true, render: () => null, exportValue: (r) => lines(r).length },
@@ -651,11 +680,17 @@ export function ExpensesTable({ db, companyId, refreshKey, branches, role, onVoi
     searchColumns={['category', 'description']} searchPlaceholder="تصنيف أو بيان…" defaultSort={{ column: 'created_at', asc: false }} refreshKey={refreshKey} exportName="expenses" canExport={ADMIN_ROLES.includes(role)} emptyTitle="لا توجد مصروفات" />;{voiding && onVoid && <PromptModal title="إلغاء مصروف" label="سبب الإلغاء" hint="الإلغاء بيرجّع المبلغ للخزينة اللي اتصرف منها، وبيتسجل باسمك في سجل النشاط." minLength={3} multiline confirmLabel="إلغاء المصروف" onCancel={() => setVoiding(null)} onSubmit={(reason) => { onVoid(voiding, reason); setVoiding(null); }} />}</>;
 }
 
-export function ReturnsTable({ db, refreshKey, role }: { db: any; refreshKey: number; role: string }) {
+export function ReturnsTable({ db, refreshKey, role, branchId }: { db: any; refreshKey: number; role: string; branchId?: string | null }) {
   // Returns from every branch used to arrive in one list with nothing but the الفرع column to tell them apart, while
   // the invoices screen already let the office narrow to one branch. Same picker, same shape.
   const [branches, setBranches] = useState<{ value: string; label: string }[]>([]);
-  useEffect(() => { db.from('branches').select('id,name').eq('active', true).order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name })))); }, [db]);
+  // A branch account filters its own returns; offering it the other branches was a list it could never see a row from.
+  useEffect(() => {
+    const scoped = role === 'branch' && branchId;
+    let query = db.from('branches').select('id,name').eq('active', true);
+    if (scoped) query = query.eq('id', branchId);
+    query.order('name').then((r: any) => setBranches((r.data || []).map((b: any) => ({ value: b.id, label: b.name }))));
+  }, [db, role, branchId]);
   const filters: FilterDef[] = [
     { key: 'branch', label: 'الفرع', kind: 'select', column: 'branch_id', options: branches },
     { key: 'from', label: 'من تاريخ', kind: 'date_from', column: 'created_at' },
@@ -665,7 +700,7 @@ export function ReturnsTable({ db, refreshKey, role }: { db: any; refreshKey: nu
     { key: 'doc', header: 'رقم المستند', sort: 'document_no', render: (r) => <b className="code-text">{r.document_no}</b>, exportValue: (r) => r.document_no },
     { key: 'branch', header: 'الفرع', render: (r) => dash(r.branches?.name), exportValue: (r) => r.branches?.name },
     { key: 'sale', header: 'الفاتورة الأصلية', render: (r) => <span className="code-text">{dash(r.sales?.invoice_no)}</span>, exportValue: (r) => r.sales?.invoice_no },
-    { key: 'reason', header: 'السبب', render: (r) => dash(r.reason), exportValue: (r) => r.reason },
+    { key: 'reason', header: 'السبب', render: (r) => dash(canonicalReturnReason(r.reason)), exportValue: (r) => canonicalReturnReason(r.reason) },
     { key: 'qty', header: 'القطع', render: (r) => (r.return_lines || []).reduce((n: number, l: any) => n + Number(l.quantity || 0), 0), exportValue: (r) => (r.return_lines || []).reduce((n: number, l: any) => n + Number(l.quantity || 0), 0) },
     { key: 'refund', header: 'المسترد', render: (r) => money((r.return_lines || []).reduce((n: number, l: any) => n + Number(l.refund_minor || 0), 0)), exportValue: (r) => (r.return_lines || []).reduce((n: number, l: any) => n + Number(l.refund_minor || 0), 0) / 100 },
     { key: 'date', header: 'التاريخ', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
@@ -1445,6 +1480,11 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
     setRefresh((n) => n + 1);
   }
 
+  // A count posts straight to the ledger, and one click added a real unit to the main warehouse during the audit.
+  // The numbers are shown once more before anything is written, with the balance each line will leave behind.
+  const [confirmCount, setConfirmCount] = useState(false);
+  const countDeltas = c.lines.map((l, i) => ({ row: i + 1, expected: l.expected, counted: Number(l.counted), delta: l.expected == null ? null : Number(l.counted) - Number(l.expected) }));
+
   async function postCount() {
     reset();
     if (!c.branch) return setErr('اختر الفرع.');
@@ -1453,6 +1493,7 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
     if (c.lines.some((l) => l.counted === '' || Number(l.counted) < 0)) return setErr('كل سطر يحتاج الكمية المعدودة. اكتب 0 لو الرف فاضي.');
     // The server refuses a count with no reason; checking here saves a round trip and says the same thing the server says.
     if (!c.reason.trim()) return setErr('اكتب سبب الجرد — النظام يسجّله مع الفرق ولا يقبل جردًا بلا سبب.');
+    if (!confirmCount) { setConfirmCount(true); return; }
     setBusy(true);
     const res = await db.rpc('console_post_count', {
       p_branch: c.branch, p_reason: c.reason,
@@ -1464,6 +1505,7 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
     const adj = (res.data?.lines || []).filter((x: any) => x.delta !== 0).length;
     setOk(res.data?.applied === false ? 'هذا الجرد مُسجَّل بالفعل ولم يُطبَّق مرتين.' : `تم تسجيل الجرد: ${adj} تعديل على الرصيد.`);
     setC({ branch: c.branch, reason: '', lines: [] });
+    setConfirmCount(false);
     setKeys((k) => ({ ...k, c: newKey() }));
     setRefresh((n) => n + 1);
   }
@@ -1609,6 +1651,21 @@ export function PurchasingPanel({ db, companyId, initialTab = 'receipts' }: { db
           <BusyButton className="primary-action" busy={busy} busyLabel="جارٍ ترحيل الجرد…" onClick={postCount}>ترحيل الجرد</BusyButton>
         </div>
       </div>
+      {confirmCount && (
+        <Modal title="تأكيد ترحيل الجرد" onClose={() => setConfirmCount(false)}>
+          <p className="form-hint">الترحيل بيكتب حركة مخزون حقيقية على الرصيد. راجع الفروق قبل ما تأكد.</p>
+          <table className="ops-table"><thead><tr><th>السطر</th><th>المتوقع</th><th>المعدود</th><th>الفرق</th><th>الرصيد بعد الترحيل</th></tr></thead>
+            <tbody>{countDeltas.map((row) => (
+              <tr key={row.row}><td>{row.row}</td><td>{row.expected ?? '—'}</td><td>{row.counted}</td>
+                <td>{row.delta == null ? '—' : `${row.delta > 0 ? '+' : ''}${row.delta}`}</td><td>{row.counted}</td></tr>
+            ))}</tbody>
+          </table>
+          <div className="row-10-wrap">
+            <BusyButton className="primary-action" busy={busy} busyLabel="جارٍ الترحيل…" onClick={postCount}>تأكيد الترحيل</BusyButton>
+            <button type="button" className="secondary-action" onClick={() => setConfirmCount(false)}>رجوع للتعديل</button>
+          </div>
+        </Modal>
+      )}
     </PcBox>}
 
     {tab === 'intake' && <PcBox title="استلام بدون مورد" sub="بضاعة دخلت المخزن بلا مورد أو تكلفة: رقم المستند يتولّد تلقائيًا والحركة تُسجَّل في دفتر المخزون.">

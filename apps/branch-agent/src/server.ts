@@ -2019,6 +2019,9 @@ const permitted = requirePerm(req, res, 'sales.create', 'allow'); if (!permitted
 });
 
 app.post('/v1/attendance', (req, res) => {
+  // Punching the clock is its own key: the office decides who may record attendance, and the route asks the same
+  // question a sale asks instead of matching a role name.
+  const permitted = requirePerm(req, res, 'attendance.clock', 'allow'); if (!permitted) return;
   const staff = staffOf(req)?.staff;
   // The device's own configured employee stays the fallback for a till that punches for one person (DEPLOYMENT.md
   // sets BRANCH_ATTENDANCE_EMPLOYEE_ID per PC); a signed-in account always wins.

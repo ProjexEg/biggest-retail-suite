@@ -6,7 +6,7 @@ import { AlertTriangle, MessageCircle, RefreshCw, X, ArrowRight } from 'lucide-r
 import PrintAction from './print-action';
 import ServerTable, { Col, FilterDef } from './data-table';
 import { fmtMoney, fmtDateTime } from '@/lib/format';
-import { customerPhoneFor, seesCustomerPhone } from '@/lib/customer-privacy';
+import { customerPhoneFor, maskCustomerPhone, seesCustomerPhone } from '@/lib/customer-privacy';
 import { readBack, MISSING_ROW, UNCONFIRMED } from '@/lib/read-back';
 
 const money = (minor: unknown) => fmtMoney(minor);
@@ -97,9 +97,9 @@ const WA_CLOSING: Record<string, string> = {
 /** Latin digits for the message: Arabic-Indic numerals and bidi marks read badly inside a WhatsApp bubble. */
 const waMoney = (minor: unknown) => `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(Number(minor || 0) / 100)} ج.م`;
 /** The manual WhatsApp handoff: a ready-written confirmation the staff member sends from their own WhatsApp. */
-const orderWhatsApp = (order: any) => {
+const orderWhatsApp = (order: any, fullPhone?: string) => {
   const customer = order?.customers;
-  const digits = waNumber(customer?.phone_normalized);
+  const digits = waNumber(fullPhone || customer?.phone_normalized);
   if (!digits) return { url: '', text: '' };
   const items = ((order?.online_order_lines || []) as any[]).map((line) => {
     const variant = line.variants || {};
@@ -149,6 +149,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   // Payment is the permission's decision, not the role's: 0173 gives it to the social account as well, and the database
   // refuses the call without it, so the screen asks the same question the database asks.
   const [canPay, setCanPay] = useState(false);
+  const [fullPhone, setFullPhone] = useState('');
   useEffect(() => { let on = true; db.rpc('has_permission', { p_permission: 'orders.verify_payment' }).then((r: any) => { if (on) setCanPay(r?.data === true); }).catch(() => { if (on) setCanPay(false); }); return () => { on = false; }; }, [db]);
   const canNote = canMove || canPay || role === 'branch';
 
@@ -156,10 +157,15 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
     setLoading(true);
     setError('');
     try {
-    const res = await db.from('online_orders').select('id,order_no,status,payment_status,payment_method,payment_reference,payment_verified_at,shipping_status,subtotal_minor,total_minor,created_at,source,source_campaign,reserved_until,customers(name,phone_normalized,phone_last4,governorate,address),online_order_lines(quantity,unit_price_minor,variants(id,sku,size,color_name,models(name))),online_order_events(id,kind,from_value,to_value,note,created_at,profiles:profiles!online_order_events_actor_id_fkey(full_name))').eq('id', id).maybeSingle();
+    const res = await db.from('online_orders').select('id,order_no,status,payment_status,payment_method,payment_reference,payment_verified_at,shipping_status,subtotal_minor,total_minor,created_at,source,source_campaign,reserved_until,customers(id,name,phone_last4,governorate,address),online_order_lines(quantity,unit_price_minor,variants(id,sku,size,color_name,models(name))),online_order_events(id,kind,from_value,to_value,note,created_at,profiles:profiles!online_order_events_actor_id_fkey(full_name))').eq('id', id).maybeSingle();
       if (res.error) throw res.error;
       if (!res.data) { setOrder(null);setError('الطلب غير موجود. اقفل التفاصيل وحدّث قائمة الطلبات.');return; }
       setOrder(res.data);
+      // The full number is answered one order at a time, and only to a role allowed to read it (0315).
+      setFullPhone('');
+      // One order at a time, for the roles that move orders: the packing sheet needs the number the courier calls.
+      const phone = await db.rpc('order_customer_phone', { p_order: id });
+      setFullPhone(typeof phone?.data === 'string' ? phone.data : '');
       const rs = await db.from('stock_reservations').select('variant_id,status,expires_at,quantity').eq('order_id', id);
       if (rs.error) throw rs.error;
       setReservations(rs.data || []);
@@ -268,7 +274,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
             </div>
 
             <section className="drawer-section"><h3>العميل</h3>
-              <dl className="kv"><dt>الاسم</dt><dd>{customer?.name || '—'}</dd><dt>الهاتف</dt><dd dir="ltr">{customerPhoneFor(role, customer?.phone_normalized)}</dd><dt>المحافظة</dt><dd>{customer?.governorate || '—'}</dd><dt>العنوان</dt><dd>{customer?.address || '—'}</dd></dl>
+              <dl className="kv"><dt>الاسم</dt><dd>{customer?.name || '—'}</dd><dt>الهاتف</dt><dd dir="ltr">{fullPhone ? customerPhoneFor(role, fullPhone) : maskCustomerPhone(customer?.phone_last4 || '')}</dd><dt>المحافظة</dt><dd>{customer?.governorate || '—'}</dd><dt>العنوان</dt><dd>{customer?.address || '—'}</dd></dl>
               {wa.url && seesCustomerPhone(role) && <><a className="secondary-action" href={wa.url} target="_blank" rel="noreferrer"><MessageCircle size={14} /> إرسال رسالة واتساب للعميل</a>
                 <p className="form-hint">فتح واتساب أو إرسال رسالة لا يغيّر حالة الدفع. الدفع يُسجَّل «مدفوع» فقط بعد تحقق فعلي من مستخدم مخوّل.</p></>}
             </section>
@@ -374,7 +380,7 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
             <h4>بيانات العميل</h4>
             <dl className="ops-kv">
               <dt>الاسم</dt><dd>{customer?.name || '—'}</dd>
-              <dt>الهاتف</dt><dd dir="ltr">{customer?.phone_normalized || '—'}</dd>
+              <dt>الهاتف</dt><dd dir="ltr">{fullPhone ? customerPhoneFor(role, fullPhone) : maskCustomerPhone(customer?.phone_last4 || '')}</dd>
               <dt>المحافظة</dt><dd>{customer?.governorate || '—'}</dd>
               <dt>العنوان</dt><dd>{customer?.address || '—'}</dd>
             </dl>
@@ -440,9 +446,9 @@ export default function OrdersPanel({ db, companyId, role }: { db: any; companyI
     { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <Badge kind="status" value={r.status} labels={ORDER_STATUS} />, exportValue: (r) => ORDER_STATUS[r.status] },
     { key: 'pay', header: 'الدفع', sort: 'payment_status', render: (r) => <Badge kind="payment" value={r.payment_status} labels={PAYMENT_STATUS} />, exportValue: (r) => PAYMENT_STATUS[r.payment_status] },
     { key: 'ship', header: 'الشحن', render: (r) => SHIPPING_STATUS[r.shipping_status] || r.shipping_status, exportValue: (r) => SHIPPING_STATUS[r.shipping_status] },
-    { key: 'wa', header: 'واتساب', render: (r) => { const w = seesCustomerPhone(role) ? orderWhatsApp(r) : { url: '', text: '' }; return w.url
-      ? <a className="row-wa" href={w.url} target="_blank" rel="noreferrer" title={`رسالة واتساب للعميل ${r.order_no}`} aria-label={`رسالة واتساب للعميل ${r.order_no}`} onClick={(e) => e.stopPropagation()}><MessageCircle size={15} /></a>
-      : <span className="muted">—</span>; }, exportValue: (r) => r.customers?.phone_normalized || '' },
+    // The row no longer carries the full number (0315), so this column shows the four digits that identify the customer
+    // and the WhatsApp handoff lives in the order's drawer, where the number is fetched for a role allowed to see it.
+    { key: 'wa', header: 'الهاتف', render: (r) => <span className="code-text" dir="ltr">{maskCustomerPhone(r.customers?.phone_last4 || '')}</span>, exportValue: (r) => String(r.customers?.phone_last4 || '') },
     { key: 'follow', header: 'متابعة', render: (r) => { const f = orderFollowUp(r); return f
       ? <span className={f.tone === 'red' ? 'state red' : 'state amber'}>{f.label}</span>
       : <span className="muted">—</span>; }, exportValue: (r) => orderFollowUp(r)?.label || '' },
@@ -452,7 +458,7 @@ export default function OrdersPanel({ db, companyId, role }: { db: any; companyI
   return (
     <section className="data-panel">
       <div className="panel-heading"><div><b>الطلبات الإلكترونية</b><small>اضغط على أي طلب لعرض التفاصيل وإدارة الحالة والدفع</small></div></div>
-      <ServerTable db={db} table="online_orders" select="id,order_no,status,payment_status,payment_method,shipping_status,total_minor,created_at,customers(name,phone_normalized,phone_last4,governorate,address),online_order_lines(quantity,unit_price_minor,variants(id,sku,size,color_name,models(name)))"
+      <ServerTable db={db} table="online_orders" select="id,order_no,status,payment_status,payment_method,shipping_status,total_minor,created_at,customers(id,name,phone_last4,governorate,address),online_order_lines(quantity,unit_price_minor,variants(id,sku,size,color_name,models(name)))"
         base={[['company_id', 'eq', companyId]]} columns={columns} filters={filters} searchColumns={['order_no']} searchPlaceholder="رقم الطلب…"
         defaultSort={{ column: 'created_at', asc: false }} onRowClick={(r) => setOpenId(r.id)} refreshKey={refresh} exportName="online-orders"
         canExport={['super_admin', 'admin'].includes(role)} emptyTitle="لا توجد طلبات إلكترونية" emptyHint="ستظهر هنا الطلبات القادمة من المتجر." />

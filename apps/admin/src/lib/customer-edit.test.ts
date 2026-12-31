@@ -19,10 +19,10 @@ test('the written columns come from what was typed, with the phone normalised an
 
 test('a row that came back different names the field, and a row that matches is a save', () => {
   const draft = { name: 'منى أحمد', phone: '01012345678', governorate: 'القاهرة' };
-  const saved = { name: 'منى أحمد', phone_normalized: '+201012345678', governorate: 'القاهرة' };
+  const saved = { name: 'منى أحمد', phone_last4: '5678', governorate: 'القاهرة' };
   assert.equal(customerNotStored(saved, draft), null);
   assert.equal(customerNotStored({ ...saved, name: 'منى' }, draft), 'الاسم');
-  assert.equal(customerNotStored({ ...saved, phone_normalized: '+201099999999' }, draft), 'الهاتف');
+  assert.equal(customerNotStored({ ...saved, phone_last4: '9999' }, draft), 'الهاتف');
   assert.equal(customerNotStored({ ...saved, governorate: null }, draft), 'المحافظة');
   assert.equal(customerNotStored(null, draft), 'العميل');
 });

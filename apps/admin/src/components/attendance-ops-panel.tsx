@@ -284,6 +284,15 @@ function Leaves({ db, profile, employees, isManager, call, refresh }: { db: any;
     { key: 'when', header: 'الفترة', sort: 'date_from', render: (r) => r.kind === 'leave' ? `${dayFmt(r.date_from)} → ${dayFmt(r.date_to)}` : `${dayFmt(r.date_from)} · ${String(r.start_time).slice(0, 5)}–${String(r.end_time).slice(0, 5)}`, exportValue: (r) => r.date_from },
     { key: 'reason', header: 'السبب', render: (r) => r.reason, exportValue: (r) => r.reason },
     { key: 'status', header: 'الحالة', sort: 'status', render: (r) => <span className={`state ${r.status === 'approved' ? 'green' : r.status === 'rejected' ? 'red' : 'amber'}`}>{({ pending: 'بانتظار القرار', approved: 'معتمد', rejected: 'مرفوض', cancelled: 'ملغي' } as any)[r.status]}</span>, exportValue: (r) => r.status },
+    // Eighteen leave requests have been waiting since 19 December with no decision. A request nobody answers is a
+    // person who does not know whether they may stay home, so the age is on the row.
+    { key: 'age', header: 'العمر', render: (r) => {
+      if (r.status !== 'pending') return <span className="muted">—</span>;
+      const at = Date.parse(String(r.created_at || ''));
+      if (!Number.isFinite(at)) return <span className="muted">—</span>;
+      const hours = Math.floor((Date.now() - at) / 3_600_000);
+      return hours >= 48 ? <span className="state red">معلّق {Math.floor(hours / 24)} يوم</span> : <span className="muted">{hours} ساعة</span>;
+    }, exportValue: (r) => String(r.created_at || '') },
     { key: 'dec', header: 'القرار', render: (r) => r.status === 'pending' ? (isManager && r.employee_id !== profile.id ? <span className="decision-actions"><button type="button" onClick={(e) => { e.stopPropagation(); setReason(''); setDecide({ row: r, approve: true }); }}><Check size={12} />اعتماد</button><button type="button" onClick={(e) => { e.stopPropagation(); setReason(''); setDecide({ row: r, approve: false }); }}><X size={12} />رفض</button></span> : '—') : dash(r.decision_reason) },
   ];
   const filters: FilterDef[] = [
@@ -293,7 +302,7 @@ function Leaves({ db, profile, employees, isManager, call, refresh }: { db: any;
   return (
     <>
       <Panel title="الإجازات والأذونات" sub="الإجازة المعتمدة تُحتسب غيابًا بعذر بلا نقاط. الإذن المعتمد يُعفي التأخير أو الانصراف المبكر ضمن وقته فقط (للأحداث المسجلة بعد الاعتماد)." tools={<button type="button" className="primary-action compact" onClick={() => { setIssue(''); setShow(true); }}><Plus size={15} /> طلب جديد</button>}>
-        <ServerTable db={db} table="attendance_leaves" select="id,employee_id,kind,date_from,date_to,start_time,end_time,status,reason,decision_reason,employee:profiles!attendance_leaves_employee_id_fkey(full_name)" base={base}
+        <ServerTable db={db} table="attendance_leaves" select="id,employee_id,kind,date_from,date_to,start_time,end_time,status,reason,decision_reason,created_at,employee:profiles!attendance_leaves_employee_id_fkey(full_name)" base={base}
           columns={columns} filters={filters} defaultSort={{ column: 'date_from', asc: false }} refreshKey={refresh + bump} emptyTitle="لا توجد طلبات" emptyHint="أنشئ طلب إجازة أو إذن." />
       </Panel>
       {show && (
