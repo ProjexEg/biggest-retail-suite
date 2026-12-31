@@ -364,6 +364,31 @@ export function CustomersPanel({ db, companyId, role, branchId }: { db: any; com
 /* ------------------------------------------------------------------ Audit */
 export function AuditPanel({ db, companyId, role }: { db: any; companyId: string; role: string }) {
   const [open, setOpen] = useState<any>(null);
+  // A document number is what a person holds in their hand: the invoice, the order, the transfer. The log stores the
+  // row's id, so searching «WEB-261230-62CA79» found nothing even though the cancellation was written. The number is
+  // resolved here, in the tables that issue numbers, and the list then filters on the id it belongs to.
+  const [documentNo, setDocumentNo] = useState('');
+  const [doc, setDoc] = useState<{ label: string; id: string } | null>(null);
+  const [docError, setDocError] = useState('');
+  const [docBusy, setDocBusy] = useState(false);
+  const findDocument = async () => {
+    const needle = documentNo.trim();
+    if (!needle) return;
+    setDocBusy(true); setDocError('');
+    const lookups: Array<{ label: string; table: string; column: string }> = [
+      { label: 'فاتورة', table: 'sales', column: 'invoice_no' },
+      { label: 'طلب', table: 'online_orders', column: 'order_no' },
+      { label: 'تحويل', table: 'transfers', column: 'document_no' },
+      { label: 'مرتجع', table: 'returns', column: 'document_no' },
+      { label: 'توريد', table: 'stock_intakes', column: 'document_no' },
+    ];
+    for (const entry of lookups) {
+      const { data, error } = await db.from(entry.table).select('id').eq('company_id', companyId).eq(entry.column, needle).limit(1).maybeSingle();
+      if (error) { setDocBusy(false); setDocError(friendlyDbError(error.message)); return; }
+      if (data?.id) { setDocBusy(false); setDoc({ label: `${entry.label} ${needle}`, id: String(data.id) }); return; }
+    }
+    setDocBusy(false); setDoc(null); setDocError(`مفيش ${needle} في الفواتير ولا الطلبات ولا التحويلات ولا المرتجعات ولا التوريد.`);
+  };
   // U7 (audit module): the log could only be searched by text. The user it belongs to is the first thing an office
   // asks for, so the people of this company are a filter of their own.
   const [people, setPeople] = useState<{ value: string; label: string }[]>([]);
@@ -390,8 +415,14 @@ export function AuditPanel({ db, companyId, role }: { db: any; companyId: string
   ];
   return (
     <>
-      <Panel title="سجل النشاط والتدقيق" sub="أثر لا يُعدَّل للعمليات المهمة: المستخدم والوقت والقيم قبل التغيير وبعده">
-        <ServerTable db={db} table="audit_logs" select="id,action,entity,entity_id,created_at,before_data,after_data,profiles(full_name)" base={[['company_id', 'eq', companyId]]}
+      <Panel title="سجل النشاط والتدقيق" sub="أثر لا يُعدَّل للعمليات المهمة: المستخدم والوقت والقيم قبل التغيير وبعده"
+        tools={<div className="row-10-wrap">
+          <input className="inline-select" value={documentNo} placeholder="رقم فاتورة أو طلب أو تحويل…" onChange={(e) => setDocumentNo(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void findDocument(); }} />
+          <button type="button" className="secondary-action" disabled={docBusy || !documentNo.trim()} onClick={() => void findDocument()}>{docBusy ? 'جارٍ البحث…' : 'بحث بالمستند'}</button>
+          {doc && <button type="button" className="table-action" onClick={() => { setDoc(null); setDocError(''); }}>إلغاء الفلتر: {doc.label}</button>}
+        </div>}>
+        {docError && <div className="inline-error" role="alert">{docError}</div>}
+        <ServerTable db={db} table="audit_logs" select="id,action,entity,entity_id,created_at,before_data,after_data,profiles(full_name)" base={doc ? [['company_id', 'eq', companyId], ['entity_id', 'eq', doc.id]] : [['company_id', 'eq', companyId]]}
           columns={columns} filters={filters} searchColumns={['action', 'entity', 'entity_id']} searchPlaceholder="عملية أو كيان أو معرّف…" defaultSort={{ column: 'created_at', asc: false }}
           exportName="audit-log" canExport={['super_admin', 'admin'].includes(role)} emptyTitle="لا توجد سجلات" />
       </Panel>
