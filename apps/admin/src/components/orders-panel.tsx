@@ -407,6 +407,21 @@ function OrderDrawer({ db, id, role, onClose, onChanged }: { db: any; id: string
   );
 }
 
+/**
+ * What an order is waiting for, and for how long. Two piles were sitting in this table with nothing saying so: money the
+ * customer already paid against orders nobody moved (40 orders, 49,020 EGP), and transfers nobody verified (11 orders
+ * since 26 October, 16,100 EGP). A shop that cannot see the age of a paid order cannot chase it.
+ */
+function orderFollowUp(row: any): { label: string; tone: string } | null {
+  const created = Date.parse(String(row.created_at || ''));
+  if (!Number.isFinite(created)) return null;
+  const hours = (Date.now() - created) / 3_600_000;
+  const open = ['pending', 'confirmed', 'preparing'].includes(String(row.status));
+  if (row.payment_status === 'paid' && open && hours >= 24) return { label: `مدفوع ومستني ${Math.floor(hours / 24)} يوم`, tone: 'red' };
+  if (row.payment_status === 'awaiting_verification' && hours >= 48) return { label: `تحقق الدفع معلّق ${Math.floor(hours / 24)} يوم`, tone: 'amber' };
+  return null;
+}
+
 export default function OrdersPanel({ db, companyId, role }: { db: any; companyId: string; role: string }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -428,6 +443,9 @@ export default function OrdersPanel({ db, companyId, role }: { db: any; companyI
     { key: 'wa', header: 'واتساب', render: (r) => { const w = seesCustomerPhone(role) ? orderWhatsApp(r) : { url: '', text: '' }; return w.url
       ? <a className="row-wa" href={w.url} target="_blank" rel="noreferrer" title={`رسالة واتساب للعميل ${r.order_no}`} aria-label={`رسالة واتساب للعميل ${r.order_no}`} onClick={(e) => e.stopPropagation()}><MessageCircle size={15} /></a>
       : <span className="muted">—</span>; }, exportValue: (r) => r.customers?.phone_normalized || '' },
+    { key: 'follow', header: 'متابعة', render: (r) => { const f = orderFollowUp(r); return f
+      ? <span className={f.tone === 'red' ? 'state red' : 'state amber'}>{f.label}</span>
+      : <span className="muted">—</span>; }, exportValue: (r) => orderFollowUp(r)?.label || '' },
     { key: 'total', header: 'الإجمالي', sort: 'total_minor', render: (r) => <b>{money(r.total_minor)}</b>, exportValue: (r) => Number(r.total_minor) / 100 },
     { key: 'created', header: 'التاريخ', sort: 'created_at', nowrap: true, render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
   ];
