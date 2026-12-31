@@ -131,6 +131,10 @@ export const POST_RESTORE_ACL: string[] = [
   "grant execute on function public.customer_lookup_by_phone(text) to authenticated;",
   "revoke all on function public.order_customer_phone(uuid) from public, anon;",
   "grant execute on function public.order_customer_phone(uuid) to authenticated;",
+  "revoke all on function public.close_cash_shift(uuid,bigint) from public, anon;",
+  "grant execute on function public.close_cash_shift(uuid,bigint) to authenticated;",
+  "revoke all on function public.force_close_cash_shift(uuid,bigint,text) from public, anon;",
+  "grant execute on function public.force_close_cash_shift(uuid,bigint,text) to authenticated;",
 ];
 
 /** Executable by `anon` only through the two doors 0246 names, and the calls that prove it. */
