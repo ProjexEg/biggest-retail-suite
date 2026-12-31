@@ -125,6 +125,14 @@ export const POST_RESTORE_ACL: string[] = [
   // they are replayed last because a re-created function carries PostgreSQL's default again until they are.
   "revoke all on function public.store_catalog_page(uuid, uuid[], text, text, text, text, bigint, bigint, boolean, boolean, numeric, text, boolean, integer, integer) from public;",
   "grant execute on function public.store_catalog_page(uuid, uuid[], text, text, text, text, bigint, bigint, boolean, boolean, numeric, text, boolean, integer, integer) to anon, authenticated, service_role;",
+  // 0309 points the view at the rollup; a re-created view comes back without its grant, so the restore replays it.
+  "grant select on public.inventory_balances to authenticated, service_role;",
+  // 0310 re-creates store_catalog_page to fold Arabic on both sides of the search; the door is the same one 0246 opened.
+  "revoke all on function public.store_catalog_page(uuid, uuid[], text, text, text, text, bigint, bigint, boolean, boolean, numeric, text, boolean, integer, integer) from public;",
+  "grant execute on function public.store_catalog_page(uuid, uuid[], text, text, text, text, bigint, bigint, boolean, boolean, numeric, text, boolean, integer, integer) to anon, authenticated, service_role;",
+  // 0312: the shop's order function belongs to the storefront worker alone.
+  "revoke all on function public.create_store_order(uuid, uuid, text, text, text, text, jsonb, text, text, text, jsonb) from public, anon, authenticated;",
+  "grant execute on function public.create_store_order(uuid, uuid, text, text, text, text, jsonb, text, text, text, jsonb) to service_role;",
 ];
 
 /** Executable by `anon` only through the two doors 0246 names, and the calls that prove it. */

@@ -32,7 +32,10 @@ export default function AccountPage() {
         // The tracker answers a mistyped order number or phone with 200 and ok:false, so the browser logs no error for a
         // person typing; the older status codes stay handled for a client that has not reloaded yet.
         if (data.error === 'ORDER_NOT_FOUND' || response.status === 404) { setErrorKind('notfound');setError('راجع رقم الطلب ورقم الموبايل المسجل وقت الشراء.'); }
-        else if (data.error === 'INVALID_PHONE' || data.error === 'INVALID_TRACKING_REQUEST' || response.status === 400) { setErrorKind('input');setError('راجع صيغة رقم الطلب ورقم الموبايل ثم أعد المحاولة.'); }
+        // The checkout already names the rule for a phone number; the tracker said "check both fields" and left the
+        // customer guessing which one it meant.
+        else if (data.error === 'INVALID_PHONE') { setErrorKind('input');setError('اكتب رقم موبايل مصري صحيح: 11 رقمًا يبدأ بـ 010 أو 011 أو 012 أو 015.'); }
+        else if (data.error === 'INVALID_TRACKING_REQUEST' || response.status === 400) { setErrorKind('input');setError('اكتب رقم الطلب كما وصل في رسالة التأكيد، ورقم الموبايل الذي اشتريت به.'); }
         else {
           setErrorKind('unavailable');
           if (response.status !== 429) console.error('[order status] unexpected response',{status:response.status,code:data.error});
