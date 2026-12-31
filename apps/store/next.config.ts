@@ -9,11 +9,14 @@ const securityHeaders = [
 
 const config: NextConfig = {
   images: {
-    // Product and hero photography lives in the storage bucket; the optimizer serves it right-sized as AVIF/WebP.
-    // AVIF first: it is roughly a third smaller than the JPEG the bucket holds, and the optimizer falls back to
-    // WebP and then to the original for browsers that ask for neither.
-    formats: ['image/avif', 'image/webp'],
-    remotePatterns: [{ protocol: 'https', hostname: 'pub-d2261e5d24b44836b200c522409791d7.r2.dev' }],
+    // The sizes the shop needs are made once and kept in the bucket next to the original (see lib/media-loader.ts),
+    // so every picture is served from Cloudflare's cache as a file that already exists. The optimiser is never
+    // called: it was re-cutting the same photographs per request and per size, and that quota was the first thing
+    // to run out. Only the widths the loader prepares are asked for, so the srcset it builds stays honest.
+    loader: 'custom',
+    loaderFile: './src/lib/media-loader.ts',
+    deviceSizes: [400, 800, 1200],
+    imageSizes: [400],
   },
   async headers() {
     // Build output and the brand/icon files never change under the same name, so they are cached for a year.

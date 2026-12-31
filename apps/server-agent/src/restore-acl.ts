@@ -107,24 +107,30 @@ export const POST_RESTORE_ACL: string[] = [
   "revoke all on function public.cash_shift_expected(uuid, timestamptz) from public, anon;",
   "grant execute on function public.cash_shift_expected(uuid, timestamptz) to authenticated, service_role;",
   "grant execute on function public.admin_expense_report(date, date, uuid) to authenticated;",
-  // 0300: the movement roll-up is a view the screens read, and a restore that skips its grant leaves the screen blank.
   "grant select on public.inventory_balances_movements to authenticated;",
-  // 0306 re-creates the two drawer functions (the day window and the forced close), and a re-created function carries
-  // PostgreSQL's default again: EXECUTE to PUBLIC. The grants are repeated here because a restore replays this list in
-  // migration order, and the last statement to touch a function is the one that decides who may call it.
   "revoke all on function public.force_close_cash_shift(uuid,bigint,text) from public, anon;",
   "grant execute on function public.force_close_cash_shift(uuid,bigint,text) to authenticated;",
   "revoke all on function public.cash_shift_expected(uuid, timestamptz) from public, anon;",
   "grant execute on function public.cash_shift_expected(uuid, timestamptz) to authenticated;",
-  // 0307 re-creates admin_product_sales and takes it off the publishable key: the product report is the console's, and
-  // the storefront account that could reach it before is the reason the function was rebuilt. A restore that skips this
-  // line hands the report back to anon, so the revoke and the grant travel together in this list too.
   "revoke all on function public.admin_product_sales(date,date,uuid) from public, anon;",
   "grant execute on function public.admin_product_sales(date,date,uuid) to authenticated;",
-  // 0308 re-creates store_catalog_page for the availability-first order. Its grants are the same doors 0246 opened, and
-  // they are replayed last because a re-created function carries PostgreSQL's default again until they are.
   "revoke all on function public.store_catalog_page(uuid, uuid[], text, text, text, text, bigint, bigint, boolean, boolean, numeric, text, boolean, integer, integer) from public;",
   "grant execute on function public.store_catalog_page(uuid, uuid[], text, text, text, text, bigint, bigint, boolean, boolean, numeric, text, boolean, integer, integer) to anon, authenticated, service_role;",
+  "grant select on public.inventory_balances to authenticated, service_role;",
+  "revoke all on function public.store_catalog_page(uuid, uuid[], text, text, text, text, bigint, bigint, boolean, boolean, numeric, text, boolean, integer, integer) from public;",
+  "grant execute on function public.store_catalog_page(uuid, uuid[], text, text, text, text, bigint, bigint, boolean, boolean, numeric, text, boolean, integer, integer) to anon, authenticated, service_role;",
+  "revoke all on function public.create_store_order(uuid, uuid, text, text, text, text, jsonb, text, text, text, jsonb) from public, anon, authenticated;",
+  "grant execute on function public.create_store_order(uuid, uuid, text, text, text, text, jsonb, text, text, text, jsonb) to service_role;",
+  "revoke all on function public.transition_online_order(uuid,text) from public, anon;",
+  "grant execute on function public.transition_online_order(uuid,text) to authenticated;",
+  "revoke select on public.customers from authenticated;",
+  "grant select (id, company_id, name, phone_last4, address, governorate, notes, tags, source, marketing_consent, created_at, updated_at, merged_into, merged_at, name_normalized) on public.customers to authenticated;",
+  "revoke all on function public.customer_phone_full(uuid) from public, anon;",
+  "grant execute on function public.customer_phone_full(uuid) to authenticated;",
+  "revoke all on function public.customer_lookup_by_phone(text) from public, anon;",
+  "grant execute on function public.customer_lookup_by_phone(text) to authenticated;",
+  "revoke all on function public.order_customer_phone(uuid) from public, anon;",
+  "grant execute on function public.order_customer_phone(uuid) to authenticated;",
 ];
 
 /** Executable by `anon` only through the two doors 0246 names, and the calls that prove it. */

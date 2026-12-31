@@ -42,6 +42,14 @@ export function useStorefront(initial?: InitialStorefront) {
   useEffect(() => {
     const base = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '');
     if (!base) { setLoading(false); if (!seeded) setError('إعداد الاتصال بالمتجر غير مكتمل.'); return; }
+    // A page that was rendered on the server already holds the settings this request would fetch, so the browser does
+    // not ask again for an answer it was just given: the seed fills the same cache the other callers share, and it
+    // expires on the same fifteen seconds the server side uses.
+    if (seeded && initial && !cached) {
+      cached = { at: Date.now(), config: initial.config || {}, branches: initial.branches || [] };
+      setLoading(false);
+      return;
+    }
     let alive = true;
     loadStorefront(base)
       .then(data => { if (!alive) return; setConfig(data.config); setBranches(data.branches); setError(''); })

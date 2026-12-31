@@ -14,6 +14,7 @@ import {
 import { cairoMinutesOfDay, fmtMoney, fmtDateTime } from '@/lib/format';
 import { readBack, MISSING_ROW, UNCONFIRMED } from '@/lib/read-back';
 import { canRenewGrant, renewReason } from '@/lib/permission-renew';
+import { RETURN_REASONS } from '@/lib/return-reasons';
 
  type Setter<T> = Dispatch<SetStateAction<T>>;
  type LocationOption = { id: string; name: string; kind?: string };
@@ -537,7 +538,16 @@ export function Returns({ table, rows, form, setForm, showCreate, sales, variant
           </tr>)}</tbody>
         </table>}
       </div>}
-      <Field label="سبب المرتجع"><textarea value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field>
+      {/* One vocabulary: the same return was written five ways at the counters, and the report counted five reasons. The
+          list offers the reasons the shop actually uses; «سبب آخر» opens a box to write the one that is not on it. */}
+      <Field label="سبب المرتجع">
+        <select value={form.reason === '' || !RETURN_REASONS.includes(form.reason as any) ? 'سبب آخر' : form.reason}
+          onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value === 'سبب آخر' ? '' : event.target.value }))}>
+          {RETURN_REASONS.filter((reason) => reason !== 'سبب آخر').map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+          <option value="سبب آخر">سبب آخر</option>
+        </select>
+      </Field>
+      {(form.reason === '' || !RETURN_REASONS.includes(form.reason as any)) && <Field label="اكتب السبب"><input value={form.reason} placeholder="اكتب سبب المرتجع بكلماتك" onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}/></Field>}
       <p className="form-hint">
         {mode === 'exchange'
           ? 'قيمة المرتجع ' + (refundMinor / 100).toFixed(2) + ' ج.م · البديل ' + (replacementMinor / 100).toFixed(2) + ' ج.م · الفرق ' + (Math.abs(differenceMinor) / 100).toFixed(2) + ' ج.م ' + (differenceMinor === 0 ? '(لا فرق)' : differenceMinor > 0 ? '(على العميل)' : '(للعميل)')

@@ -1,3 +1,4 @@
+import { after } from 'next/server';
 import './globals.css';
 import type { Metadata, Viewport } from 'next';
 import { StoreProvider } from '@/components/store-provider';
@@ -66,8 +67,8 @@ export async function generateViewport(): Promise<Viewport> {
 }
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // Every page passes through here, so the expired-checkout sweep runs even on a visit that never opens the shop.
-  // It was called from the catalogue reads only, and the content pages (about, contact, branches…) never swept at all.
-  void releaseExpiredReservations();
+  // It runs after the response is sent: it is housekeeping, and a request that waits for it can never be cached.
+  after(() => releaseExpiredReservations());
   const { config, branches, returnsWindowDays } = await getServerStorefront();
   const base = getStoreBaseUrl();
   const brand = config.brand || {};
@@ -84,5 +85,5 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     ...(contact.phone || contact.email ? { contactPoint: { '@type': 'ContactPoint', contactType: 'customer service', ...(contact.phone ? { telephone: contact.phone } : {}), ...(contact.email ? { email: contact.email } : {}), availableLanguage: ['Arabic'] } } : {}),
     ...(branches.length ? { department: branches.map(branch => ({ '@type': 'ClothingStore', name: branch.name, parentOrganization: { '@id': `${base}/#organization` }, ...(branch.phone ? { telephone: branch.phone } : {}), ...(branch.address ? { address: { '@type': 'PostalAddress', streetAddress: branch.address, addressCountry: 'EG' } } : {}), ...(branch.maps_url && /^https:\/\//i.test(branch.maps_url) ? { hasMap: branch.maps_url } : {}), ...(openingHoursSpecification(branch.opening_hours) ? { openingHoursSpecification: openingHoursSpecification(branch.opening_hours) } : {}) })) } : {}),
   };
-  return <html lang="ar" dir="rtl"><head><link rel="preload" href="/fonts/alexandria-arabic.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/><link rel="preload" href="/fonts/alexandria-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/><meta name="color-scheme" content="only light"/>{css && <style dangerouslySetInnerHTML={{ __html: css }}/>}{safeVerification(config.marketing?.googleSiteVerification) && <meta name="google-site-verification" content={safeVerification(config.marketing?.googleSiteVerification)}/>}</head><body>{pixelId && <StorePixel id={pixelId}/>}<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(organization).replace(/</g, '\\u003c') }}/><StoreInsights/><StoreProvider><StoreShell initial={{config,branches,returnsWindowDays}}>{children}</StoreShell></StoreProvider></body></html>;
+  return <html lang="ar" dir="rtl"><head><link rel="preload" href="/fonts/alexandria-arabic.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/><link rel="preload" href="/fonts/alexandria-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/><meta name="color-scheme" content="only light"/><link rel="preconnect" href="https://pub-d2261e5d24b44836b200c522409791d7.r2.dev" crossOrigin="anonymous"/>{css && <style dangerouslySetInnerHTML={{ __html: css }}/>}{safeVerification(config.marketing?.googleSiteVerification) && <meta name="google-site-verification" content={safeVerification(config.marketing?.googleSiteVerification)}/>}</head><body>{pixelId && <StorePixel id={pixelId}/>}<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(organization).replace(/</g, '\\u003c') }}/><StoreInsights/><StoreProvider><StoreShell initial={{config,branches,returnsWindowDays}}>{children}</StoreShell></StoreProvider></body></html>;
 }

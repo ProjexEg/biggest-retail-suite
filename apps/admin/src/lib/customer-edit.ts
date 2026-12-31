@@ -31,7 +31,9 @@ export function customerNotStored(row: Record<string, any> | null, draft: Custom
   if (!row) return 'العميل';
   const sent = customerPatch(draft);
   if (String(row.name || '') !== sent.name) return 'الاسم';
-  if (String(row.phone_normalized || '') !== sent.phone_normalized) return 'الهاتف';
+  // The full number is no longer a column the console may read (0315): the row is checked on the four digits it does
+  // carry, which is the part that identifies the person on this screen.
+  if (String(row.phone_last4 || '') !== sent.phone_last4) return 'الهاتف';
   if ((row.governorate || null) !== sent.governorate) return 'المحافظة';
   return null;
 }

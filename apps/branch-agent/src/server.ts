@@ -1589,7 +1589,12 @@ app.post('/v1/returns', (req, res) => {
   // A refund is cash leaving a drawer. With no shift open there is no drawer to take it from, and the money
   // would land on no shift at all: the next close would never see it.
   if (!db.prepare('select id from shifts where closed_at is null').get()) return res.status(409).json({ error: 'SHIFT_REQUIRED', message: 'افتح وردية قبل تسجيل مرتجع.' });
+  // Nobody takes a refund without a name on it: with no session the old check was skipped entirely, and the return
+  // was recorded against nobody.
   const returnStaff = staffOf(req)?.staff;
+  if (!returnStaff) {
+    return res.status(401).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع قبل تسجيل مرتجع — المرتجع لازم يكون عليه اسم اللي عمله.' });
+  }
   // The office decides who may take a return, through its own permission matrix (sales.return). The till asks
   // that question instead of matching a role name: the branch signs in with the same account it always had, and
   // a role the office never invented must not be what stands between a cashier and a refund.
@@ -1769,6 +1774,12 @@ const permitted = requirePerm(req, res, 'sales.create', 'allow'); if (!permitted
   const topups = db.prepare(`select coalesce(sum(amount_minor),0) total from cash_movements
     where kind='topup' and (shift_id=? or (shift_id is null and created_at>=?))`).get(shift.id, shift.opened_at) as any;
   const expected = Number(shift.opening_cash_minor) + Number(cashSales.total) - Number(refunds.total) - expensesTotal + Number(topups.total);
+  // A drawer cannot hold less than nothing: a negative expected cash is a counting mistake (a refund recorded twice,
+  // an expense booked to the wrong shift), and closing on it writes that mistake into the books as a shortage.
+  if (expected < 0) {
+    return res.status(409).json({ error: 'EXPECTED_CASH_NEGATIVE', expected,
+      message: `المتوقع في الدرج طالع ${(expected / 100).toFixed(2)} جنيه سالب — ده خطأ في تسجيل حركة، مش عجز. راجع المرتجعات والمصروفات المسجلة على الوردية قبل الإغلاق.` });
+  }
   const variance = parsed.data.actualCashMinor - expected;
   const closedAt = clock.nowIso();
   // The person at the counter when it closed may not be the person who opened it.
@@ -2008,7 +2019,12 @@ const permitted = requirePerm(req, res, 'sales.create', 'allow'); if (!permitted
 });
 
 app.post('/v1/attendance', (req, res) => {
+  // Punching the clock is its own key: the office decides who may record attendance, and the route asks the same
+  // question a sale asks instead of matching a role name.
+  const permitted = requirePerm(req, res, 'attendance.clock', 'allow'); if (!permitted) return;
   const staff = staffOf(req)?.staff;
+  // The device's own configured employee stays the fallback for a till that punches for one person (DEPLOYMENT.md
+  // sets BRANCH_ATTENDANCE_EMPLOYEE_ID per PC); a signed-in account always wins.
   const employeeId = staff?.userId || process.env.BRANCH_ATTENDANCE_EMPLOYEE_ID;
   if (!employeeId) return res.status(503).json({ error: 'SIGN_IN_REQUIRED', message: 'سجّل الدخول بحساب الفرع أولًا.' });
   const parsed = z.object({ eventType: z.enum(['clock_in','clock_out']), reason: z.string().max(200).optional() }).safeParse(req.body);

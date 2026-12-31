@@ -689,8 +689,18 @@ app.patch('/v1/admin/models/:modelId', async c => {
     if (!category) return c.json(jsonError('INVALID_CATEGORY', 422, 'التصنيف غير تابع للشركة.'), 422);
   }
   const modelId = c.req.param('modelId');
-  const { data: model } = await auth.db.from('models').select('id').eq('id', modelId).eq('company_id', auth.profile.company_id).maybeSingle();
+  // The row as it stands now: the audit trail needs the values before the save, and the price guard needs to know
+  // whether this save is the one that moves money.
+  const { data: model } = await auth.db.from('models')
+    .select('id,name,slug,description,category_id,base_price_minor,compare_at_minor,seo_title,seo_description,published,featured,is_new_arrival,active,cost_minor')
+    .eq('id', modelId).eq('company_id', auth.profile.company_id).maybeSingle();
   if (!model) return c.json(jsonError('MODEL_NOT_FOUND', 404), 404);
+  // The price on the shelf is an admin's number: a social or catalogue editor writes the words, not the amount.
+  const priceMoved = Number(model.base_price_minor) !== value.base_price_minor
+    || (model.compare_at_minor === null ? value.compare_at_minor !== null : Number(model.compare_at_minor) !== value.compare_at_minor);
+  if (priceMoved && !['super_admin', 'admin'].includes(String(auth.profile.role))) {
+    return c.json(jsonError('PRICE_IS_ADMIN_WORK', 403, 'تعديل سعر المنتج من صلاحية المدير. اطلب من مدير النظام تعديل السعر.'), 403);
+  }
   // The card price comes from the cheapest variant, so a base price below it is a number the store would never charge.
   const { data: cheapestVariant } = await auth.db.from('variants').select('price_minor,size')
     .eq('model_id', modelId).eq('active', true).not('price_minor', 'is', null).order('price_minor', { ascending: true }).limit(1).maybeSingle();
@@ -700,6 +710,12 @@ app.patch('/v1/admin/models/:modelId', async c => {
   }
   if (value.published) {
     if (!value.category_id || !category?.active || !category?.storefront_visible) return c.json(jsonError('PRODUCT_CATEGORY_REQUIRED', 422, 'اختر تصنيفًا نشطًا وظاهرًا قبل نشر المنتج.'), 422);
+    // A piece that goes on sale without a cost sells at a price nobody can say whether it made money: 330 models were
+    // published with no cost at all. The guard is on the moment of publishing, not on every later edit, so the pieces
+    // already on the shelf keep their edits.
+    if (!model.published && (model.cost_minor === null || model.cost_minor === undefined)) {
+      return c.json(jsonError('PRODUCT_COST_REQUIRED', 422, 'أدخل تكلفة القطعة قبل نشرها — بدون تكلفة مفيش طريقة تعرف مكسبها.'), 422);
+    }
     const [{ count: imageCount, error: imageError }, { count: variantCount, error: variantError }] = await Promise.all([
       auth.db.from('model_images').select('id', { count: 'exact', head: true }).eq('model_id', modelId),
       auth.db.from('variants').select('id', { count: 'exact', head: true }).eq('model_id', modelId).eq('active', true),
@@ -710,7 +726,18 @@ app.patch('/v1/admin/models/:modelId', async c => {
   const { data, error } = await auth.db.from('models').update(value).eq('id', modelId).eq('company_id', auth.profile.company_id)
     .select('id,code,name,slug,published,featured,is_new_arrival,base_price_minor,compare_at_minor').single();
   if (error) return c.json(jsonError(error.code === '23505' ? 'PRODUCT_SLUG_EXISTS' : 'PRODUCT_UPDATE_FAILED', error.code === '23505' ? 409 : 422, error.code === '23505' ? 'هذا الرابط مستخدم لمنتج آخر.' : 'تعذر حفظ بيانات المنتج.'), error.code === '23505' ? 409 : 422);
-  await auth.db.from('audit_logs').insert({ company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'storefront.product_updated', entity: 'model', entity_id: modelId, after_data: value });
+  // Both sides of the change: the activity screen promises "the values before and after", and the before half was
+  // missing on every product edit.
+  await auth.db.from('audit_logs').insert({
+    company_id: auth.profile.company_id, actor_id: auth.profile.id, action: 'storefront.product_updated', entity: 'model', entity_id: modelId,
+    before_data: {
+      name: model.name, slug: model.slug, description: model.description, category_id: model.category_id,
+      base_price_minor: model.base_price_minor, compare_at_minor: model.compare_at_minor,
+      seo_title: model.seo_title, seo_description: model.seo_description,
+      published: model.published, featured: model.featured, is_new_arrival: model.is_new_arrival, active: model.active,
+    },
+    after_data: value,
+  });
   return c.json({ ok: true, model: data });
 });
 
@@ -824,11 +851,15 @@ async function uploadLimitOrError(c: any, auth: { db: any; profile: { company_id
 
 // The editor may check its own file metadata, not read or edit the private configuration.
 app.post('/v1/admin/media/validate', async c => {
-  const parsed = z.object({ settingKey: z.enum(['catalog', 'brand', 'homepage', 'seo']), size: z.number().int().nonnegative(), type: z.string().max(100) }).strict()
-    .safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json(jsonError('IMAGE_REQUIRED', 400, 'اختر ملف صورة ثم أعد المحاولة.'), 400);
-  const auth = await authorizedStorefrontEditor(c, parsed.data.settingKey);
+  const body = await c.req.json().catch(() => null);
+  // Identity first: an anonymous caller learns nothing about the shape of the request, and a 400 is never the answer
+  // to someone who has not been let in.
+  const askedKey = typeof body?.settingKey === 'string' && ['catalog', 'brand', 'homepage', 'seo'].includes(body.settingKey) ? body.settingKey : 'catalog';
+  const auth = await authorizedStorefrontEditor(c, askedKey);
   if ('error' in auth) return authFailure(c, auth.error);
+  const parsed = z.object({ settingKey: z.enum(['catalog', 'brand', 'homepage', 'seo']), size: z.number().int().nonnegative(), type: z.string().max(100) }).strict()
+    .safeParse(body);
+  if (!parsed.success) return c.json(jsonError('IMAGE_REQUIRED', 400, 'اختر ملف صورة ثم أعد المحاولة.'), 400);
   if (!IMAGE_MIMES.has(parsed.data.type.toLowerCase())) return c.json(jsonError('IMAGE_TYPE_NOT_ALLOWED', 415, 'اختر صورة بصيغة JPG أو PNG أو WebP.'), 415);
   const limit = await uploadLimitOrError(c, auth);
   if (typeof limit !== 'number') return limit;

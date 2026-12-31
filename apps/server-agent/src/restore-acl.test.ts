@@ -47,7 +47,7 @@ test('the restore replays every access statement from 0246 onward, in order', ()
 test('the policy helpers a visitor needs are granted, and the blanket grants still do not name anon', () => {
   const anonGrants = POST_RESTORE_ACL.filter((statement) => /^grant execute on function/i.test(statement) && / to (anon|anon,|.* anon[;,])/i.test(statement));
   // The two storefront doors (0246) and the eight policy helpers a row-level check calls as a visitor (0248).
-  for (const name of ['store_catalog_page', 'create_store_order', 'current_company_id', 'current_app_role',
+  for (const name of ['store_catalog_page', 'current_company_id', 'current_app_role',
     'can_access_branch', 'can_see_notification', 'can_edit_storefront_setting', 'my_stock_locations']) {
     assert.ok(anonGrants.some((statement) => statement.includes(name)), `anon lost its grant on ${name}`);
   }
