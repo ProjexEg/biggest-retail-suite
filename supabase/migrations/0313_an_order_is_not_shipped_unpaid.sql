@@ -1,12 +1,14 @@
--- 0313 - an order is not shipped against money nobody confirmed.
+-- 0313 - an order is not shipped against a payment nobody checked.
 --
--- Twenty-four orders were shipped and delivered as «غير مدفوع» (11,990 EGP) and nothing in the transition stopped the
--- step. The move to 'shipped' now requires payment_status = 'paid', with cash-on-delivery as the one written exception:
--- that money arrives with the parcel, and the row says so in payment_method.
+-- Eleven orders sit in «قيد التجهيز» with an InstaPay transfer marked «بانتظار التحقق», and eleven more are confirmed
+-- the same way: the goods would leave before anyone looked at the money. The move to 'shipped' now refuses an order
+-- whose payment method is an electronic one and whose payment is not verified.
 --
--- Every live order today is either paid, awaiting verification, or unpaid with no method at all - so this refuses the
--- exact step that produced those twenty-four. The function is SECURITY DEFINER, so its doors are repeated at the end.
-
+-- What it deliberately does not touch: an order with no payment method at all. 109 rows carry none and all of them are
+-- unpaid - that is the counter's own cash, and 24 of them were shipped or delivered exactly that way. Cash on delivery
+-- is written the same way, and both keep moving.
+--
+-- The function is SECURITY DEFINER, so its doors are repeated at the end.
 CREATE OR REPLACE FUNCTION public.transition_online_order(p_order uuid, p_status text)
  RETURNS void
  LANGUAGE plpgsql
@@ -28,12 +30,14 @@ begin
           (ord.status='preparing' and p_status in ('shipped','cancelled')) or
           (ord.status='shipped'   and p_status='fulfilled')) then raise exception 'INVALID_ORDER_TRANSITION'; end if;
 
-  -- Goods do not leave the shelf against money nobody has confirmed. Twenty-four orders were shipped and delivered as
-  -- «غير مدفوع» with nothing stopping the step. A cash-on-delivery order is the one honest exception: its money arrives
-  -- with the parcel, and it says so in payment_method.
+  -- Goods do not leave the shelf against money nobody has confirmed. The rule is about the money that travels ahead of
+  -- the parcel: a transfer or a wallet payment marked «بانتظار التحقق» is cash the shop has to check before it ships.
+  -- An order with no payment method is the counter's own cash - 109 rows, all unpaid, which is what cash-on-delivery
+  -- looks like in this data - and it keeps moving.
   if p_status = 'shipped'
-     and coalesce(ord.payment_status, 'unpaid') <> 'paid'
-     and coalesce(ord.payment_method, '') not in ('cod', 'cash_on_delivery') then
+     and ord.payment_method is not null
+     and ord.payment_method not in ('cod', 'cash_on_delivery')
+     and coalesce(ord.payment_status, 'unpaid') <> 'paid' then
     raise exception 'PAYMENT_NOT_VERIFIED';
   end if;
 

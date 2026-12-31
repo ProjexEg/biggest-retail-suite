@@ -301,7 +301,7 @@ export default function Dashboard(){
   const [intakeForm,setIntakeForm]=useState({location:'',variant:'',quantity:'1',reason:''});
   const [transferForm,setTransferForm]=useState({from:'',to:'',variant:'',quantity:'1'});
   const [customerForm,setCustomerForm]=useState({name:'',phone:'',governorate:''});
-  const [returnForm,setReturnForm]=useState({saleId:'',invoiceNo:'',reason:'استرجاع بناءً على طلب العميل',variant:'',quantity:'1',docNo:'',lines:{} as Record<string,string>});
+  const [returnForm,setReturnForm]=useState({saleId:'',invoiceNo:'',reason:'',variant:'',quantity:'1',docNo:'',lines:{} as Record<string,string>});
   const returnDocNo=useRef('');
   // The id a write returned, kept for the read-back that follows it.
   const lastExpenseId=useRef<string|null>(null);

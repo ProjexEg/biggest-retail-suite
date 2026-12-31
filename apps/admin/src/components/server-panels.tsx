@@ -7,7 +7,7 @@ import { isOnlineBranch } from '@/lib/branches';
 import { branchCustomerBase, fetchBranchCustomerIds, locationScopeFilter } from '@/lib/branch-scope';
 import { friendlyDbError } from '@/lib/errors';
 import { canonicalReturnReason } from '@/lib/return-reasons';
-import { maskCustomerPhone } from '@/lib/customer-privacy';
+import { maskCustomerPhone, seesCustomerPhone } from '@/lib/customer-privacy';
 import PromptModal from './prompt-modal';
 import { useEffect, useRef, useState } from 'react';
 import { CollapsibleBox } from './collapsible';
@@ -235,6 +235,7 @@ export function CustomersPanel({ db, companyId, role, branchId }: { db: any; com
   // even open. The row opens this form now, and the save reads the row back before it says «تم».
   const [editing, setEditing] = useState<any>(null);
   const [editForm, setEditForm] = useState({ name: '', phone: '', governorate: '' });
+  const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState('');
 
@@ -294,9 +295,18 @@ export function CustomersPanel({ db, companyId, role, branchId }: { db: any; com
   const customerSource = (value: unknown) => { const key = String(value || '').trim().toLowerCase(); const labels: Record<string, string> = { admin: 'لوحة الإدارة', store: 'المتجر', pos: 'نقطة البيع', online: 'الأونلاين', branch: 'الفرع', website: 'الموقع', import: 'استيراد', whatsapp: 'واتساب' }; return labels[key] || (key ? String(value) : ''); };
   const columns: Col[] = [
     { key: 'name', header: 'الاسم', sort: 'name', render: (r) => <b className="clamp-cell" title={r.name}>{r.name}</b>, exportValue: (r) => r.name },
-    // The last four digits are what the screen gets: the full number is answered one row at a time, by a function that
-    // checks the caller's role (0315).
-    { key: 'phone', header: 'الهاتف', render: (r) => <span dir="ltr" className="code-text">{maskCustomerPhone(r.phone_last4 ? `0000000${r.phone_last4}` : '')}</span>, exportValue: (r) => String(r.phone_last4 || '') },
+    // The row carries the last four digits; the full number is answered one row at a time by a function that checks the
+    // caller's role (0315). The roles that always saw it get it back with one click, and the warehouse never can.
+    { key: 'phone', header: 'الهاتف', render: (r) => {
+      const full = revealed[r.id];
+      if (full) return <span dir="ltr" className="code-text">{full}</span>;
+      return <span dir="ltr" className="code-text">{maskCustomerPhone(r.phone_last4 ? `0000000${r.phone_last4}` : '')}{seesCustomerPhone(role) && r.phone_last4 && <button type="button" className="table-action" style={{ marginInlineStart: 6 }} onClick={async (e) => {
+        e.stopPropagation();
+        const answer = await db.rpc('customer_phone_full', { p_customer: r.id });
+        const phone = typeof answer?.data === 'string' ? answer.data : '';
+        setRevealed((cur) => ({ ...cur, [r.id]: phone || '—' }));
+      }}>إظهار</button>}</span>;
+    }, exportValue: (r) => String(r.phone_last4 || '') },
     { key: 'gov', header: 'المحافظة', sort: 'governorate', render: (r) => dash(r.governorate), exportValue: (r) => r.governorate },
     { key: 'src', header: 'المصدر', sort: 'source', render: (r) => dash(customerSource(r.source)), exportValue: (r) => customerSource(r.source) },
     { key: 'created', header: 'تاريخ التسجيل', sort: 'created_at', render: (r) => when(r.created_at), exportValue: (r) => r.created_at },
