@@ -39,6 +39,14 @@ export function middleware(request: NextRequest) {
     ].join('; ');
     const home = NextResponse.next();
     home.headers.set('content-security-policy', homeCsp);
+    // /shop is the only document in this list that Next still renders per request: it reads the page and the size from
+    // the address bar, and Next answers a per-request render with `private, no-store`. A header set in next.config
+    // loses to that one, so the catalogue was rebuilt for every visitor while every other page was served from the edge.
+    // The document is the same for everyone and its address carries the page and the size, so a minute at the edge is
+    // safe, and the stale copy keeps answering for ten more minutes while a fresh one is fetched.
+    if (path === '/shop') {
+      home.headers.set('cache-control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=600');
+    }
     return home;
   }
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
