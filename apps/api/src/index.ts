@@ -288,7 +288,10 @@ app.use('*', async (c, next) => {
   // refreshed behind the request. Fifteen seconds meant the shop paid the full build several times a minute - the
   // catalogue is the slowest thing the store asks for and the one the customer waits on. A minute at the edge with five
   // minutes of stale-while-revalidate keeps the first paint fast, and the office's own save still purges it.
-  const publicRead = c.req.method === 'GET' && ['/v1/store/catalog', '/v1/storefront/public'].includes(c.req.path);
+  // The product lookup and the sitemap are the same answer for everyone too: the storefront's own pages fetch them on
+  // every revalidation, and each miss was a worker invocation plus a database round trip.
+  const publicRead = c.req.method === 'GET'
+    && ['/v1/store/catalog', '/v1/storefront/public', '/v1/store/product', '/v1/store/sitemap'].includes(c.req.path);
   // No browser cache: the office's save purges the edge, but nothing can purge a copy already in a customer's browser,
   // and a stale price on the card is a price the customer cannot buy at. The edge copy keeps the shop fast.
   c.header('Cache-Control', publicRead ? 'public, max-age=0, s-maxage=60, stale-while-revalidate=300' : 'no-store');

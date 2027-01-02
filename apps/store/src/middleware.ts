@@ -15,7 +15,13 @@ export function middleware(request: NextRequest) {
   // so they are in the same position as the home page: a document that was built earlier cannot carry a nonce
   // minted for this request. They take the same policy the home page has carried since it became ISR.
   const path = request.nextUrl.pathname;
-  const cachedDocument = path === '/' || path === '/shop' || path.startsWith('/collections/') || path.startsWith('/products/');
+  // Every document that is built once and served from the edge is listed here: a cached copy cannot carry a nonce
+  // minted for the request that happens to read it. The content pages joined them when they stopped rendering per
+  // request - the nonce was what forced that render, and it cost a function invocation per view.
+  const cachedDocument = path === '/' || path === '/shop' || path === '/search' || path === '/offers'
+    || path === '/collections' || path.startsWith('/collections/') || path.startsWith('/products/')
+    || path === '/branches' || path === '/contact' || path === '/about' || path === '/size-guide'
+    || path === '/shipping-returns' || path === '/new-arrivals';
   if (cachedDocument) {
     const homeCsp = [
       "default-src 'self'",

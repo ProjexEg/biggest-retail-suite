@@ -178,11 +178,13 @@ function Duplicates({ db, onClose, onMerged }: { db: any; onClose: () => void; o
     setBusy(false); onMerged(); await load();
   }
 
+  // A failed read is not a clean book: when the call errored the panel says so and shows no empty state. It used to
+  // print «لا توجد تكرارات — قاعدة العملاء نظيفة» under the error, which reads as an answer when nothing was read.
   return (
     <Modal title="كشف العملاء المكررين" onClose={onClose}>
       <p className="form-hint">يُعدّ العميلان مكررين إذا تطابق آخر ١٠ أرقام من الهاتف، أو تطابق الاسم مع آخر ٤ أرقام. الدمج لا يحذف شيئًا ويُسجَّل في سجل النشاط.</p>
       {error && <div className="inline-error" role="alert">{error}</div>}
-      {loading ? <div className="loading-line"><span />جارٍ الفحص…</div> : Object.keys(groups).length === 0 ? <div className="empty-row"><b>لا توجد تكرارات</b><small>قاعدة العملاء نظيفة.</small></div> : (
+      {loading ? <div className="loading-line"><span />جارٍ الفحص…</div> : error ? null : Object.keys(groups).length === 0 ? <div className="empty-row"><b>لا توجد تكرارات</b><small>قاعدة العملاء نظيفة.</small></div> : (
         <>
           <label className="form-field"><span>سبب الدمج</span><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: نفس العميل سجّل برقمين" /></label>
           {Object.entries(groups).map(([k, list]) => (

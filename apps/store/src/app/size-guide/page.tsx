@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getServerStorefront } from '@/lib/store-api';
 // Rendered per request so the CSP nonce from the middleware reaches its scripts; this page is cheap to render.
-export const dynamic = 'force-dynamic';
+export const revalidate = 300;
 export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
   const brand = config.brand?.name || 'BIGGEST';
