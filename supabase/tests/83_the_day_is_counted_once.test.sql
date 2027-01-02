@@ -6,11 +6,16 @@
 --
 -- The suite shares one database, so the test measures the change a worked day makes rather than an absolute figure.
 
+-- The worked day sits two days back in Cairo time, and the report is read for the month that day belongs to: on the
+-- first days of a month "two days ago" is last month, and a report on the current month then counts nothing.
+create temp table d83 as select (now() at time zone 'Africa/Cairo')::date - 2 as day;
+grant select on d83 to public;
+
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');
 create temp table report83_before as
   select green_count + blue_count + red_count as days
-    from public.attendance_month_report(extract(year from now() at time zone 'Africa/Cairo')::int,
-                                       extract(month from now() at time zone 'Africa/Cairo')::int)
+    from public.attendance_month_report(extract(year from (select day from d83))::int,
+                                       extract(month from (select day from d83))::int)
    where employee_id = 'aaaaaaaa-0000-4000-8000-000000000004';
 
 select t.logout();
@@ -19,14 +24,14 @@ select t.logout();
 -- set it; what is being proved is how many days the report counts, not what colour the day got.
 insert into public.attendance_events(id,company_id,branch_id,employee_id,device_id,event_type,occurred_at,clock_source,points)
 values
-  ('ee000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','aaaaaaaa-0000-4000-8000-000000000004','till','clock_in',  now() - interval '2 days 8 hours','branch-pos',1),
-  ('ee000000-0000-4000-8000-000000000102','10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','aaaaaaaa-0000-4000-8000-000000000004','till','clock_out', now() - interval '2 days 1 hour','branch-pos',1);
+  ('ee000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','aaaaaaaa-0000-4000-8000-000000000004','till','clock_in',  ((select day from d83) + time '09:00') at time zone 'Africa/Cairo','branch-pos',1),
+  ('ee000000-0000-4000-8000-000000000102','10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','aaaaaaaa-0000-4000-8000-000000000004','till','clock_out', ((select day from d83) + time '17:00') at time zone 'Africa/Cairo','branch-pos',1);
 
 select t.login('aaaaaaaa-0000-4000-8000-000000000002');
 
 select t.ok(
-  (select green_count + blue_count + red_count from public.attendance_month_report(extract(year from now() at time zone 'Africa/Cairo')::int,
-                                                                                  extract(month from now() at time zone 'Africa/Cairo')::int)
+  (select green_count + blue_count + red_count from public.attendance_month_report(extract(year from (select day from d83))::int,
+                                                                                  extract(month from (select day from d83))::int)
     where employee_id = 'aaaaaaaa-0000-4000-8000-000000000004')
   - (select days from report83_before) = 1,
   'a clock-in and a clock-out on one worked day add one day, not two');
@@ -35,6 +40,6 @@ select t.ok(
 select t.login('aaaaaaaa-0000-4000-8000-000000000004');
 
 select t.ok(
-  (select count(*) from public.attendance_month_report(extract(year from now() at time zone 'Africa/Cairo')::int,
-                                                       extract(month from now() at time zone 'Africa/Cairo')::int)) = 1,
+  (select count(*) from public.attendance_month_report(extract(year from (select day from d83))::int,
+                                                       extract(month from (select day from d83))::int)) = 1,
   'a cashier reads only their own row');
