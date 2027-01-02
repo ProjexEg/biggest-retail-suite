@@ -87,8 +87,19 @@ export default function NotificationBell({ db, role, validModules, onNavigate }:
     try {
       channel = db.channel('notifications-feed').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, () => { void refreshCount(); if (open) void refreshList(0); }).subscribe();
     } catch { /* realtime not enabled: polling covers it */ }
-    const timer = window.setInterval(() => { void refreshCount(); }, 45_000);
-    return () => { window.clearInterval(timer); if (channel) { try { db.removeChannel(channel); } catch { /* ignore */ } } };
+    // A console left open in a background tab kept counting every forty-five seconds all day: 11117 calls in three
+    // weeks for a badge nobody was looking at. The count is refreshed when the tab is looked at again instead.
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void refreshCount();
+    }, 45_000);
+    const onVisible = () => { if (document.visibilityState === 'visible') void refreshCount(); };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
+      if (channel) { try { db.removeChannel(channel); } catch { /* ignore */ } }
+    };
   }, [db, open, refreshCount, refreshList]);
 
   useEffect(() => { if (open) void refreshList(0); }, [open, tab, refreshList]);

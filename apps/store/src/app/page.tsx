@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import HomePageClient from '@/components/home-page-client';
 import { getServerStoreData, getServerStorefront } from '@/lib/store-api';
 import { homeCatalogSlice } from '@/lib/catalog';
-export const revalidate = 15;
+export const revalidate = 60;
 export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
   const brand = config.brand?.name || 'BIGGEST';

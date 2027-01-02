@@ -2,9 +2,10 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { ArrowLeft } from 'lucide-react';
 import { getServerStoreData, getServerStorefront } from '@/lib/store-api';
-// Rendered per request like every other content page, so a settings change shows on the next load instead of
-// waiting for a prerendered page to be rebuilt.
-export const dynamic = 'force-dynamic';
+// Built once and served from the edge for five minutes: the page lists collections, and a collection that appears a
+// few minutes after the office publishes it costs far less than rendering this document for every visitor. A
+// per-request render was one function invocation and one full catalogue read per view of a page that barely changes.
+export const revalidate = 300;
 export async function generateMetadata(): Promise<Metadata> { const { config } = await getServerStorefront(); const brand = config.brand?.name || 'BIGGEST'; return { title: config.seo?.pages?.collections?.title || 'مجموعات الملابس الرجالي الكبيرة', description: config.seo?.pages?.collections?.description || `تصفح تصنيفات ${brand} للملابس الرجالي بمقاسات كبيرة واكتشف الموديلات المتاحة.`, alternates: { canonical: '/collections' } }; }
 export default async function CollectionsPage() {
   const [{ categories, products }, { config }] = await Promise.all([getServerStoreData(), getServerStorefront()]);

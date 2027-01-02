@@ -26,6 +26,10 @@ const config: NextConfig = {
       {source: '/icons/:path*', headers: [{key: 'Cache-Control', value: 'public, max-age=604800'}]},
       {source: '/brand/:path*', headers: [{key: 'Cache-Control', value: 'public, max-age=604800'}]},
       {source: '/fonts/:path*', headers: [{key: 'Cache-Control', value: 'public, max-age=31536000, immutable'}]},
+      // The catalogue page is the same document for everyone, but it reads the page and size from the address bar, so
+      // Next renders it per request. A short edge copy answers the next hundred visitors without touching the function:
+      // a minute fresh, ten minutes stale-while-revalidate, and the browser still revalidates.
+      {source: '/shop', headers: [{key: 'Cache-Control', value: 'public, max-age=0, s-maxage=60, stale-while-revalidate=600'}]},
       {source: '/:path*', headers: securityHeaders},
     ];
   },

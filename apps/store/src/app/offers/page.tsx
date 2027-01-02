@@ -1,4 +1,3 @@
-import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Tag } from 'lucide-react';
@@ -8,6 +7,9 @@ import { getServerStoreData, getServerStorefront } from '@/lib/store-api';
 import { discountPercent, formatNumber, savingMinor } from '@/lib/catalog';
 import styles from '@/components/offers.module.css';
 
+// Served from the edge for two minutes: a discount the office sets is on this page within that window, and the
+// document is no longer rebuilt for every visitor.
+export const revalidate = 120;
 export async function generateMetadata(): Promise<Metadata> {
   const { config } = await getServerStorefront();
   const brand = config.brand?.name || 'BIGGEST';
@@ -24,9 +26,6 @@ export async function generateMetadata(): Promise<Metadata> {
  * page can never show a discount the shop is not giving.
  */
 export default async function OffersPage() {
-  // The middleware mints a fresh CSP nonce per document, so the document is rendered per request and only the data
-  // fetch is cached. A discount the office sets is on this page within the catalogue's own revalidation window.
-  await connection();
   // The API answers sixty pieces at most in one page. A shop with more discounted pieces than that used to show sixty
   // and say «كل القطع» anyway: the page has to say how many it is not showing, and where the rest is.
   const { products, live, total } = await getServerStoreData({ page: 1, size: 60 }, { offers: true });
