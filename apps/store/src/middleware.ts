@@ -46,6 +46,11 @@ export function middleware(request: NextRequest) {
     // safe, and the stale copy keeps answering for ten more minutes while a fresh one is fetched.
     if (path === '/shop') {
       home.headers.set('cache-control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=600');
+      // Next writes its own `cache-control: private, no-store` on a per-request render and it lands after this one, so the
+      // header above never reached the browser. CDN-Cache-Control is the one Next leaves alone, and the edge reads it
+      // first: the page is still built per request, but the edge keeps the answer for a minute and serves the stale copy
+      // for ten more while a fresh one is fetched.
+      home.headers.set('cdn-cache-control', 'public, s-maxage=60, stale-while-revalidate=600');
     }
     return home;
   }
